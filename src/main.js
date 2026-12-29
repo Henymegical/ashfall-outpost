@@ -6,6 +6,7 @@ import { WIDTH, HEIGHT, CELL, SPAWN, PLAYER_SCALE, createProps, canStand, gameSt
 import { project, unproject, footprint } from './projection.js';
 import { Facility } from './facility.js';
 import { Cave, caveEntry, caveEntryRange, caveMouth, drawCaveMouth } from './cave.js';
+import { driftingDust, trailBeacon, surveyCamp } from './atmosphere.js';
 import { ground, createProp, paintEquipment, placeActor } from './primitives.js';
 import { carbine, drawRounds, launchRound } from './projectiles.js';
 import { PixelBrush } from './pixel-brush.js';
@@ -27,6 +28,7 @@ class Planet extends Phaser.Scene {
     this.props = createProps();
     this.props.push({ ...caveMouth });
     this.depletedCaveVeins = new Set();
+    this.expedition = {sector:1, scanner:0, signals:new Set(), kills:new Set(), visited:new Set()};
     this.caveEnteredAt = null;
     this.position = { ...(position || (returning ? surfaceReturn : SPAWN)) };
     this.facing = { x: 1, y: 0 };
@@ -37,12 +39,14 @@ class Planet extends Phaser.Scene {
     this.notice = '';
     this.dir=2;
     this.portLane=0;
-    this.units=[unit('relay',1088,832),unit('machine',1344,960),
-      unit('drill',1216,1088),unit('belt',1184,1088),unit('belt',1152,1088),unit('furnace',1088,1088),unit('crate',1024,1088)];
+    this.units=[unit('relay',1088,832),unit('crate',1024,1088)];
     this.props.push(...this.units);
     this.oreCells=this.props.filter(p=>p.kind==='deposit');
     this.debris=[];
     ground(this, WIDTH, HEIGHT);
+    this.dust=driftingDust(this,false);
+    surveyCamp(this);
+    for(const [x,y] of [[1060,995],[982,943],[905,892],[830,840]])trailBeacon(this,x,y);
     this.grid = this.add.graphics().setDepth(-1).setVisible(false);
     this.grid.setVisible(Boolean(gridVisible));
     this.gridPreference = Boolean(gridVisible);
@@ -84,8 +88,8 @@ class Planet extends Phaser.Scene {
     this.events.on('resume',()=>{
       document.getElementById('hud').hidden=false;
       if(this.caveEnteredAt===null)return;
-      if(this.phase==='prepare')this.nextWaveAt+=this.game.loop.time-this.caveEnteredAt;
       this.caveEnteredAt=null;
+      this.message(this.caveReport);
       this.updateStatus();
     });
     const door = project(entrance.x, entrance.y);
@@ -104,7 +108,6 @@ class Planet extends Phaser.Scene {
     this.enemies = [];
     this.wave = 0;
     this.phase = 'prepare';
-    this.nextWaveAt = this.time.now + 120000;
 
     this.effects = this.add.graphics().setDepth(20002);
     this.rounds = [];
@@ -133,6 +136,17 @@ class Planet extends Phaser.Scene {
       if(event.repeat || (this.inBag && !['I','ESC'].includes(key) && !(this.openUnit&&['E','Q','C'].includes(key))))return;
       fn();
     });
+    this.keys.J=this.input.keyboard.addKey('J');
+    bind('J',()=>{
+      if(!this.atSurveyLamp()){this.message('Калибровка доступна у янтарного фонаря в лагере');return;}
+      if(this.expedition.scanner>=3){this.message('Сканер полностью настроен');return;}
+      if(gameState.crystal<4 || gameState.metal<2){this.message('Для сканера нужны 4 кристалла и 2 слитка');return;}
+      gameState.crystal-=4;
+      gameState.metal-=2;
+      this.expedition.scanner++;
+      this.message('Сканер улучшен · на карте видно больше проходов');
+      this.updateStatus();
+    });
     bind('I',()=>this.toggleBag());
     bind('ESC',()=>this.inBag?this.toggleBag(false):this.select(false));
     bind('R',()=>this.repair());
@@ -142,7 +156,7 @@ class Planet extends Phaser.Scene {
         this.select(false);
         this.mining=null;
         this.caveEnteredAt=this.game.loop.time;
-        this.scene.launch('Cave',{depleted:this.depletedCaveVeins});
+        this.scene.launch('Cave',{depleted:this.depletedCaveVeins,expedition:this.expedition});
         this.scene.pause();
         return;
       }
@@ -205,6 +219,8 @@ class Planet extends Phaser.Scene {
   }
 
   hasCore(){ return this.units.some(p=>p.kind==='relay') }
+
+  atSurveyLamp(){ return Math.hypot(this.position.x-1090,this.position.y-985)<64; }
 
   inspectMachine(p){
     if(!this.units.includes(p)||!machineKinds.includes(p.kind))return;
@@ -365,9 +381,9 @@ class Planet extends Phaser.Scene {
   }
 
   update(time, delta) {
-    if(this.inBag&&!this.openUnit){this.nextWaveAt+=delta;return}
+    this.dust(time);
+    if(this.inBag&&!this.openUnit)return;
     if(this.openUnit&&!this.near(this.openUnit,INTERACT_RANGE))this.toggleBag(false);
-    if(!this.hasCore())this.nextWaveAt+=delta;
     const keys = this.keys;
     const direction = new Phaser.Math.Vector2(
       Number(keys.D.isDown || keys.RIGHT.isDown) - Number(keys.A.isDown || keys.LEFT.isDown),
@@ -481,7 +497,9 @@ class Planet extends Phaser.Scene {
       hint=label+' · F — разобрать / ЛКМ — выстрелить';
     }else if(this.grid.visible&&cell&&this.pointerInGame){
       this.cellPreview.lineStyle(2,0xffcb97).strokePoints(footprint(cell.x,cell.y,CELL,CELL),true);
-    }else hint='Бур → Конвейер → Плавильня → Склад';
+    }else if(this.atSurveyLamp() && this.expedition.scanner<3 && gameState.metal>=2){
+      hint='J — улучшить сканер · 4 кристалла + 2 слитка';
+    }else hint='Бирюзовые огни ведут к пещере · E у входа';
     if(this.mining)hint=(this.mining.target.kind==='deposit'?'Добыча руды':'Разбор препятствия')+' · '+Math.floor(this.mining.elapsed/11)+'%';
     if(this.time.now<this.until)hint=this.notice;
     const label=document.getElementById('hint');
@@ -512,8 +530,8 @@ class Planet extends Phaser.Scene {
 
   updateStatus(){
     status.textContent=!this.hasCore()?'Поставь ядро · 7':this.phase==='prepare'?
-      'Волна '+(this.wave+1)+' через '+Math.max(0,Math.ceil((this.nextWaveAt-this.time.now)/1000))+' с · Пробел — начать':
-      'Волна '+this.wave+'/3 · Врагов '+this.enemies.length;
+      'Сектор '+this.expedition.sector+' · Сигналы '+this.expedition.signals.size+'/3 · Разведай пещеру':
+      'Атака '+this.wave+' · Врагов '+this.enemies.length;
     this.refreshUI();
   }
 
@@ -604,7 +622,6 @@ class Planet extends Phaser.Scene {
   }
 
   updateCombat(time, delta) {
-    if (this.hasCore() && this.phase === 'prepare' && time >= this.nextWaveAt) this.startWave();
     this.effects.clear();
     drawRounds(this.effects, this.rounds, time, (enemy, hitTime) => {
       if (this.enemies.includes(enemy)) this.damageEnemy(enemy, hitTime);
@@ -629,7 +646,7 @@ class Planet extends Phaser.Scene {
     }
     const step = 126 * Math.min(delta, 50) / 1000;
     for (const enemy of [...this.enemies]) {
-      const playerDistance = Phaser.Math.Distance.Between(enemy.x, enemy.y, this.position.x, this.position.y);
+      const playerDistance = this.caveEnteredAt!==null ? Infinity : Phaser.Math.Distance.Between(enemy.x, enemy.y, this.position.x, this.position.y);
       const buildings = this.units.filter(p=>p.kind!=='belt');
       const building = buildings.reduce((best, p) => {
         const distance = Phaser.Math.Distance.Between(enemy.x, enemy.y, p.x + p.w / 2, p.y + p.h / 2);
@@ -696,10 +713,8 @@ class Planet extends Phaser.Scene {
       }
     }
     if (this.phase === 'wave' && this.enemies.length === 0) {
-      if (this.wave === 3) { this.finish('won'); return; }
       this.phase = 'prepare';
-      this.nextWaveAt = time + 30000;
-      this.notice = 'Волна отражена. Ремонтируй и строй до следующей атаки';
+      this.notice = 'Волна отражена. Путь свободен';
     }
     if (Math.floor(time / 500) !== this.lastStatusTick) {
       this.lastStatusTick = Math.floor(time / 500);
