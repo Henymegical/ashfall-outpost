@@ -1,0 +1,30 @@
+services:
+  - type: web
+    name: ashfall-outpost-colyseus
+    runtime: node
+    plan: free
+    buildCommand: npm ci --omit=dev
+    startCommand: npm run start:server
+    envVars:
+      - key: NODE_VERSION
+        value: "26.15.1"
+      - key: SKIP_INSTALL_DEPS
+        value: "true"
+      - key: OUTPOST_HOST
+        value: "0.0.0.0"
+
+  - type: web
+    name: ashfall-outpost-game
+    runtime: static
+    buildCommand: npm ci --include=dev && npm run build
+    staticPublishPath: ./dist
+    envVars:
+      - key: NODE_VERSION
+        value: "26.15.1"
+      - key: SKIP_INSTALL_DEPS
+        value: "true"
+      - key: VITE_OUTPOST_SERVER
+        fromService:
+          name: ashfall-outpost-colyseus
+          type: web
+          envVarKey: RENDER_EXTERNAL_URL
