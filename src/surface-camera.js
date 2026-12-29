@@ -2,27 +2,28 @@ import {project} from '../shared/simulation/projection.js';
 import {terrainHeight} from '../shared/simulation/terrain.js';
 
 const damp=(a,b,dt,tau)=>a+(b-a)*(-Math.expm1(-dt/tau));
-export const CAMERA_HEIGHT_FRAMING=.33;
+export const CAMERA_HEIGHT_FRAMING=.22;
 const MAX_CAMERA_OFFSET=48;
 const clamp=(v,min,max)=>Math.max(min,Math.min(max,v));
 const cap=(x,y,r)=>{const len=Math.hypot(x,y);return len>r?{x:x*r/len,y:y*r/len}:{x,y};};
-const sample=p=>({...project(p.x,p.y),z:terrainHeight(p.x,p.y)});
+const sample=(p,relief)=>({...project(p.x,p.y),z:relief?terrainHeight(p.x,p.y):0});
 
 // Only a render-camera target. The actor, network prediction, cursor
 // projection, collision and simulation never use these filtered coordinates.
 export class SurfaceCameraRig {
+  constructor(relief=true){this.relief=relief;}
   reset(position){
-    const p=sample(position);
+    const p=sample(position,this.relief);
     this.last={x:position.x,y:position.y};
     this.stable=p;this.elevation=p.z;this.lead={x:0,y:0};this.heightVelocity=0;
     this.anchor={x:p.x,y:p.y-p.z-p.z*CAMERA_HEIGHT_FRAMING};
     return {...this.anchor,reset:true};
   }
-  get zoomFactor(){return 1-clamp(this.elevation/96,-.75,1)*.04;}
+  get zoomFactor(){return 1;}
   update(position,delta,moving){
     if(!this.anchor)return this.reset(position);
     if(Math.hypot(position.x-this.last.x,position.y-this.last.y)>120)return this.reset(position);
-    const dt=Math.max(1,Math.min(100,delta||16.667)),p=sample(position);
+    const dt=Math.max(1,Math.min(100,delta||16.667)),p=sample(position,this.relief);
     const diffX=p.x-this.stable.x,diffY=p.y-this.stable.y,diffZ=p.z-this.stable.z;
     // Ignore tiny authoritative correction noise when stationary against a wall.
     const threshold=moving?.42:1.15;
@@ -45,7 +46,7 @@ export class SurfaceCameraRig {
     const tx=this.stable.x+this.lead.x;
     // High ground frames more of the landscape ahead; low ground lowers the view.
     // Brief vertical anticipation accentuates climbing/descending without screen shake.
-    const ty=this.stable.y-this.elevation*(1+CAMERA_HEIGHT_FRAMING)+this.lead.y-clamp(this.heightVelocity*.065,-9,9);
+    const ty=this.stable.y-this.elevation*(1+CAMERA_HEIGHT_FRAMING)+this.lead.y-clamp(this.heightVelocity*.05,-6,6);
     const ax=damp(this.anchor.x,tx,dt,83),ay=damp(this.anchor.y,ty,dt,92);
     const foot={x:p.x,y:p.y-p.z};
     const offset=cap(ax-foot.x,ay-foot.y,MAX_CAMERA_OFFSET);

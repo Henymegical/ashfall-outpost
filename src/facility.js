@@ -1,3 +1,4 @@
+import {SurfaceCameraRig} from './surface-camera.js';
 import Phaser from 'phaser';
 import { RADIUS } from './world.js';
 import { project, unproject } from './projection.js';
@@ -71,7 +72,10 @@ export class Facility extends Phaser.Scene {
     this.input.on('wheel', (_p, _o, _x, dy) => { if (dy) this.zoom = Phaser.Math.Clamp(this.zoom - Math.sign(dy) * 0.12, 0.75, 1.65); });
     const foot = project(this.position.x, this.position.y);
     placeActor(this.player, foot, this.facing,false,{equipment:null});
-    this.cameras.main.setBackgroundColor('#18121f').setZoom(this.zoom).centerOn(foot.x, foot.y).startFollow(this.player);
+    this.surfaceCamera=new SurfaceCameraRig(false);
+    const frame=this.surfaceCamera.reset(this.position);
+    this.cameraAnchor=this.add.zone(frame.x,frame.y,1,1);
+    this.cameras.main.setBackgroundColor('#18121f').setZoom(this.zoom).centerOn(frame.x,frame.y).startFollow(this.cameraAnchor,false,1,1);
   }
 
   update(time, delta) {
@@ -89,9 +93,12 @@ export class Facility extends Phaser.Scene {
     }
     const foot = project(this.position.x, this.position.y);
     placeActor(this.player, foot, this.facing, false, { equipment:null, moving: this.position.x !== x || this.position.y !== y, time });
+    const frame=this.surfaceCamera.update(this.position,delta,this.position.x!==x||this.position.y!==y);
+    this.cameraAnchor.setPosition(frame.x,frame.y);
+    if(frame.reset)this.cameras.main.centerOn(frame.x,frame.y);
     this.cover.setAlpha(foot.y < this.cover.y && Math.abs(foot.x - this.cover.x) < 110 ? 0.4 : 1);
     const enemy = project(805 + 85 * Math.sin(time / 1400), 330 + 45 * Math.cos(time / 1400));
     placeActor(this.creature, enemy, null, false, { time, moving:true, direction: project(Math.cos(time / 1400), -Math.sin(time / 1400)) });
-    this.cameras.main.setZoom(Phaser.Math.Linear(this.cameras.main.zoom, this.zoom, 1 - Math.exp(-delta / 105)));
+    this.cameras.main.setZoom(Phaser.Math.Linear(this.cameras.main.zoom, this.zoom, 1 - Math.exp(-delta / 165)));
   }
 }

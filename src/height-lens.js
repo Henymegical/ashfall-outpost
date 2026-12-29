@@ -1,0 +1,112 @@
+import Phaser from 'phaser';
+import {projectSurface} from '../shared/simulation/terrain.js';
+import {HEIGHT_LENS_OVERSCAN,HEIGHT_LENS_MIN,HEIGHT_LENS_MAX,HEIGHT_LENS_STRENGTH,RADIAL_SMOOTH_RADIUS,makeHeightField,unprojectHeightLens,projectHeightLens} from './height-perspective.js';
+
+const NAME='AshfallHeightLens',TEX='ashfall-height-lens-v2';
+let cachedField=null;
+const frag=[
+  'precision highp float;',
+  'uniform sampler2D uMainSampler;',
+  'uniform sampler2D uHeight;',
+  'uniform vec2 uWorldCenter;',
+  'uniform vec2 uScreenSize;',
+  'uniform vec2 uFieldOrigin;',
+  'uniform vec2 uFieldDims;',
+  'uniform float uFieldStep;',
+  'uniform float uMinHeight;',
+  'uniform float uHeightRange;',
+  'uniform float uReference;',
+  'uniform float uRawZoom;',
+  'varying vec2 outTexCoord;',
+  'float groundHeight(vec2 p){',
+  '  vec2 tex=(clamp((p-uFieldOrigin)/uFieldStep,vec2(0.0),uFieldDims-1.0)+0.5)/uFieldDims;',
+  '  return uMinHeight+texture2D(uHeight,tex).r*uHeightRange;',
+  '}',
+  'float lensScale(float z,float r){',
+  '  return clamp(1.0+(z-uReference)*'+HEIGHT_LENS_STRENGTH.toFixed(5)+'/sqrt(1.0+(r/'+RADIAL_SMOOTH_RADIUS.toFixed(1)+')*(r/'+RADIAL_SMOOTH_RADIUS.toFixed(1)+')),'+HEIGHT_LENS_MIN.toFixed(3)+','+HEIGHT_LENS_MAX.toFixed(3)+');',
+  '}',
+  'void main(){',
+  '  vec2 screen=vec2(outTexCoord.x,1.0-outTexCoord.y);',
+  '  vec2 ray=(screen-0.5)*uScreenSize*'+HEIGHT_LENS_OVERSCAN.toFixed(3)+'/uRawZoom;',
+  '  float r=length(ray);',
+  '  float lo=r/'+HEIGHT_LENS_MAX.toFixed(3)+',hi=r/'+HEIGHT_LENS_MIN.toFixed(3)+';',
+  '  for(int n=0;n<8;n++){',
+  '    float m=(lo+hi)*0.5;',
+  '    float z=groundHeight(uWorldCenter+ray*m/max(r,0.00001));',
+  '    if(m*lensScale(z,m)>r)hi=m;else lo=m;',
+  '  }',
+  '  float za=groundHeight(uWorldCenter+ray*lo/max(r,0.00001));',
+  '  float zb=groundHeight(uWorldCenter+ray*hi/max(r,0.00001));',
+  '  float a=lo*lensScale(za,lo),b=hi*lensScale(zb,hi);',
+  '  float m=mix(lo,hi,clamp((r-a)/max(0.00001,b-a),0.0,1.0));',
+  '  vec2 source=0.5+ray*(m/max(r,0.00001))*uRawZoom/uScreenSize;',
+  '  vec2 uv=vec2(source.x,1.0-source.y);',
+  '  gl_FragColor=texture2D(uMainSampler,clamp(uv,vec2(0.0),vec2(1.0)));',
+  '}'
+].join('\n');
+class HeightLens extends Phaser.Renderer.WebGL.Pipelines.PostFXPipeline{
+  constructor(game){super({game,renderTarget:true,fragShader:frag});}
+  onDraw(target){
+    const lens=this.gameObject?.heightLens,c=this.gameObject;
+    if(!lens?.field||!c){this.bindAndDraw(target);return;}
+    const f=lens.field;
+    this.bind();
+    this.set2f('uWorldCenter',c.midPoint.x,c.midPoint.y);
+    this.set2f('uScreenSize',c.width,c.height);
+    this.set2f('uFieldOrigin',f.x,f.y);
+    this.set2f('uFieldDims',f.w,f.h);
+    this.set1f('uFieldStep',f.step);
+    this.set1f('uMinHeight',f.minimum);this.set1f('uHeightRange',f.range);
+    this.set1f('uReference',lens.reference);this.set1f('uRawZoom',c.zoom);
+    this.bindTexture(lens.texture.source[0].glTexture,1);this.set1i('uHeight',1);
+    this.bindAndDraw(target);
+  }
+}
+
+export function enableHeightLens(scene,camera,position){
+  const manager=scene.game.renderer?.pipelines;
+  if(!manager||!camera.setPostPipeline)return null;
+  if(camera.heightLens)return camera.heightLens;
+  const f=cachedField??(cachedField=makeHeightField());
+  let texture=scene.textures.get(TEX);
+  if(!scene.textures.exists(TEX)){
+    texture=scene.textures.createCanvas(TEX,f.w,f.h);
+    const ctx=texture.context,img=ctx.createImageData(f.w,f.h);
+    for(let i=0;i<f.data.length;i++){img.data[i*4]=f.data[i];img.data[i*4+3]=255;}
+    ctx.putImageData(img,0,0);texture.refresh();texture.setFilter(0);
+  }
+  manager.addPostPipeline(NAME,HeightLens);
+  const original=camera.getWorldPoint;
+  const origin=projectSurface(position.x,position.y);
+  const lens={field:f,texture,reference:f.heightAt(origin.x,origin.y),last:{x:position.x,y:position.y},original,
+    setPosition(p,delta=16,reset=false){
+      const point=projectSurface(p.x,p.y),target=f.heightAt(point.x,point.y);
+      const jump=Math.hypot(p.x-this.last.x,p.y-this.last.y)>120;
+      this.reference=reset||jump?target:this.reference+(target-this.reference)*(-Math.expm1(-Math.min(delta,100)/100));
+      if(Math.abs(this.reference-target)<.08)this.reference=target;
+      this.last={x:p.x,y:p.y};
+    },
+    projectScreen(p){
+      const focus=camera.midPoint,q=projectHeightLens(p,focus,this.reference,f.heightAt);
+      return {x:camera.x+camera.width/2+(q.x-focus.x)*camera.zoom/HEIGHT_LENS_OVERSCAN,
+        y:camera.y+camera.height/2+(q.y-focus.y)*camera.zoom/HEIGHT_LENS_OVERSCAN};
+    }};
+  camera.heightLens=lens;
+  camera.setPostPipeline(NAME);
+  camera.getWorldPoint=function(x,y,out){
+    const raw=original.call(this,x,y,out),focus=this.midPoint;
+    const q={x:focus.x+(raw.x-focus.x)*HEIGHT_LENS_OVERSCAN,y:focus.y+(raw.y-focus.y)*HEIGHT_LENS_OVERSCAN};
+    const p=unprojectHeightLens(q,focus,lens.reference,f.heightAt);
+    raw.x=p.x;raw.y=p.y;return raw;
+  };
+  scene.events.once('shutdown',()=>disableHeightLens(camera));
+  return lens;
+}
+export function disableHeightLens(camera){
+  const lens=camera.heightLens;if(!lens)return;
+  camera.getWorldPoint=lens.original;
+  camera.removePostPipeline(NAME);camera.heightLens=null;
+}
+export function cameraRenderZoom(camera,base){
+  return base*(camera.heightLens?HEIGHT_LENS_OVERSCAN:1);
+}

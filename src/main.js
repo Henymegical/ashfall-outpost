@@ -1,3 +1,4 @@
+import {enableHeightLens,cameraRenderZoom} from './height-lens.js';
 import {SurfaceCameraRig} from './surface-camera.js';
 import { unit, items, slots, outputs, supply, tick, take, beltInput, drillOre, outputCell, rotateOutput, outputLanes } from './factory.js';
 import { setupUI } from './ui.js';
@@ -129,10 +130,11 @@ class Planet extends Phaser.Scene {
     camera.setBounds(bounds.left,bounds.top-100,bounds.right-bounds.left,bounds.bottom-bounds.top+100);
     camera.setBackgroundColor('#17111d');
     this.zoom = 1.5;
-    this.surfaceCamera=new SurfaceCameraRig();
+    this.surfaceCamera=new SurfaceCameraRig(true);
+    this.heightLens=enableHeightLens(this,camera,this.position);
     const framing=this.surfaceCamera.reset(this.position);
     this.cameraAnchor=this.add.zone(framing.x,framing.y,1,1);
-    camera.setZoom(this.zoom*this.surfaceCamera.zoomFactor).centerOn(framing.x,framing.y).startFollow(this.cameraAnchor,false,1,1);
+    camera.setZoom(cameraRenderZoom(camera,this.zoom)).centerOn(framing.x,framing.y).startFollow(this.cameraAnchor,false,1,1);
     setupUI(this);
     const bind=(key,fn)=>this.keys[key].on('down',(_,event)=>{
       if(event.repeat || (this.inBag && !['I','ESC'].includes(key) && !(this.openUnit&&['E','Q','C'].includes(key))))return;
@@ -386,6 +388,7 @@ class Planet extends Phaser.Scene {
   updateSurfaceCamera(delta,moving){
     if(!this.surfaceCamera||!this.cameraAnchor)return;
     const frame=this.surfaceCamera.update(this.position,delta,moving);
+    this.heightLens?.setPosition(this.position,delta,frame.reset);
     this.cameraAnchor.setPosition(frame.x,frame.y);
     if(frame.reset)this.cameras.main.centerOn(frame.x,frame.y);
   }
@@ -439,7 +442,7 @@ class Planet extends Phaser.Scene {
     }
 
     const view = this.cameras.main;
-    view.setZoom(Phaser.Math.Linear(view.zoom, this.zoom*(this.surfaceCamera?.zoomFactor??1), 1 - Math.exp(-delta / 165)));
+    view.setZoom(Phaser.Math.Linear(view.zoom, cameraRenderZoom(view,this.zoom), 1 - Math.exp(-delta / 165)));
     this.dust(time);
     this.drawCellPreview();
     const caveDistance = Phaser.Math.Distance.BetweenPoints(this.position, caveEntry);

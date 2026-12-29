@@ -1,3 +1,4 @@
+import {SurfaceCameraRig} from './surface-camera.js';
 import {caveCanStand} from '../shared/simulation/cave.js';
 import Phaser from 'phaser';
 import { PixelBrush } from './pixel-brush.js';
@@ -80,7 +81,10 @@ export class Cave extends Phaser.Scene {
     this.player = this.add.graphics();
     const foot = project(this.position.x, this.position.y);
     placeActor(this.player, foot, this.facing, false, { equipment: null });
-    this.cameras.main.setBackgroundColor('#100f18').centerOn(foot.x, foot.y).startFollow(this.player);
+    this.surfaceCamera=new SurfaceCameraRig(false);
+    const frame=this.surfaceCamera.reset(this.position);
+    this.cameraAnchor=this.add.zone(frame.x,frame.y,1,1);
+    this.cameras.main.setBackgroundColor('#100f18').centerOn(frame.x,frame.y).startFollow(this.cameraAnchor,false,1,1);
     this.zoom = this.base.zoom ?? 1.5;
     this.cameras.main.setZoom(this.zoom);
     this.input.on('wheel', (_pointer, _objects, _dx, dy) => {
@@ -308,7 +312,7 @@ export class Cave extends Phaser.Scene {
   update(time, delta) {
     if(this.returning)return;
     const camera=this.cameras.main;
-    camera.setZoom(Phaser.Math.Linear(camera.zoom,this.zoom,1-Math.exp(-delta/105)));
+    camera.setZoom(Phaser.Math.Linear(camera.zoom,this.zoom,1-Math.exp(-delta/165)));
     const inverseZoom=1/camera.zoom;
     const centerX=camera.width/2, centerY=camera.height/2;
     this.prompt.setScale(inverseZoom).setPosition(
@@ -400,6 +404,9 @@ export class Cave extends Phaser.Scene {
       moveFacing:moving?direction:this.facing,
       time,
     });
+    const frame=this.surfaceCamera.update(this.position,delta,this.position.x!==x||this.position.y!==y);
+    this.cameraAnchor.setPosition(frame.x,frame.y);
+    if(frame.reset)this.cameras.main.centerOn(frame.x,frame.y);
     updateCaveOcclusion(this,[this.player],delta);
   }
 }

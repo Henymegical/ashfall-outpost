@@ -15,7 +15,7 @@ test('camera follows elevation, has bounded lead, and settles after a slope',()=
     assert.ok(Math.hypot(frame.x-foot.x,frame.y-foot.y)<=48.00001);
   }
   assert.ok(rig.elevation>terrainHeight(start.x,start.y)+35);
-  assert.ok(rig.zoomFactor<.98);
+  assert.equal(rig.zoomFactor,1);
   for(let i=0;i<80;i++)frame=rig.update(end,16,false);
   const foot=projectSurface(end.x,end.y);
   assert.ok(Math.abs(frame.x-foot.x)<.2);
@@ -50,9 +50,20 @@ test('the camera descends into negative elevation and returns to level ground',(
   for(let i=0;i<80;i++)rig.update(basin,16,false);
   assert.ok(rig.elevation< -50);
   const foot=projectSurface(basin.x,basin.y);
-  assert.ok(rig.anchor.y>foot.y+15);
-  assert.ok(rig.zoomFactor>1.02);
+  assert.ok(rig.anchor.y>foot.y+10);
+  assert.equal(rig.zoomFactor,1);
   for(let i=199;i>=0;i--)rig.update({x:plain.x+(basin.x-plain.x)*i/200,y:plain.y+(basin.y-plain.y)*i/200},16,true);
   for(let i=0;i<80;i++)rig.update(plain,16,false);
   assert.ok(Math.abs(rig.elevation-terrainHeight(plain.x,plain.y))<.2);
+});
+test('underground camera uses the same damping on a flat reference plane',()=>{
+  const rig=new SurfaceCameraRig(false);
+  rig.reset({x:1600,y:300});
+  for(let i=1;i<30;i++)rig.update({x:1600+i*2,y:300+i},16,true);
+  assert.equal(rig.elevation,0);
+  assert.ok(Math.hypot(rig.lead.x,rig.lead.y)>1);
+  for(let i=0;i<80;i++)rig.update({x:1658,y:329},16,false);
+  assert.equal(rig.elevation,0);
+  assert.equal(rig.zoomFactor,1);
+  assert.deepEqual(rig.lead,{x:0,y:0});
 });

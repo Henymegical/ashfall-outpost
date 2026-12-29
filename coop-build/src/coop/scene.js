@@ -1,3 +1,4 @@
+import {enableHeightLens,disableHeightLens,cameraRenderZoom} from '../../../src/height-lens.js';
 import {SurfaceCameraRig} from '../../../src/surface-camera.js';
 import {caveCanStand} from '../../../shared/simulation/cave.js';
 import {updateCaveEnvironment,drawCaveVent,drawCaveAttack,drawCaveSpore} from '../../../src/cave-effects.js';
@@ -252,6 +253,7 @@ export class Coop extends SurfaceView {
     this.ghost = null;
     this.building = false;
     this.cameras.main.stopFollow();
+    disableHeightLens(this.cameras.main);this.heightLens=null;
     this.cameraAnchor=null;this.surfaceCamera=null;
     this.children.removeAll(true);
     this.epoch = epoch;
@@ -423,23 +425,18 @@ export class Coop extends SurfaceView {
         view = this.add.graphics().setPosition(foot.x, foot.y);
         this.avatars.set(id, view);
         if (id === this.session.playerId) {
-          this.surfaceCamera=this.surfaceRelief?new SurfaceCameraRig():null;
-          const frame=this.surfaceCamera?this.surfaceCamera.reset(sample):foot;
+          this.surfaceCamera=new SurfaceCameraRig(this.surfaceRelief);
+          if(this.surfaceRelief)this.heightLens=enableHeightLens(this,this.cameras.main,sample);
+          const frame=this.surfaceCamera.reset(sample);
           this.cameraAnchor=this.add.zone(frame.x,frame.y,1,1);
-          this.cameras.main.centerOn(frame.x,frame.y).startFollow(this.cameraAnchor,false,1,1);
+          this.cameras.main.setZoom(cameraRenderZoom(this.cameras.main,this.zoom)).centerOn(frame.x,frame.y).startFollow(this.cameraAnchor,false,1,1);
         }
       }
       if(own&&this.cameraAnchor){
-        if(this.surfaceCamera){
-          const frame=this.surfaceCamera.update(sample,delta,this.motion.moving);
-          this.cameraAnchor.setPosition(frame.x,frame.y);
-          if(frame.reset)this.cameras.main.centerOn(frame.x,frame.y);
-        }else{
-          // Inside the cave/facility retain the existing immediate stable tracking.
-          const threshold=this.motion.moving?.45:1.2;
-          if(Math.hypot(foot.x-this.cameraAnchor.x,foot.y-this.cameraAnchor.y)>=threshold)
-            this.cameraAnchor.setPosition(foot.x,foot.y);
-        }
+        const frame=this.surfaceCamera.update(sample,delta,this.motion.moving);
+        this.heightLens?.setPosition(sample,delta,frame.reset);
+        this.cameraAnchor.setPosition(frame.x,frame.y);
+        if(frame.reset)this.cameras.main.centerOn(frame.x,frame.y);
       }
       const localAim=own&&this.localAim?.until>performance.now()?this.localAim.facing:null;
       const aiming = !player.miningKind && (Boolean(localAim)||player.aimUntil > this.snapshot.time);
@@ -530,7 +527,7 @@ export class Coop extends SurfaceView {
       updateCaveOcclusion(this,[...this.avatars.values()],delta);
     }
     const camera = this.cameras.main;
-    camera.setZoom(Phaser.Math.Linear(camera.zoom, this.zoom*(this.surfaceCamera?.zoomFactor??1), 1 - Math.exp(-delta / (this.surfaceCamera?165:105))));
+    camera.setZoom(Phaser.Math.Linear(camera.zoom, cameraRenderZoom(camera,this.zoom), 1 - Math.exp(-delta / 165)));
     this.dust?.(time);
   }
 
