@@ -1,0 +1,111 @@
+import {projectShot} from '../shared/simulation/shot.js';
+import {Orbit,cameraSettings,withYaw,footprint,reproject} from './projection.js';
+import {projectSurface,surfaceLine} from '../shared/simulation/terrain.js';
+import {artAngle,createProp,paintEquipment} from './primitives.js';
+import {rotateWalls} from './cave-visual.js';
+
+const orbit=new Orbit();
+export function bindOrbit(scene){
+  for(const [key,sign] of [['Q',-1],['E',1]]){
+    scene.input.keyboard.addKey(key).on('down',(_,event)=>{
+      if(!event.repeat&&!scene.inBag&&scene.sys.isActive())orbit.turn(sign);
+    });
+  }
+}
+function refreshProp(scene,p){
+  const center=projectSurface(p.x+p.w/2,p.y+p.h/2);
+  if(p.kind==='cave'){
+    p.view.setPosition(center.x,center.y);
+    p.glow?.setPosition(center.x,center.y+8);
+    scene.caveLabel.setPosition(center.x,center.y-28);
+    p.front=center.y+22;p.top=center.y-24;
+    return;
+  }
+  const yaw=artAngle(p);
+  if(p.viewYaw!==yaw){
+    const old=p.view;
+    withYaw(yaw,()=>createProp(scene,p));
+    p.view.setAlpha(old.alpha).setVisible(old.visible);
+    old.destroy();
+  }
+  const base=footprint(-p.w/2,-p.h/2,p.w,p.h);
+  p.front=center.y+Math.max(...base.map(v=>v.y));
+  p.halfWidth=Math.max(...base.map(v=>v.x));
+  p.top=center.y-p.artHeight;
+  p.view.setPosition(center.x,center.y);
+  p.crystalLight?.setPosition(center.x,center.y);
+  if(scene.ghost===p)p.view.setDepth(19998);
+  else if(p.kind!=='deposit'&&p.kind!=='belt')p.view.setDepth(10000+p.front);
+  if(p.marker){
+    p.marker.setPosition(center.x,center.y-(p.kind==='turret'?18:0)).setDepth(p.view.depth+.1);
+    p.portMarker?.setPosition(center.x,center.y);
+    paintEquipment(p);
+  }
+}
+function refreshSurface(scene){
+  for(const p of scene.props)if(p.view?.scene)refreshProp(scene,p);
+  if(scene.ghost)refreshProp(scene,scene.ghost);
+  scene.heightLens?.rotate();
+  const grid=scene.grid;
+  if(!grid.visible&&orbit.yaw!==orbit.target)return;
+  grid.clear().lineStyle(1,0xc997ae,.15);
+  for(let x=0;x<=2240;x+=32)grid.strokePoints(surfaceLine(x,0,x,1920),false);
+  for(let y=0;y<=1920;y+=32)grid.strokePoints(surfaceLine(0,y,2240,y),false);
+}
+export function updateOrbit(scene,delta){
+  const old=scene.viewAngle??cameraSettings.yaw;
+  orbit.advance(delta);
+  cameraSettings.yaw=orbit.yaw;
+  scene.viewAngle=orbit.yaw;
+  if(old===orbit.yaw){
+    if(!scene.surfaceRelief&&scene.wallPages?.next().done)scene.wallPages=null;
+    return;
+  }
+  for(const key of ['facing','shotFacing']){
+    if(!scene[key])continue;
+    const d=reproject(scene[key],old);
+    const len=Math.hypot(d.x,d.y)||1;
+    scene[key]={x:d.x/len,y:d.y/len};
+  }
+  const camera=scene.cameras.main;
+  camera.removeBounds();
+  const pos=scene.motion?.position??scene.position;
+  if(scene.surfaceCamera){
+    const anchor=scene.surfaceCamera.reset(pos);
+    scene.cameraAnchor.setPosition(anchor.x,anchor.y);
+    camera.centerOn(anchor.x,anchor.y);
+  }
+  for(const p of scene.children.list)if(p.orbitAnchor)p.orbitAnchor();
+  if(scene.surfaceRelief)refreshSurface(scene);
+  else if(scene.layout){
+    rotateWalls(scene,orbit.yaw===orbit.target);
+    scene.lastMapKey='';
+  }
+  for(const round of scene.rounds??scene.localShots??[]){
+    if(round.start){projectShot(round,!scene.surfaceRelief);continue;}
+    for(const key of ['origin','end'])if(round[key])round[key]=reproject(round[key],old);
+  }
+}
+
+// Match occupied actor pixels against the prop atlas, including transparent
+// gaps between branches. Reading a texture once keeps the hot path CPU-only.
+const masks=new WeakMap();
+export function coversPlayer(prop,actor){
+  const v=prop.view;
+  if(!v.texture||actor.y>=prop.front||actor.y+5<prop.top||Math.abs(actor.x-v.x)>prop.halfWidth+15)return false;
+  const source=v.texture.getSourceImage();
+  if(!source.getContext)return false;
+  let mask=masks.get(source);
+  if(!mask){
+    mask=source.getContext('2d').getImageData(0,0,source.width,source.height).data;
+    masks.set(source,mask);
+  }
+  for(const [l,t,r,b] of actor.occlusionSpans??[[-8,-31,8,0]]){
+    for(let y=t;y<b;y+=1.5)for(let x=l;x<r;x+=1.5){
+      const u=Math.floor((actor.x+x-v.x)/v.scaleX+v.displayOriginX);
+      const w=Math.floor((actor.y+y-v.y)/v.scaleY+v.displayOriginY);
+      if(u>=0&&u<source.width&&w>=0&&w<source.height&&mask[(w*source.width+u)*4+3]>175)return true;
+    }
+  }
+  return false;
+}

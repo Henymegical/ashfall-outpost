@@ -1,4 +1,4 @@
-import {surfaceBounds,terrainHeight,unprojectSurface} from '../shared/simulation/terrain.js';
+import {surfaceBounds,terrainHeight,projectSurface,unprojectSurface} from '../shared/simulation/terrain.js';
 export const HEIGHT_LENS_OVERSCAN=.87;
 export const HEIGHT_LENS_MIN=.88,HEIGHT_LENS_MAX=1.12;
 export const HEIGHT_LENS_STRENGTH=.00080,RADIAL_SMOOTH_RADIUS=530;
@@ -25,11 +25,33 @@ export function unprojectHeightLens(point,focus,reference,heightAt){
 }
 // A continuous encoded height raster in the original projected plane. The CPU
 // picker and the GPU lens use the identical bilinear height samples.
-export function makeHeightField(width=2240,height=1920,step=12){
-  const b=surfaceBounds(width,height),pad=850,x=Math.floor((b.left-pad)/step)*step,y=Math.floor((b.top-pad)/step)*step;
-  const w=Math.ceil((b.right+pad-x)/step)+1,h=Math.ceil((b.bottom+pad-y)/step)+1;
+export function makeHeightField(width=2240,height=1920,step=12,rotating=false){
+  const b=surfaceBounds(width,height),pad=rotating?40:850,x=Math.floor((b.left-pad)/step)*step,y=Math.floor((b.top-pad)/step)*step;
+  const diagonal=Math.hypot(width,height);
+  const w=rotating?Math.ceil((diagonal+2*pad)/step)+2:Math.ceil((b.right+pad-x)/step)+1;
+  const h=rotating?Math.ceil((diagonal*Math.SQRT1_2+192+2*pad)/step)+2:Math.ceil((b.bottom+pad-y)/step)+1;
   const data=new Uint8Array(w*h),minimum=-96,range=224;
-  for(let j=0;j<h;j++)for(let i=0;i<w;i++){
+  if(rotating){
+    // Scan-convert the exact terrain faces into a fixed-size lens texture.
+    data.fill(Math.round(-minimum*255/range));
+    function triangle(a,b,c){
+      const dx=b.x-a.x,dy=b.y-a.y,ex=c.x-a.x,ey=c.y-a.y,D=dx*ey-dy*ex;
+      for(let j=Math.ceil(Math.min(a.y,b.y,c.y));j<=Math.max(a.y,b.y,c.y);j++)
+        for(let i=Math.ceil(Math.min(a.x,b.x,c.x));i<=Math.max(a.x,b.x,c.x);i++){
+          const u=((i-a.x)*ey-(j-a.y)*ex)/D,v=((j-a.y)*dx-(i-a.x)*dy)/D;
+          if(u>=-1e-6&&v>=-1e-6&&u+v<=1.000001)data[j*w+i]=Math.round((a.z+u*(b.z-a.z)+v*(c.z-a.z)-minimum)*255/range);
+        }
+    }
+    const grid=[];
+    for(let j=0;j<=height;j+=32)for(let i=0;i<=width;i+=32){
+      const p=projectSurface(i,j),n=grid.length,k=width/32+1;
+      grid.push({x:(p.x-x)/step,y:(p.y-y)/step,z:terrainHeight(i,j)});
+      if(i&&j){
+        triangle(grid[n-k-1],grid[n-k],grid[n]);
+        triangle(grid[n-k-1],grid[n],grid[n-1]);
+      }
+    }
+  }else for(let j=0;j<h;j++)for(let i=0;i<w;i++){
     const p=unprojectSurface(x+i*step,y+j*step),z=terrainHeight(p.x,p.y);
     data[j*w+i]=Math.round(clamp((z-minimum)/range,0,1)*255);
   }

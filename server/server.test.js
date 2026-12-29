@@ -75,8 +75,12 @@ test('SDK clients share storage, construction and waves while keeping separate z
   const guest = localRoom.match.players.get(second.sessionId);
   Object.assign(guest, FACILITY.entrance);
   second.send(COMMAND_MESSAGE, { type: 'door', id: 2 });
-  await waitFor(() => first.state.players.get(second.sessionId).zone === 'facility' &&
-    second.state.players.get(second.sessionId).zone === 'facility');
+  await waitFor(()=>secondResults.length===2);
+  assert.equal(secondResults[1].error,'wrong-zone');
+  assert.equal(second.state.players.get(second.sessionId).zone,'surface');
+  Object.assign(guest,localRoom.match.terrain.entry);
+  second.send(COMMAND_MESSAGE,{type:'cave-door',id:3});
+  await waitFor(()=>first.state.players.get(second.sessionId).zone==='cave');
   assert.equal(first.state.players.get(sessionId).zone, 'surface');
 
   first.send(COMMAND_MESSAGE, { type: 'start-wave', id: 4 });
@@ -99,8 +103,8 @@ test('two connected players see the same cave and a vein is awarded only once', 
   const room = matchMaker.getLocalRoomById(first.roomId);
   const a = room.match.players.get(first.sessionId);
   const b = room.match.players.get(second.sessionId);
-  Object.assign(a,{x:800,y:800});
-  Object.assign(b,{x:800,y:800});
+  Object.assign(a,room.match.terrain.entry);
+  Object.assign(b,room.match.terrain.entry);
   first.send(COMMAND_MESSAGE,{type:'cave-door',id:1});
   second.send(COMMAND_MESSAGE,{type:'cave-door',id:1});
   await waitFor(() => first.state.players.get(first.sessionId).zone === 'cave' &&

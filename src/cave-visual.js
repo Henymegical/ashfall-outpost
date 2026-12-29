@@ -1,4 +1,5 @@
-import {footprint,project} from './projection.js';
+import {groundMesh} from './ground-mesh.js';
+import {basis,footprint,project} from './projection.js';
 import {PixelBrush,PIXEL_SIZE} from './pixel-brush.js';
 
 const clamp=(v,a,b)=>Math.max(a,Math.min(b,v));
@@ -40,7 +41,7 @@ export function caveDistanceField(map,tile=64){
 }
 export function paintCaveMaterial(scene,map,tile){
   const corners=footprint(0,0,map[0].length*tile,map.length*tile);
-  const x0=-850,y0=Math.floor(Math.min(...corners.map(p=>p.y)))-700;
+  const x0=Math.floor(Math.min(...corners.map(p=>p.x)))-850,y0=Math.floor(Math.min(...corners.map(p=>p.y)))-700;
   const x1=Math.ceil(Math.max(...corners.map(p=>p.x)))+850,y1=Math.ceil(Math.max(...corners.map(p=>p.y)))+700;
   const step=3.0,w=Math.ceil((x1-x0)/step),h=Math.ceil((y1-y0)/step);
   let seed=0;for(const row of map)for(const ch of row)seed=(Math.imul(seed,31)+ch.charCodeAt(0))|0;
@@ -48,7 +49,7 @@ export function paintCaveMaterial(scene,map,tile){
   if(!scene.textures.exists(key)){
     const tex=scene.textures.createCanvas(key,w,h),ctx=tex.context;
     const img=ctx.createImageData(w,h),pixels=img.data,distance=caveDistanceField(map,tile);
-    const cos=Math.sqrt(3)/2,sin=.5,sqrt2=Math.SQRT2;
+    const {c:cos,s}=basis(),sin=-s,sqrt2=Math.SQRT2;
     for(let j=0;j<h;j++){
       const sy=y0+(j+.5)*step,gy=sy*sqrt2;
       for(let i=0;i<w;i++){
@@ -82,7 +83,7 @@ export function paintCaveMaterial(scene,map,tile){
   }
   const image=scene.add.image(x0,y0,key).setOrigin(0).setScale(step).setDepth(-12);
   image.once('destroy',()=>{if(scene.textures.exists(key))scene.textures.remove(key);});
-  return image;
+  return groundMesh(image,map[0].length*tile,map.length*tile,false);
 }
 
 // Every exposed tile edge belongs to a continuous oriented contour. At a
@@ -165,15 +166,15 @@ function paintConnectedWall(brush,edge,offset){
   const line=(a,b)=>{a=local(a);b=local(b);brush.lineBetween(a.x,a.y,b.x,b.y);};
   const cold=vs.reduce((sum,v)=>sum+v.cold,0)/vs.length;
   const light=edge.front?-1:3;
-  const p0=vs[0].foot,p1=vs.at(-1).foot;
-  const baseTone=noise((p0.x+p1.x)/190,(p0.y+p1.y)/164)*4;
+  const wx=edge.a[0]*64,wy=edge.a[1]*64;
+  const baseTone=noise(wx/95,wy/82)*4;
   const palette=shade=>rgb(52-cold*5+baseTone+light+shade,46+cold*8+baseTone+light+shade,57+cold*6+baseTone+light+shade);
   // Rock is made of broad angular planes. Draw every plane of a given
   // elevation together, so no face overlaps a neighbour's cap at a joint.
   const band=(lower,upper,shade,variance=8)=>{
     for(let i=0;i<vs.length-1;i++){
       const a=vs[i],b=vs[i+1];
-      const v=hash(Math.round((a.foot.x+b.foot.x)/4),Math.round((a.foot.y+b.foot.y)/4))-.5;
+      const v=hash(wx+i*13,wy+edge.d*71)-.5;
       brush.fillStyle(palette(shade+v*variance));
       poly(a[lower],b[lower],b[upper],a[upper]);
     }
@@ -182,12 +183,11 @@ function paintConnectedWall(brush,edge,offset){
   band('foot','lower',-12,9);band('lower','mid',-1,13);band('mid','ledge',5,17);
   if(edge.front)band('ledge','cap',-8,11);  for(let i=0;i<vs.length-1;i++){
     const a=vs[i],b=vs[i+1];
-    const sx=(a.foot.x+b.foot.x)/2,sy=(a.foot.y+b.foot.y)/2;
-    const t=noise(sx/31+3,sy/26-9)*11;
+    const t=noise((wx+i*5)/31+3,wy/26-9)*11;
     const stone=shade=>palette(t+shade);
     // Fractured ledges and shadowed channels, subdued and varied in size.
     brush.fillStyle(stone(-5),.30);poly(a.lower,b.lower,b.mid,a.mid);
-    brush.fillStyle(stone(4),.26);poly(a.mid,b.mid,b.ledge,a.ledge);    const v=hash(Math.round(sx),Math.round(sy));
+    brush.fillStyle(stone(4),.26);poly(a.mid,b.mid,b.ledge,a.ledge);    const v=hash(wx+i,wy+edge.d);
     const between=(p,q,t)=>({x:lerp(p.x,q.x,t),y:lerp(p.y,q.y,t)});
     // Short, oblique shale traces and small chips, deliberately discontinuous.
     if(v>.52){
@@ -200,7 +200,7 @@ function paintConnectedWall(brush,edge,offset){
       brush.lineStyle(1.5,stone(-16),.65);line(p,{x:m.x+2,y:m.y});line({x:m.x+2,y:m.y},q);
     }
     for(let k=0;k<5;k++){
-      const u=hash(Math.round(sx)+k*17,Math.round(sy)-7),v=hash(Math.round(sy)+k*19,Math.round(sx)+51);
+      const u=hash(wx+i+k*17,wy-7),v=hash(wy+k*19,wx+i+51);
       const p=between(between(a.lower,b.lower,u),between(a.ledge,b.ledge,u),v);
       const f=local(p);
       brush.fillStyle(stone(k%3?-9:9),.43).fillRect(f.x,f.y,1.6+(k%2)*1.6,1.6);
@@ -222,8 +222,12 @@ function paintConnectedWall(brush,edge,offset){
 }
 export function createCaveWalls(scene,_staticBrush,map,tile){
   scene.caveForeground=[];
-  const edges=caveWallContours(map,tile).flatMap((loop,li)=>loop.map((edge,ei)=>({edge:{...edge,portal:edge.d===2&&map[edge.a[1]-1]?.[edge.b[0]]==="e"},li,ei,loopLength:loop.length})));
-  const step=PIXEL_SIZE,frameW=126,frameH=104,cols=16,rows=18,capacity=cols*rows;
+  scene.wallPages=null;
+  for(const _ of wallPages(scene,map,caveWallContours(map,tile),18)){ /* initial bake */ }
+}
+function* wallPages(scene,map,loops,rows){
+  const edges=loops.flatMap((loop,li)=>loop.map((edge,ei)=>({edge:{...edge,portal:edge.d===2&&map[edge.a[1]-1]?.[edge.b[0]]==="e"},li,ei,loopLength:loop.length})));
+  const step=PIXEL_SIZE,frameW=126,frameH=104,cols=16,capacity=cols*rows;
   const serial=scene.caveAtlasSerial=(scene.caveAtlasSerial??0)+1;
   for(let page=0;page*capacity<edges.length;page++){
     const batch=edges.slice(page*capacity,(page+1)*capacity);
@@ -248,10 +252,44 @@ export function createCaveWalls(scene,_staticBrush,map,tile){
       const depthY=Math.max(...edge.samples.map(s=>s.foot.y))+2;
       const image=scene.add.image(origin.x,origin.y,key,id).setOrigin(0).setScale(step)
         .setDepth(10000+depthY).setName('cave-wall');
-      scene.caveForeground.push({image,left,right,top,bottom,depthY,polygons:caveWallPolygons(edge.samples),footline:edge.samples.map(s=>s.foot),loop:li,index:ei,loopLength,front:edge.front});
+      const slot=page*capacity+index,old=scene.caveForeground[slot]?.image;
+      if(old){image.setAlpha(old.alpha);old.destroy();}
+      scene.caveForeground[slot]={image,left,right,top,bottom,depthY,polygons:caveWallPolygons(edge.samples),
+        footline:edge.samples.map(s=>s.foot),loop:li,index:ei,loopLength,front:edge.front};
       image.once('destroy',()=>{if(--remaining===0){const textures=scene.textures;queueMicrotask(()=>{if(textures?.exists(key))textures.remove(key);});}});
     }
     texture.refresh();texture.setFilter(1);
+    yield;
+  }
+}
+// Keep wall objects alive while their shared contour vertices move.
+export function rotateWalls(scene,settled){
+  const camera=scene.cameras.main;
+  const focus=project(scene.position.x,scene.position.y);
+  const loops=caveWallContours(scene.layout.grid,64);
+  // A new turn discards any unpainted pages. Dynamic faces stay visible
+  // until each replacement texture is ready, including during rapid turns.
+  scene.wallPages=settled?wallPages(scene,scene.layout.grid,loops,2):null;
+  for(const wall of scene.caveForeground){
+    const edge=loops[wall.loop][wall.index];
+    edge.portal=edge.d===2&&scene.layout.grid[edge.a[1]-1]?.[edge.b[0]]==='e';
+    const mid=edge.samples[3].foot;
+    if(Math.abs(mid.x-focus.x)>camera.width/(2*camera.zoom)+165||Math.abs(mid.y-focus.y)>camera.height/(2*camera.zoom)+180){
+      wall.image.setVisible(false);
+      continue;
+    }
+    wall.image.setVisible(true);
+    const pts=edge.samples.flatMap(s=>[s.foot,s.lower,s.mid,s.ledge,s.cap]);
+    const footline=edge.samples.map(s=>s.foot);
+    Object.assign(wall,{left:Math.min(...pts.map(p=>p.x)),right:Math.max(...pts.map(p=>p.x)),
+      top:Math.min(...pts.map(p=>p.y)),bottom:Math.max(...pts.map(p=>p.y)),
+      depthY:Math.max(...footline.map(p=>p.y))+2,footline,front:edge.front,polygons:caveWallPolygons(edge.samples)});
+    if(!wall.image.clear){
+      wall.image.destroy();
+      wall.image=scene.add.graphics().setName('cave-wall');
+    }
+    const g=wall.image.clear().setDepth(10000+wall.depthY);
+    paintConnectedWall(g,edge);
   }
 }
 function polygonIntersectsRect(poly,left,top,right,bottom){
@@ -303,7 +341,7 @@ export function updateCaveOcclusion(scene,actors,delta=16){
   const factor=1-Math.exp(-Math.min(elapsed,250)/90),walls=scene.caveForeground??[];
 
   for(const wall of walls){
-    if(!wall.image.scene)continue;
+    if(!wall.image.scene||wall.image.visible===false)continue;
     // Sort a long sloping wall by its contact line at the closest visible
     // actor, not the furthest endpoint. A player standing in front of that
     // face must render in front and cannot trigger transparency.

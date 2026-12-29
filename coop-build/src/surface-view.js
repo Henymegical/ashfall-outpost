@@ -1,3 +1,4 @@
+import {outputArrow} from '../../src/projection.js';
 import Phaser from 'phaser';
 import { beltInput, drillOre, items, outputCell, outputLanes, outputs, unit } from '../../shared/simulation/factory.js';
 import { machineKinds, totalCargo } from '../../shared/simulation/inventory.js';
@@ -86,7 +87,7 @@ export class SurfaceView extends Phaser.Scene {
     let hint='';
     if(this.building){
       const reason=this.placementError(cell);
-      hint=items[this.building][0]+' · '+(reason||'ЛКМ поставить')+((outputs.includes(this.building)||this.building==='crate')?' · Q повернуть':'');
+      hint=items[this.building][0]+' · '+(reason||'ЛКМ поставить')+((outputs.includes(this.building)||this.building==='crate')?' · Z повернуть':'');
       const ghost=this.ghost;
       ghost.view.setVisible(Boolean(cell && this.pointerInGame));
       ghost.marker.setVisible(ghost.view.visible);
@@ -107,12 +108,12 @@ export class SurfaceView extends Phaser.Scene {
       }
     }else if(p){
       hint=items[p.kind][0]+' · '+(p.powered?'В сети':p.enabled?'Нет питания':'Отключено');
-      if(machineKinds.includes(p.kind))hint+=' · E / ПКМ Открыть';
+      if(machineKinds.includes(p.kind))hint+=' · T / ПКМ Открыть';
       if(p.kind==='crate')hint+=' · Заполнено '+totalCargo(p);
       if(outputs.includes(p.kind)||p.kind==='crate')hint+=' · Руда '+p.ore+' · Слитки '+p.metal;
       if(p.kind==='drill')hint+=p.deposit?.reserve>0?' · Запас жилы '+p.deposit.reserve:' · Жила истощена';
       if(p.kind==='furnace')hint+=' · V загрузить';
-      if(outputs.includes(p.kind))hint+=' · Выход '+['↗','↘','↙','↖'][p.dir]+(outputLanes(p)>1?' '+(p.portLane+1)+'/'+outputLanes(p):'');
+      if(outputs.includes(p.kind))hint+=' · Выход '+outputArrow(p.dir)+(outputLanes(p)>1?' '+(p.portLane+1)+'/'+outputLanes(p):'');
       this.cellPreview.lineStyle(1,0xffcb97,.6).strokePoints(surfaceFootprint(p.x,p.y,p.w,p.h),true);
       if(outputs.includes(p.kind)){
         const out=outputCell(p);
@@ -126,7 +127,7 @@ export class SurfaceView extends Phaser.Scene {
       this.cellPreview.lineStyle(2,0xffcb97).strokePoints(surfaceFootprint(cell.x,cell.y,CELL,CELL),true);
     }else if(Math.hypot(this.position.x-1090,this.position.y-985)<64 && this.snapshot?.cave?.scanner<3 && this.bag.metal>=2){
       hint='J — улучшить сканер · 4 кристалла + 2 слитка';
-    }else hint='Бирюзовые огни ведут к пещере · E у входа';
+    }else hint='Q / E — камера · T — взаимодействие · Z — поворот выхода';
     if(this.mining)hint=(this.mining.target.kind==='deposit'?'Добыча руды':'Разбор препятствия')+' · '+Math.floor(this.mining.elapsed/11)+'%';
     if(this.grid.visible)hint+=' · Высота '+Math.round(terrainHeight((cell?.x??this.position.x)+(cell?CELL/2:0),(cell?.y??this.position.y)+(cell?CELL/2:0)));
     if(this.time.now<this.until)hint=this.notice;

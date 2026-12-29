@@ -1,7 +1,7 @@
 import { slots } from '../simulation/factory.js';
 import { resourceKeys } from '../simulation/inventory.js';
 
-export const PROTOCOL_VERSION = 8;
+export const PROTOCOL_VERSION = 9;
 export const ROOM_NAME = 'outpost';
 export const COMMAND_MESSAGE = 'command';
 export const RESULT_MESSAGE = 'command-result';
@@ -22,9 +22,10 @@ export function parseCommand(value) {
       if(value.segments===undefined)return {type,x,y,seq,zone,epoch};
       const segments=value.segments;
       if(!Array.isArray(segments)||segments.length<1||segments.length>50)return null;
-      if(!segments.every(s=>s&&integer(s.x,-1,1)&&integer(s.y,-1,1)&&integer(s.ms,1,50))||
+      if(!segments.every(s=>s&&integer(s.x,-1,1)&&integer(s.y,-1,1)&&integer(s.ms,1,50)&&
+        (s.world===undefined||point(s.world?.x,s.world?.y)&&Math.hypot(s.world.x,s.world.y)<=1.95))||
         segments.reduce((total,s)=>total+s.ms,0)!==50)return null;
-      return {type,x,y,seq,zone,epoch,segments:segments.map(({x,y,ms})=>({x,y,ms}))};
+      return {type,x,y,seq,zone,epoch,segments:segments.map(({x,y,ms,world})=>world?{x,y,ms,world:{x:world.x,y:world.y}}:{x,y,ms})};
     }
     return null;
   }
@@ -45,7 +46,7 @@ export function parseCommand(value) {
     case 'power':
       return entityId(unitId) ? { type, id, unitId } : null;
     case 'fire':
-      return point(x, y) ? { type, id, x, y } : null;
+      return point(x,y)?{type,id,x,y,...(value.world===true?{world:true}:{})}:null;
     case 'mine':
       return targetId === null || entityId(targetId) ? { type, id, targetId } : null;
     case 'mine-stop':

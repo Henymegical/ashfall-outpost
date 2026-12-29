@@ -1,6 +1,6 @@
 import { randomSource } from './world.js';
 import { project, footprint } from './projection.js';
-import {projectSurface} from '../shared/simulation/terrain.js';
+import {CAVE_ENTRY,projectSurface} from '../shared/simulation/terrain.js';
 import {terrainMaterialColor} from './terrain-visual.js';
 import { PixelBrush } from './pixel-brush.js';
 import { atmosphereTransform, wrapPhase } from './atmosphere-motion.js';
@@ -80,15 +80,18 @@ export function driftingDust(scene, underground) {
   let mistMask=null,maskShape=null;
   if(underground&&(scene.zone==='cave'||scene.sys.settings.key==='Cave')&&scene.layout?.grid){
     maskShape=scene.make.graphics({add:false});
-    maskShape.fillStyle(0xffffff);
+    ink.orbitAnchor=()=>{
+    maskShape.clear().fillStyle(0xffffff);
     for(const [row,line] of scene.layout.grid.entries())for(let col=0;col<line.length;col++){
       if(line[col]!=='#')maskShape.fillPoints(footprint(col*64,row*64,64,64),true);
     }
+    };
+    ink.orbitAnchor();
     mistMask=maskShape.createGeometryMask();
     for(const {view} of layers)view.setMask(mistMask);
     ink.setMask(mistMask);
   }
-  const motes=Array.from({length:underground?16:21},()=>[random(),random(),random()]);
+  const motes=Array.from({length:underground?16:68},()=>[random(),random(),random()]);
   const moteLayer={parallax:.91,zoomPower:.8,vx:underground?.008:.017,vy:underground?-.002:.003,scale:[1,1]};
   const color=underground?0x99b9b1:0xd9b7ac;
   const periodX=920,periodY=620;
@@ -105,29 +108,33 @@ export function driftingDust(scene, underground) {
       for(const {view} of layers)view.setSize(w,h);
       width=w;height=h;
     }
+    const gust=underground?0:Math.pow(Math.max(0,Math.sin(elapsed*.000052-1.6)),8);
     for(const layer of layers){
       const {view}=layer;
       const t=atmosphereTransform(cx,cy,w,h,zoom,elapsed,layer);
       view.setPosition(left,top).setScale(z).setTileScale(t.scaleX,t.scaleY);
       view.tilePositionX=wrapPhase(t.phaseX+2.6*Math.sin(elapsed*.00032+layer.parallax*7),512);
       view.tilePositionY=wrapPhase(t.phaseY+2.1*Math.sin(elapsed*.00048+layer.parallax*11),256);
-      view.setAlpha(layer.alpha*(.92+.08*Math.sin(elapsed*.00047+layer.parallax*9)));
+      view.setAlpha(layer.alpha*(.92+gust*.29+.08*Math.sin(elapsed*.00047+layer.parallax*9)));
     }
     ink.setPosition(left,top).setScale(z).clear();
     const t=atmosphereTransform(cx,cy,w,h,zoom,elapsed,moteLayer);
     const pw=periodX*t.k,ph=periodY*t.k;
     // Repeat in world space rather than re-seeding around the viewport.
     // Zoom, resize and camera moves reveal existing motes, not new particles.
+    let index=0;
     for(const [u,v,s] of motes){
-      const wx=u*periodX+elapsed*s*.0025;
+      const airborne=index++>=21;
+      if(airborne&&gust<.01)continue;
+      const wx=u*periodX+elapsed*s*(airborne?.097:.0025);
       const wy=v*periodY+2.5*Math.sin(elapsed*.0008+s*10);
       const x=wrapPhase((wx-t.x)*t.k+w/2,pw);
       const y=wrapPhase((wy-t.y)*t.k+h/2,ph);
       const shimmer=.75+.25*Math.sin(elapsed*.0014+s*24);
       const size=Math.max(.75,Math.min(2.4,(s>.82?1.7:1)*t.k));
-      ink.fillStyle(color,(.07+s*.13)*shimmer);
+      ink.fillStyle(color,(.07+s*.13)*shimmer*(airborne?gust:1));
       for(let xx=x-pw;xx<w+3;xx+=pw)for(let yy=y-ph;yy<h+3;yy+=ph){
-        if(xx>=-3&&yy>=-3)ink.fillRect(xx,yy,size,size*.8);
+        if(xx>=-3&&yy>=-3)ink.fillRect(xx,yy,size*(airborne?2.8:1),size*.8);
       }
     }
   };
@@ -148,19 +155,25 @@ export function trailBeacon(scene,x,y) {
   g.fillStyle(0x72acaa).fillRect(-4,-26,8,7);
   g.fillStyle(0xd0f5d6).fillRect(-2,-25,4,3);
   const halo=lightPool(scene,p.x,p.y,98,46,0x71c9b3,.55);
+  g.orbitAnchor=()=>{
+    const q=projectSurface(x,y);
+    g.setPosition(q.x,q.y).setDepth(10000+q.y);
+    halo.setPosition(q.x,q.y);
+  };
   scene.tweens.add({targets:halo,alpha:{from:.53,to:.72},duration:1200+Math.abs(Math.round(x+y))%1000,yoyo:true,repeat:-1,ease:'Sine.inOut'});
   g.once('destroy',()=>{scene.tweens.killTweensOf(halo);halo.destroy();});
 }
 
 export function surveyCamp(scene) {
   const ground=scene.add.graphics().setDepth(-2.8);
+  ground.orbitAnchor=()=>{ground.clear();
   const random=randomSource(819);
   // A worn trace through the ash, using the local terrain material rather
   // than overlapping colored ovals that read as painted-on puddles.
   const trace=new PixelBrush(ground);
   for(let i=0;i<320;i++){
     const t=random(),spread=(random()-.5)*(28+24*random());
-    const x=1110-320*t+spread,y=1000-204*t+(random()-.5)*27;
+    const x=1110+(CAVE_ENTRY.x-1110)*t+spread,y=1000+(CAVE_ENTRY.y-1000)*t+(random()-.5)*27;
     const p=projectSurface(x,y);
     trace.fillStyle(terrainMaterialColor(x,y,i%4?8:-6),.48).fillRect(p.x,p.y,1.6+random()*4,1.6);
   }
@@ -169,7 +182,7 @@ export function surveyCamp(scene) {
   const flora=new PixelBrush(ground);
   for(let i=0;i<27;i++){
     const t=random(),side=i%2?1:-1;
-    const p=projectSurface(1100-320*t-side*(44+random()*16),990-200*t+side*(42+random()*44));
+    const p=projectSurface(1100+(CAVE_ENTRY.x-1100)*t-side*(44+random()*16),990+(CAVE_ENTRY.y-990)*t+side*(42+random()*44));
     const family=i%3,cap=[0x8c6878,0x6d867d,0x9a775e][family];
     const edge=[0xb48b92,0xa0b7a0,0xc0a086][family];
     const stems=[];
@@ -192,7 +205,9 @@ export function surveyCamp(scene) {
       flora.lineStyle(1.6,0x49404c,.7).lineBetween(x,y,x+Math.sign(lean||1)*4,y+1);
     }
   }
-  const p=projectSurface(1090,985);
+  };
+  ground.orbitAnchor();
+  const x=1090,y=985,p=projectSurface(x,y);
   const g=scene.add.graphics({x:p.x,y:p.y}).setDepth(10000+p.y);
   g.fillStyle(0xe4a063,.05).fillEllipse(0,0,85,36);
   g.fillStyle(0x28232c).fillEllipse(0,0,25,11);
@@ -203,6 +218,11 @@ export function surveyCamp(scene) {
   g.fillStyle(0xffbf79).fillRect(-4,-26,8,10);
   g.fillStyle(0xffe6af).fillRect(-2,-24,3,7);
   const halo=lightPool(scene,p.x,p.y,208,101,0xffa45f,.75);
+  g.orbitAnchor=()=>{
+    const q=projectSurface(x,y);
+    g.setPosition(q.x,q.y).setDepth(10000+q.y);
+    halo.setPosition(q.x,q.y);
+  };
   scene.tweens.add({targets:halo,alpha:{from:.65,to:.83},duration:1800,yoyo:true,repeat:-1,ease:'Sine.inOut'});
   g.once('destroy',()=>{scene.tweens.killTweensOf(halo);halo.destroy();});
 }

@@ -1,9 +1,11 @@
+import {worldShot} from './shot.js';
 import { surveyCave, centerOf, TILE } from './cave-layout.js';
 import { project, unproject } from './projection.js';
 import { SPAWN, RADIUS } from './world.js';
 import { launchRound, carbine } from './combat.js';
 
-export const CAVE_ENTRY = { x: 800, y: 800 };
+import {CAVE_ENTRY} from './terrain.js';
+export {CAVE_ENTRY};
 const distance = (a,b) => Math.hypot(a.x-b.x,a.y-b.y);
 
 export function createCave(sector = 1) {
@@ -114,7 +116,7 @@ export function stepCaveCreature(layout,veins,e,target,time,ms){
 
 export function enterCave(match, player) {
   if (player.zone === 'surface') {
-    if(distance(player,CAVE_ENTRY)>=62)return 'out-of-range';
+    if(distance(player,match.terrain?.entry??CAVE_ENTRY)>=62)return 'out-of-range';
     const start={x:match.cave.layout.exit.x,y:match.cave.layout.exit.y-TILE};
     const occupied=[...match.players.values()].filter(other=>other!==player && other.zone==='cave');
     const spawn=[[0,0],[24,0],[-24,0],[0,-24]]
@@ -125,7 +127,7 @@ export function enterCave(match, player) {
     return null;
   }
   if(player.zone !== 'cave' || distance(player,match.cave.layout.exit)>=55)return 'out-of-range';
-  Object.assign(player, { ...CAVE_ENTRY, zone:'surface', health:Math.min(100,player.health+25),
+  Object.assign(player, { ...(match.terrain?.entry??CAVE_ENTRY), zone:'surface', health:Math.min(100,player.health+25),
     input:{x:0,y:0},moving:false,mining:null,mineHeld:false });
   return null;
 }
@@ -160,6 +162,7 @@ export function stepCaveMining(match,player,dt) {
 // Shared visual path: both the server and a client's speculative effect use
 // exactly the same geometry. Damage is still decided only on the server.
 export function describeCaveShot(cave,player,command,time){
+  if(command.world)return worldShot(player,command,cave.enemies,carbine,time,cave.layout);
   const foot=project(player.x,player.y), origin={x:foot.x,y:foot.y-16};
   const angle=Math.atan2(command.y-origin.y,command.x-origin.x);
   const dx=Math.cos(angle),dy=Math.sin(angle);

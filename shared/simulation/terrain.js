@@ -1,10 +1,11 @@
-import { project, unproject } from './projection.js';
+import {geography} from './geography.js';
+import { basis, project, unproject } from './projection.js';
 
 // One deterministic surface, used by server, solo and cooperative renderer.
 // Coordinates x/y stay horizontal world coordinates; z is ground elevation.
 export const TERRAIN_STEP=32;
 export const MIN_HEIGHT=-72,MAX_HEIGHT=96;
-export const CAVE_MOUTH=Object.freeze({x:768,y:736,w:64,h:32,kind:'cave'});
+export let CAVE_MOUTH=Object.freeze({x:768,y:736,w:64,h:32,kind:'cave'});
 export const RELIEF_DEPOSITS=Object.freeze([{x:1856,y:288,w:96,h:96,kind:'deposit'},{x:384,y:1536,w:96,h:96,kind:'deposit'}]);
 export const RELIEF_REGIONS=Object.freeze([
   {name:'Западная низина',x0:112,y0:1152,x1:592,y1:1728,z:-72,ramp:192,corner:122,warp:26},
@@ -14,9 +15,9 @@ export const RELIEF_REGIONS=Object.freeze([
   {name:'Провал пещеры',x0:768,y0:704,x1:832,y1:768,z:-48,ramp:128,corner:24,warp:5},
 ]);
 
-function nodeElevation(x,y){
+function nodeElevation(x,y,regions=RELIEF_REGIONS){
   let high=0,low=0;
-  for(const [index,r] of RELIEF_REGIONS.entries()){
+  for(const [index,r] of regions.entries()){
     // Smooth domain warp + rounded-box distance leaves broad flat building
     // pads, but the coastline of each terrace is curved and irregular.
     const cx=(r.x0+r.x1)/2,cy=(r.y0+r.y1)/2,hx=(r.x1-r.x0)/2,hy=(r.y1-r.y0)/2;
@@ -36,8 +37,64 @@ function nodeElevation(x,y){
 // Precompute vertex heights once; geometry is piecewise planar over the
 // same triangles that the renderer draws, so picking and height agree.
 const columns=2240/TERRAIN_STEP+1,rows=1920/TERRAIN_STEP+1;
-const heights=Array.from({length:rows},(_,j)=>Array.from({length:columns},(_,i)=>nodeElevation(i*TERRAIN_STEP,j*TERRAIN_STEP)));
-const at=(i,j)=>heights[j]?.[i]??nodeElevation(i*TERRAIN_STEP,j*TERRAIN_STEP);
+export function createTerrain(seed=null){
+  const world=seed===null?{seed,regions:RELIEF_REGIONS,mouth:legacyMouth,entry:{x:800,y:800},deposits:RELIEF_DEPOSITS}:geography(seed);
+  const heights=Array.from({length:rows},(_,j)=>Array.from({length:columns},(_,i)=>{
+    const x=i*32,y=j*32;
+    const z=nodeElevation(x,y,world.regions);
+    if(seed===null)return z;
+    const edge=Math.max(0,820-x,x-1472,720-y,y-1280);
+    const phase=seed%541;
+    const ripples=4*Math.sin(x/69+phase)*Math.cos(y/78-phase)+2.5*Math.sin((x+y)/42);
+    const gradient=Math.abs(z-nodeElevation(x+16,y+16,world.regions));
+    const relief=z+ripples*Math.min(1,gradient/4);
+    const r=Math.hypot(x-world.entry.x,y-world.entry.y+48);
+    const basin=Math.max(0,1-Math.max(0,r-46)/155);
+    const altitude=relief*Math.min(1,edge/224);
+    return altitude*(1-basin)-40*basin;
+  }));
+  if(seed!==null){
+    // Widen each ore shelf for drill footprints. Then limit both components
+    // of the gradient so every azimuth has a unique ray intersection.
+    for(const d of world.deposits){
+      const i=d.x/32,j=d.y/32,z=heights[j+1][i+1];
+      for(let y=j;y<=j+3;y++)for(let x=i;x<=i+3;x++)heights[y][x]=z;
+    }
+    const limit=(v,adj)=>Math.sign(v)*Math.min(Math.abs(v),Math.max(0,Math.sign(v)*adj+13));
+    for(const sign of [1,-1]){
+      const row=sign>0?0:rows-1,col=sign>0?0:columns-1;
+      for(let j=row;j>=0&&j<rows;j+=sign)for(let i=col;i>=0&&i<columns;i+=sign){
+        let v=heights[j][i];
+        if(i!==col)v=limit(v,heights[j][i-sign]);
+        if(j!==row)v=limit(v,heights[j-sign][i]);
+        heights[j][i]=v;
+      }
+    }
+    // Clamp to a Lipschitz envelope around each level pad. Min and max of
+    // fields with the same slope bound keep the ray uniquely invertible.
+    for(const d of world.deposits){
+      const x=d.x/32,y=d.y/32,z=heights[y+1][x+1];
+      for(let j=0;j<rows;j++)for(let i=0;i<columns;i++){
+        const radius=13*(Math.max(0,x-i,i-x-3)+Math.max(0,y-j,j-y-3));
+        heights[j][i]=Math.max(z-radius,Math.min(z+radius,heights[j][i]));
+      }
+    }
+  }
+  return {...world,heights};
+}
+const legacyMouth=CAVE_MOUTH;
+export let activeTerrain=createTerrain();
+export let CAVE_ENTRY=activeTerrain.entry;
+export function useTerrain(world){
+  activeTerrain=world;CAVE_MOUTH=world.mouth;CAVE_ENTRY=world.entry;
+}
+// Room updates are synchronous. Restore the caller's world even on failure.
+export function withTerrain(world,fn){
+  const old=activeTerrain;
+  try {useTerrain(world);return fn();}
+  finally {useTerrain(old);}
+}
+const at=(i,j)=>activeTerrain.heights[j]?.[i]??(activeTerrain.seed===null?nodeElevation(i*32,j*32):activeTerrain.heights[Math.max(0,Math.min(rows-1,j))][Math.max(0,Math.min(columns-1,i))]);
 
 export function terrainHeight(x,y){
   const u=x/TERRAIN_STEP,v=y/TERRAIN_STEP,i=Math.floor(u),j=Math.floor(v),fx=u-i,fy=v-j;
@@ -70,7 +127,7 @@ export function surfaceGrade(x,y,dx,dy){
 export function surfaceDirection(x,y,dx,dy){
   // Invert the local projection derivative. WASD still moves in screen
   // directions on a ramp instead of veering with the terrain.
-  const c=Math.cos(-Math.PI/6),s=Math.sin(-Math.PI/6),tilt=Math.SQRT1_2;
+  const {c,s,tilt}=basis();
   const hx=(terrainHeight(x+1,y)-terrainHeight(x-1,y))/2;
   const hy=(terrainHeight(x,y+1)-terrainHeight(x,y-1))/2;
   const a=c,b=-s,d=s*tilt-hx,e=c*tilt-hy,det=a*e-b*d;

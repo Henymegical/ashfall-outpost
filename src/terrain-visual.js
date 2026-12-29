@@ -1,4 +1,4 @@
-import { TERRAIN_STEP, terrainHeight, projectSurface } from '../shared/simulation/terrain.js';
+import { activeTerrain,TERRAIN_STEP, terrainHeight, projectSurface } from '../shared/simulation/terrain.js';
 const rgb=(r,g,b)=>(Math.max(0,Math.min(255,Math.round(r)))<<16)|(Math.max(0,Math.min(255,Math.round(g)))<<8)|Math.max(0,Math.min(255,Math.round(b)));
 const clamp=(v,a,b)=>Math.max(a,Math.min(b,v));
 const mix=(a,b,t)=>a+(b-a)*t;
@@ -27,7 +27,11 @@ function materialAt(x,y){
   const blend=clamp((z+34)/68,0,1),t=blend*blend*(3-2*blend);
   const shale=[mix(47,64,t)+high*.07,mix(45,53,t)+high*.07,mix(57,66,t)+high*.05];
   const variation=noise(x/170,y/170)*6+noise(x/69+22,y/69-13)*3;
-  return {slope,channels:flat.map((channel,i)=>mix(channel,shale[i],rock*.42)+lighting+variation)};
+  const offset=(activeTerrain.seed??0)%997;
+  const moisture=clamp(.5+noise((x+offset)/380,y/295)*1.6-z/180,0,1);
+  const mineral=clamp(.34+noise(x/240,(y-offset)/290)+z/160,0,1);
+  const patina=[mineral*10-moisture*8,moisture*11+mineral*2,moisture*6-mineral*5];
+  return {slope,channels:flat.map((channel,i)=>mix(channel,shale[i],rock*.42)+lighting+variation+(activeTerrain.seed===null?0:patina[i]))};
 }
 export function terrainMaterialColor(x,y,offset=0){
   return rgb(...materialAt(x,y).channels.map(v=>v+offset));
@@ -71,9 +75,39 @@ function scree(g,t,slope,seed){
   }
 }
 function details(g,width,height){
-  let n=38271;
+  let n=38271^(activeTerrain.seed??0);
   const rand=()=>((n=(Math.imul(n,1664525)+1013904223)>>>0)/4294967296);
-  // Mineral grains, not blotches. Every mark inherits the ground's local shade.
+  // Wind-combed ripples follow the local strata. Split the crest into
+  // short flecks so the bands dissolve towards open construction pads.
+  for(let i=0;i<330;i++){
+    const x=65+rand()*(width-130),y=65+rand()*(height-130);
+    const slope=noise(x/390,y/420)*1.6;
+    const warm=terrainHeight(x,y)>12;
+    const hue=warm?0xb58a76:0x86afa0;
+    for(let j=0;j<2+rand()*3;j++){
+      const length=9+rand()*34,offset=rand()*11;
+      for(let k=0;k<length;k+=3+rand()*3){
+        if(rand()<.3)continue;
+        const u=x+k+offset,v=y+j*5+k*slope+Math.sin(k/16)*3;
+        const p=projectSurface(u,v),q=projectSurface(u+3,v+slope*3);
+        g.lineStyle(1.6,terrainMaterialColor(x,y,-14),.52).lineBetween(p.x,p.y+1.6,q.x,q.y+1.6);
+        g.lineStyle(1.6,hue,.095).lineBetween(p.x,p.y,q.x,q.y);
+      }
+    }
+  }
+  // Low lichen and split mineral flakes cluster on broken ground.
+  for(let i=0;i<500;i++){
+    const x=36+rand()*(width-72),y=36+rand()*(height-72);
+    const tone=terrainHeight(x,y)<10&&rand()<.52?0x729688:0x966677;
+    for(let j=0;j<9;j++){
+      const p=projectSurface(x+(rand()-.5)*53,y+(rand()-.5)*32);
+      const h=2+rand()*5,w=1+rand()*3;
+      g.fillStyle(0x211c29,.62).fillEllipse(p.x+1,p.y,3*w,3);
+      g.fillStyle(tone,.53).fillPoints([{x:p.x-w,y:p.y},{x:p.x+w*.36,y:p.y-h},{x:p.x+w,y:p.y-1}],true);
+      g.fillStyle(0xdac0a0,.25).fillRect(p.x,p.y-h,1.6,1.6);
+    }
+  }
+  // Mineral grains inherit the local shade.
   for(let i=0;i<6200;i++){
     const x=8+rand()*(width-16),y=8+rand()*(height-16),tone=(i%3?5:-9)+rand()*3;
     const p=projectSurface(x,y);

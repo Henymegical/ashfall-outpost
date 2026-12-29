@@ -1,4 +1,6 @@
-import {RELIEF_DEPOSITS} from './terrain.js';
+import {populate,randomSource} from './geography.js';
+export {randomSource};
+import {activeTerrain,RELIEF_DEPOSITS} from './terrain.js';
 // World coordinates use a square grid, independent of the camera.
 export const WIDTH = 2240;
 export const HEIGHT = 1920;
@@ -26,15 +28,8 @@ export function oreAt(cells,x,y) {
   return cells.find(p=>p.reserve>0 && x>=p.x && y>=p.y && x<p.x+p.w && y<p.y+p.h);
 }
 
-export function randomSource(seed) {
-  let state = seed;
-  return () => {
-    state = (Math.imul(state, 1664525) + 1013904223) >>> 0;
-    return state / 4294967296;
-  };
-}
-
 export function createProps() {
+  if(activeTerrain.seed!==null)return populate(activeTerrain,[...createOreCells(),...activeTerrain.deposits.flatMap(d=>createOreCells(d))],naturalResources);
   const random = randomSource(8237);
   const props=[...structures.map(structure=>({...structure})),...createOreCells(),...RELIEF_DEPOSITS.flatMap(field=>createOreCells(field))];
   for (let i = 0; i < 250; i++) {

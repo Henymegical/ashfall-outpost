@@ -1,0 +1,73 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {withYaw} from './projection.js';
+import {createTerrain,withTerrain,projectSurface,unprojectSurface} from '../shared/simulation/terrain.js';
+import {projectHeightLens,unprojectHeightLens,makeHeightField} from './height-perspective.js';
+import {createProps,gameState,propId} from './world.js';
+import {unit} from './factory.js';
+import {restoreWorld,serializeWorld} from './save-world.js';
+import {groundMesh} from './ground-mesh.js';
+import {applyCommand,addPlayer,createMatch,stepMatch} from '../shared/simulation/match.js';
+import {parseCommand} from '../shared/protocol/index.js';
+
+test('seeded save restores mined resources, depleted veins and machine cargo',()=>{
+  withTerrain(createTerrain(861),()=>{
+    const props=createProps(),gone=props.find(p=>p.kind==='rock'),crate=unit('crate',960,1120);
+    crate.ore=9;
+    const scene={seed:861,position:{x:1110,y:1002},props:props.filter(p=>p!==gone),units:[crate],
+      enemies:[],stock:{crate:1},depletedCaveVeins:new Set([65]),expedition:{sector:1,kills:new Set([3]),visited:new Set([9])}};
+    props[0].reserve=6;
+    const data=JSON.parse(JSON.stringify(serializeWorld(scene)));
+    const copy={props:createProps()};
+    restoreWorld(copy,data,false);
+    assert.ok(!copy.props.some(p=>propId(p)===propId(gone)));
+    assert.equal(copy.props[0].reserve,6);
+    assert.equal(copy.units[0].ore,9);
+    assert.ok(copy.depletedCaveVeins.has(65)&&copy.expedition.kills.has(3));
+    assert.deepEqual(copy.position,scene.position);
+    assert.equal(gameState.ore,data.bag.ore);
+  });
+});
+
+test('WebGL batch vertices follow actual relief, projected grid and inverse lens in all views',()=>{
+  withTerrain(createTerrain(45),()=>{
+    const image={x:0,y:0,scaleX:1,scaleY:1,displayOriginX:1500,displayOriginY:1500,
+      displayWidth:3000,displayHeight:3000,setPosition(){return this},setOrigin(){return this},setDisplaySize(){return this}};
+    groundMesh(image,64,64,true);
+    const camera={matrix:{getX:x=>x+100,getY:(x,y)=>y+100},width:500,height:500,scrollX:0,scrollY:0};
+    for(const angle of [-30,60,150,240])withYaw(angle,()=>{
+      const vertices=[];
+      const pipe={setGameObject:()=>0,shouldFlush:()=>false,batchVert:(...args)=>vertices.push(args)};
+      image.renderWebGL({pipelines:{set:()=>pipe}},image,camera);
+      assert.equal(vertices.length,24);
+      const p=projectSurface(32,32);
+      assert.ok(Math.hypot(vertices[2][0]-100-p.x,vertices[2][1]-100-p.y)<.001);
+      const f=makeHeightField(2240,1920,12,true),focus=projectSurface(1120,1010);
+      for(const [x,y] of [[1216,1088],[1280,1152],[320,320],[1376,768]]){
+        const a=projectSurface(x+16,y+16);
+        const b=projectHeightLens(a,focus,0,f.heightAt);
+        const c=unprojectHeightLens(b,focus,0,f.heightAt);
+        const w=unprojectSurface(c.x,c.y);
+        assert.equal(Math.floor(w.x/32)*32,x);
+        assert.equal(Math.floor(w.y/32)*32,y);
+      }
+    });
+  });
+});
+
+test('four camera views resolve the same build and shot in a live simulation',()=>{
+  for(const angle of [-30,60,150,240]){
+    const match=createMatch(0,51),actor=addPlayer(match,'local');
+    const target={x:1200,y:1010,health:3,id:'target',attackAt:99999};
+    match.enemies.push(target);
+    const [cell,aim]=withTerrain(match.terrain,()=>withYaw(angle,()=>{
+      const pick=(x,y)=>{const a=projectSurface(x,y);return unprojectSurface(a.x,a.y);};
+      return [pick(1168,1008),pick(target.x,target.y)];
+    }));
+    assert.equal(applyCommand(match,actor,parseCommand({type:'build',kind:'belt',dir:1,portLane:0,id:1,
+      x:Math.floor(cell.x/32)*32,y:Math.floor(cell.y/32)*32})).error,null);
+    assert.equal(applyCommand(match,actor,parseCommand({type:'fire',id:2,world:true,...aim})).error,null);
+    for(let i=0;i<4;i++)stepMatch(match);
+    assert.equal(target.health,2);
+  }
+});

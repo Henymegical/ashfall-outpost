@@ -1,0 +1,67 @@
+export const GENERATOR_VERSION=1;
+export function randomSource(seed) {
+  let state=seed;
+  return ()=>((state=(Math.imul(state,1664525)+1013904223)>>>0)/4294967296);
+}
+export function mixSeed(seed){
+  let x=Math.imul(seed^(seed>>>16),0x7feb352d);
+  x=Math.imul(x^(x>>>15),0x846ca68b);
+  return (x^(x>>>16))>>>0;
+}
+export function geography(seed){
+  const random=randomSource(mixSeed(seed^0x91ab26d3));
+  const int=(min,max)=>min+Math.floor(random()*(max-min+1));
+  const entry={x:int(16,23)*32,y:int(19,40)*32};
+  const mouth={x:entry.x-32,y:entry.y-64,w:64,h:32,kind:'cave'};
+  const regions=[],deposits=[];
+  const add=(name,x,y,w,h,z,ramp=224,warp=34)=>{
+    regions.push({name,x0:x-w,y0:y-h,x1:x+w,y1:y+h,z,ramp,corner:Math.min(w,h)*.69,warp});
+  };
+  // Wide shelves separated by a flat inhabited basin. Reverse the drainage
+  // between worlds and grow satellite ridges along each shelf's long axis.
+  const reverse=random()<.5;
+  for(const [i,[col,row]] of [[9,9],[34,7],[59,10],[11,50],[34,53],[60,49],[61,30]].entries()){
+    const x=(col+int(-3,3))*32,y=(row+int(-3,3))*32;
+    const z=((i%3===0)!==reverse)?-int(4,8)*8:int(4,11)*8;
+    const w=int(4,8)*32,h=int(4,6)*32;
+    add(z>0?'Базальтовое плато':'Пепельная котловина',x,y,w,h,z,256,int(18,48));
+    if(i===0||i===2||i===3||i===5)deposits.push({kind:'deposit',x:x-32,y:y-32,w:96,h:96});
+    for(let n=int(1,3);n>0;n--){
+      const a=random()*Math.PI*2;
+      add('Отрог',x+Math.cos(a)*w*1.35,y+Math.sin(a)*h*1.35,int(2,5)*32,int(2,4)*32,z*.6,192);
+    }
+  }
+  add('Разлом',entry.x,entry.y-32,62,54,-44,160,12);
+  return {seed,entry,mouth,regions,deposits};
+}
+
+export function populate(terrain,ores,resources){
+  const {seed,entry,mouth}=terrain,r=randomSource(mixSeed(seed^0x71ae019d));
+  const props=[...ores];
+  const occupied=[...ores,mouth,{x:entry.x-36,y:entry.y-10,w:72,h:44}];
+  function place(x,y,w,kind){
+    const h=Math.round(w*.77);
+    if(x<40||y<40||x+w>2200||y+h>1880)return;
+    if(occupied.some(o=>x<o.x+o.w+32&&x+w+32>o.x&&y<o.y+o.h+32&&y+h+32>o.y))return;
+    const p={x,y,w,h,kind,hp:resources[kind].hp};
+    props.push(p);occupied.push(p);
+  }
+  place(927,1050,34,'tree');place(1184,1184,36,'rock');place(1344,890,30,'crystal');
+  // Reserve the entire line of approach to the fissure and the wave spawns.
+  const dx=entry.x-1120,dy=entry.y-1010;
+  for(let n=0;n<100;n++){
+    const cx=r()*2240,cy=r()*1920;
+    const dry=Math.sin(cx/200+seed%37)+Math.cos(cy/175+seed%41);
+    const family=n<5?'crystal':dry>.15?'rock':'tree';
+    const axis=r()*Math.PI,reach=80+r()*190;
+    for(let i=0;i<12;i++){
+      const d=(r()-.5)*reach,x=Math.round(cx+d*Math.cos(axis)+(r()-.5)*112),
+        y=Math.round(cy+d*Math.sin(axis)+(r()-.5)*112);
+      if(x>800&&x<1540&&y>650&&y<1360)continue;
+      const t=Math.max(0,Math.min(1,((x-1120)*dx+(y-1010)*dy)/(dx*dx+dy*dy)));
+      if(Math.hypot(x-1120-t*dx,y-1010-t*dy)<90)continue;
+      place(x,y,24+Math.floor(r()*8)*4,r()<.81?family:r()<.25?'crystal':'rock');
+    }
+  }
+  return props;
+}

@@ -1,9 +1,11 @@
+import {activeTerrain} from './terrain.js';
+import {generateGrotto} from './grotto.js';
 import { randomSource, RADIUS } from './world.js';
 
 export const TILE = 64;
 export const centerOf = (col, row) => ({ x: (col + .5) * TILE, y: (row + .5) * TILE });
 
-export function surveyCave(sector) {
+function legacyCave(sector) {
   const random = randomSource(5409 + sector * 823);
   const grid = Array.from({ length: 28 }, () => Array(36).fill('#'));
   const rooms = [[4,22],[10,17],[7,8],[18,10],[21,20],[30,13],[29,5]].map(([x,y], i) => ({
@@ -28,6 +30,11 @@ export function surveyCave(sector) {
     grid[y][x]=['.','c','.','h','.','h','.'][i];
     if(i>1) grid[y+1][x+1]='c';
   });
+  return {grid,rooms};
+}
+
+export function surveyCave(sector,seed=activeTerrain.seed){
+  const {grid,rooms}=seed===null?legacyCave(sector):generateGrotto(seed,sector);
   // The return passage is the south wall of the starter grotto, not a prop
   // floating in its centre. Spawn remains one walkable tile inside the cave.
   const exitCol=rooms[0].x;let exitRow=rooms[0].y;

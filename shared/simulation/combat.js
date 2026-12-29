@@ -1,3 +1,4 @@
+import {worldShot} from './shot.js';
 import { project } from './projection.js';
 import {projectSurface,terrainLineClear} from './terrain.js';
 import { canStand, naturalResources, PLAYER_SCALE, SPAWN } from './world.js';
@@ -39,11 +40,12 @@ function hitCircle(target) {
     return { x: point.x, y: point.y - 9, radius: 13 };
   }
   const point = projectSurface(target.x + target.w / 2, target.y + target.h / 2);
-  const halfWidth = project(target.w / 2, -target.h / 2).x;
+  const halfWidth=Math.abs(project(target.w/2,0).x)+Math.abs(project(0,target.h/2).x);
   return { x: point.x, y: point.y - natural.height * 0.35, radius: Math.max(9, halfWidth * 0.65) };
 }
 
 export function fireCarbine(position, target, candidates, weapon, time) {
+  if(target.world)return worldShot(position,target,candidates,weapon,time);
   const foot = projectSurface(position.x, position.y);
   const origin = { x: foot.x, y: foot.y - 23 * PLAYER_SCALE };
   const angle = Math.atan2(target.y - origin.y, target.x - origin.x);

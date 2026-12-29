@@ -1,3 +1,5 @@
+import {worldAim,worldShot} from '../shared/simulation/shot.js';
+import {bindOrbit,updateOrbit} from './orbit-view.js';
 import {SurfaceCameraRig} from './surface-camera.js';
 import {caveCanStand,createCaveCreature,stepCaveCreature} from '../shared/simulation/cave.js';
 import Phaser from 'phaser';
@@ -6,16 +8,15 @@ import { paintCaveMaterial, createCaveWalls, updateCaveOcclusion } from './cave-
 import {createCaveExit,updateCaveEnvironment,paintVentMouth,drawCaveVent,drawCaveAttack,drawCaveSpore} from './cave-effects.js';
 import { surveyCave, TILE as tile, centerOf } from './cave-layout.js';
 import { driftingDust, lightPool } from './atmosphere.js';
-import { launchRound, drawRounds, carbine } from './projectiles.js';
-import { footprint, project, unproject } from './projection.js';
-import {CAVE_MOUTH,projectSurface} from '../shared/simulation/terrain.js';
+import { drawRounds, carbine } from './projectiles.js';
+import { project, unproject } from './projection.js';
+import {CAVE_MOUTH,CAVE_ENTRY,projectSurface} from '../shared/simulation/terrain.js';
 import { caveCreaturePose } from './creature-motion.js';
 import { createProp, placeActor } from './primitives.js';
 import { gameState, randomSource, SPAWN } from './world.js';
 import { tick } from './factory.js';
 
-export const caveMouth=CAVE_MOUTH;
-export const caveEntry = { x: 800, y: 800 };
+export {CAVE_MOUTH as caveMouth,CAVE_ENTRY as caveEntry};
 export const caveEntryRange = 62;
 
 const mineRange = 56;
@@ -45,7 +46,7 @@ export function drawCaveMouth(scene, prop) {
     g.fillStyle(0x365457).fillPoints([{x:x-3,y},{x,y:y-h},{x:x+4,y:y-2},{x:x+1,y:y+2}],true);
     g.lineStyle(1.6,0x8cccc0,.7).lineBetween(x,y-h,x+1,y-2);
   }
-  lightPool(scene,foot.x,foot.y+8,78,36,0x467c79,.48,-.80);
+  prop.glow=lightPool(scene,foot.x,foot.y+8,78,36,0x467c79,.48,-.80);
   Object.assign(prop,{view,halfWidth:45,front:foot.y+22,top:foot.y-24});
 }
 
@@ -55,6 +56,7 @@ export class Cave extends Phaser.Scene {
   }
 
   create({ depleted, expedition }) {
+    this.viewAngle=undefined;
     this.expedition = expedition;
     this.base = this.scene.get('Planet');
     this.layout = surveyCave(expedition.sector);
@@ -67,6 +69,7 @@ export class Cave extends Phaser.Scene {
     this.hurtUntil = 0;
     this.returning = false;
     this.health = this.base.health;
+    this.time.addEvent({delay:5000,loop:true,callback:()=>this.base.saveProgress?.()});
     this.effects = this.add.graphics().setDepth(19500);
     this.dust = driftingDust(this,true);
     this.radar = this.add.graphics().setScrollFactor(0).setDepth(20000);
@@ -96,30 +99,35 @@ export class Cave extends Phaser.Scene {
       fontFamily: 'monospace', fontSize: '15px', color: '#d9efed',
       backgroundColor: '#171824', padding: { x: 9, y: 7 },
     }).setScrollFactor(0).setDepth(20001);
-    this.keys = this.input.keyboard.addKeys('W,A,S,D,UP,LEFT,DOWN,RIGHT,E,F');
+    this.keys = this.input.keyboard.addKeys('W,A,S,D,UP,LEFT,DOWN,RIGHT,T,F');
+    bindOrbit(this);
     this.input.keyboard.addCapture(['UP', 'LEFT', 'DOWN', 'RIGHT']);
   }
 
   drawTerrain() {
-    const terrain = this.add.graphics();
-    const brush = terrain;
     const map = this.layout.grid;
     const isFloor = (x,y) => Boolean(map[y]?.[x] && map[y][x] !== '#');
-    const random = randomSource(5409+(this.layout.grid.length*17));
+    const random = randomSource(5409+this.layout.rooms.reduce((n,r)=>n*31+r.x+r.y,0));
     this.caveVfx={fungi:[],exit:null};
     paintCaveMaterial(this,map,tile);
-    createCaveWalls(this,brush,map,tile);
+    createCaveWalls(this,null,map,tile);
     for (const [row, line] of map.entries()) {
       for (let column = 0; column < line.length; column++) {
         if (!isFloor(column, row)) continue;
         const x = column * tile;
         const y = row * tile;
         const mid = project(x+32,y+32);
+        const brush=this.add.graphics().setDepth(-10);
+        brush.orbitAnchor=()=>{
+          const p=project(x+32,y+32);
+          brush.setPosition(p.x-mid.x,p.y-mid.y);
+        };
         if(random()<.12 && line[column]==='.'){
           const cold=row<13;
           const px=mid.x+(random()-.5)*18, py=mid.y+(random()-.5)*8;
           brush.fillStyle(0x141b20,.5).fillEllipse(px,py,36,13);
           const glow=lightPool(this,px,py,36,17,cold?0x6eafa2:0xb97890,.16,-9.5);
+          glow.orbitAnchor=()=>glow.setPosition(px+brush.x,py+brush.y);
           this.caveVfx.fungi.push({glow,phase:(row*17+column*31)%12});
           for(let n=0;n<3;n++){
             const cx=px+(n-1)*8+(random()-.5)*3,cy=py+(random()-.5)*5;
@@ -150,6 +158,11 @@ export class Cave extends Phaser.Scene {
         glow.once('destroy',()=>this.tweens.killTweensOf(glow));
         const vein = { x: center.x - 16, y: center.y - 16, w: 32, h: 32, kind: 'crystal' };
         createProp(this, vein);
+        vein.view.orbitAnchor=()=>{
+          const p=project(center.x,center.y);
+          vein.view.setPosition(p.x,p.y).setDepth(10000+p.y+15);
+          glow.setPosition(p.x,p.y);
+        };
         this.veins.push({ id, center, view: vein.view, glow });
       }
     }
@@ -160,13 +173,6 @@ export class Cave extends Phaser.Scene {
       this.enemies.push({...createCaveCreature(home,i),view:this.add.graphics()});
     }
     this.caveVfx.exit=createCaveExit(this,exit);
-    // Bake static strata once, including tiles above projected screen Y zero.
-    const bounds=footprint(0,0,map[0].length*tile,map.length*tile);
-    const top=Math.floor(Math.min(...bounds.map(p=>p.y)))-80;
-    const bottom=Math.ceil(Math.max(...bounds.map(p=>p.y)))+64;
-    const width=Math.ceil(Math.max(...bounds.map(p=>p.x)))+64;
-    this.add.renderTexture(-32,top,width,bottom-top).setOrigin(0).setDepth(-10).draw(terrain,32,-top);
-    terrain.destroy();
   }
 
   leave(rescue) {
@@ -175,6 +181,7 @@ export class Cave extends Phaser.Scene {
     const report=rescue?'Аварийный выход из пещеры':'Возвращение на поверхность';
     this.base.health=rescue?55:Math.min(100,this.health+25);
     if(rescue)this.base.position={...SPAWN};
+    this.base.zoom=this.zoom;
     this.base.caveReport=report;
     this.scene.stop();
     this.scene.resume('Planet');
@@ -185,30 +192,17 @@ export class Cave extends Phaser.Scene {
     if(this.returning || time<this.nextShot)return;
     this.nextShot=time+carbine.cooldown;
     this.mining=null;
-    const foot=project(this.position.x,this.position.y);
     const aim=this.cameras.main.getWorldPoint(pointer.x,pointer.y);
-    const origin={x:foot.x,y:foot.y-16};
-    const angle=Math.atan2(aim.y-origin.y,aim.x-origin.x);
-    this.facing={x:Math.cos(angle),y:Math.sin(angle)};
-    let end=origin, hit=null;
-    for(let n=4;n<=carbine.range;n+=4){
-      const point={x:origin.x+n*this.facing.x,y:origin.y+n*this.facing.y};
-      const world=unproject(point.x,point.y+16);
-      if(!this.layout.open(world.x,world.y,2))break;
-      end=point;
-      hit=this.enemies.find(enemy=>{
-        const p=project(enemy.x,enemy.y);
-        return Math.hypot(point.x-p.x,point.y-p.y+9)<13;
-      });
-      if(hit)break;
-    }
-    this.rounds.push(launchRound(origin,end,time,'player',hit));
+    const {round,facing}=worldShot(this.position,worldAim(aim,true),this.enemies,carbine,time,this.layout);
+    this.facing=facing;
+    this.rounds.push(round);
   }
 
   hurt(time,amount) {
     if(time<this.hurtUntil || this.returning)return;
     this.hurtUntil=time+950;
     this.health=Math.max(0,this.health-amount);
+    this.base.health=Math.max(1,this.health);
     this.mining=null;
     this.cameras.main.flash(130,100,34,40);
     if(!this.health)this.leave(true);
@@ -254,6 +248,8 @@ export class Cave extends Phaser.Scene {
     const map=this.layout.grid;
     const radar=this.radar.clear();
     const left=this.scale.width-148,top=48;
+    const origin=project(54,42);
+    const offsetX=68-origin.x,offsetY=10-origin.y;
     radar.fillStyle(0x15141d,.9).fillRect(left-4,top-39,144,99);
     const range=4.5+this.expedition.scanner*1.5;
     for(let y=0;y<map.length;y++)for(let x=0;x<map[y].length;x++){
@@ -265,13 +261,14 @@ export class Cave extends Phaser.Scene {
       let color=0x465059;
       if(cell==='e')color=0xffbc78;
       const p=project(x*3,y*3);
-      radar.fillStyle(color).fillRect(left+p.x,top+p.y,3,3);
+      radar.fillStyle(color).fillRect(left+offsetX+p.x,top+offsetY+p.y,3,3);
     }
     const here=project(col*3,row*3);
-    radar.fillStyle(0xbaffef).fillRect(left+here.x-1,top+here.y-1,5,5);
+    radar.fillStyle(0xbaffef).fillRect(left+offsetX+here.x-1,top+offsetY+here.y-1,5,5);
   }
 
   update(time, delta) {
+    updateOrbit(this,delta);
     if(this.returning)return;
     const camera=this.cameras.main;
     camera.setZoom(Phaser.Math.Linear(camera.zoom,this.zoom,1-Math.exp(-delta/165)));
@@ -318,7 +315,7 @@ export class Cave extends Phaser.Scene {
     if(pointer.leftButtonDown())this.fire(pointer);
     const distance = point => Math.hypot(point.x - this.position.x, point.y - this.position.y);
     const atExit = distance(this.layout.exit) < 55;
-    const interact=Phaser.Input.Keyboard.JustDown(k.E);
+    const interact=Phaser.Input.Keyboard.JustDown(k.T);
     this.effects.clear();
     this.dust(time);
     this.wildlife(time,Math.min(delta,50)/1000);
@@ -338,7 +335,7 @@ export class Cave extends Phaser.Scene {
       if (length) this.facing = { x: aim.x / length, y: aim.y / length };
       this.mining = { vein, elapsed: 0 };
     }
-    let hint = atExit ? 'E — на поверхность' : vein ? 'F — добыть кристаллы' : 'Выход отмечен тёплым светом';
+    let hint = atExit ? 'T — на поверхность' : vein ? 'F — добыть кристаллы' : 'Выход отмечен тёплым светом';
     if (time - this.lastMinedAt < 1500) hint = 'Добыто 2 кристалла';
     if (this.mining) {
       this.mining.elapsed += Math.min(delta, 50);
@@ -356,11 +353,11 @@ export class Cave extends Phaser.Scene {
         hint = 'Добыто 2 кристалла';
       }
     }
-    if(atExit)hint='E — вернуться в лагерь';
+    if(atExit)hint='T — вернуться в лагерь';
     const radio=this.base.phase==='wave'?' · База под атакой':'';
     this.prompt.setText("Сектор "+this.expedition.sector+" · Здоровье "+this.health+radio+"\nКристаллы "+gameState.crystal+"\n"+hint);
     placeActor(this.player, project(this.position.x, this.position.y), this.facing, false, {
-      occlusion:true,equipment: this.mining ? 'drill' : 'carbine', aiming: !this.mining,
+      occlusion:true,recoil:Math.max(0,1-(time-this.nextShot+carbine.cooldown)/125),equipment: this.mining ? 'drill' : 'carbine', aiming: !this.mining,
       mining: this.mining?.elapsed / mineDuration,
       moving: this.position.x !== x || this.position.y !== y,
       moveFacing:moving?direction:this.facing,

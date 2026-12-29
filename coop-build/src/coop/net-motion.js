@@ -11,7 +11,7 @@ const direction=(x,y)=>{const length=Math.hypot(x,y);return length?{x:x/length,y
 const zero=()=>({x:0,y:0});
 const active=p=>Boolean(p.x||p.y);
 function step(position,input,ms,canMove,zone){
-  if(active(input)){const d=direction(input.x,input.y);const velocity=zone==='surface'?surfaceDirection(position.x,position.y,d.x,d.y):unproject(d.x,d.y);moveActor(position,velocity,ms,canMove);}
+  if(active(input)){const d=direction(input.x,input.y);const velocity=input.world??(zone==='surface'?surfaceDirection(position.x,position.y,d.x,d.y):unproject(d.x,d.y));moveActor(position,velocity,ms,canMove);}
   return position;
 }
 function applySegments(position,segments,canMove,zone){
@@ -22,6 +22,7 @@ function applySegments(position,segments,canMove,zone){
 // contain several ordered input segments inside that tick. A quick 8 ms tap
 // therefore remains 8 ms on both client and server, not a guessed whole tick.
 export class LocalMotion{
+  constructor(worldInput=false){this.worldInput=worldInput;}
   reset(player,now){
     this.server={...player};
     this.base={x:player.x,y:player.y};
@@ -45,8 +46,8 @@ export class LocalMotion{
   append(input,ms){
     if(ms<=0)return;
     const last=this.partial.at(-1);
-    if(last&&last.x===input.x&&last.y===input.y)last.ms+=ms;
-    else this.partial.push({x:input.x,y:input.y,ms});
+    if(last&&last.x===input.x&&last.y===input.y&&last.world?.x===input.world?.x&&last.world?.y===input.world?.y)last.ms+=ms;
+    else this.partial.push({...input,ms});
     this.accumulator+=ms;
   }
   commit(send,canMove){
@@ -78,6 +79,10 @@ export class LocalMotion{
     const available=enabled&&now-this.receivedAt<MAX_STALE;
     if(!available){x=0;y=0;}
     const input={x,y};
+    if(this.worldInput&&active(input)){
+      const d=direction(x,y),p=this.position;
+      input.world=this.server.zone==='surface'?surfaceDirection(p.x,p.y,d.x,d.y):unproject(d.x,d.y);
+    }
     if(this.dirty){
       const rebuilt={x:this.server.x,y:this.server.y};
       for(const frame of this.pending)applySegments(rebuilt,frame.segments,canMove,this.server.zone);

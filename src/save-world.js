@@ -1,0 +1,73 @@
+import {GENERATOR_VERSION} from '../shared/simulation/geography.js';
+import {gameState,propId,naturalResources} from './world.js';
+import {unit} from './factory.js';
+
+const key=seed=>'ashfall.world.v'+GENERATOR_VERSION+'.'+seed;
+const last='ashfall.lastSeed';
+export function selectWorld(){
+  const url=new URL(location.href);
+  let seed=8237,save=null;
+  try {
+    seed=Number(url.searchParams.get('seed')??localStorage.getItem(last)??8237)>>>0;
+    localStorage.setItem(last,String(seed));
+    const data=JSON.parse(localStorage.getItem(key(seed)));
+    if(data?.generator===GENERATOR_VERSION&&data.seed===seed)save=data;
+  }catch{ /* Storage can be disabled. Play in memory in that case. */ }
+  const button=document.getElementById('world');
+  button.hidden=false;
+  button.textContent='Мир '+seed;
+  button.onclick=()=>{
+    const choice=window.prompt('Введите номер мира от 0 до 4294967295. Новый номер создаст мир, знакомый откроет сохранение.',String(crypto.getRandomValues(new Uint32Array(1))[0]));
+    button.blur();
+    if(choice===null||!/^\d{1,10}$/.test(choice)||Number(choice)>4294967295)return;
+    url.searchParams.delete('spawn');
+    url.searchParams.set('seed',choice);
+    location.assign(url);
+  };
+  return {seed,save};
+}
+export function serializeWorld(s){
+  const resources={};
+  for(const p of s.props){
+    if(naturalResources[p.kind])resources[propId(p)]=p.hp;
+    if(p.kind==='deposit')resources[propId(p)]=p.reserve;
+  }
+  const units=s.units.map(p=>Object.fromEntries(Object.keys(unit(p.kind,p.x,p.y,p.dir,p.portLane)).map(k=>[k,p[k]])));
+  const {sector,scanner,kills,visited}=s.expedition;
+  return {generator:GENERATOR_VERSION,seed:s.seed,resources,units,bag:{...gameState},
+    position:{...s.position},health:s.health,stock:s.stock,savedHp:s.savedHp,equipped:s.equipped,
+    wave:s.wave,phase:s.phase,enemies:s.enemies.map(({x,y,health})=>({x,y,health})),
+    sector,scanner,kills:[...kills],visited:[...visited],depleted:[...s.depletedCaveVeins]};
+}
+export function restoreWorld(s,data,preview){
+  Object.assign(gameState,data.bag);
+  s.props=s.props.filter(p=>{
+    const value=data.resources[propId(p)];
+    if(p.kind==='deposit')p.reserve=value;
+    if(naturalResources[p.kind]){p.hp=value;return value>0;}
+    return true;
+  });
+  s.units=data.units.map(p=>Object.assign(unit(p.kind,p.x,p.y,p.dir,p.portLane),p));
+  s.savedHp=data.savedHp;
+  s.equipped=data.equipped;
+  if(!preview)s.position={...data.position};
+  s.depletedCaveVeins=new Set(data.depleted);
+  s.expedition={sector:data.sector,scanner:data.scanner,kills:new Set(data.kills),visited:new Set(data.visited)};
+}
+export function autosave(scene){
+  function store(){
+    if(scene.phase==='lost'||scene.phase==='won')return;
+    try{localStorage.setItem(key(scene.seed),JSON.stringify(serializeWorld(scene)));}
+    catch{scene.message('Не удалось записать сохранение');}
+  }
+  scene.saveProgress=store;
+  scene.time.addEvent({delay:5000,loop:true,callback:store});
+  scene.events.on('pause',store);
+  scene.events.on('resume',store);
+  window.addEventListener('pagehide',store);
+  scene.events.once('shutdown',()=>window.removeEventListener('pagehide',store));
+  document.getElementById('restart').onclick=()=>{
+    try{localStorage.removeItem(key(scene.seed));}catch{}
+    location.reload();
+  };
+}

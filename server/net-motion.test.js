@@ -39,3 +39,27 @@ test('real room confirms a sub-tick tap without rounding or extra displacement',
   assert.ok(Math.abs(last-first-Math.cos(Math.PI/6)*245*.02)<.002);
   await wait(200);assert.equal(host.state.players.get(host.sessionId).x,last);
 });
+
+import {withYaw,unproject} from '../shared/simulation/projection.js';
+test('two SDK clients share a server seed and move right under opposing views', {timeout:10000},async t=>{
+  const {server,transport}=createServer({gracefullyShutdown:false});
+  await server.listen(0,'127.0.0.1');
+  const endpoint='http://127.0.0.1:'+transport.server.address().port;
+  const host=await new Client(endpoint).create(ROOM_NAME,{version:PROTOCOL_VERSION,seed:456});
+  const guest=await new Client(endpoint).joinById(host.roomId,{version:PROTOCOL_VERSION,seed:999});
+  t.after(async()=>{await Promise.allSettled([host.leave(),guest.leave()]);await server.gracefullyShutdown(false);});
+  await until(()=>host.state?.players?.size===2&&guest.state?.players?.size===2);
+  const clients=[host,guest],expected=[];
+  for(const [i,client] of clients.entries()){
+    assert.equal(JSON.parse(client.state.cave).seed,456);
+    const p=client.state.players.get(client.sessionId);
+    const world=withYaw(i?150:-30,()=>unproject(1,0));
+    expected.push({x:p.x+world.x*12.25,y:p.y+world.y*12.25});
+    client.send(COMMAND_MESSAGE,{type:'move',x:1,y:0,seq:1,zone:'surface',epoch:0,segments:[{x:1,y:0,world,ms:50}]});
+  }
+  for(const client of clients)for(const [i,peer] of clients.entries()){
+    await until(()=>client.state.players.get(peer.sessionId).moveAck===1);
+    const p=client.state.players.get(peer.sessionId);
+    assert.ok(Math.hypot(p.x-expected[i].x,p.y-expected[i].y)<.002);
+  }
+});

@@ -1,6 +1,5 @@
 import Phaser from 'phaser';
 import { INTERACT_RANGE } from '../../../shared/simulation/actions.js';
-import { FACILITY } from '../../../shared/simulation/facility.js';
 import { CAVE_ENTRY } from '../../../shared/simulation/cave.js';
 import { outputs, rotateOutput, slots } from '../../../shared/simulation/factory.js';
 import { machineKinds } from '../../../shared/simulation/inventory.js';
@@ -10,8 +9,8 @@ const shortcutKeys = ['ONE', 'TWO', 'THREE', 'FOUR', 'FIVE', 'SIX', 'SEVEN'];
 
 export function bindControls(scene) {
   const keys = scene.input.keyboard.addKeys([
-    'W', 'A', 'S', 'D', 'UP', 'LEFT', 'DOWN', 'RIGHT', 'G', 'R', 'E', 'F', 'B', 'N',
-    'ESC', 'SPACE', 'I', 'X', 'Q', 'C', 'V', 'H', 'J', ...shortcutKeys,
+    'W', 'A', 'S', 'D', 'UP', 'LEFT', 'DOWN', 'RIGHT', 'G', 'R', 'T', 'F', 'B', 'N',
+    'ESC', 'SPACE', 'I', 'X', 'Z', 'C', 'V', 'H', 'J', ...shortcutKeys,
   ].join(','));
   scene.input.keyboard.addCapture(['UP', 'LEFT', 'DOWN', 'RIGHT']);
   scene.input.mouse.disableContextMenu();
@@ -24,7 +23,7 @@ export function bindControls(scene) {
   };
   const bind = (key, action) => keys[key].on('down', (_, event) => {
     if (!scene.canPlay() || event.repeat) return;
-    if (scene.inBag && !['I', 'ESC'].includes(key) && !(scene.openUnit && ['E', 'Q', 'C'].includes(key))) return;
+    if (scene.inBag && !['I', 'ESC'].includes(key) && !(scene.openUnit && ['T', 'Z', 'C'].includes(key))) return;
     action();
   });
   const control = (key, action) => bind(key, () => { if (surface()) action(); });
@@ -51,14 +50,14 @@ export function bindControls(scene) {
     scene.gridPreference = !scene.gridPreference;
     scene.grid.setVisible(scene.gridPreference || Boolean(scene.building));
   });
-  bind('E', () => {
+  bind('T', () => {
     if (scene.openUnit) return scene.toggleBag(false);
     if(scene.zone==='cave') {
       if(Phaser.Math.Distance.BetweenPoints(scene.position,scene.caveLayout.exit)<55)return send('cave-door');
       return;
     }
     if(surface() && Phaser.Math.Distance.BetweenPoints(scene.position,CAVE_ENTRY)<62)return send('cave-door');
-    if (!surface() || Phaser.Math.Distance.BetweenPoints(scene.position, FACILITY.entrance) < 70) return send('door');
+    if (!surface()) return;
     const hovered = target();
     if (hovered && machineKinds.includes(hovered.kind)) return inspect(hovered);
     const candidates = scene.units.filter(unit => machineKinds.includes(unit.kind) && scene.near(unit, INTERACT_RANGE));
@@ -67,7 +66,7 @@ export function bindControls(scene) {
     if (candidates.length) inspect(candidates[0]);
     else scene.message('Подойди к буру, печи или складу');
   });
-  control('Q', () => {
+  control('Z', () => {
     if (scene.building) {
       if (outputs.includes(scene.building)) {
         rotateOutput(scene.ghost);

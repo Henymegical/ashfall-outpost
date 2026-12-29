@@ -1,3 +1,4 @@
+import {outputArrow} from './projection.js';
 import { items,slots,unit,footprints,outputs,rotateOutput,outputLanes } from './factory.js';
 import { gameState as bag } from './world.js';
 import { equipmentIcon } from './primitives.js';
@@ -137,7 +138,7 @@ export function setupUI(scene){
     el('modal-icon').hidden=!machine;
     if(machine)el('modal-icon').src=icons[scene.openUnit.kind];
     el('modal-subtitle').textContent=machine?'Управление постройкой':'';
-    el('modal-footer').textContent=machine?'E / Esc — закрыть · Мир продолжает работать':'I / Esc — закрыть · 1–7 — быстрый выбор построек вне меню';
+    el('modal-footer').textContent=machine?'T / Esc — закрыть · Мир продолжает работать':'I / Esc — закрыть · 1–7 — быстрый выбор построек вне меню';
     el('shade').hidden=false;
     feedback('');
   }
@@ -190,7 +191,7 @@ export function setupUI(scene){
     el('machine-info').textContent=info+' · '+enabled;
     el('machine-progress').style.width=Math.max(0,Math.min(100,progress*100))+'%';
     el('machine-power').textContent=p.enabled?'Отключить':'Включить';
-    if(el('machine-output'))el('machine-output').textContent='Выход '+['↗','↘','↙','↖'][p.dir]+' '+(p.portLane+1)+'/'+outputLanes(p)+' · Q';
+    if(el('machine-output'))el('machine-output').textContent='Выход '+outputArrow(p.dir)+' '+(p.portLane+1)+'/'+outputLanes(p)+' · Z';
     for(const row of el('transfer-table').querySelectorAll('.transfer-row')){
       const k=row.dataset.resource;
       row.querySelector('[data-player]').textContent=bag[k]??0;

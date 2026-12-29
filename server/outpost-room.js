@@ -1,4 +1,4 @@
-import { enterCave,CAVE_ENTRY } from '../shared/simulation/cave.js';
+import { enterCave } from '../shared/simulation/cave.js';
 import { Room, ServerError } from '@colyseus/core';
 import {
   COMMAND_MESSAGE, MOVE, parseCommand, PROTOCOL_VERSION, RESULT_MESSAGE,
@@ -9,11 +9,12 @@ import {
 import { addPlayerView, RoomState, syncRoomState } from './room-schema.js';
 
 export class OutpostRoom extends Room {
-  onCreate() {
+  onCreate(options={}) {
     this.maxClients = 4;
     this.maxMessagesPerSecond = 60;
     this.patchRate = STEP_MS;
-    this.match = createMatch();
+    const seed=Number.isInteger(options.seed)&&options.seed>=0&&options.seed<=0xffffffff?options.seed:Math.floor(Math.random()*4294967296);
+    this.match=createMatch(0,seed);
     this.commands = [];
     this.accumulatedTime = 0;
     this.state = new RoomState();
@@ -42,7 +43,7 @@ export class OutpostRoom extends Room {
 
   onJoin(client,options) {
     const player = addPlayer(this.match, client.sessionId);
-    if(this.constructor.devCaveSpawn===true&&options?.spawn==='cave'){Object.assign(player,CAVE_ENTRY);enterCave(this.match,player);}
+    if(this.constructor.devCaveSpawn===true&&options?.spawn==='cave'){Object.assign(player,this.match.terrain.entry);enterCave(this.match,player);}
     addPlayerView(this.state, client, player);
   }
 

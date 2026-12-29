@@ -3,8 +3,10 @@ import { directions, outputs, items, outputPort } from './factory.js';
 import { PLAYER_SCALE } from './world.js';
 import { PixelBrush, pixelImage, PIXEL_SIZE } from './pixel-brush.js';
 import Phaser from 'phaser';
-import { footprint, project } from './projection.js';
-import {projectSurface,surfaceBounds} from '../shared/simulation/terrain.js';
+import {lightPool} from './atmosphere.js';
+import {groundMesh} from './ground-mesh.js';
+import { footprint, project, cameraSettings, withYaw, BASE_YAW } from './projection.js';
+import {activeTerrain,projectSurface,surfaceBounds} from '../shared/simulation/terrain.js';
 import {paintSurfaceRelief} from './terrain-visual.js';
 
 const C = {
@@ -33,14 +35,41 @@ function ellipse(g, x, y, w, h, color, outline = false, alpha = 1) {
 function box(g, x, y, w, h, z, height, palette = [C.metal,C.side,C.dark]) {
   const b = [point(x,y,z),point(x+w,y,z),point(x+w,y+h,z),point(x,y+h,z)];
   const t = [point(x,y,z+height),point(x+w,y,z+height),point(x+w,y+h,z+height),point(x,y+h,z+height)];
-  poly(g,palette[2],[b[0],t[0],t[3],b[3]],true);
-  poly(g,palette[1],[b[3],t[3],t[2],b[2]],true);
+  for(let i=0;i<4;i++){
+    const j=(i+1)%4;
+    if(b[i].x>b[j].x)poly(g,palette[i%2?2:1],[b[i],t[i],t[j],b[j]],true);
+  }
+  if(height>14&&h>17&&Math.abs(project(1,0).y)>.08){
+    const side=project(1,0).y>0?x+w:x;
+    const seam=(v,t)=>point(side,y+v*h,z+t*height);
+    for(const v of [.14,.78]){
+      line(g,C.ink,3,seam(v,.12),seam(v,.88));
+      line(g,C.steel,1.4,seam(v,.16),seam(v,.82),.67);
+    }
+    for(let i=0;i<4;i++){
+      const t=.24+i*.12;
+      line(g,0x211d2b,2,seam(.24,t),seam(.64,t));
+    }
+    line(g,C.amber,1.6,seam(.24,.76),seam(.46,.76),.86);
+  }
+  if(height>14&&w>16&&project(0,-1).y>.04){
+    // Recessed service grille and rivets on the back of industrial housings.
+    for(let i=0;i<4;i++){
+      const a=point(x+w*.16,y,z+height*(.26+i*.13));
+      const b=point(x+w*.65,y,z+height*(.26+i*.13));
+      line(g,C.ink,2,a,b,.85);
+      line(g,C.steel,1,xy(a.x,a.y-1),xy(b.x,b.y-1),.43);
+    }
+    bolt(g,x+w*.85,y,z+height*.72);
+    bolt(g,x+w*.85,y,z+height*.25);
+  }
   poly(g,palette[0],t,true);
   path(g,C.edge,1,[t[1],t[0],t[3]],0.55);
   return t;
 }
 // Panels are laid on the visible front face, not on screen-aligned rectangles.
 function panel(g,x,y,w,z,h,color,outline=true) {
+  if(project(0,1).y<=.04)return;
   poly(g,color,[point(x,y,z),point(x+w,y,z),point(x+w,y,z+h),point(x,y,z+h)],outline);
 }
 function bolt(g,x,y,z) {
@@ -56,7 +85,9 @@ function post(g,x,y,z,h,r=3,color=C.steel) {
   ellipse(g,p.x,p.y-h,r*2,r*1.35,color,true);
 }
 function shadow(g,w,h,extra=0) {
-  ellipse(g,6+extra,5+extra*.25,w*1.12,h*.75,C.shadow,false,.55);
+  const sun=project(7+extra,10);
+  for(let i=3;i>0;i--)ellipse(g,sun.x*i/3,sun.y*i/3,w*(.92+i*.1),h*(.69+i*.09),C.shadow,false,.15);
+  ellipse(g,sun.x,sun.y,w*1.06,h*.68,C.shadow,false,.28);
   ellipse(g,1,1,w*.88,h*.62,0x211a26,false,.48);
 }
 function rnd(seed) {
@@ -70,8 +101,9 @@ export function ground(scene,width,height,indoors=false) {
   const corners=footprint(0,0,width,height);
   const relief=!indoors&&scene.surfaceRelief;
   const bounds=relief?surfaceBounds(width,height):{left:0,top:corners[1].y,right:corners[2].x,bottom:corners[3].y};
-  pixelImage(scene,relief?'terrain-relief-v6':'terrain-'+indoors,0,0,bounds.left-4,bounds.top-4,bounds.right+4,bounds.bottom+4,
+  const image=pixelImage(scene,relief?'terrain-relief-v7-'+activeTerrain.seed+'-'+cameraSettings.yaw:'terrain-'+indoors,0,0,bounds.left-4,bounds.top-4,bounds.right+4,bounds.bottom+4,
     g=>paintGround(g,width,height,indoors,relief)).setDepth(-3);
+  if(relief)groundMesh(image,width,height,true);
 }
 
 function paintGround(g,width,height,indoors,relief) {
@@ -171,7 +203,7 @@ function relay(g,w,h) {
   box(g,x+5,y+5,a-10,b-10,48,4,[0x7d5965,0x604653,0x4d3948]);
   // Recessed maintenance hatch, oxide stripe and compressor slats.
   panel(g,x,y+b,a,27,8,0x9e4c52,false);
-  for(let i=0;i<4;i++) {
+  if(project(-1,0).y>0)for(let i=0;i<4;i++) {
     line(g,C.ink,3,point(x,y+8,15+i*5),point(x,y+27,15+i*5));
   }
   for(const u of [-31,24]){
@@ -182,7 +214,7 @@ function relay(g,w,h) {
   panel(g,-12,y+b+.7,24,31,5,0x402d37);
   panel(g,-13,y+b+1,26,10,5,0x412f43,false);
   panel(g,-1,y+b+1,2,14,15,C.ink,false);
-  for(const dx of [-28,32]) {
+  if(project(0,1).y>0)for(const dx of [-28,32]) {
     panel(g,dx,y+b+.5,8,7,31,0xa27b7b);
     bolt(g,dx+4,y+b+1,32);
   }
@@ -385,7 +417,7 @@ function rock(g,w,h,r,crystal=false) {
   shadow(g,w*1.1,h*.85);
   const n=crystal?5:3;
   const variant=Math.floor(r()*3);
-  const facets=[[0xb75772,0x823c5d,0xe79093],[0x70b0a7,0x3f777b,0xc0ebe1],[0xad8a60,0x705568,0xf3cb8b]][variant];
+  const facets=[[0x789fc3,0x494871,0xc8e1ff],[0x70b0a7,0x3f777b,0xc0ebe1],[0x8c98c5,0x575886,0xded6fb]][variant];
   if(crystal) ellipse(g,2,1,w*.9,h*.53,facets[0],false,.19);
   for(let i=0;i<n;i++){
     const p=point((r()-.5)*w*.6,(r()-.5)*h*.65);
@@ -409,7 +441,7 @@ function rock(g,w,h,r,crystal=false) {
 function tree(g,w,h,r) {
   shadow(g,w*.88,h*.62);
   const form=Math.floor(r()*3);
-  const height=Math.min(53,w*(.65+r()*.62)), lean=(r()-.5)*w*.36;
+  const height=Math.min(53,w*(.65+r()*.62)), lean=project((r()-.5)*w*.36,w*.13).x;
   const count=form===2?3:4+Math.floor(r()*2);
   const stemColor=[0x87405c,0x52726d,0x84645c][form];
   const budColor=[0xaf5068,0x70a294,0xb98a65][form];
@@ -417,7 +449,8 @@ function tree(g,w,h,r) {
   ellipse(g,lean*.25,0,w*.64,h*.32,budColor,false,.13);
   for(let i=0;i<count;i++){
     const f=i/(count-1)*2-1;
-    const x=lean+f*w*.44, y=-height*(1-.5*Math.abs(f))*(.8+r()*.35);
+    const branch=project(f*w*.42,Math.sin(i*2.4)*w*.30);
+    const x=lean+branch.x, y=branch.y*.46-height*(1-.5*Math.abs(f))*(.8+r()*.35);
     const stem=[xy(0,0),xy(f*w*.12,y*.26),xy(x*.9,y*.54),xy(x,y)];
     path(g,C.ink,6,stem);
     path(g,stemColor,3,stem);
@@ -447,15 +480,30 @@ function tree(g,w,h,r) {
 }
 const heights = {relay:100,machine:52,crate:36,belt:5,furnace:70,drill:63,turret:34,ruin:99,rock:24,tree:54,crystal:35,deposit:0};
 const equipment = new Set(Object.keys(items));
+export function artAngle({kind,x,y}){
+  const mechanical=equipment.has(kind);
+  const step=mechanical?10:45;
+  // Stagger the atlas swaps of distant foliage instead of allocating every
+  // new variation in the very same frame. Cardinal views remain exact.
+  const bias=mechanical?0:((Math.imul(x,71)^Math.imul(y,53))>>>0)%31-15;
+  return BASE_YAW+Math.round((cameraSettings.yaw-BASE_YAW+bias)/step)*step;
+}
 export function createProp(scene,prop) {
+  const snapped=artAngle(prop);
+  if(cameraSettings.yaw!==snapped){
+    const view=withYaw(snapped,()=>createProp(scene,prop));
+    const p=(scene.surfaceRelief?projectSurface:project)(prop.x+prop.w/2,prop.y+prop.h/2);
+    return view.setPosition(p.x,p.y);
+  }
   const {x,y,w,h,kind}=prop;
   const center=(scene.surfaceRelief?projectSurface:project)(x+w/2,y+h/2),base=footprint(-w/2,-h/2,w,h);
   const top=base.map(p=>xy(p.x,p.y-heights[kind]));
   const seed=Math.round(x*193+y*513);
   const variation=['tree','rock','crystal','deposit'].includes(kind)?Math.abs(seed+Math.floor(x/32)*7+Math.floor(y/32)*13)%17:0;
-  const margin=base[2].x+18;
-  const view=pixelImage(scene,[kind,w,h,variation].join('-'),center.x,center.y,
-    -margin,base[1].y-heights[kind]-18,margin,base[3].y+18,g=>{
+  const margin=Math.max(...base.map(p=>p.x))+18,dy=Math.max(...base.map(p=>p.y));
+  const yaw=snapped;
+  const view=pixelImage(scene,[kind,w,h,variation,(yaw%360+360)%360].join('-'),center.x,center.y,
+    -margin,-dy-heights[kind]-18,margin,dy+18,g=>{
       const r=rnd(w*431+variation*7919);
       if(kind==='deposit') ore(g,w,h,r);
       else if(kind==='rock'||kind==='crystal') rock(g,w,h,r,kind==='crystal');
@@ -463,12 +511,22 @@ export function createProp(scene,prop) {
       else ({relay,machine,drill,turret,ruin,crate,belt,furnace})[kind](g,w,h);
     });
   prop.view=view;
-  prop.front=center.y+base[3].y;
-  prop.top=center.y-heights[kind];
-  prop.halfWidth=base[2].x;
+  if(scene.surfaceRelief&&kind==='crystal'){
+    const halo=lightPool(scene,center.x,center.y,2.4*w,1.4*w,0x68bdbc,.35,-1.85);
+    halo.orbitAnchor=()=>halo.setPosition(view.x,view.y);
+    view.on('destroy',()=>halo.destroy());
+    prop.crystalLight=halo;
+  }
+  prop.front=center.y+dy;
+  prop.artHeight=heights[kind];
+  prop.top=center.y-prop.artHeight;
+  prop.halfWidth=margin-18;
+  prop.viewYaw=yaw;
   view.setDepth(kind==='deposit'?-2:kind==='belt'?-1.5:10000+prop.front);
   if(equipment.has(kind)){
-    const area=new Phaser.Geom.Polygon([top[0],top[1],top[2],base[2],base[3],base[0]]
+    const front=base.findIndex(p=>p.y===dy);
+    const left=(front+1)%4,right=(front+3)%4;
+    const area=new Phaser.Geom.Polygon([top[left],top[(front+2)%4],top[right],base[right],base[front],base[left]]
       .map(p=>xy(p.x/view.scaleX+view.displayOriginX,p.y/view.scaleY+view.displayOriginY)));
     view.setInteractive(area,Phaser.Geom.Polygon.Contains);
   }
@@ -500,11 +558,21 @@ function chips(g,p,t){
 export function paintEquipment(prop,angle=prop.aimAngle||0) {
   const {kind,view}=prop;
   prop.aimAngle=angle;
+  if(view.depth<19000&&['machine','relay','furnace','drill'].includes(kind)){
+    if(!prop.lamp){
+      const warm=kind==='furnace'||kind==='machine',size=kind==='relay'?186:122;
+      const pool=lightPool(view.scene,view.x,view.y,size,size*.59,warm?0xff9556:0x68c8c0,.4,-1.8);
+      prop.lamp=pool;
+      view.once('destroy',()=>{pool.destroy();if(prop.lamp===pool)prop.lamp=null;});
+    }
+    const offset=project(0,prop.h*.27),pulse=Math.sin((prop.animTime??0)*.005+prop.x);
+    prop.lamp.setPosition(view.x+offset.x,view.y+offset.y).setAlpha(prop.powered?.5+.08*pulse:.025);
+  }
   const marker=prop.marker??=view.scene.add.graphics().setPosition(view.x,view.y-(kind==='turret'?18:0)).setDepth(view.depth+.1);
   drawMechanism(new PixelBrush(marker.clear()),prop,angle);
   if(outputs.includes(kind)&&kind!=='belt'){
     const indicator=prop.portMarker??=view.scene.add.graphics().setPosition(view.x,view.y).setDepth(view.depth>19000?19999:19000);
-    const state=prop.dir+':'+prop.portLane+':'+prop.powered;
+    const state=cameraSettings.yaw+':'+prop.dir+':'+prop.portLane+':'+prop.powered;
     if(prop.portState!==state){
       prop.portState=state;
       outputIndicator(new PixelBrush(indicator.clear()),prop);
@@ -617,7 +685,7 @@ const gear={
     line(g,C.amber,2,p(1,3),p(4,3));
   }}
 };
-function poseGear(facing,kind,aiming,mining,time,bob){
+function poseGear(facing,kind,aiming,mining,time,bob,recoil){
   const part=gear[kind];if(!part)return null;
   let a=facing,origin=xy(0,part.anchor-bob);
   if(kind==='drill'){
@@ -629,6 +697,10 @@ function poseGear(facing,kind,aiming,mining,time,bob){
   }else if(!aiming){
     a=xy(facing.x*.82,facing.y*.82+.32);const n=Math.hypot(a.x,a.y);a=xy(a.x/n,a.y/n);
     origin=xy(facing.x*2,-20-bob);
+  }
+  if(kind==='carbine'&&aiming){
+    origin.x-=a.x*recoil*4;
+    origin.y-=a.y*recoil*4+recoil*1.8;
   }
   const p=(u,v)=>xy(origin.x+a.x*u-a.y*v,origin.y+a.y*u+a.x*v);
   return {part,p,grips:part.grips.map(([u,v])=>p(u,v))};
@@ -676,7 +748,7 @@ function torso(g,facing,bob){
   poly(g,0x382b3a,[p(-6,-16),p(6,-16),p(5,-13),p(-5,-13)]);
   g.fillStyle(0xaf8874).fillRect(-1.6,-16-bob,3.2,3.2);
 }
-function explorer(g,facing,{moving=false,time=0,moveFacing=facing,mining=0,equipment='carbine',aiming=false,slope=0}={}) {
+function explorer(g,facing,{moving=false,time=0,moveFacing=facing,mining=0,equipment='carbine',aiming=false,slope=0,recoil=0}={}) {
   shadow(g,26,15);
   const strideGain=1-Math.max(0,slope)*.3+Math.max(0,-slope)*.12;
   const gait=moving?Math.sin(time/83)*strideGain:0,bob=moving?Math.abs(gait)*2.5:Math.sin(time/420)*.85,
@@ -697,7 +769,7 @@ function explorer(g,facing,{moving=false,time=0,moveFacing=facing,mining=0,equip
     const toe=foot.x+facing.x*2.7;
     poly(g,0x634758,[xy(foot.x-3.5,foot.y-2.8),xy(foot.x+3.5,foot.y-2.8),xy(toe+4,foot.y+1),xy(toe+3,foot.y+3),xy(toe-4,foot.y+3),xy(foot.x-4,foot.y)],true);
   }
-  const held=poseGear(facing,equipment,aiming,mining,time,bob);
+  const held=poseGear(facing,equipment,aiming,mining,time,bob,recoil);
   const packX=-facing.x*7;
   function arm(v,grip){
     const sh=xy(v*shoulderSpan,-26-bob);
@@ -715,6 +787,11 @@ function explorer(g,facing,{moving=false,time=0,moveFacing=facing,mining=0,equip
   if(!rear)backpack(g,packX,-26-bob);
   torso(g,facing,bob);
   if(held)held.part.paint(g,held.p,time);
+  if(held&&equipment==='carbine'&&recoil>.4){
+    const p=held.p,m=p(24,0);
+    ellipse(g,m.x,m.y,23,19,0xffa65e,false,recoil*.2);
+    poly(g,0xffd697,[p(22,-1),p(27,-4),p(26,-1),p(34,0),p(25,2),p(23,4)],false,recoil);
+  }
   arm(near,held?grips[near===-1?0:1]:null);
   helmet(g,facing,bob);
   if(rear)backpack(g,packX,-25-bob);
@@ -799,8 +876,11 @@ function creature(g,hit,{time=0,direction={x:-1,y:0},moving=true,attack=0,walkPh
 export function placeActor(view,foot,facing,hit=false,options={}) {
   view.setPosition(foot.x,foot.y).setDepth(10000+foot.y+.01).clear();
   const brush=new PixelBrush(view,PIXEL_SIZE,facing?PLAYER_SCALE:1);
-  if(options.occlusion&&facing)brush.opaqueRows=new Map();
-  if(facing) explorer(brush,facing,options);
+  if(facing)brush.opaqueRows=new Map();
+  if(facing){
+    const norm=d=>{const n=Math.hypot(d.x,d.y)||1;return xy(d.x/n,d.y/n);};
+    explorer(brush,norm(facing),{...options,moveFacing:norm(options.moveFacing??facing)});
+  }
   else creature(brush,hit,options);
   if(brush.opaqueRows)view.occlusionSpans=brush.actorSilhouette();
 }

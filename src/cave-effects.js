@@ -59,7 +59,16 @@ export function drawCaveVent(g,vent,time){
   const state=caveVentState(time,vent.offset),p=project(vent.x,vent.y);
   const {hot,warning,buildup,eruption}=state;
   const intensity=hot?Math.min(1,.55+eruption*4):warning?.13+.28*buildup:.055;
-  const tint=hot?0xc6b399:0x9ca9a2;
+  const tint=hot?0xe4b48a:0x9ca9a2;
+  if(hot||warning){
+    const glow=hot?.24:.12*buildup;
+    g.fillStyle(0xff9a62,glow*.42).fillEllipse(p.x,p.y,86,42);
+    g.fillStyle(0xffbb78,glow).fillEllipse(p.x,p.y-2,48,18);
+    for(let i=0;i<8;i++){
+      const t=fract(i*.618+time*.0016),drift=Math.sin(time*.004+i)*t*9;
+      mote(g,p.x+drift+rand(i)*24-12,p.y-5-t*(hot?42:19),1.6,0xffd0a1,(1-t)*glow*3);
+    }
+  }
   if(warning||hot){
     const pulse=.72+.28*Math.sin(time*.008);
     // Faint interrupted mineral-coloured footprint, exact damage radius.
@@ -146,6 +155,7 @@ export function drawCaveSpore(g,spore,time,layout){
     const x=p.x-u.x*back+n.x*v,y=p.y-10-u.y*back+n.y*v-t*3;
     mote(g,x,y,i%5===0?2.8:1.6,i%3===0?0xc6e8aa:0x91b486,(1-t)*.62);
   }
+  g.fillStyle(0x85e49e,.09).fillEllipse(p.x,p.y,31,13);
   g.fillStyle(0x90bc8e,.13).fillEllipse(p.x,p.y-10,15,12);
   const q=(a,b)=>({x:snap(p.x+u.x*a+n.x*b),y:snap(p.y-10+u.y*a+n.y*b)});
   polygon(g,[q(-5,0),q(-2,-4),q(3,-3),q(5,0),q(2,4),q(-2,3)],0x5d815e,.95);
@@ -156,7 +166,11 @@ export function drawCaveSpore(g,spore,time,layout){
 export function createCaveExit(scene,exit){
   const floor=project(exit.x,exit.y-6);
   const glow=lightPool(scene,floor.x,floor.y+5,73,28,0xc3a17a,.29,-8.6);
-  const label=scene.add.text(floor.x,floor.y-28,'[E]  НА ПОВЕРХНОСТЬ',{fontFamily:'monospace',fontSize:'12px',color:'#f9ce94',backgroundColor:'#221b20',padding:{x:5,y:3}}).setOrigin(.5).setDepth(20001).setVisible(false);
+  const label=scene.add.text(floor.x,floor.y-28,'[T]  НА ПОВЕРХНОСТЬ',{fontFamily:'monospace',fontSize:'12px',color:'#f9ce94',backgroundColor:'#221b20',padding:{x:5,y:3}}).setOrigin(.5).setDepth(20001).setVisible(false);
+  glow.orbitAnchor=()=>{
+    const p=project(exit.x,exit.y-6);
+    glow.setPosition(p.x,p.y+5);label.setPosition(p.x,p.y-28);
+  };
   return {glow,label,exit};
 }
 export function updateCaveEnvironment(scene,time){

@@ -1,22 +1,23 @@
+import {withYaw,BASE_YAW} from '../../../shared/simulation/projection.js';
 import { enterCave, CAVE_ENTRY } from '../../../shared/simulation/cave.js';
 import { MOVE, parseCommand, readSnapshot } from '../../../shared/protocol/index.js';
 import { projectMatch } from '../../../shared/protocol/match-state.js';
 import { addPlayer, applyCommand, createMatch, STEP_MS, stepMatch } from '../../../shared/simulation/match.js';
 
-export function connectLocal({ onSnapshot, onResult, spawnCave=false }) {
-  const match = createMatch();
+export function connectLocal({ onSnapshot, onResult, seed=null,spawnCave=false }) {
+  const match = createMatch(0,seed);
   const playerId = 'local';
   const player=addPlayer(match, playerId);
-  if(spawnCave){Object.assign(player,CAVE_ENTRY);enterCave(match,player);}
+  if(spawnCave){Object.assign(player,match.terrain.entry);enterCave(match,player);}
   let closed = false;
   const commands = [];
   const publish = () => onSnapshot(readSnapshot(projectMatch(match), playerId));
 
   const timer = setInterval(() => {
     for (const command of commands.splice(0)) {
-      onResult({ id: command.id, ...applyCommand(match, match.players.get(playerId), command) });
+      onResult({ id: command.id, ...withYaw(BASE_YAW,()=>applyCommand(match, match.players.get(playerId), command)) });
     }
-    stepMatch(match);
+    withYaw(BASE_YAW,()=>stepMatch(match));
     publish();
   }, STEP_MS);
   publish();

@@ -3,7 +3,7 @@ import {projectSurface} from '../shared/simulation/terrain.js';
 import {HEIGHT_LENS_OVERSCAN,HEIGHT_LENS_MIN,HEIGHT_LENS_MAX,HEIGHT_LENS_STRENGTH,RADIAL_SMOOTH_RADIUS,makeHeightField,unprojectHeightLens,projectHeightLens} from './height-perspective.js';
 
 const NAME='AshfallHeightLens',TEX='ashfall-height-lens-v2';
-let cachedField=null;
+
 const frag=[
   'precision highp float;',
   'uniform sampler2D uMainSampler;',
@@ -67,18 +67,20 @@ export function enableHeightLens(scene,camera,position){
   const manager=scene.game.renderer?.pipelines;
   if(!manager||!camera.setPostPipeline)return null;
   if(camera.heightLens)return camera.heightLens;
-  const f=cachedField??(cachedField=makeHeightField());
-  let texture=scene.textures.get(TEX);
-  if(!scene.textures.exists(TEX)){
-    texture=scene.textures.createCanvas(TEX,f.w,f.h);
-    const ctx=texture.context,img=ctx.createImageData(f.w,f.h);
+  const make=()=>makeHeightField(2240,1920,12,true);
+  let f=make();
+  const texture=scene.textures.exists(TEX)?scene.textures.get(TEX):scene.textures.createCanvas(TEX,f.w,f.h);
+  const ctx=texture.context,img=ctx.createImageData(f.w,f.h);
+  function upload(){
     for(let i=0;i<f.data.length;i++){img.data[i*4]=f.data[i];img.data[i*4+3]=255;}
     ctx.putImageData(img,0,0);texture.refresh();texture.setFilter(0);
   }
+  upload();
   manager.addPostPipeline(NAME,HeightLens);
   const original=camera.getWorldPoint;
   const origin=projectSurface(position.x,position.y);
   const lens={field:f,texture,reference:f.heightAt(origin.x,origin.y),last:{x:position.x,y:position.y},original,
+    rotate(){this.field=f=make();upload();},
     setPosition(p,delta=16,reset=false){
       const point=projectSurface(p.x,p.y),target=f.heightAt(point.x,point.y);
       const jump=Math.hypot(p.x-this.last.x,p.y-this.last.y)>120;

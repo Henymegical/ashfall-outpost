@@ -5,7 +5,8 @@ import {
 
 export async function connectColyseus({ endpoint, roomId, spawnCave, onSnapshot, onStatus, onResult }) {
   const client = new Client(endpoint);
-  const options = { version: PROTOCOL_VERSION, ...(spawnCave?{spawn:"cave"}:{}) };
+  const seed=new URLSearchParams(location.search).get('seed');
+  const options = { ...(seed!==null?{seed:Number(seed)}:{}),version: PROTOCOL_VERSION, ...(spawnCave?{spawn:"cave"}:{}) };
   const room = roomId
     ? await client.joinById(roomId, options)
     : await client.create(ROOM_NAME, options);

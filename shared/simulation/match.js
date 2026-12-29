@@ -11,7 +11,7 @@ import { createCave, enterCave, caveCanStand, startCaveMining, stepCaveMining, c
 import { createStartingUnits, createStock, outputs, rotateOutput, supply, tick, unit } from './factory.js';
 import { craft, depositResource, machineResources, withdrawAll, withdrawResource } from './inventory.js';
 import { project, unproject } from './projection.js';
-import { CAVE_MOUTH,projectSurface,surfaceDirection } from './terrain.js';
+import { createTerrain,withTerrain,activeTerrain,CAVE_MOUTH,projectSurface,surfaceDirection } from './terrain.js';
 import {
   canStand, CELL, CORE_HEALTH, createBag, createProps, distanceToProp, moveActor, naturalResources,
   propId, RADIUS, SPAWN,
@@ -24,12 +24,15 @@ const stopped = () => ({ x: 0, y: 0 });
 const distance = (a, b) => Math.hypot(a.x - b.x, a.y - b.y);
 const finished = match => match.phase === 'won' || match.phase === 'lost';
 
-export function createMatch(epoch = 0) {
+export function createMatch(epoch=0,seed=null){
+  return withTerrain(createTerrain(seed),()=>initialize(epoch));
+}
+function initialize(epoch){
   const props = createProps();
   props.push({...CAVE_MOUTH});
   const units = createStartingUnits().filter(building => ['relay','crate'].includes(building.kind));
   return {
-    props: [...props, ...units], units,
+    terrain:activeTerrain,props: [...props, ...units], units,
     unitsById: new Map(units.map(building => [propId(building), building])),
     natureById: new Map(props.filter(prop => naturalResources[prop.kind]).map(prop => [propId(prop), prop])),
     oreCells: props.filter(prop => prop.kind === 'deposit'),
@@ -110,7 +113,7 @@ export function removePlayer(match, id) {
 }
 
 function restartMatch(match) {
-  const next = createMatch(match.epoch + 1);
+  const next = createMatch(match.epoch + 1,match.terrain.seed);
   for (const [id, player] of match.players) setConnected(addPlayer(next, id), player.connected);
   Object.assign(match, next);
 }
@@ -239,7 +242,11 @@ function changeZone(player) {
   return null;
 }
 
-export function applyCommand(match, player, command) {
+export function applyCommand(match,player,command){
+  return withTerrain(match.terrain,()=>apply(match,player,command));
+}
+function apply(match,player,command){
+  if(match.terrain.seed!==null&&command.type==='door')return {error:'wrong-zone'};
   if (command.type === 'restart') {
     if (!finished(match)) return { error: 'match-running' };
     restartMatch(match);
@@ -384,7 +391,10 @@ function updateCombat(match, dt) {
   }
 }
 
-export function stepMatch(match, dt = STEP_MS) {
+export function stepMatch(match,dt=STEP_MS){
+  return withTerrain(match.terrain,()=>advance(match,dt));
+}
+function advance(match,dt){
   if (finished(match)) return;
   match.time += dt;
   const zones=new Map();
@@ -399,13 +409,17 @@ export function stepMatch(match, dt = STEP_MS) {
     const canMove=player.zone==='cave'?(x,y)=>caveCanStand(match.cave.layout,match.cave.veins,x,y):
       player.zone==='facility'?canMoveInFacility:(x,y)=>canStand(x,y,match.props);
     let moved=false;
-    for(const {x,y,ms} of segments){
+    for(const {x,y,ms,world} of segments){
       const length=Math.hypot(x,y);
       player.input={x,y};
       if(!player.connected||!length)continue;
       player.facingX=x/length;player.facingY=y/length;
       const lastX=player.x,lastY=player.y;
-      const direction=player.zone==='surface'?surfaceDirection(player.x,player.y,player.facingX,player.facingY):unproject(player.facingX,player.facingY);
+      const direction=world??(player.zone==='surface'?surfaceDirection(player.x,player.y,player.facingX,player.facingY):unproject(player.facingX,player.facingY));
+      if(world){
+        const p=project(world.x,world.y),n=Math.hypot(p.x,p.y)||1;
+        player.facingX=p.x/n;player.facingY=p.y/n;
+      }
       moveActor(player,direction,ms,canMove);
       moved ||= player.x!==lastX||player.y!==lastY;
     }
