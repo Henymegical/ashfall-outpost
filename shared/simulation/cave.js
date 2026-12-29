@@ -1,6 +1,7 @@
 import { surveyCave, centerOf, TILE } from './cave-layout.js';
 import { project, unproject } from './projection.js';
 import { SPAWN } from './world.js';
+import { launchRound, carbine } from './combat.js';
 
 export const CAVE_ENTRY = { x: 800, y: 800 };
 const distance = (a,b) => Math.hypot(a.x-b.x,a.y-b.y);
@@ -75,32 +76,42 @@ export function stepCaveMining(match,player,dt) {
   player.mining=null;
 }
 
+// Shared visual path: both the server and a client's speculative effect use
+// exactly the same geometry. Damage is still decided only on the server.
+export function describeCaveShot(cave,player,command,time){
+  const foot=project(player.x,player.y), origin={x:foot.x,y:foot.y-16};
+  const angle=Math.atan2(command.y-origin.y,command.x-origin.x);
+  const dx=Math.cos(angle),dy=Math.sin(angle);
+  let end=origin,hit=null;
+  for(let n=4;n<=carbine.range;n+=4) {
+    const point={x:origin.x+n*dx,y:origin.y+n*dy};
+    const world=unproject(point.x,point.y+16);
+    if(!cave.layout.open(world.x,world.y,2))break;
+    end=point;
+    const enemy=cave.enemies.find(e=>{
+      const p=project(e.x,e.y);
+      return Math.hypot(point.x-p.x,point.y-p.y+9)<13;
+    });
+    if(enemy){hit=enemy;break;}
+  }
+  return {round:launchRound(origin,end,time,'player',hit),facing:{x:dx,y:dy}};
+}
+
 export function caveFire(match,player,command) {
   if(!player.equipped)return 'weapon-stowed';
   if(match.time<player.aimUntil)return 'cooldown';
   player.mining=null;
-  const foot=project(player.x,player.y), origin={x:foot.x,y:foot.y-16};
-  const angle=Math.atan2(command.y-origin.y,command.x-origin.x);
-  const dx=Math.cos(angle),dy=Math.sin(angle);
-  Object.assign(player,{aimUntil:match.time+380,aimX:dx,aimY:dy});
-  let end=origin;
-  for(let n=4;n<=400;n+=4) {
-    const point={x:origin.x+n*dx,y:origin.y+n*dy};
-    const world=unproject(point.x,point.y+16);
-    if(!match.cave.layout.open(world.x,world.y,2))break;
-    end=point;
-    const enemy=match.cave.enemies.find(e=>{
-      const p=project(e.x,e.y);
-      return Math.hypot(point.x-p.x,point.y-p.y+9)<13;
-    });
-    if(enemy) {
-      enemy.hp--;
-      enemy.flash=match.time+180;
-      if(enemy.hp<=0)match.cave.enemies.splice(match.cave.enemies.indexOf(enemy),1);
-      break;
-    }
+  const {round,facing}=describeCaveShot(match.cave,player,command,match.time);
+  Object.assign(player,{aimUntil:match.time+carbine.cooldown,aimX:facing.x,aimY:facing.y});
+  const enemy=round.enemy;
+  if(enemy){
+    enemy.hp--;
+    enemy.flash=match.time+180;
+    if(enemy.hp<=0)match.cave.enemies.splice(match.cave.enemies.indexOf(enemy),1);
   }
-  match.cave.shots.push({x:origin.x,y:origin.y,endX:end.x,endY:end.y,until:match.time+160});
+  match.cave.shots.push({x:round.origin.x,y:round.origin.y,endX:round.end.x,endY:round.end.y,
+    time:round.time,duration:round.duration,source:'player',ownerId:player.id,commandId:command.id??0,
+    until:round.time+round.duration+150});
   return null;
 }
 

@@ -1,7 +1,7 @@
 import { slots } from '../simulation/factory.js';
 import { resourceKeys } from '../simulation/inventory.js';
 
-export const PROTOCOL_VERSION = 3;
+export const PROTOCOL_VERSION = 7;
 export const ROOM_NAME = 'outpost';
 export const COMMAND_MESSAGE = 'command';
 export const RESULT_MESSAGE = 'command-result';
@@ -15,7 +15,19 @@ const point = (x, y) => [x, y].every(n => Number.isFinite(n) && Math.abs(n) <= 8
 export function parseCommand(value) {
   if (!value || typeof value !== 'object') return null;
   const { type, id, x, y, unitId, direction, resource, quantity, kind, dir, portLane, targetId } = value;
-  if (type === MOVE && integer(x, -1, 1) && integer(y, -1, 1)) return { type, x, y };
+  if (type === MOVE && integer(x, -1, 1) && integer(y, -1, 1)) {
+    const {seq,zone,epoch}=value;
+    if(seq===undefined)return {type,x,y};
+    if(integer(seq,1,Number.MAX_SAFE_INTEGER)&&['surface','facility','cave'].includes(zone)&&integer(epoch,0,Number.MAX_SAFE_INTEGER)){
+      if(value.segments===undefined)return {type,x,y,seq,zone,epoch};
+      const segments=value.segments;
+      if(!Array.isArray(segments)||segments.length<1||segments.length>50)return null;
+      if(!segments.every(s=>s&&integer(s.x,-1,1)&&integer(s.y,-1,1)&&integer(s.ms,1,50))||
+        segments.reduce((total,s)=>total+s.ms,0)!==50)return null;
+      return {type,x,y,seq,zone,epoch,segments:segments.map(({x,y,ms})=>({x,y,ms}))};
+    }
+    return null;
+  }
   if (!integer(id, 1, Number.MAX_SAFE_INTEGER)) return null;
   switch (type) {
     case TRANSFER:
@@ -56,14 +68,14 @@ export function parseCommand(value) {
 
 export const playerFields = [
   'x', 'y', 'facingX', 'facingY', 'moving', 'connected', 'zone', 'health', 'equipped',
-  'miningElapsed', 'miningKind', 'aimUntil', 'flashUntil', 'aimX', 'aimY',
+  'miningElapsed', 'miningKind', 'aimUntil', 'flashUntil', 'aimX', 'aimY', 'moveAck',
 ];
 export const unitFields = [
   'kind', 'x', 'y', 'w', 'h', 'dir', 'portLane', 'inDir', 'powered', 'enabled', 'elapsed',
   'hp', 'maxHp', 'flashUntil', 'aimAngle', ...resourceKeys,
 ];
 export const enemyFields = ['x', 'y', 'dx', 'dy', 'moving', 'health', 'attackAt', 'flashUntil'];
-export const roundFields = ['x', 'y', 'endX', 'endY', 'time', 'duration', 'source'];
+export const roundFields = ['x', 'y', 'endX', 'endY', 'time', 'duration', 'source', 'ownerId', 'commandId'];
 export const naturalFields = ['hp', 'flashUntil'];
 export const matchFields = ['epoch', 'time', 'phase', 'wave', 'nextWaveAt', 'coreHealth', 'online', 'hasCore'];
 

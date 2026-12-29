@@ -11,6 +11,7 @@ import { createCave, enterCave, caveInteract, startCaveMining, stepCaveMining, c
 import { createStartingUnits, createStock, outputs, rotateOutput, supply, tick, unit } from './factory.js';
 import { craft, depositResource, machineResources, withdrawAll, withdrawResource } from './inventory.js';
 import { project, unproject } from './projection.js';
+import { CAVE_MOUTH,projectSurface,surfaceDirection } from './terrain.js';
 import {
   canStand, CELL, CORE_HEALTH, createBag, createProps, distanceToProp, moveActor, naturalResources,
   propId, RADIUS, SPAWN,
@@ -25,6 +26,7 @@ const finished = match => match.phase === 'won' || match.phase === 'lost';
 
 export function createMatch(epoch = 0) {
   const props = createProps();
+  props.push({...CAVE_MOUTH});
   const units = createStartingUnits().filter(building => ['relay','crate'].includes(building.kind));
   return {
     props: [...props, ...units], units,
@@ -43,7 +45,8 @@ export function addPlayer(match, id) {
     .find(point => canStand(point.x, point.y, match.props) &&
       occupied.every(player => distance(point, player) >= RADIUS * 2));
   const player = {
-    ...(spawn ?? SPAWN), bag: createBag(), stock: createStock(), savedHp: {}, input: stopped(),
+    ...(spawn ?? SPAWN), id, bag: createBag(), stock: createStock(), savedHp: {}, input: stopped(),
+    moveQueue:[], moveAck:0, lastMoveSeq:0, sequencedMovement:false,
     facingX: 1, facingY: 0, moving: false, connected: true, zone: 'surface', health: 100,
     equipped: true, aimUntil: 0, aimX: 1, aimY: 0, flashUntil: 0, mining: null, mineHeld: false,
   };
@@ -51,9 +54,15 @@ export function addPlayer(match, id) {
   return player;
 }
 
+function clearMovement(player){
+  player.input=stopped();
+  player.moveQueue.length=0;
+  player.moveAck=player.lastMoveSeq;
+}
+
 export function setConnected(player, connected) {
   player.connected = connected;
-  player.input = stopped();
+  clearMovement(player);
   player.moving = false;
   player.mining = null;
   player.mineHeld = false;
@@ -168,7 +177,8 @@ function startMining(match, player, aimed = null, continuing = null) {
   const target = selectMiningTarget(player, match.props, match.oreCells, match.units, aimed, continuing);
   if (!target) return 'no-resource';
   player.mining = { elapsed: 0, target };
-  const direction = project(target.x + target.w / 2 - player.x, target.y + target.h / 2 - player.y);
+  const from=projectSurface(player.x,player.y),to=projectSurface(target.x+target.w/2,target.y+target.h/2);
+  const direction={x:to.x-from.x,y:to.y-from.y};
   const length = Math.hypot(direction.x, direction.y) || 1;
   player.facingX = direction.x / length;
   player.facingY = direction.y / length;
@@ -216,7 +226,7 @@ function fire(match, player, command) {
     player.facingX = facing.x;
     player.facingY = facing.y;
   }
-  addRound(match, round, player.bag);
+  addRound(match, {...round,ownerId:player.id,commandId:command.id??0}, player.bag);
   return null;
 }
 
@@ -237,11 +247,27 @@ export function applyCommand(match, player, command) {
   }
   if (finished(match)) return { error: 'match-ended' };
   if (command.type === 'move') {
-    player.input = { x: command.x, y: command.y };
+    // A sequenced input represents exactly one fixed simulation step. Never
+    // trust a client position, elapsed time, or extra movement within a tick.
+    if(command.seq!==undefined){
+      if(command.seq<=player.lastMoveSeq)return {error:null};
+      player.sequencedMovement=true;
+      player.lastMoveSeq=command.seq;
+      if(command.zone!==player.zone||command.epoch!==match.epoch){
+        clearMovement(player);return {error:'wrong-zone'};
+      }
+      if(player.moveQueue.length>=12){
+        const discarded=player.moveQueue.shift();player.moveAck=discarded.seq;
+      }
+      player.moveQueue.push({seq:command.seq,segments:command.segments??[{x:command.x,y:command.y,ms:STEP_MS}]});
+    }else if(!player.sequencedMovement)player.input={x:command.x,y:command.y};
     return { error: null };
   }
-  if (command.type === 'door') return { error: changeZone(player) };
-  if (command.type === 'cave-door') return { error: enterCave(match,player) };
+  if(command.type==='door'||command.type==='cave-door'){
+    const error=command.type==='door'?changeZone(player):enterCave(match,player);
+    if(!error)clearMovement(player);
+    return {error};
+  }
   if (player.zone === 'cave') {
     switch(command.type) {
       case 'cave-interact': return { error:caveInteract(match,player) };
@@ -256,6 +282,7 @@ export function applyCommand(match, player, command) {
   if (player.zone === 'facility') {
     if (command.type !== 'facility-reset') return { error: 'wrong-zone' };
     Object.assign(player, FACILITY.start, { input: stopped() });
+    clearMovement(player);
     return { error: null };
   }
   switch (command.type) {
@@ -315,7 +342,7 @@ function finish(match, phase) {
   match.rounds = [];
   match.visibleRounds = [];
   for (const player of match.players.values()) {
-    player.input = stopped();
+    clearMovement(player);
     player.moving = false;
     player.mining = null;
     player.mineHeld = false;
@@ -338,7 +365,7 @@ function updateCombat(match, dt) {
       const { health, respawn } = damagePlayer(player.health);
       player.health = health;
       player.flashUntil = match.time + 200;
-      if (respawn) Object.assign(player, respawn, { mining: null });
+      if (respawn) {Object.assign(player,respawn,{mining:null});clearMovement(player);}
     } else if (attack?.building) {
       const result = damageBuilding(attack.building, match, match.time);
       if (result === 'lost') return finish(match, 'lost');
@@ -361,20 +388,29 @@ function updateCombat(match, dt) {
 export function stepMatch(match, dt = STEP_MS) {
   if (finished(match)) return;
   match.time += dt;
+  const zones=new Map();
   for (const player of match.players.values()) {
-    const { x, y } = player.input;
-    const length = Math.hypot(x, y);
-    const lastX = player.x;
-    const lastY = player.y;
-    if (player.connected && length) {
-      player.facingX = x / length;
-      player.facingY = y / length;
-      const direction = unproject(player.facingX, player.facingY);
-      const canMove = player.zone === 'cave' ? match.cave.layout.open :
-        player.zone === 'facility' ? canMoveInFacility : (x, y) => canStand(x, y, match.props);
-      moveActor(player, direction, dt, canMove);
+    zones.set(player,player.zone);
+    let segments=[{...player.input,ms:dt}];
+    if(player.sequencedMovement){
+      const input=player.moveQueue.shift();
+      segments=input?.segments??[{x:0,y:0,ms:STEP_MS}];
+      if(input)player.moveAck=input.seq;
     }
-    player.moving = player.x !== lastX || player.y !== lastY;
+    const canMove=player.zone==='cave'?match.cave.layout.open:
+      player.zone==='facility'?canMoveInFacility:(x,y)=>canStand(x,y,match.props);
+    let moved=false;
+    for(const {x,y,ms} of segments){
+      const length=Math.hypot(x,y);
+      player.input={x,y};
+      if(!player.connected||!length)continue;
+      player.facingX=x/length;player.facingY=y/length;
+      const lastX=player.x,lastY=player.y;
+      const direction=player.zone==='surface'?surfaceDirection(player.x,player.y,player.facingX,player.facingY):unproject(player.facingX,player.facingY);
+      moveActor(player,direction,ms,canMove);
+      moved ||= player.x!==lastX||player.y!==lastY;
+    }
+    player.moving=moved;
     if (player.zone === 'surface') updateMining(match, player, dt);
     if (player.zone === 'cave') stepCaveMining(match, player, dt);
   }
@@ -382,5 +418,6 @@ export function stepMatch(match, dt = STEP_MS) {
   else match.nextWaveAt += dt;
   updateCombat(match, dt);
   stepCave(match,dt);
+  for(const [player,zone] of zones)if(player.zone!==zone)clearMovement(player);
   match.visibleRounds = match.visibleRounds.filter(round => match.time - round.time < round.duration + STEP_MS * 2);
 }

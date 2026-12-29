@@ -3,10 +3,12 @@ import { naturalResources, PLAYER_SCALE } from '../../shared/simulation/world.js
 import { PixelBrush, pixelImage, PIXEL_SIZE } from './pixel-brush.js';
 import Phaser from 'phaser';
 import { footprint, project } from '../../shared/simulation/projection.js';
+import {projectSurface,surfaceBounds} from '../../shared/simulation/terrain.js';
+import {paintSurfaceRelief} from '../../src/terrain-visual.js';
 
 const C = {
-  ink: 0x171421, shadow: 0x171528, dark: 0x362c43, side: 0x654758,
-  metal: 0xa3696d, light: 0xd69882, edge: 0xffcf9e, steel: 0x797581,
+  ink: 0x151926, shadow: 0x121520, dark: 0x303541, side: 0x56515c,
+  metal: 0xa37866, light: 0xdbab88, edge: 0xffd69f, steel: 0x829394,
   pale: 0xd9bfae, amber: 0xffb66e, lamp: 0xffe6a3, teal: 0x80e0cd,
 };
 
@@ -65,12 +67,15 @@ const pick=(rng,arr)=>arr[Math.floor(rng()*arr.length)];
 export function ground(scene,width,height,indoors=false) {
 
   const corners=footprint(0,0,width,height);
-  pixelImage(scene,'terrain-'+indoors,0,0,0,corners[1].y-2,corners[2].x+2,corners[3].y+2,
-    g=>paintGround(g,width,height,indoors)).setDepth(-3);
+  const relief=!indoors&&scene.surfaceRelief;
+  const bounds=relief?surfaceBounds(width,height):{left:0,top:corners[1].y,right:corners[2].x,bottom:corners[3].y};
+  pixelImage(scene,relief?'terrain-relief-v4':'terrain-'+indoors,0,0,bounds.left-4,bounds.top-4,bounds.right+4,bounds.bottom+4,
+    g=>paintGround(g,width,height,indoors,relief)).setDepth(-3);
 }
 
-function paintGround(g,width,height,indoors) {
+function paintGround(g,width,height,indoors,relief) {
   const random=rnd(indoors?1901:5617);
+  if(relief){paintSurfaceRelief(g,width,height);return;}
   poly(g,indoors?0x35313c:0x382d41,footprint(0,0,width,height));
   if (indoors) {
     for(let x=0;x<width;x+=80) for(let y=0;y<height;y+=80) {
@@ -83,9 +88,28 @@ function paintGround(g,width,height,indoors) {
     }
     return;
   }
+  const groundPoint=relief?projectSurface:point;
+  // Mineral strata and fractured basalt: baked once per terrain texture.
+  for(let i=0;i<160;i++){
+    const x=45+random()*(width-90),y=45+random()*(height-90);
+    const p=groundPoint(x,y),size=18+random()*54;
+    const ash=pick(random,[0x302a3b,0x423547,0x3a3946,0x333f43]);
+    ellipse(g,p.x,p.y,size*1.7,size*.64,ash,false,.53);
+    for(let n=0;n<3;n++){
+      const a=groundPoint(x+(n-1)*11,y+random()*9);
+      const b=groundPoint(x+(n-1)*11+size*.26,y+size*.23);
+      line(g,0x211e2c,1.5,a,b,.56);
+      line(g,0x79616e,1,xy(a.x,a.y+2),xy(b.x,b.y+2),.23);
+    }
+    if(i%5===0) {
+      const q=groundPoint(x+8,y+5);
+      ellipse(g,q.x,q.y,16,6,0x53756f,false,.17);
+      g.fillStyle(0x87b7a4,.48).fillRect(q.x-2,q.y,3,2);
+    }
+  }
   // Pools of ash, scattered chips and small tufts leave open space between landmarks.
   for(let i=0;i<320;i++){
-    const p=point(80+random()*(width-160),80+random()*(height-160));
+    const p=groundPoint(80+random()*(width-160),80+random()*(height-160));
     const radius=18+random()*54;
     const color=pick(random,[0x403145,0x332a3e,0x3e3044]);
     for(let j=0;j<4;j++){
@@ -94,7 +118,7 @@ function paintGround(g,width,height,indoors) {
     }
   }
   for(let i=0;i<1450;i++){
-    const p=point(16+random()*(width-32),16+random()*(height-32));
+    const p=groundPoint(16+random()*(width-32),16+random()*(height-32));
     const color=pick(random,[0x584054,0x2a2336,0x47374d]);
     for(let j=0;j<3;j++){
       const x=p.x+random()*14,y=p.y+random()*7;
@@ -103,7 +127,7 @@ function paintGround(g,width,height,indoors) {
     }
   }
   for(let i=0;i<185;i++){
-    const p=point(20+random()*(width-40),20+random()*(height-40));
+    const p=groundPoint(20+random()*(width-40),20+random()*(height-40));
     for(let j=-1;j<2;j++){
       const x=p.x+j*3,y=p.y-Math.round(random()*3)*2;
       line(g,0x271f33,2,xy(p.x+j*2,p.y),xy(x+j*2,y-3));
@@ -127,8 +151,16 @@ function ore(g,w,h,r) {
 function chassis(g,w,h) {
   shadow(g,(w+h)*.67,(w+h)*.38);
   box(g,-w*.44,-h*.43,w*.88,h*.86,0,6,[0x725964,0x42343e,0x332935]);
-  for(const x of [-w*.39,w*.27]) for(const y of [-h*.37,h*.25])
+  for(const x of [-w*.39,w*.27]) for(const y of [-h*.37,h*.25]){
     box(g,x,y,w*.12,h*.12,5,7,[0x9a7778,0x644953,0x473641]);
+    bolt(g,x+w*.06,y+h*.06,12);
+  }
+  // Distinct hazard marking and service strip at each base's visible edge.
+  panel(g,-w*.31,h*.43+.2,w*.62,1,3,0x343b45,false);
+  for(let i=0;i<5;i++){
+    const x=-w*.28+i*w*.115;
+    panel(g,x,h*.43+.4,w*.045,2,2,i%2?0x584b48:0xcb9b65,false);
+  }
 }
 function relay(g,w,h) {
   chassis(g,w,h);
@@ -351,15 +383,20 @@ function ruin(g,w,h) {
 function rock(g,w,h,r,crystal=false) {
   shadow(g,w*1.1,h*.85);
   const n=crystal?5:3;
+  const variant=Math.floor(r()*3);
+  const facets=[[0xb75772,0x823c5d,0xe79093],[0x70b0a7,0x3f777b,0xc0ebe1],[0xad8a60,0x705568,0xf3cb8b]][variant];
+  if(crystal) ellipse(g,2,1,w*.9,h*.53,facets[0],false,.19);
   for(let i=0;i<n;i++){
     const p=point((r()-.5)*w*.6,(r()-.5)*h*.65);
     const s=w*(.16+r()*.16),z=crystal?(12+r()*21):(6+r()*10);
     const a=xy(p.x-s,p.y-2),b=xy(p.x-s*.4,p.y-z),c=xy(p.x+s*.31,p.y-z*.83),d=xy(p.x+s,p.y-3),e=xy(p.x+s*.26,p.y+s*.34),f=xy(p.x-s*.33,p.y+s*.39);
     if(crystal){
       poly(g,0x5c3249,[a,b,c,d,e,f],true);
-      poly(g,0xb75772,[a,b,xy(p.x,p.y-z*.18),f],true);
-      poly(g,0x823c5d,[b,c,d,e,xy(p.x,p.y-z*.18)],true);
-      line(g,0xe79093,1.2,b,xy(p.x,p.y-z*.18));
+      poly(g,facets[0],[a,b,xy(p.x,p.y-z*.18),f],true);
+      poly(g,facets[1],[b,c,d,e,xy(p.x,p.y-z*.18)],true);
+      line(g,facets[2],1.2,b,xy(p.x,p.y-z*.18));
+      g.fillStyle(facets[2],.70).fillRect(b.x,b.y,2,2);
+      line(g,facets[2],1,xy(p.x,p.y-z*.18),e,.38);
     }else{
       poly(g,0x473744,[a,b,c,d,e,f],true);
       poly(g,0x82626d,[a,b,c,xy(p.x,p.y-z*.3)],true);
@@ -370,19 +407,37 @@ function rock(g,w,h,r,crystal=false) {
 }
 function tree(g,w,h,r) {
   shadow(g,w*.88,h*.62);
-  const height=w*(.65+r()*.62), lean=(r()-.5)*w*.36;
-  const count=3+Math.floor(r()*3);
+  const form=Math.floor(r()*3);
+  const height=Math.min(53,w*(.65+r()*.62)), lean=(r()-.5)*w*.36;
+  const count=form===2?3:4+Math.floor(r()*2);
+  const stemColor=[0x87405c,0x52726d,0x84645c][form];
+  const budColor=[0xaf5068,0x70a294,0xb98a65][form];
+  const coreColor=[0xf28476,0xb4e4b7,0xf6c48b][form];
+  ellipse(g,lean*.25,0,w*.64,h*.32,budColor,false,.13);
   for(let i=0;i<count;i++){
     const f=i/(count-1)*2-1;
     const x=lean+f*w*.44, y=-height*(1-.5*Math.abs(f))*(.8+r()*.35);
     const stem=[xy(0,0),xy(f*w*.12,y*.26),xy(x*.9,y*.54),xy(x,y)];
     path(g,C.ink,6,stem);
-    path(g,0x87405c,3,stem);
+    path(g,stemColor,3,stem);
+    path(g,coreColor,1,[stem[1],stem[2],stem[3]],.50);
+    if(form===1){
+      for(const sign of [-1,1]){
+        const a=stem[2], q=xy(a.x+sign*w*.13,a.y-7);
+        poly(g,stemColor,[a,xy(q.x-sign*2,q.y-4),q,xy(a.x+sign*3,a.y+1)],true);
+      }
+    }
     const side=f<0?-1:1;
     const bud=[xy(x-4,y+6),xy(x-5,y-2),xy(x+side*4,y-8),xy(x+5,y),xy(x+2,y+5)];
-    poly(g,0xaf5068,bud,true);
-    g.fillStyle(0xf28476).fillRect(x-2,y-3,4,4);
-    if(i===1) g.fillStyle(0xffcd86).fillRect(x-2,y-3,2,2);
+    if(form===2){
+      const capW=Math.max(5,w*.23);
+      poly(g,0x4b3b40,[xy(x-capW,y+2),xy(x-capW*.54,y-4),xy(x+capW*.25,y-6),xy(x+capW,y-1),xy(x+capW*.56,y+3),xy(x-capW*.35,y+4)],true);
+      poly(g,budColor,[xy(x-capW*.89,y+1),xy(x-capW*.45,y-3),xy(x+capW*.25,y-5),xy(x+capW*.9,y-1),xy(x+capW*.1,y+1)]);
+      line(g,coreColor,1,xy(x-capW*.44,y-3),xy(x+capW*.14,y-4),.6);
+    }else{
+      poly(g,budColor,bud,true);
+      g.fillStyle(coreColor,.75).fillRect(x-2,y-3,3,3);
+    }
   }
   for(let j=-1;j<=1;j++){
     const x=j*w*.24;
@@ -393,7 +448,7 @@ const heights = {relay:100,machine:52,crate:36,belt:5,furnace:70,drill:63,turret
 const equipment = new Set(Object.keys(items));
 export function createProp(scene,prop) {
   const {x,y,w,h,kind}=prop;
-  const center=project(x+w/2,y+h/2),base=footprint(-w/2,-h/2,w,h);
+  const center=(scene.surfaceRelief?projectSurface:project)(x+w/2,y+h/2),base=footprint(-w/2,-h/2,w,h);
   const top=base.map(p=>xy(p.x,p.y-heights[kind]));
   const seed=Math.round(x*193+y*513);
   const variation=['tree','rock','crystal','deposit'].includes(kind)?Math.abs(seed+Math.floor(x/32)*7+Math.floor(y/32)*13)%17:0;
@@ -479,6 +534,12 @@ export function equipmentIcon(scene,p){
 function drawMechanism(g,prop,angle){
   const {kind,w,h}=prop;
   const t=prop.frame||0, on=prop.powered;
+  const phase=(prop.animTime ?? t*90)/620;
+  if(on && kind!=='belt'){
+    const glow=kind==='furnace'?0xffaf69:C.teal;
+    const p=point(0,h*.36,4);
+    ellipse(g,p.x,p.y,Math.min(w*.82,42),8,glow,false,.07+.045*(1+Math.sin(phase)));
+  }
   if(outputs.includes(kind)) transport(g,prop,t);
   if(kind==='relay'){
     const beacon=point(-w*.23,h*.05,94);
@@ -614,9 +675,10 @@ function torso(g,facing,bob){
   poly(g,0x382b3a,[p(-6,-16),p(6,-16),p(5,-13),p(-5,-13)]);
   g.fillStyle(0xaf8874).fillRect(-1.6,-16-bob,3.2,3.2);
 }
-function explorer(g,facing,{moving=false,time=0,moveFacing=facing,mining=0,equipment='carbine',aiming=false}={}) {
+function explorer(g,facing,{moving=false,time=0,moveFacing=facing,mining=0,equipment='carbine',aiming=false,slope=0}={}) {
   shadow(g,26,15);
-  const gait=moving?Math.sin(time/83):0,bob=moving?Math.abs(gait)*2:0,
+  const strideGain=1-Math.max(0,slope)*.3+Math.max(0,-slope)*.12;
+  const gait=moving?Math.sin(time/83)*strideGain:0,bob=moving?Math.abs(gait)*2.5:Math.sin(time/420)*.85,
     rear=facing.y<-.45,side=facing.x<0,profile=Math.abs(facing.x);
   const shoulderSpan=8-profile*3;
   const walk=[];
@@ -655,6 +717,9 @@ function explorer(g,facing,{moving=false,time=0,moveFacing=facing,mining=0,equip
   arm(near,held?grips[near===-1?0:1]:null);
   helmet(g,facing,bob);
   if(rear)backpack(g,packX,-25-bob);
+  const light=rear?xy(packX,-22-bob):xy(facing.x*4,-23-bob);
+  ellipse(g,light.x,light.y,6,4,C.teal,false,.14+.08*(1+Math.sin(time/380)));
+  g.fillStyle(C.teal,.9).fillRect(light.x-1,light.y-1,2,2);
   if(held&&equipment==='drill'&&mining>.17&&mining<.9){
     const tip=held.p(28,0);
     chips(g,tip,Math.floor(time/45));
@@ -666,7 +731,7 @@ function creature(g,hit,{time=0,direction={x:-1,y:0},moving=true,attack=0}={}) {
   const a=xy(direction.x/dlen,direction.y/dlen), n=xy(-a.y,a.x);
   const p=(u,v,z=0)=>xy(a.x*u+n.x*v*.72,a.y*u+n.y*v*.72-z);
   const walk=time/52,lunge=Math.sin(Math.max(0,attack)*Math.PI)*4;
-  const bob=moving?Math.abs(Math.sin(walk))*.9:0;
+  const bob=moving?Math.abs(Math.sin(walk))*1.35:Math.sin(time/280)*.6;
   const shell=hit?0xd4b2a1:0x83636c,edge=hit?0xffe1c4:0xb08a82;
   const belly=hit?0x987785:0x4a3547,ink=0x302331;
   ellipse(g,3,2,34,13,C.shadow,false,.55);
@@ -696,6 +761,10 @@ function creature(g,hit,{time=0,direction={x:-1,y:0},moving=true,attack=0}={}) {
     poly(g,shell,[shape[0],shape[1],shape[2],ridge,shape[4],shape[5]]);
     poly(g,0x634656,[ridge,shape[2],shape[3],shape[4]]);
     path(g,edge,1.2,[shape[1],ridge,shape[5]]);
+    const node=p(u+1,0,z+4);
+    const pulse=.44+.24*Math.sin(time/190+i*1.7);
+    ellipse(g,node.x,node.y,5,3,attack>0?0xffa06e:0x90d6bb,false,pulse);
+    g.fillStyle(attack>0?0xffcb8c:0xb9f0c4,.85).fillRect(node.x,node.y,1.6,1.6);
   }
   legs.filter(l=>!l.far).forEach(leg);
   const h=8+lunge;
@@ -705,7 +774,10 @@ function creature(g,hit,{time=0,direction={x:-1,y:0},moving=true,attack=0}={}) {
   line(g,edge,1.2,head[0],head[1]);
   for(const v of [-1,1]){
     const eye=p(h+4,v*3.8,z+1);
-    if(n.y*v>=-.25)ellipse(g,eye.x,eye.y,2.5,1.8,0xf0ba80);
+    if(n.y*v>=-.25){
+      ellipse(g,eye.x,eye.y,5,3,0xff784d,false,.24);
+      ellipse(g,eye.x,eye.y,2.7,1.8,attack>0?0xffe6ad:0xf0ba80);
+    }
     const jaw=[p(h+6,v*2.4,z-1),p(h+9,v*(3+attack*1.6),z-3),p(h+11,v*1.2,z-4)];
     path(g,ink,2.9,jaw);path(g,edge,1.2,jaw);
   }

@@ -23,3 +23,13 @@ test('all three survey sites can be reached from the exit in each sampled sector
     assert.equal(seen.size, grid.flat().filter(cell => cell !== '#').length);
   }
 });
+
+test('the return passage lies in a south boundary wall with a safe interior spawn',()=>{
+  for(let sector=1;sector<=64;sector++){
+    const {grid,exit,open}=surveyCave(sector),x=Math.floor(exit.x/TILE),y=Math.floor(exit.y/TILE);
+    assert.equal(grid[y][x],'e');
+    assert.equal(grid[y+1][x],'#');
+    assert.ok(open(exit.x,exit.y-TILE));
+    assert.ok(open(exit.x,exit.y));
+  }
+});

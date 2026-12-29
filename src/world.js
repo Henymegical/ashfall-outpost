@@ -1,3 +1,4 @@
+import {RELIEF_DEPOSITS} from '../shared/simulation/terrain.js';
 // World coordinates use a square grid, independent of the camera.
 export const WIDTH = 2240;
 export const HEIGHT = 1920;
@@ -34,7 +35,7 @@ export function randomSource(seed) {
 
 export function createProps() {
   const random = randomSource(8237);
-  const props = [...structures.map(structure => ({ ...structure })), ...createOreCells()];
+  const props=[...structures.map(structure=>({...structure})),...createOreCells(),...RELIEF_DEPOSITS.flatMap(field=>createOreCells(field))];
   for (let i = 0; i < 250; i++) {
     const x = 56 + random() * (WIDTH - 112);
     const y = 56 + random() * (HEIGHT - 112);

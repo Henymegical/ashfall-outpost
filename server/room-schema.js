@@ -17,7 +17,7 @@ class PlayerState extends Schema {}
 defineTypes(PlayerState, {
   x: 'float32', y: 'float32', facingX: 'float32', facingY: 'float32', moving: 'boolean',
   connected: 'boolean', zone: 'string', health: 'uint8', equipped: 'boolean', miningKind: 'string',
-  miningElapsed: 'uint16', aimUntil: 'number', flashUntil: 'number', aimX: 'float32', aimY: 'float32',
+  miningElapsed: 'uint16', aimUntil: 'number', flashUntil: 'number', aimX: 'float32', aimY: 'float32', moveAck:'number',
 });
 
 class UnitState extends Schema {}
@@ -35,7 +35,7 @@ defineTypes(EnemyState, {
 
 class RoundState extends Schema {}
 defineTypes(RoundState, {
-  x: 'float32', y: 'float32', endX: 'float32', endY: 'float32', time: 'number', duration: 'float32', source: 'string',
+  x: 'float32', y: 'float32', endX: 'float32', endY: 'float32', time: 'number', duration: 'float32', source: 'string', ownerId:'string',commandId:'number',
 });
 
 class NaturalState extends Schema {}

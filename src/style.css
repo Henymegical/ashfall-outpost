@@ -180,3 +180,27 @@ button.primary:hover:not(:disabled){background:#b97b56}
 }
 #coop-panel label { font-size: 12px; color: #c1acb6; }
 .coop-mode .coop-entry { display: none; }
+
+/* Ashfall visual pass: diegetic expedition terminal and gentle atmospheric framing. */
+:root{--border:#535765;--gold:#ffc38d;--mint:#a8e3cf;--signal:#75c5b7}
+#game{position:relative;background:#141721}
+#game::after{content:"";position:absolute;inset:0;pointer-events:none;background:radial-gradient(ellipse at 50% 48%,transparent 42%,#0b111c16 72%,#0b101c62 100%);box-shadow:inset 0 0 96px #100f1628}
+.panel,#build-kit,#hint:not(:empty),.guide{background:linear-gradient(150deg,#252b36f7,#171c28f5);border-color:#495360;box-shadow:0 3px 0 #11141b9e,0 8px 26px #0e121c3a,inset 0 1px #b5cecc0e}
+#vitals{border-left:3px solid var(--signal);box-shadow:0 0 16px #75c5b717,0 5px 16px #0d111b80}
+#stats{letter-spacing:.025em}
+#game-status{color:#c3cdd0}
+button,.coop-link{background:linear-gradient(145deg,#2c3440,#202531);border-color:#56616d;transition:background .16s ease,border-color .16s ease,box-shadow .16s ease}
+button:hover:not(:disabled),button.selected,.coop-link:hover{background:#374652;border-color:var(--mint);box-shadow:inset 0 0 0 1px #9ed6c421,0 0 14px #9ed6c416}
+button:active:not(:disabled){filter:brightness(.91)}
+#power[aria-pressed=true]{color:var(--mint);box-shadow:inset 0 -2px #71cbb9aa,0 0 12px #71cbb922}
+.slot,#cards .slot{background:linear-gradient(180deg,#2b3441,#1b202c);border-color:#4b5462}
+.slot.selected{border-color:var(--gold);box-shadow:inset 0 -3px var(--gold),0 0 11px #ffc38d32}
+#shade,#game-result{background:#0e1420b9;backdrop-filter:blur(2px)}
+#inventory{background:linear-gradient(165deg,#262d38,#171d28);border-color:#586575;box-shadow:0 22px 80px #080c17a8,inset 0 1px #a9ddd126}
+.modal-header,.menu-tabs{border-color:#46505e}
+.resource-card,#detail,.modal-heading img{background:#252d39;border-color:#485361}
+.resource-card strong{color:#ffe0b9}
+.resource-card span,.muted,#detail p{color:#c0c8cc}
+button.primary{background:linear-gradient(145deg,#b67851,#8a503d);border-color:#d39b6c;color:#fff4df}
+#build-kit summary::before{content:"";display:inline-block;width:6px;height:6px;background:var(--signal);margin-right:8px;box-shadow:0 0 8px #75c5b7;vertical-align:1px}
+@media(prefers-reduced-motion:reduce){button,.coop-link{transition:none}}

@@ -3,6 +3,7 @@ import { moveActor } from '../../shared/simulation/world.js';
 import { canMoveInFacility, FACILITY } from '../../shared/simulation/facility.js';
 import { project, unproject } from '../../shared/simulation/projection.js';
 import { ground, createProp, placeActor } from './primitives.js';
+import { lightPool } from '../../src/atmosphere.js';
 
 const { width: WIDTH, length: LENGTH, door, start, obstacle, surfaceReturn } = FACILITY;
 
@@ -11,10 +12,32 @@ export function drawFacility(scene) {
   const wall = scene.add.graphics().setDepth(-1);
   const a = project(0, 0), b = project(WIDTH, 0);
   const face = [a, b, { x: b.x, y: b.y - 146 }, { x: a.x, y: a.y - 146 }];
-  wall.fillStyle(0x332839).fillPoints(face, true);
+  wall.fillStyle(0x303743).fillPoints(face, true);
+    // Industrial cladding, recessed seams and cables in the fixed projection.
+    for(let x=0;x<WIDTH;x+=96){
+      const p=project(x,0),q=project(Math.min(WIDTH,x+96),0);
+      wall.fillStyle(x%192===0?0x3d4650:0x353b47).fillPoints([p,q,{x:q.x,y:q.y-134},{x:p.x,y:p.y-134}],true);
+      wall.lineStyle(3,0x1d2532).lineBetween(p.x,p.y,p.x,p.y-136);
+      wall.lineStyle(1,0x738a89,.55).lineBetween(p.x+3,p.y-3,p.x+3,p.y-130);
+      wall.fillStyle(0x202934).fillPoints([{x:p.x,y:p.y-25},{x:q.x,y:q.y-25},{x:q.x,y:q.y-11},{x:p.x,y:p.y-11}],true);
+      if(x%288===0){
+        wall.fillStyle(0x17222a).fillRect(p.x+11,p.y-111,18,8);
+        wall.fillStyle(0x8bc4af).fillRect(p.x+14,p.y-109,12,3);
+      }
+    }
+    wall.lineStyle(6,0x171e29).lineBetween(a.x,a.y-140,b.x,b.y-140);
+    wall.lineStyle(2,0xa48c73,.8).lineBetween(a.x,a.y-137,b.x,b.y-137);
   const entrance = project(door.x, 0);
   wall.fillStyle(0x191b21).fillRect(entrance.x - 35, entrance.y - 100, 70, 100);
-  wall.lineStyle(3, 0x8db5a8).strokeRect(entrance.x - 35, entrance.y - 100, 70, 100);
+  wall.lineStyle(5,0x70858a).strokeRect(entrance.x-35,entrance.y-100,70,100);
+    wall.lineStyle(2,0x91cfbc).strokeRect(entrance.x-30,entrance.y-95,60,95);
+    wall.fillStyle(0x46525b).fillRect(entrance.x-25,entrance.y-88,50,80);
+    wall.fillStyle(0x202c38).fillRect(entrance.x-22,entrance.y-85,44,74);
+    wall.lineStyle(2,0x596f70).lineBetween(entrance.x,entrance.y-85,entrance.x,entrance.y-11);
+    for(let n=0;n<5;n++){
+      wall.fillStyle(n%2?0x282d34:0xb78a58).fillRect(entrance.x-30+n*12,entrance.y-4,9,4);
+    }
+    const glow=lightPool(scene,entrance.x,entrance.y+9,122,54,0x7dceb8,.75,-.8);
   scene.add.text(entrance.x, entrance.y - 120, '[E] На поверхность', { fontFamily: 'monospace', fontSize: '14px', color: '#b7ebd8' }).setOrigin(0.5).setDepth(3001);
   return createProp(scene, { ...obstacle, kind: 'ruin' });
 }

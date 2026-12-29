@@ -3,7 +3,7 @@ import { beltInput, drillOre, items, outputCell, outputLanes, outputs, unit } fr
 import { machineKinds, totalCargo } from '../../shared/simulation/inventory.js';
 import { CELL, distanceToProp, HEIGHT, naturalResources, WIDTH } from '../../shared/simulation/world.js';
 import { MINE_RANGE, placementError } from '../../shared/simulation/actions.js';
-import { footprint, project, unproject } from '../../shared/simulation/projection.js';
+import { surfaceFootprint,projectSurface,unprojectSurface,surfaceLine,terrainHeight } from '../../shared/simulation/terrain.js';
 import { createProp, paintEquipment } from './primitives.js';
 
 const placementMessages = {
@@ -12,17 +12,16 @@ const placementMessages = {
   'too-far': 'Слишком далеко',
   'no-ore': 'Буровая головка должна быть над рудой',
   occupied: 'Место занято',
+  'uneven-ground':'Нужна ровная площадка',
   'player-blocking': 'Отойди от клетки',
 };
 export function drawBuildGrid(scene, visible) {
-  const grid = scene.add.graphics().setDepth(-1).setVisible(visible).lineStyle(1, 0xc997ae, 0.22);
+  const grid = scene.add.graphics().setDepth(-1).setVisible(visible).lineStyle(1, 0xc997ae, 0.15);
   for (let x = 0; x <= WIDTH; x += CELL) {
-    const a = project(x, 0), b = project(x, HEIGHT);
-    grid.lineBetween(a.x, a.y, b.x, b.y);
+    grid.strokePoints(surfaceLine(x,0,x,HEIGHT),false);
   }
   for (let y = 0; y <= HEIGHT; y += CELL) {
-    const a = project(0, y), b = project(WIDTH, y);
-    grid.lineBetween(a.x, a.y, b.x, b.y);
+    grid.strokePoints(surfaceLine(0,y,WIDTH,y),false);
   }
   return grid;
 }
@@ -93,17 +92,17 @@ export class SurfaceView extends Phaser.Scene {
       ghost.marker.setVisible(ghost.view.visible);
       ghost.portMarker?.setVisible(ghost.view.visible);
       if(cell){
-        const {x,y}=cell,{w,h}=ghost,center=project(x+w/2,y+h/2);
+        const {x,y}=cell,{w,h}=ghost,center=projectSurface(x+w/2,y+h/2);
         ghost.x=x;ghost.y=y;
         if(ghost.kind==='belt'){ghost.inDir=beltInput(ghost,this.units);ghost.animTime=this.time.now;paintEquipment(ghost);}
         if(ghost.kind==='drill'){ghost.deposit=drillOre(ghost,this.oreCells);paintEquipment(ghost);}
         ghost.view.setPosition(center.x,center.y).setAlpha(.63).setTint(reason?0xff7575:0xbaffdf);
         ghost.marker.setPosition(center.x,center.y-(ghost.kind==='turret'?18:0)).setAlpha(.75);
         ghost.portMarker?.setPosition(center.x,center.y).setAlpha(reason?0.6:1);
-        if(this.pointerInGame)this.cellPreview.lineStyle(2,reason?0xef8676:0x9bdabc).strokePoints(footprint(x,y,w,h),true);
+        if(this.pointerInGame)this.cellPreview.lineStyle(2,reason?0xef8676:0x9bdabc).strokePoints(surfaceFootprint(x,y,w,h),true);
         if(this.pointerInGame&&outputs.includes(ghost.kind)){
           const out=outputCell(ghost);
-          this.cellPreview.lineStyle(1,0xe9ba83,.7).strokePoints(footprint(out.x,out.y,CELL,CELL),true);
+          this.cellPreview.lineStyle(1,0xe9ba83,.7).strokePoints(surfaceFootprint(out.x,out.y,CELL,CELL),true);
         }
       }
     }else if(p){
@@ -114,21 +113,22 @@ export class SurfaceView extends Phaser.Scene {
       if(p.kind==='drill')hint+=p.deposit?.reserve>0?' · Запас жилы '+p.deposit.reserve:' · Жила истощена';
       if(p.kind==='furnace')hint+=' · V загрузить';
       if(outputs.includes(p.kind))hint+=' · Выход '+['↗','↘','↙','↖'][p.dir]+(outputLanes(p)>1?' '+(p.portLane+1)+'/'+outputLanes(p):'');
-      this.cellPreview.lineStyle(1,0xffcb97,.6).strokePoints(footprint(p.x,p.y,p.w,p.h),true);
+      this.cellPreview.lineStyle(1,0xffcb97,.6).strokePoints(surfaceFootprint(p.x,p.y,p.w,p.h),true);
       if(outputs.includes(p.kind)){
         const out=outputCell(p);
-        this.cellPreview.lineStyle(1,0xe9ba83,.7).strokePoints(footprint(out.x,out.y,CELL,CELL),true);
+        this.cellPreview.lineStyle(1,0xe9ba83,.7).strokePoints(surfaceFootprint(out.x,out.y,CELL,CELL),true);
       }
     }else if(this.pointerInGame && this.naturalTarget()){
       const natural=this.naturalTarget();
       const label={tree:'Растение',rock:'Камень',crystal:'Кристалл'}[natural.kind];
       hint=label+' · F — разобрать / ЛКМ — выстрелить';
     }else if(this.grid.visible&&cell&&this.pointerInGame){
-      this.cellPreview.lineStyle(2,0xffcb97).strokePoints(footprint(cell.x,cell.y,CELL,CELL),true);
+      this.cellPreview.lineStyle(2,0xffcb97).strokePoints(surfaceFootprint(cell.x,cell.y,CELL,CELL),true);
     }else if(Math.hypot(this.position.x-1090,this.position.y-985)<64 && this.snapshot?.cave?.scanner<3 && this.bag.metal>=2){
       hint='J — улучшить сканер · 4 кристалла + 2 слитка';
     }else hint='Бирюзовые огни ведут к пещере · E у входа';
     if(this.mining)hint=(this.mining.target.kind==='deposit'?'Добыча руды':'Разбор препятствия')+' · '+Math.floor(this.mining.elapsed/11)+'%';
+    if(this.grid.visible)hint+=' · Высота '+Math.round(terrainHeight((cell?.x??this.position.x)+(cell?CELL/2:0),(cell?.y??this.position.y)+(cell?CELL/2:0)));
     if(this.time.now<this.until)hint=this.notice;
     const label=document.getElementById('hint');
     if(label.textContent!==hint)label.textContent=hint;
@@ -137,7 +137,7 @@ export class SurfaceView extends Phaser.Scene {
   getCell(pointer) {
     const camera = this.cameras.main;
     const screen = camera.getWorldPoint(pointer.x, pointer.y);
-    const world = unproject(screen.x, screen.y);
+    const world = unprojectSurface(screen.x, screen.y);
     const x = Math.floor(world.x / CELL) * CELL;
     const y = Math.floor(world.y / CELL) * CELL;
     if (x < 0 || y < 0 || x + CELL > WIDTH || y + CELL > HEIGHT) return null;

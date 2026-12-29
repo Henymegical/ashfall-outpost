@@ -1,3 +1,4 @@
+import { enterCave,CAVE_ENTRY } from '../shared/simulation/cave.js';
 import { Room, ServerError } from '@colyseus/core';
 import {
   COMMAND_MESSAGE, MOVE, parseCommand, PROTOCOL_VERSION, RESULT_MESSAGE,
@@ -39,15 +40,16 @@ export class OutpostRoom extends Room {
     return true;
   }
 
-  onJoin(client) {
+  onJoin(client,options) {
     const player = addPlayer(this.match, client.sessionId);
+    if(this.constructor.devCaveSpawn===true&&options?.spawn==='cave'){Object.assign(player,CAVE_ENTRY);enterCave(this.match,player);}
     addPlayerView(this.state, client, player);
   }
 
   onDrop(client) {
     setConnected(this.match.players.get(client.sessionId), false);
     this.commands = this.commands.filter(entry => entry.client !== client);
-    this.allowReconnection(client, 30);
+    this.allowReconnection(client, 30).catch(()=>{});
   }
 
   onReconnect(client) {

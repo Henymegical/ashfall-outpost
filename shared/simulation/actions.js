@@ -1,4 +1,5 @@
 import { drillOre } from './factory.js';
+import { isLevelFootprint } from './terrain.js';
 import { canStand, distanceToProp, HEIGHT, naturalResources, WIDTH, CORE_HEALTH } from './world.js';
 
 export const BUILD_RANGE = 280;
@@ -11,6 +12,7 @@ export function placementError(cell, unit, position, props, oreCells) {
   const { x, y } = cell;
   const { w, h, kind } = unit;
   if (x + w > WIDTH || y + h > HEIGHT) return 'outside-map';
+  if(!isLevelFootprint(x,y,w,h))return 'uneven-ground';
   if (Math.hypot(x + w / 2 - position.x, y + h / 2 - position.y) > BUILD_RANGE) return 'too-far';
   if (kind === 'drill' && !drillOre({ x, y, w, h }, oreCells)) return 'no-ore';
   if (props.some(p => p.kind !== 'deposit' && x < p.x + p.w && x + w > p.x && y < p.y + p.h && y + h > p.y)) return 'occupied';

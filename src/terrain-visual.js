@@ -1,0 +1,118 @@
+import { TERRAIN_STEP, terrainHeight, projectSurface } from '../shared/simulation/terrain.js';
+const rgb=(r,g,b)=>(Math.max(0,Math.min(255,Math.round(r)))<<16)|(Math.max(0,Math.min(255,Math.round(g)))<<8)|Math.max(0,Math.min(255,Math.round(b)));
+const clamp=(v,a,b)=>Math.max(a,Math.min(b,v));
+const mix=(a,b,t)=>a+(b-a)*t;
+const hash=(x,y)=>(Math.imul(x+173,1597334677)^Math.imul(y+271,3812015801))>>>0;
+function noise(x,y){
+  const i=Math.floor(x),j=Math.floor(y);
+  let u=x-i,v=y-j;u=u*u*(3-2*u);v=v*v*(3-2*v);
+  const a=hash(i,j)/4294967295,b=hash(i+1,j)/4294967295;
+  const c=hash(i,j+1)/4294967295,d=hash(i+1,j+1)/4294967295;
+  return mix(mix(a,b,u),mix(c,d,u),v)-.5;
+}
+function materialAt(x,y){
+  const z=terrainHeight(x,y);
+  const hx=(terrainHeight(x+40,y)-terrainHeight(x-40,y))/80;
+  const hy=(terrainHeight(x,y+40)-terrainHeight(x,y-40))/80;
+  const slope=Math.hypot(hx,hy),rock=clamp(slope/.46,0,1);
+  // One palette for the entire world: broad coherent color variations are
+  // integrated into the material, never painted as unrelated flat patches.
+  const lighting=clamp(-hx*44-hy*39,-24,24);
+  const high=Math.max(0,z),low=Math.max(0,-z);
+  const flat=[54+high*.31-low*.19,45+high*.25-low*.035,64+high*.13-low*.035];
+  const shale=z>=0?[73+high*.11,59+high*.10,69+high*.07]:[41,48,59];
+  const variation=noise(x/170,y/170)*6+noise(x/69+22,y/69-13)*3;
+  return {slope,channels:flat.map((channel,i)=>mix(channel,shale[i],rock*.65)+lighting+variation)};
+}
+export function terrainMaterialColor(x,y,offset=0){
+  return rgb(...materialAt(x,y).channels.map(v=>v+offset));
+}
+function material(a,b,c){
+  const x=(a.x+b.x+c.x)/3,y=(a.y+b.y+c.y)/3,local=materialAt(x,y);
+  return {slope:local.slope,color:rgb(...local.channels)};
+}
+function stratum(g,triangle,level,seed){
+  const cut=[];
+  for(let i=0;i<3;i++){
+    const a=triangle[i],b=triangle[(i+1)%3];
+    if((a.z<level)===(b.z<level))continue;
+    const t=(level-a.z)/(b.z-a.z);
+    cut.push({x:mix(a.p.x,b.p.x,t),y:mix(a.p.y,b.p.y,t),wx:mix(a.x,b.x,t),wy:mix(a.y,b.y,t)});
+  }
+  if(cut.length!==2)return;
+  const [a,b]=cut,d=Math.hypot(b.x-a.x,b.y-a.y);
+  if(d<5)return;
+  const r=((Math.imul(seed+Math.round(level*31),1664525)>>>16)&255)/255;
+  if(r<.28)return;
+  const u=.08+r*.32,v=Math.min(.94,u+.22+.33*(1-r));
+  const p={x:mix(a.x,b.x,u),y:mix(a.y,b.y,u)};
+  const q={x:mix(a.x,b.x,v),y:mix(a.y,b.y,v)};
+  const mid={x:(p.x+q.x)/2,y:(p.y+q.y)/2+Math.sin(level*2.7+a.x*.11)*1.5};
+  const tone=terrainMaterialColor((a.wx+b.wx)/2,(a.wy+b.wy)/2,-16);
+  g.lineStyle(1.6,tone,.38).strokePoints([p,mid,q],false);
+  if(r>.55)g.lineStyle(1.6,terrainMaterialColor(a.wx,a.wy,13),.24).lineBetween(mid.x,mid.y-1,q.x,q.y-1);
+}
+function scree(g,t,slope,seed){
+  if(slope<.16)return;
+  let n=seed>>>0;
+  const rand=()=>((n=(Math.imul(n,1664525)+1013904223)>>>0)/4294967296);
+  for(let i=0;i<2;i++){
+    let u=rand(),v=rand();if(u+v>1){u=1-u;v=1-v;}
+    const wx=t[0].x+(t[1].x-t[0].x)*u+(t[2].x-t[0].x)*v;
+    const wy=t[0].y+(t[1].y-t[0].y)*u+(t[2].y-t[0].y)*v;
+    const p=projectSurface(wx,wy),w=2+rand()*4;
+    g.fillStyle(terrainMaterialColor(wx,wy,-12),.55).fillPoints([{x:p.x-w,y:p.y},{x:p.x-w*.25,y:p.y-2},{x:p.x+w*.8,y:p.y-1},{x:p.x+w,y:p.y+1}],true);
+    if(i===0)g.lineStyle(1.6,terrainMaterialColor(wx,wy,13),.37).lineBetween(p.x-w*.25,p.y-2,p.x+w*.8,p.y-1);
+  }
+}
+function details(g,width,height){
+  let n=38271;
+  const rand=()=>((n=(Math.imul(n,1664525)+1013904223)>>>0)/4294967296);
+  // Mineral grains, not blotches. Every mark inherits the ground's local shade.
+  for(let i=0;i<6200;i++){
+    const x=8+rand()*(width-16),y=8+rand()*(height-16),tone=(i%3?5:-9)+rand()*3;
+    const p=projectSurface(x,y);
+    g.fillStyle(terrainMaterialColor(x,y,tone),.57).fillRect(p.x,p.y,1.6+rand()*1.8,1.6);
+    if(i%5===0){
+      const q=projectSurface(x+2+rand()*4,y+2);
+      g.fillStyle(terrainMaterialColor(x,y,-7),.45).fillRect(q.x,q.y,1.6,1.6);
+    }
+  }
+  // Tiny scoria fragments with local lighting and contact shadows.
+  for(let i=0;i<330;i++){
+    const x=12+rand()*(width-24),y=12+rand()*(height-24),p=projectSurface(x,y);
+    const w=2+rand()*4,h=1+rand()*2.5;
+    g.fillStyle(terrainMaterialColor(x,y,-13),.55).fillPoints([{x:p.x-w,y:p.y+1},{x:p.x-w*.4,y:p.y-h},{x:p.x+w*.6,y:p.y-h},{x:p.x+w,y:p.y+1},{x:p.x+w*.1,y:p.y+h*.75}],true);
+    g.fillStyle(terrainMaterialColor(x,y,+10),.60).fillPoints([{x:p.x-w*.65,y:p.y},{x:p.x-w*.4,y:p.y-h},{x:p.x+w*.6,y:p.y-h},{x:p.x+w*.35,y:p.y}],true);
+  }
+  // Broken miniature fissures follow projected terrain rather than forming
+  // large flat patches. They are subtle in both shade and scale.
+  for(let i=0;i<130;i++){
+    const x=30+rand()*(width-60),y=30+rand()*(height-60),angle=rand()*Math.PI*2;
+    const len=6+rand()*13,dx=Math.cos(angle)*len,dy=Math.sin(angle)*len;
+    const p=projectSurface(x,y),q=projectSurface(x+dx*.5+2,y+dy*.5-2),r=projectSurface(x+dx,y+dy);
+    g.lineStyle(1.6,terrainMaterialColor(x,y,-11),.40).strokePoints([p,q,r],false);
+    g.lineStyle(1.6,terrainMaterialColor(x,y,+10),.24).lineBetween(q.x,q.y-1,r.x,r.y-1);
+  }
+}
+export function paintSurfaceRelief(g,width,height){
+  const node=(x,y)=>({x,y,z:terrainHeight(x,y),p:projectSurface(x,y)});
+  const triangles=[];
+  for(let y=0;y<height;y+=TERRAIN_STEP)for(let x=0;x<width;x+=TERRAIN_STEP){
+    const x2=Math.min(width,x+TERRAIN_STEP),y2=Math.min(height,y+TERRAIN_STEP);
+    const a=node(x,y),b=node(x2,y),c=node(x2,y2),d=node(x,y2);
+    for(const t of [[a,b,c],[a,c,d]]){
+      const seed=x*17+y*71,m=material(...t);
+      g.fillStyle(m.color).fillPoints(t.map(v=>v.p),true);
+      triangles.push({t,seed,slope:m.slope});
+    }
+  }
+  for(const {t,seed,slope} of triangles){
+    const lo=Math.min(...t.map(v=>v.z)),hi=Math.max(...t.map(v=>v.z));
+    if(hi-lo>2){
+      for(let z=Math.ceil((lo+.01)/13)*13;z<hi-.01;z+=13)stratum(g,t,z,seed);
+      scree(g,t,slope,seed);
+    }
+  }
+  details(g,width,height);
+}

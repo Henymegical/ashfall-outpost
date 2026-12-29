@@ -1,31 +1,145 @@
-﻿import { randomSource } from './world.js';
-import { project } from './projection.js';
+import { randomSource } from './world.js';
+import { project, footprint } from './projection.js';
+import {projectSurface} from '../shared/simulation/terrain.js';
+import {terrainMaterialColor} from './terrain-visual.js';
+import { PixelBrush } from './pixel-brush.js';
+import { atmosphereTransform, wrapPhase } from './atmosphere-motion.js';
 
-// Dust hangs above the ground. Solid objects all stay on the same camera plane.
+// A single reusable radial texture per color, no per-frame re-painting.
+export function lightPool(scene,x,y,w,h,color,alpha=.72,depth=-1.9){
+  const hex='#'+color.toString(16).padStart(6,'0');
+  const key='ashfall-pool-'+hex.slice(1);
+  if(!scene.textures.exists(key)){
+    const tex=scene.textures.createCanvas(key,64,64),ctx=tex.context;
+    const radial=ctx.createRadialGradient(32,32,1,32,32,31);
+    radial.addColorStop(0,hex+'bd');
+    radial.addColorStop(.24,hex+'7a');
+    radial.addColorStop(.56,hex+'32');
+    radial.addColorStop(1,hex+'00');
+    ctx.fillStyle=radial;ctx.fillRect(0,0,64,64);tex.refresh();tex.setFilter(0);
+  }
+  return scene.add.image(x,y,key).setDisplaySize(w,h).setDepth(depth).setAlpha(alpha);
+}
+
+// Periodic, smooth value noise: the texture repeats without seams or visible blobs.
+// Generated once per environment/depth; sampling is continuous through zoom.
+function fogTexture(scene,underground,variant){
+  const key='ashfall-fog-v5-'+(underground?'cave':'surface')+'-'+variant;
+  if(scene.textures.exists(key))return key;
+  const w=512,h=256,tex=scene.textures.createCanvas(key,w,h),ctx=tex.context;
+  const random=randomSource((underground?10618:10392)+variant*971);
+  const fields=[[4,7],[6,14],[13,26],[28,49],[5,7],[9,11]].map(([cols,rows])=>({
+    cols,rows,values:Float32Array.from({length:cols*rows},()=>random()),
+  }));
+  function sample(field,u,v){
+    const {cols,rows,values}=field;
+    const x=u*cols,y=v*rows,ix=Math.floor(x),iy=Math.floor(y);
+    let fx=x-ix,fy=y-iy;fx=fx*fx*(3-2*fx);fy=fy*fy*(3-2*fy);
+    const at=(a,b)=>values[wrapPhase(b,rows)*cols+wrapPhase(a,cols)];
+    const top=at(ix,iy)+(at(ix+1,iy)-at(ix,iy))*fx;
+    const bottom=at(ix,iy+1)+(at(ix+1,iy+1)-at(ix,iy+1))*fx;
+    return top+(bottom-top)*fy;
+  }
+  const ramp=(x,lo,hi)=>{const t=Math.max(0,Math.min(1,(x-lo)/(hi-lo)));return t*t*(3-2*t);};
+  const pixels=ctx.createImageData(w,h);
+  const colors=underground?[[91,111,118],[112,130,139],[128,142,146]]:[[132,117,131],[146,133,144],[168,150,151]];
+  const color=colors[variant];
+  for(let y=0;y<h;y++)for(let x=0;x<w;x++){
+    const u=x/w,v=y/h;
+    // Domain warp makes coherent, curled horizontal streams with frayed edges.
+    // The fields are periodic, so wind never reveals an image boundary.
+    const a=u+(sample(fields[4],u,v)-.5)*.11;
+    const b=v+(sample(fields[5],u,v)-.5)*.23;
+    const broad=sample(fields[0],a,b);
+    const ribbons=sample(fields[1],a,b);
+    const folds=sample(fields[2],a,b);
+    const fine=sample(fields[3],a,b);
+    const density=.47*broad+.33*ribbons+.15*folds+.05*fine;
+    const cloud=ramp(density,.34,.72)*(.65+.35*ramp(broad,.28,.7));
+    const wisps=ramp(ribbons,.53,.9)*ramp(broad,.35,.72)*.20;
+    const grain=.92+.08*sample(fields[3],u*2,v*2);
+    const alpha=Math.min(1,(cloud+wisps)*grain);
+    const i=(y*w+x)*4;
+    pixels.data[i]=color[0];pixels.data[i+1]=color[1];pixels.data[i+2]=color[2];
+    pixels.data[i+3]=Math.round(alpha*(variant===0?86:variant===1?96:74));
+  }
+  ctx.putImageData(pixels,0,0);tex.refresh();tex.setFilter(0);
+  return key;
+}
 export function driftingDust(scene, underground) {
-  const random=randomSource(underground?618:392);
-  const camera=scene.cameras.main;
-  const layers=[.74,1.14].map((factor,index)=>{
-    const ink=scene.add.graphics().setScrollFactor(0).setDepth(index?19000:-1.8);
-    const motes=Array.from({length:index?30:42},()=>[random(),random(),random()]);
-    return {factor,ink,motes};
-  });
-  return time=>{
-    const w=camera.width/camera.zoom+30,h=camera.height/camera.zoom+30;
-    for(const {factor,ink,motes} of layers){
-      ink.clear();
-      for(const [u,v,s] of motes){
-        const wrap=(n,size)=>((n%size)+size)%size;
-        const x=wrap(u*w+time*(.004+s*.006)-camera.scrollX*factor,w)+(camera.width-w)/2;
-        const y=wrap(v*h-time*.002-camera.scrollY*factor+3*Math.sin(time*.001+s*10),h)+(camera.height-h)/2;
-        ink.fillStyle(underground?0x9bdad1:0xefbd9c,.12+s*.28).fillRect(x,y,1+s*2,1.6);
+  const random=randomSource(underground?618:392),camera=scene.cameras.main;
+  const layers=[
+    {name:'ash-fog-ground',depth:-1.72,alpha:underground?.55:.66,scale:[2.8,1.7],parallax:1,zoomPower:1,vx:underground?.010:.019,vy:underground?.003:.005},
+    {name:'ash-fog-air',depth:18989,alpha:underground?.36:.44,scale:[3.5,2.0],parallax:.68,zoomPower:.65,vx:underground?.017:.031,vy:underground?-.003:.006},
+    {name:'ash-fog-near',depth:18990,alpha:underground?.19:.25,scale:[4.5,2.6],parallax:1.24,zoomPower:.85,vx:underground?.025:.043,vy:underground?.004:.010},
+  ].map((p,i)=>({...p,view:scene.add.tileSprite(0,0,camera.width,camera.height,fogTexture(scene,underground,i))
+    .setOrigin(0).setName(p.name).setScrollFactor(0).setDepth(p.depth).setAlpha(p.alpha)}));
+  const ink=scene.add.graphics().setName('ash-motes').setScrollFactor(0).setDepth(19000);
+  // In the cave, there is no air outside the represented interior. Keep the
+  // moving mist in the walkable silhouette rather than washing the black void.
+  let mistMask=null,maskShape=null;
+  if(underground&&(scene.zone==='cave'||scene.sys.settings.key==='Cave')&&scene.layout?.grid){
+    maskShape=scene.make.graphics({add:false});
+    maskShape.fillStyle(0xffffff);
+    for(const [row,line] of scene.layout.grid.entries())for(let col=0;col<line.length;col++){
+      if(line[col]!=='#')maskShape.fillPoints(footprint(col*64,row*64,64,64),true);
+    }
+    mistMask=maskShape.createGeometryMask();
+    for(const {view} of layers)view.setMask(mistMask);
+    ink.setMask(mistMask);
+  }
+  const motes=Array.from({length:underground?16:21},()=>[random(),random(),random()]);
+  const moteLayer={parallax:.91,zoomPower:.8,vx:underground?.008:.017,vy:underground?-.002:.003,scale:[1,1]};
+  const color=underground?0x99b9b1:0xd9b7ac;
+  const periodX=920,periodY=620;
+  let width=0,height=0,started=null,elapsed=0;
+
+  // Phaser updates camera follow just before rendering; use that exact centre,
+  // not last frame's scroll or the player's unsmoothed position.
+  const render=()=>{
+    if(!ink.scene)return;
+    const w=camera.width,h=camera.height,zoom=camera.zoom,z=1/zoom;
+    const cx=camera.midPoint.x,cy=camera.midPoint.y;
+    const left=w*camera.originX*(1-z),top=h*camera.originY*(1-z);
+    if(w!==width||h!==height){
+      for(const {view} of layers)view.setSize(w,h);
+      width=w;height=h;
+    }
+    for(const layer of layers){
+      const {view}=layer;
+      const t=atmosphereTransform(cx,cy,w,h,zoom,elapsed,layer);
+      view.setPosition(left,top).setScale(z).setTileScale(t.scaleX,t.scaleY);
+      view.tilePositionX=wrapPhase(t.phaseX+2.6*Math.sin(elapsed*.00032+layer.parallax*7),512);
+      view.tilePositionY=wrapPhase(t.phaseY+2.1*Math.sin(elapsed*.00048+layer.parallax*11),256);
+      view.setAlpha(layer.alpha*(.92+.08*Math.sin(elapsed*.00047+layer.parallax*9)));
+    }
+    ink.setPosition(left,top).setScale(z).clear();
+    const t=atmosphereTransform(cx,cy,w,h,zoom,elapsed,moteLayer);
+    const pw=periodX*t.k,ph=periodY*t.k;
+    // Repeat in world space rather than re-seeding around the viewport.
+    // Zoom, resize and camera moves reveal existing motes, not new particles.
+    for(const [u,v,s] of motes){
+      const wx=u*periodX+elapsed*s*.0025;
+      const wy=v*periodY+2.5*Math.sin(elapsed*.0008+s*10);
+      const x=wrapPhase((wx-t.x)*t.k+w/2,pw);
+      const y=wrapPhase((wy-t.y)*t.k+h/2,ph);
+      const shimmer=.75+.25*Math.sin(elapsed*.0014+s*24);
+      const size=Math.max(.75,Math.min(2.4,(s>.82?1.7:1)*t.k));
+      ink.fillStyle(color,(.07+s*.13)*shimmer);
+      for(let xx=x-pw;xx<w+3;xx+=pw)for(let yy=y-ph;yy<h+3;yy+=ph){
+        if(xx>=-3&&yy>=-3)ink.fillRect(xx,yy,size,size*.8);
       }
     }
   };
+  camera.on('prerender',render);
+  ink.once('destroy',()=>{camera.off('prerender',render);mistMask?.destroy();maskShape?.destroy();});
+  return time=>{
+    if(started===null)started=time;
+    elapsed=time-started;
+  };
 }
-
 export function trailBeacon(scene,x,y) {
-  const p=project(x,y);
+  const p=(scene.surfaceRelief?projectSurface:project)(x,y);
   const g=scene.add.graphics({x:p.x,y:p.y}).setDepth(10000+p.y);
   g.fillStyle(0x191923,.65).fillEllipse(3,0,20,7);
   g.fillStyle(0x342d39).fillRect(-3,-23,6,23);
@@ -33,29 +147,54 @@ export function trailBeacon(scene,x,y) {
   g.fillStyle(0x79d3be,.15).fillCircle(0,-23,12);
   g.fillStyle(0x72acaa).fillRect(-4,-26,8,7);
   g.fillStyle(0xd0f5d6).fillRect(-2,-25,4,3);
+  const halo=lightPool(scene,p.x,p.y,98,46,0x71c9b3,.55);
+  scene.tweens.add({targets:halo,alpha:{from:.53,to:.72},duration:1200+Math.abs(Math.round(x+y))%1000,yoyo:true,repeat:-1,ease:'Sine.inOut'});
+  g.once('destroy',()=>{scene.tweens.killTweensOf(halo);halo.destroy();});
 }
 
 export function surveyCamp(scene) {
   const ground=scene.add.graphics().setDepth(-2.8);
   const random=randomSource(819);
-  // Overlapping ash banks follow the boot trail between camp and the escarpment.
-  for(let i=0;i<165;i++){
-    const t=random();
-    const p=project(1110-320*t+(random()-.5)*68,1000-204*t+(random()-.5)*44);
-    ground.fillStyle(i%4?0x66505b:0x9b7574,.20).fillEllipse(p.x,p.y,16+random()*27,4+random()*7);
+  // A worn trace through the ash, using the local terrain material rather
+  // than overlapping colored ovals that read as painted-on puddles.
+  const trace=new PixelBrush(ground);
+  for(let i=0;i<320;i++){
+    const t=random(),spread=(random()-.5)*(28+24*random());
+    const x=1110-320*t+spread,y=1000-204*t+(random()-.5)*27;
+    const p=projectSurface(x,y);
+    trace.fillStyle(terrainMaterialColor(x,y,i%4?8:-6),.48).fillRect(p.x,p.y,1.6+random()*4,1.6);
   }
-  for(let i=0;i<38;i++){
+  // Sparse, asymmetrical colonies of alien shelf-fungi. Soft earth tones, dark rooted
+  // silhouettes and a small broken cap highlight rather than glowing white dots.
+  const flora=new PixelBrush(ground);
+  for(let i=0;i<27;i++){
     const t=random(),side=i%2?1:-1;
-    const p=project(1100-320*t-side*42,990-200*t+side*(45+random()*34));
-    for(let n=0;n<4;n++){
-      const x=p.x+n*3,y=p.y+Math.sin(n)*3,h=4+random()*10;
-      ground.lineStyle(2,0x6a6770).lineBetween(x,y,x-2,y-h);
-      ground.fillStyle(i%3?0x899e92:0xbf8888).fillEllipse(x-2,y-h,5,3);
+    const p=projectSurface(1100-320*t-side*(44+random()*16),990-200*t+side*(42+random()*44));
+    const family=i%3,cap=[0x8c6878,0x6d867d,0x9a775e][family];
+    const edge=[0xb48b92,0xa0b7a0,0xc0a086][family];
+    const stems=[];
+    const count=2+Math.floor(random()*4);
+    for(let n=0;n<count;n++){
+      const angle=random()*Math.PI*2,r=3+random()*10;
+      stems.push({x:p.x+Math.cos(angle)*r,y:p.y+Math.sin(angle)*r*.45,
+        h:5+random()*12,w:4+random()*7,lean:(random()-.5)*8});
+    }
+    stems.sort((a,b)=>a.y-b.y);
+    flora.fillStyle(0x1e1b28,.53).fillEllipse(p.x+2,p.y+2,25,9);
+    for(const {x,y,h,w,lean} of stems){
+      const tx=x+lean,ty=y-h;
+      flora.lineStyle(3.2,0x282630).lineBetween(x,y,tx,ty+1);
+      flora.lineStyle(1.6,0x6c646d).lineBetween(x-1,y-1,tx-1,ty+1);
+      flora.fillStyle(0x2d2935).fillPoints([{x:tx-w*.62,y:ty},{x:tx-w*.30,y:ty-4},{x:tx+w*.26,y:ty-5},{x:tx+w*.68,y:ty},{x:tx+w*.45,y:ty+3},{x:tx-w*.37,y:ty+3}],true);
+      flora.fillStyle(cap).fillPoints([{x:tx-w*.56,y:ty},{x:tx-w*.27,y:ty-3},{x:tx+w*.25,y:ty-4},{x:tx+w*.57,y:ty},{x:tx+w*.12,y:ty+1}],true);
+      flora.lineStyle(1.6,edge,.60).lineBetween(tx-w*.23,ty-3,tx+w*.14,ty-3);
+      if(family===1)flora.fillStyle(0x444b49).fillRect(tx+1,ty-1,1.6,1.6);
+      flora.lineStyle(1.6,0x49404c,.7).lineBetween(x,y,x+Math.sign(lean||1)*4,y+1);
     }
   }
-  const p=project(1090,985);
+  const p=projectSurface(1090,985);
   const g=scene.add.graphics({x:p.x,y:p.y}).setDepth(10000+p.y);
-  g.fillStyle(0xe4a063,.10).fillEllipse(0,0,85,36);
+  g.fillStyle(0xe4a063,.05).fillEllipse(0,0,85,36);
   g.fillStyle(0x28232c).fillEllipse(0,0,25,11);
   for(let i=0;i<3;i++){
     g.lineStyle(3,0x77646a).lineBetween((i-1)*11,0,(i-1)*3,-31);
@@ -63,4 +202,7 @@ export function surveyCamp(scene) {
   g.fillStyle(0x3e3542).fillRect(-6,-29,12,16);
   g.fillStyle(0xffbf79).fillRect(-4,-26,8,10);
   g.fillStyle(0xffe6af).fillRect(-2,-24,3,7);
+  const halo=lightPool(scene,p.x,p.y,208,101,0xffa45f,.75);
+  scene.tweens.add({targets:halo,alpha:{from:.65,to:.83},duration:1800,yoyo:true,repeat:-1,ease:'Sine.inOut'});
+  g.once('destroy',()=>{scene.tweens.killTweensOf(halo);halo.destroy();});
 }

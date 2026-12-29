@@ -1,4 +1,4 @@
-﻿import { randomSource, RADIUS } from './world.js';
+import { randomSource, RADIUS } from './world.js';
 
 export const TILE = 64;
 export const centerOf = (col, row) => ({ x: (col + .5) * TILE, y: (row + .5) * TILE });
@@ -25,10 +25,15 @@ export function surveyCave(sector) {
       if(i*i/(rx*rx)+j*j/(ry*ry)<1.12) carve(x+i,y+j);
   }
   rooms.forEach(({x,y},i)=>{
-    grid[y][x]=['e','c','s','h','s','h','s'][i];
+    grid[y][x]=['.','c','s','h','s','h','s'][i];
     if(i>1) grid[y+1][x+1]='c';
   });
-  const exit=centerOf(rooms[0].x,rooms[0].y);
+  // The return passage is the south wall of the starter grotto, not a prop
+  // floating in its centre. Spawn remains one walkable tile inside the cave.
+  const exitCol=rooms[0].x;let exitRow=rooms[0].y;
+  while(grid[exitRow+1]?.[exitCol]&&grid[exitRow+1][exitCol]!=='#')exitRow++;
+  grid[exitRow][exitCol]='e';
+  const exit=centerOf(exitCol,exitRow);
   function open(x,y,r=RADIUS) {
     for(let j=Math.floor((y-r)/TILE);j<=Math.floor((y+r)/TILE);j++)
       for(let i=Math.floor((x-r)/TILE);i<=Math.floor((x+r)/TILE);i++){

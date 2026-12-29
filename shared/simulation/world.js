@@ -1,3 +1,4 @@
+import {RELIEF_DEPOSITS} from './terrain.js';
 // World coordinates use a square grid, independent of the camera.
 export const WIDTH = 2240;
 export const HEIGHT = 1920;
@@ -35,7 +36,7 @@ export function randomSource(seed) {
 
 export function createProps() {
   const random = randomSource(8237);
-  const props = [...structures.map(structure => ({ ...structure })), ...createOreCells()];
+  const props=[...structures.map(structure=>({...structure})),...createOreCells(),...RELIEF_DEPOSITS.flatMap(field=>createOreCells(field))];
   for (let i = 0; i < 250; i++) {
     const x = 56 + random() * (WIDTH - 112);
     const y = 56 + random() * (HEIGHT - 112);
@@ -65,11 +66,33 @@ export function canStand(x, y, props, radius=RADIUS) {
 
 export const MOVE_SPEED = 245;
 
+// Advance right up to a collision rather than rejecting the entire axis
+// movement. This makes a render preview of part of a step agree with the
+// complete authoritative step at the same wall, and keeps sliding continuous.
+function sweepAxis(position,axis,amount,canMove){
+  if(Math.abs(amount)<1e-6)return;
+  const start=position[axis];
+  const allowed=v=>axis==='x'?canMove(v,position.y):canMove(position.x,v);
+  if(allowed(start+amount)){position[axis]=start+amount;return;}
+  if(!allowed(start)||!allowed(start+Math.sign(amount)*1e-4))return;
+  let lo=0,hi=1;
+  for(let n=0;n<16;n++){
+    const mid=(lo+hi)*.5;
+    if(allowed(start+amount*mid))lo=mid;else hi=mid;
+  }
+  const advance=amount*lo;
+  if(Math.abs(advance)>1e-4)position[axis]=start+advance;
+}
+
 export function moveActor(position, direction, dt, canMove) {
-  const x = position.x + direction.x * MOVE_SPEED * dt / 1000;
-  if (canMove(x, position.y)) position.x = x;
-  const y = position.y + direction.y * MOVE_SPEED * dt / 1000;
-  if (canMove(position.x, y)) position.y = y;
+  const dx=direction.x*MOVE_SPEED*dt/1000,dy=direction.y*MOVE_SPEED*dt/1000;
+  // Bound each swept segment, including diagonal motion or long frames, so
+  // a narrow obstacle cannot be skipped by an oversized movement.
+  const steps=Math.max(1,Math.ceil(Math.max(Math.abs(dx),Math.abs(dy))/6));
+  for(let i=0;i<steps;i++){
+    sweepAxis(position,'x',dx/steps,canMove);
+    sweepAxis(position,'y',dy/steps,canMove);
+  }
 }
 
 export function distanceToProp(position, prop) {

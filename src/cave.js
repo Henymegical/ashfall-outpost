@@ -1,14 +1,17 @@
 import Phaser from 'phaser';
 import { PixelBrush } from './pixel-brush.js';
+import { paintCaveMaterial, createCaveWalls, updateCaveOcclusion } from './cave-visual.js';
+import {createCaveExit,createCaveSignal,updateCaveEnvironment,paintVentMouth,drawCaveVent,drawCaveAttack,drawCaveSpore} from './cave-effects.js';
 import { surveyCave, TILE as tile, centerOf } from './cave-layout.js';
-import { driftingDust, trailBeacon } from './atmosphere.js';
+import { driftingDust, lightPool } from './atmosphere.js';
 import { launchRound, drawRounds, carbine } from './projectiles.js';
 import { footprint, project, unproject } from './projection.js';
+import {CAVE_MOUTH,projectSurface} from '../shared/simulation/terrain.js';
 import { createProp, placeActor } from './primitives.js';
 import { gameState, randomSource, SPAWN } from './world.js';
 import { tick } from './factory.js';
 
-export const caveMouth = { x: 768, y: 736, w: 64, h: 32, kind: 'cave' };
+export const caveMouth=CAVE_MOUTH;
 export const caveEntry = { x: 800, y: 800 };
 export const caveEntryRange = 62;
 
@@ -17,25 +20,30 @@ const mineDuration = 1100;
 const dist = (a,b) => Math.hypot(a.x-b.x,a.y-b.y);
 
 export function drawCaveMouth(scene, prop) {
-  const foot = project(prop.x + prop.w / 2, prop.y + prop.h);
-  const view = scene.add.graphics({ x: foot.x, y: foot.y }).setDepth(10000 + foot.y + 8);
-  const brush = new PixelBrush(view);
-  brush.fillStyle(0x15141d, 0.8).fillEllipse(0, 0, 87, 30);
-  brush.fillStyle(0x40394b).fillPoints([
-    { x: -40, y: 2 }, { x: -35, y: -27 }, { x: -22, y: -47 },
-    { x: 2, y: -56 }, { x: 27, y: -45 }, { x: 40, y: -23 }, { x: 40, y: 3 },
-  ]);
-  brush.fillStyle(0x60546a).fillPoints([
-    { x: -35, y: -27 }, { x: -22, y: -47 }, { x: 2, y: -56 },
-    { x: 27, y: -45 }, { x: 7, y: -43 }, { x: -16, y: -35 },
-  ]);
-  brush.fillStyle(0x100f19).fillPoints([
-    { x: -24, y: 1 }, { x: -19, y: -22 }, { x: -7, y: -34 },
-    { x: 12, y: -36 }, { x: 24, y: -25 }, { x: 28, y: -3 }, { x: 10, y: 7 },
-  ]);
-  brush.fillStyle(0x72aca8).fillRect(-33, -10, 4, 9);
-  brush.fillRect(31, -8, 4, 6);
-  Object.assign(prop, { view, halfWidth: 42, front: foot.y + 8, top: foot.y - 56 });
+  // A collapsed sinkhole in the terrain depression, not a standing arch.
+  const foot=projectSurface(prop.x+prop.w/2,prop.y+prop.h/2);
+  const view=scene.add.graphics({x:foot.x,y:foot.y}).setDepth(-.75);
+  const g=new PixelBrush(view);
+  const ring=[[-45,-2],[-38,-15],[-21,-23],[5,-24],[28,-16],[43,-6],[45,5],[29,17],[2,22],[-24,16],[-40,9]];
+  const shape=(scale,dy=0)=>ring.map(([x,y])=>({x:x*scale,y:y*scale+dy}));
+  g.fillStyle(0x28232f,.9).fillPoints(shape(1.12,2),true);
+  g.fillStyle(0x73616f).fillPoints(shape(1),true);
+  g.fillStyle(0x4b3b50).fillPoints(shape(.87,1),true);
+  g.fillStyle(0x292733).fillPoints(shape(.70,3),true);
+  g.fillStyle(0x13121d).fillPoints(shape(.56,5),true);
+  g.fillStyle(0x0d111a).fillPoints(shape(.44,5),true);
+  // Exposed strata along the front lip, cracks and descending mineral trail.
+  g.lineStyle(2,0xa18a88,.7).strokePoints(shape(1).slice(0,6),false);
+  g.lineStyle(2,0x211d2b,.85).strokePoints(shape(.84,1).slice(5),false);
+  for(const [x,y] of [[-36,-10],[-24,-19],[6,-21],[29,-13],[38,6],[-24,15]]){
+    g.lineStyle(1.6,0x241e30,.8).lineBetween(x,y,x*.75,y*.7+2);
+  }
+  for(const [x,y,h] of [[-34,6,9],[26,12,10],[34,3,7]]){
+    g.fillStyle(0x365457).fillPoints([{x:x-3,y},{x,y:y-h},{x:x+4,y:y-2},{x:x+1,y:y+2}],true);
+    g.lineStyle(1.6,0x8cccc0,.7).lineBetween(x,y-h,x+1,y-2);
+  }
+  lightPool(scene,foot.x,foot.y+8,78,36,0x467c79,.48,-.80);
+  Object.assign(prop,{view,halfWidth:45,front:foot.y+22,top:foot.y-24});
 }
 
 export class Cave extends Phaser.Scene {
@@ -93,39 +101,22 @@ export class Cave extends Phaser.Scene {
     const brush = terrain;
     const map = this.layout.grid;
     const isFloor = (x,y) => Boolean(map[y]?.[x] && map[y][x] !== '#');
-    const random = randomSource(5409);
-    const floorColors = [0x292731, 0x2c2933, 0x2e2b35, 0x302d37];
-    // Draw the whole floor before its edges, so neighboring tiles cannot cover a wall.
-    for (const [row, line] of map.entries()) {
-      for (let column = 0; column < line.length; column++) {
-        if (!isFloor(column, row)) continue;
-        const x = column * tile, y = row * tile;
-        const cold = row < 12;
-        const color = cold ? [0x26373a,0x293a3c,0x2b3c3e][Math.floor(random()*3)]
-          : floorColors[Math.floor(random()*floorColors.length)];
-        brush.fillStyle(color).fillPoints(footprint(x,y,tile,tile),true);
-        for(let i=0;i<5;i++){
-          const p=project(x+random()*tile,y+random()*tile);
-          brush.fillStyle(cold?0x18272b:0x1b1922,.26).fillEllipse(p.x,p.y,8+random()*20,2+random()*5);
-        }
-        for(let i=0;i<4;i++){
-          const p=project(x+random()*tile,y+random()*tile);
-          brush.fillStyle(cold?0x627b75:0x786770,.38).fillRect(p.x,p.y,2+random()*3,1.5);
-        }
-      }
-    }
+    const random = randomSource(5409+(this.layout.grid.length*17));
+    this.caveVfx={signals:[],fungi:[],exit:null};
+    paintCaveMaterial(this,map,tile);
+    createCaveWalls(this,brush,map,tile);
     for (const [row, line] of map.entries()) {
       for (let column = 0; column < line.length; column++) {
         if (!isFloor(column, row)) continue;
         const x = column * tile;
         const y = row * tile;
-        const corners = footprint(x, y, tile, tile);
         const mid = project(x+32,y+32);
         if(random()<.12 && line[column]==='.'){
           const cold=row<13;
           const px=mid.x+(random()-.5)*18, py=mid.y+(random()-.5)*8;
           brush.fillStyle(0x141b20,.5).fillEllipse(px,py,36,13);
-          brush.fillStyle(cold?0x6cb6aa:0xd08b9e,.05).fillEllipse(px,py-5,53,28);
+          const glow=lightPool(this,px,py,36,17,cold?0x6eafa2:0xb97890,.16,-9.5);
+          this.caveVfx.fungi.push({glow,phase:(row*17+column*31)%12});
           for(let n=0;n<3;n++){
             const cx=px+(n-1)*8+(random()-.5)*3,cy=py+(random()-.5)*5;
             const h=7+random()*6, w=8+random()*5;
@@ -136,59 +127,27 @@ export class Cave extends Phaser.Scene {
             brush.fillStyle(cold?0xa0d4bd:0xe4abb4,.8).fillRect(cx-w*.25,cy-h-4,Math.max(2,w*.35),1.5);
           }
         }
-        for(let n=0;n<3;n++) {
-          const px=mid.x+(random()-.5)*47, py=mid.y+(random()-.5)*23;
-          brush.fillStyle(0x100f19,.19).fillEllipse(px,py,12+random()*22,3+random()*5);
-        }
-        for (let i = 0; i < 7; i++) {
-          const fleck = project(x + random() * tile, y + random() * tile);
-          brush.fillStyle(i % 2 ? 0x363449 : 0x1d1d2b).fillRect(fleck.x, fleck.y, 3 + random() * 5, 2);
-        }
-        const edges = [[0, -1], [1, 0], [0, 1], [-1, 0]];
-        for (const [index, [dx, dy]] of edges.entries()) {
-          if (isFloor(column + dx, row + dy)) continue;
-          const a = corners[index];
-          const b = corners[(index + 1) % corners.length];
-          const outward = project(dx*14,dy*14);
-          const topA={x:a.x+outward.x,y:a.y+outward.y-25};
-          const topB={x:b.x+outward.x,y:b.y+outward.y-25};
-          const interpolate=(p,q,t)=>({x:p.x+(q.x-p.x)*t,y:p.y+(q.y-p.y)*t});
-          brush.lineStyle(8,0x12141d,.65).lineBetween(a.x,a.y,b.x,b.y);
-          brush.fillStyle(row<12?0x344749:0x403842).fillPoints([a,b,topB,topA],true);
-          brush.fillStyle(row<12?0x26383c:0x2b2934).fillPoints([
-            a,b,interpolate(b,topB,.45),interpolate(a,topA,.45),
-          ],true);
-          brush.lineStyle(2,row<12?0x6b8980:0x806d76,.75).lineBetween(topA.x,topA.y,topB.x,topB.y);
-          for(let n=0;n<3;n++){
-            const t=(n+.25+random()*.35)/3;
-            const bottom=interpolate(a,b,t),upper=interpolate(topA,topB,t);
-            const middle=interpolate(bottom,upper,.35+random()*.25);
-            brush.lineStyle(1.5,0x191c25,.7).lineBetween(bottom.x,bottom.y,middle.x,middle.y);
-            brush.lineBetween(middle.x,middle.y,upper.x+3,upper.y+5);
-          }
-          if(random()<.22){
-            const p=interpolate(topA,topB,.25+random()*.5);
-            brush.fillStyle(row<12?0x79a89c:0xa87a8e,.8).fillTriangle(p.x-3,p.y+2,p.x+4,p.y+2,p.x+1,p.y-7-random()*5);
-          }
+        // Subtle ground debris is part of the continuous rock material.
+        for(let i=0;i<5;i++){
+          const fleck=project(x+random()*tile,y+random()*tile);
+          brush.fillStyle(row<12?0x667b76:0x73656e,.35).fillRect(fleck.x,fleck.y,1.8+random()*3,1.6);
         }
         const id = row * line.length + column;
         const pos = centerOf(column,row);
         if(line[column]==='s'){
-          trailBeacon(this,pos.x,pos.y);
-          brush.lineStyle(2,0x989566).strokeEllipse(mid.x,mid.y,60,35);
-          brush.fillStyle(0xdac78d).fillTriangle(mid.x+18,mid.y+4,mid.x+25,mid.y+7,mid.x+17,mid.y+10);
+          this.caveVfx.signals.push(createCaveSignal(this,mid,id));
           this.beacons.push({ ...pos,id });
         }
         if(line[column]==='h') {
           this.vents.push({...pos, offset:id*37});
-          brush.fillStyle(0x15141d).fillEllipse(mid.x,mid.y,62,28);
+          paintVentMouth(brush,mid);
         }
         if (line[column] !== 'c' || this.depleted.has(id)) continue;
         const center = { x: x + tile / 2, y: y + tile / 2 };
         const point = project(center.x, center.y);
-        const glow = this.add.graphics().setDepth(-9);
-        glow.fillStyle(0x65bcb9, 0.10).fillEllipse(point.x, point.y, 86, 47);
-        glow.fillStyle(0x65bcb9, 0.13).fillEllipse(point.x, point.y, 55, 30);
+        const glow = lightPool(this,point.x,point.y,110,58,0x65bcb9,.75,-9);
+        this.tweens.add({targets:glow,alpha:{from:.52,to:1},duration:1700+id%1100,yoyo:true,repeat:-1,ease:'Sine.inOut'});
+        glow.once('destroy',()=>this.tweens.killTweensOf(glow));
         const vein = { x: center.x - 16, y: center.y - 16, w: 32, h: 32, kind: 'crystal' };
         createProp(this, vein);
         this.veins.push({ id, center, view: vein.view, glow });
@@ -200,11 +159,8 @@ export class Cave extends Phaser.Scene {
       const home=centerOf(room.x-1,room.y);
       this.enemies.push({...home,home,id:i,hp:3,charge:0,recover:0,heading:{x:1,y:0},view:this.add.graphics()});
     }
-    const point = project(exit.x, exit.y);
-    trailBeacon(this,exit.x,exit.y);
+    this.caveVfx.exit=createCaveExit(this,exit);
     // Bake static strata once, including tiles above projected screen Y zero.
-    brush.fillStyle(0xd59f6b, 0.26).fillEllipse(point.x, point.y, 58, 31);
-    brush.fillStyle(0xffc48a, 0.85).fillEllipse(point.x, point.y, 15, 8);
     const bounds=footprint(0,0,map[0].length*tile,map.length*tile);
     const top=Math.floor(Math.min(...bounds.map(p=>p.y)))-80;
     const bottom=Math.ceil(Math.max(...bounds.map(p=>p.y)))+64;
@@ -283,17 +239,10 @@ export class Cave extends Phaser.Scene {
       enemy.view.destroy();
       this.enemies=this.enemies.filter(e=>e!==enemy);
     });
+    updateCaveEnvironment(this,time,this.samples);
     for(const vent of this.vents){
-      const phase=((time+vent.offset)%4500)/4500;
-      const p=project(vent.x,vent.y);
-      const hot=phase>.72;
-      this.effects.lineStyle(2,hot?0xe99c80:0xa2929d,.35+phase*.5).strokeEllipse(p.x,p.y,85,58);
-      for(let i=0;i<8;i++){
-        const t=(phase*3+i/8)%1;
-        this.effects.fillStyle(hot?0xe99c80:0x83a1a0,(1-t)*(hot?.6:.18))
-          .fillEllipse(p.x+Math.sin(i*9+t)*27,p.y-t*(hot?42:16),8+t*12,4+t*8);
-      }
-      if(hot && dist(vent,this.position)<42)this.hurt(time,12);
+      const state=drawCaveVent(this.effects,vent,time);
+      if(state.hot&&dist(vent,this.position)<42)this.hurt(time,12);
     }
     for(const e of this.enemies){
       const range=dist(e,this.position);
@@ -308,10 +257,9 @@ export class Cave extends Phaser.Scene {
           e.windup=time+850;
           e.aim={x:(this.position.x-e.x)/Math.max(1,range),y:(this.position.y-e.y)/Math.max(1,range)};
         }
-        this.effects.fillStyle(0xafdfab,e.windup?.9:.45).fillEllipse(head.x,head.y-12,e.windup?16:9,7);
+
         if(e.windup){
-          const end=project(e.x+e.aim.x*80,e.y+e.aim.y*80);
-          this.effects.lineStyle(2,0xa6c88c,.55).lineBetween(head.x,head.y-9,end.x,end.y-9);
+          drawCaveAttack(this.effects,this.layout,e,time,'spore');
           if(time>=e.windup){
             this.spores.push({x:e.x,y:e.y,dx:e.aim.x,dy:e.aim.y,until:time+1700});
             e.windup=0;
@@ -328,10 +276,8 @@ export class Cave extends Phaser.Scene {
       }
       if(e.charge){
         speed=time<e.charge?0:345;
-        if(time<e.charge){
-          const a=project(e.x,e.y),b=project(e.x+e.heading.x*90,e.y+e.heading.y*90);
-          this.effects.lineStyle(2,0xed9b75,.8).lineBetween(a.x,a.y,b.x,b.y);
-        }else if(range<30)this.hurt(time,17);
+        drawCaveAttack(this.effects,this.layout,e,time,'charge');
+        if(time>=e.charge&&range<30)this.hurt(time,17);
         if(time>e.charge+280){e.charge=0;e.recover=time+950;}
       }else{
         const d=Math.max(1,dist(e,target));
@@ -350,9 +296,7 @@ export class Cave extends Phaser.Scene {
       spore.y+=spore.dy*225*dt;
       if(time>spore.until || !this.layout.open(spore.x,spore.y,3))return false;
       if(dist(spore,this.position)<19){this.hurt(time,13);return false;}
-      const p=project(spore.x,spore.y);
-      this.effects.fillStyle(0xa6de95,.25).fillCircle(p.x,p.y-9,8);
-      this.effects.fillStyle(0xc8ffc1).fillCircle(p.x,p.y-9,3);
+      drawCaveSpore(this.effects,spore,time,this.layout);
       return true;
     });
   }
@@ -420,6 +364,7 @@ export class Cave extends Phaser.Scene {
       this.mining = null;
     }
 
+    updateCaveOcclusion(this,[project(this.position.x,this.position.y)],delta);
     const pointer=this.input.activePointer;
     if(!this.mining && pointer.withinGame){
       const target=this.cameras.main.getWorldPoint(pointer.x,pointer.y);

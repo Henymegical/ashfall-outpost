@@ -3,7 +3,9 @@ import { setupUI } from './ui.js';
 import { machineKinds, depositResource, totalCargo } from './inventory.js';
 import Phaser from 'phaser';
 import { WIDTH, HEIGHT, CELL, SPAWN, PLAYER_SCALE, createProps, canStand, gameState, naturalResources } from './world.js';
-import { project, unproject, footprint } from './projection.js';
+import { project } from './projection.js';
+import {projectSurface,unprojectSurface,surfaceFootprint,surfaceLine,surfaceBounds,surfaceDirection,surfaceGrade,isLevelFootprint,terrainHeight,terrainLineClear} from '../shared/simulation/terrain.js';
+import {moveActor} from '../shared/simulation/world.js';
 import { Facility } from './facility.js';
 import { Cave, caveEntry, caveEntryRange, caveMouth, drawCaveMouth } from './cave.js';
 import { Coop } from '../coop-build/src/coop/scene.js';
@@ -26,12 +28,14 @@ class Planet extends Phaser.Scene {
   }
 
   create({ returning, position, gridVisible } = {}) {
+    this.surfaceRelief=true;
     this.props = createProps();
     this.props.push({ ...caveMouth });
     this.depletedCaveVeins = new Set();
     this.expedition = {sector:1, scanner:0, signals:new Set(), kills:new Set(), visited:new Set()};
     this.caveEnteredAt = null;
-    this.position = { ...(position || (returning ? surfaceReturn : SPAWN)) };
+    const cavePreview=!returning&&new URLSearchParams(location.search).get("spawn")==="cave";
+    this.position = { ...(position || (cavePreview?caveEntry:returning ? surfaceReturn : SPAWN)) };
     this.facing = { x: 1, y: 0 };
     this.weapon = carbine;
     this.equipped=true;
@@ -51,16 +55,12 @@ class Planet extends Phaser.Scene {
     this.grid = this.add.graphics().setDepth(-1).setVisible(false);
     this.grid.setVisible(Boolean(gridVisible));
     this.gridPreference = Boolean(gridVisible);
-    this.grid.lineStyle(1, 0xc997ae, 0.22);
+    this.grid.lineStyle(1, 0xc997ae, 0.15);
     for (let x = 0; x <= WIDTH; x += CELL) {
-      const start = project(x, 0);
-      const end = project(x, HEIGHT);
-      this.grid.lineBetween(start.x, start.y, end.x, end.y);
+      this.grid.strokePoints(surfaceLine(x,0,x,HEIGHT),false);
     }
     for (let y = 0; y <= HEIGHT; y += CELL) {
-      const start = project(0, y);
-      const end = project(WIDTH, y);
-      this.grid.lineBetween(start.x, start.y, end.x, end.y);
+      this.grid.strokePoints(surfaceLine(0,y,WIDTH,y),false);
     }
     this.cellPreview = this.add.graphics().setDepth(20000);
     this.pointerInGame = false;
@@ -93,13 +93,13 @@ class Planet extends Phaser.Scene {
       this.message(this.caveReport);
       this.updateStatus();
     });
-    const door = project(entrance.x, entrance.y);
+    const door = projectSurface(entrance.x, entrance.y);
     this.doorLabel = this.add.text(door.x + 98, door.y + 16, '[E] Комплекс', {
       fontFamily: 'monospace', fontSize: '15px', color: '#ffc58f',
       backgroundColor: '#261b27', padding: { x: 6, y: 4 },
     }).setOrigin(0.5).setDepth(20001);
-    const cave = project(caveEntry.x, caveMouth.y);
-    this.caveLabel = this.add.text(cave.x, cave.y - 56, 'Пещера', {
+    const cave = projectSurface(caveEntry.x, caveMouth.y+caveMouth.h/2);
+    this.caveLabel = this.add.text(cave.x, cave.y - 28, 'Пещера', {
       fontFamily: 'monospace', fontSize: '15px', color: '#b7ebd8',
       backgroundColor: '#1b2029', padding: { x: 6, y: 4 },
     }).setOrigin(0.5).setDepth(20001).setVisible(false);
@@ -124,10 +124,8 @@ class Planet extends Phaser.Scene {
       }
     });
     const camera = this.cameras.main;
-    const corners = footprint(0, 0, WIDTH, HEIGHT);
-    const xs = corners.map(point => point.x);
-    const ys = corners.map(point => point.y);
-    camera.setBounds(Math.min(...xs), Math.min(...ys) - 100, Math.max(...xs) - Math.min(...xs), Math.max(...ys) - Math.min(...ys) + 100);
+    const bounds=surfaceBounds(WIDTH,HEIGHT);
+    camera.setBounds(bounds.left,bounds.top-100,bounds.right-bounds.left,bounds.bottom-bounds.top+100);
     camera.setBackgroundColor('#17111d');
     this.zoom = 1.5;
     camera.setZoom(this.zoom).centerOn(this.player.x, this.player.y);
@@ -212,6 +210,7 @@ class Planet extends Phaser.Scene {
     });
     this.updateStatus();
     this.events.once('shutdown', () => { status.textContent = ''; });
+    if(cavePreview){this.caveEnteredAt=this.game.loop.time;this.scene.launch('Cave',{depleted:this.depletedCaveVeins,expedition:this.expedition});this.scene.pause();}
   }
 
   drawProp(p){
@@ -336,7 +335,7 @@ class Planet extends Phaser.Scene {
     if(!this.props.includes(p))return;
     p.hp--;
     p.flashUntil=time+120;
-    const center=project(p.x+p.w/2,p.y+p.h/2);
+    const center=projectSurface(p.x+p.w/2,p.y+p.h/2);
     const color=p.kind==='tree'?0xa95d72:p.kind==='crystal'?0xc16e8a:0x9a8182;
     const count=p.hp<=0?12:5;
     for(let i=0;i<count;i++){
@@ -376,14 +375,13 @@ class Planet extends Phaser.Scene {
 
   drawPlayer() {
     const aiming = this.equipped && !this.mining && this.time.now - (this.playerShotAt ?? -Infinity) < this.weapon.cooldown;
-    placeActor(this.player, project(this.position.x, this.position.y), aiming ? this.shotFacing : this.facing, false, {
-      equipment:this.mining?'drill':this.equipped?'carbine':null, aiming, mining: this.mining?.elapsed/1100, moving: this.walking, moveFacing: this.facing, time: this.time.now,
+    placeActor(this.player, projectSurface(this.position.x, this.position.y), aiming ? this.shotFacing : this.facing, false, {
+      equipment:this.mining?'drill':this.equipped?'carbine':null, aiming, mining: this.mining?.elapsed/1100, moving: this.walking, moveFacing: this.facing, time: this.time.now,slope:surfaceGrade(this.position.x,this.position.y,this.facing.x,this.facing.y),
     });
   }
 
   update(time, delta) {
-    this.dust(time);
-    if(this.inBag&&!this.openUnit)return;
+    if(this.inBag&&!this.openUnit){this.dust(time);return;}
     if(this.openUnit&&!this.near(this.openUnit,INTERACT_RANGE))this.toggleBag(false);
     const keys = this.keys;
     const direction = new Phaser.Math.Vector2(
@@ -395,12 +393,8 @@ class Planet extends Phaser.Scene {
     if (moving) {
       direction.normalize();
       this.facing = { x: direction.x, y: direction.y };
-      const groundDirection = unproject(direction.x, direction.y);
-      const step = 245 * Math.min(delta, 50) / 1000;
-      const nextX = x + groundDirection.x * step;
-      const nextY = y + groundDirection.y * step;
-      if (canStand(nextX, y, this.props)) this.position.x = nextX;
-      if (canStand(this.position.x, nextY, this.props)) this.position.y = nextY;
+      const groundDirection=surfaceDirection(x,y,direction.x,direction.y);
+      moveActor(this.position,groundDirection,Math.min(delta,50),(px,py)=>canStand(px,py,this.props));
     }
     const walked = this.position.x !== x || this.position.y !== y;
     this.walking = walked;
@@ -436,13 +430,14 @@ class Planet extends Phaser.Scene {
 
     const view = this.cameras.main;
     view.setZoom(Phaser.Math.Linear(view.zoom, this.zoom, 1 - Math.exp(-delta / 105)));
+    this.dust(time);
     this.drawCellPreview();
     const caveDistance = Phaser.Math.Distance.BetweenPoints(this.position, caveEntry);
     this.caveLabel.setVisible(caveDistance < 275);
     const caveLabel = caveDistance < caveEntryRange ? '[E] Войти в пещеру' : 'Пещера';
     if(this.caveLabel.text!==caveLabel)this.caveLabel.setText(caveLabel);
     this.doorLabel.setVisible(Phaser.Math.Distance.BetweenPoints(this.position, entrance) < 150);
-    const doorX = project(entrance.x, entrance.y).x;
+    const doorX = projectSurface(entrance.x, entrance.y).x;
     this.doorLabel.x = doorX + (this.player.x > doorX + 45 ? -98 : 98);
     for (const prop of this.props) {
       if(prop.kind==='deposit'||prop.kind==='belt')continue;
@@ -466,17 +461,17 @@ class Planet extends Phaser.Scene {
       ghost.marker.setVisible(ghost.view.visible);
       ghost.portMarker?.setVisible(ghost.view.visible);
       if(cell){
-        const {x,y}=cell,{w,h}=ghost,center=project(x+w/2,y+h/2);
+        const {x,y}=cell,{w,h}=ghost,center=projectSurface(x+w/2,y+h/2);
         ghost.x=x;ghost.y=y;
         if(ghost.kind==='belt'){ghost.inDir=beltInput(ghost,this.units);ghost.animTime=this.time.now;paintEquipment(ghost);}
         if(ghost.kind==='drill'){ghost.deposit=drillOre(ghost,this.oreCells);paintEquipment(ghost);}
         ghost.view.setPosition(center.x,center.y).setAlpha(.63).setTint(reason?0xff7575:0xbaffdf);
         ghost.marker.setPosition(center.x,center.y-(ghost.kind==='turret'?18:0)).setAlpha(.75);
         ghost.portMarker?.setPosition(center.x,center.y).setAlpha(reason?0.6:1);
-        if(this.pointerInGame)this.cellPreview.lineStyle(2,reason?0xef8676:0x9bdabc).strokePoints(footprint(x,y,w,h),true);
+        if(this.pointerInGame)this.cellPreview.lineStyle(2,reason?0xef8676:0x9bdabc).strokePoints(surfaceFootprint(x,y,w,h),true);
         if(this.pointerInGame&&outputs.includes(ghost.kind)){
           const out=outputCell(ghost);
-          this.cellPreview.lineStyle(1,0xe9ba83,.7).strokePoints(footprint(out.x,out.y,CELL,CELL),true);
+          this.cellPreview.lineStyle(1,0xe9ba83,.7).strokePoints(surfaceFootprint(out.x,out.y,CELL,CELL),true);
         }
       }
     }else if(p){
@@ -487,21 +482,22 @@ class Planet extends Phaser.Scene {
       if(p.kind==='drill')hint+=p.deposit?.reserve>0?' · Запас жилы '+p.deposit.reserve:' · Жила истощена';
       if(p.kind==='furnace')hint+=' · V загрузить';
       if(outputs.includes(p.kind))hint+=' · Выход '+['↗','↘','↙','↖'][p.dir]+(outputLanes(p)>1?' '+(p.portLane+1)+'/'+outputLanes(p):'');
-      this.cellPreview.lineStyle(1,0xffcb97,.6).strokePoints(footprint(p.x,p.y,p.w,p.h),true);
+      this.cellPreview.lineStyle(1,0xffcb97,.6).strokePoints(surfaceFootprint(p.x,p.y,p.w,p.h),true);
       if(outputs.includes(p.kind)){
         const out=outputCell(p);
-        this.cellPreview.lineStyle(1,0xe9ba83,.7).strokePoints(footprint(out.x,out.y,CELL,CELL),true);
+        this.cellPreview.lineStyle(1,0xe9ba83,.7).strokePoints(surfaceFootprint(out.x,out.y,CELL,CELL),true);
       }
     }else if(this.pointerInGame && this.naturalTarget()){
       const natural=this.naturalTarget();
       const label={tree:'Растение',rock:'Камень',crystal:'Кристалл'}[natural.kind];
       hint=label+' · F — разобрать / ЛКМ — выстрелить';
     }else if(this.grid.visible&&cell&&this.pointerInGame){
-      this.cellPreview.lineStyle(2,0xffcb97).strokePoints(footprint(cell.x,cell.y,CELL,CELL),true);
+      this.cellPreview.lineStyle(2,0xffcb97).strokePoints(surfaceFootprint(cell.x,cell.y,CELL,CELL),true);
     }else if(this.atSurveyLamp() && this.expedition.scanner<3 && gameState.metal>=2){
       hint='J — улучшить сканер · 4 кристалла + 2 слитка';
     }else hint='Бирюзовые огни ведут к пещере · E у входа';
     if(this.mining)hint=(this.mining.target.kind==='deposit'?'Добыча руды':'Разбор препятствия')+' · '+Math.floor(this.mining.elapsed/11)+'%';
+    if(this.grid.visible)hint+=' · Высота '+Math.round(terrainHeight((cell?.x??this.position.x)+ (cell?CELL/2:0),(cell?.y??this.position.y)+(cell?CELL/2:0)));
     if(this.time.now<this.until)hint=this.notice;
     const label=document.getElementById('hint');
     if(label.textContent!==hint)label.textContent=hint;
@@ -510,7 +506,7 @@ class Planet extends Phaser.Scene {
   getCell(pointer) {
     const camera = this.cameras.main;
     const screen = camera.getWorldPoint(pointer.x, pointer.y);
-    const world = unproject(screen.x, screen.y);
+    const world = unprojectSurface(screen.x, screen.y);
     const x = Math.floor(world.x / CELL) * CELL;
     const y = Math.floor(world.y / CELL) * CELL;
     if (x < 0 || y < 0 || x + CELL > WIDTH || y + CELL > HEIGHT) return null;
@@ -522,6 +518,7 @@ class Planet extends Phaser.Scene {
     const { x, y } = cell;
     const {w,h,kind}=this.ghost;
     if(x+w>WIDTH||y+h>HEIGHT)return 'За границей';
+    if(!isLevelFootprint(x,y,w,h))return 'Нужна ровная площадка';
     if(Math.hypot(x+w/2-this.position.x,y+h/2-this.position.y)>BUILD_RANGE)return 'Слишком далеко';
     if(kind==='drill' && !drillOre({x,y,w,h},this.oreCells))return 'Буровая головка должна быть над рудой';
     if(this.props.some(p=>p.kind!=='deposit' && x<p.x+p.w && x+w>p.x && y<p.y+p.h && y+h>p.y))return 'Место занято';
@@ -533,6 +530,8 @@ class Planet extends Phaser.Scene {
     status.textContent=!this.hasCore()?'Поставь ядро · 7':this.phase==='prepare'?
       'Сектор '+this.expedition.sector+' · Сигналы '+this.expedition.signals.size+'/3 · Разведай пещеру':
       'Атака '+this.wave+' · Врагов '+this.enemies.length;
+    const elevation=Math.round(terrainHeight(this.position.x,this.position.y));
+    status.textContent+=' · Высота '+(elevation>0?'+':'')+elevation;
     this.refreshUI();
   }
 
@@ -583,7 +582,7 @@ class Planet extends Phaser.Scene {
     if (this.phase === 'won' || this.phase === 'lost' || now < this.nextShot) return;
     const weapon = this.weapon;
     this.nextShot = now + weapon.cooldown;
-    const foot = project(this.position.x, this.position.y);
+    const foot = projectSurface(this.position.x, this.position.y);
     const origin = { x: foot.x, y: foot.y - 23*PLAYER_SCALE };
     const target = this.cameras.main.getWorldPoint(pointer.x, pointer.y);
     const angle = Math.atan2(target.y - origin.y, target.x - origin.x);
@@ -595,7 +594,9 @@ class Planet extends Phaser.Scene {
     let nearest = Infinity;
     for (const enemy of [...this.enemies,...this.props.filter(p=>naturalResources[p.kind])]) {
       const natural=Boolean(naturalResources[enemy.kind]);
-      const p = natural?{x:enemy.view.x,y:enemy.view.y-(enemy.view.y-enemy.top)*.35}:project(enemy.x, enemy.y);
+      const center=natural?{x:enemy.x+enemy.w/2,y:enemy.y+enemy.h/2}:enemy;
+      if(!terrainLineClear(this.position,center,23*PLAYER_SCALE,natural?(enemy.view.y-enemy.top)*.35:9))continue;
+      const p = natural?{x:enemy.view.x,y:enemy.view.y-(enemy.view.y-enemy.top)*.35}:projectSurface(enemy.x, enemy.y);
       if(!natural)p.y-=9;
       const vx = end.x - origin.x, vy = end.y - origin.y;
       const t = Phaser.Math.Clamp(((p.x - origin.x) * vx + (p.y - origin.y) * vy) / (vx * vx + vy * vy), 0, 1);
@@ -640,7 +641,7 @@ class Planet extends Phaser.Scene {
       const hp = prop.kind === 'relay' ? gameState.coreHealth : prop.hp;
       const max = prop.kind === 'relay' ? 150 : prop.maxHp;
       if (hp >= max) continue;
-      const center = project(prop.x + prop.w / 2, prop.y + prop.h / 2);
+      const center = projectSurface(prop.x + prop.w / 2, prop.y + prop.h / 2);
       const y = prop.top - 11;
       this.effects.fillStyle(0x171b1a, 0.9).fillRect(center.x - 22, y, 44, 5);
       this.effects.fillStyle(0x94d5aa).fillRect(center.x - 22, y, 44 * Math.max(0, hp) / max, 5);
@@ -691,7 +692,7 @@ class Planet extends Phaser.Scene {
         }
         this.updateStatus();
       }
-      const p = project(enemy.x, enemy.y);
+      const p = projectSurface(enemy.x, enemy.y);
       placeActor(enemy.view, p, null, time < enemy.flashUntil, { time, direction: project(dx, dy), moving:enemy.x!==oldX||enemy.y!==oldY, attack:Math.max(0,1-(time-(enemy.attackAt-1200))/260) });
       if(enemy.health<3){
         const barY = p.y - 21;
@@ -701,9 +702,10 @@ class Planet extends Phaser.Scene {
     }
     this.player.setAlpha(time < (this.playerFlashUntil || 0) ? 0.45 : 1);
     for (const prop of this.props.filter(p => p.powered && p.kind === 'turret')) {
-      const enemy = this.enemies.find(e => Phaser.Math.Distance.Between(prop.x + prop.w / 2, prop.y + prop.h / 2, e.x, e.y) < 300);
+      const center={x:prop.x+prop.w/2,y:prop.y+prop.h/2};
+      const enemy = this.enemies.find(e => Phaser.Math.Distance.Between(center.x,center.y,e.x,e.y)<300&&terrainLineClear(center,e,18,9));
       if (!enemy) continue;
-      const end = project(enemy.x, enemy.y);
+      const end = projectSurface(enemy.x, enemy.y);
       end.y -= 9;
       const angle = Math.atan2(end.y - prop.marker.y, end.x - prop.marker.x);
       paintEquipment(prop, angle);

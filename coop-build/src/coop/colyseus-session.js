@@ -3,9 +3,9 @@ import {
   COMMAND_MESSAGE, PROTOCOL_VERSION, readSnapshot, ROOM_NAME, RESULT_MESSAGE,
 } from '../../../shared/protocol/index.js';
 
-export async function connectColyseus({ endpoint, roomId, onSnapshot, onStatus, onResult }) {
+export async function connectColyseus({ endpoint, roomId, spawnCave, onSnapshot, onStatus, onResult }) {
   const client = new Client(endpoint);
-  const options = { version: PROTOCOL_VERSION };
+  const options = { version: PROTOCOL_VERSION, ...(spawnCave?{spawn:"cave"}:{}) };
   const room = roomId
     ? await client.joinById(roomId, options)
     : await client.create(ROOM_NAME, options);

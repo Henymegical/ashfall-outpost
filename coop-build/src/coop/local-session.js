@@ -1,11 +1,13 @@
+import { enterCave, CAVE_ENTRY } from '../../../shared/simulation/cave.js';
 import { MOVE, parseCommand, readSnapshot } from '../../../shared/protocol/index.js';
 import { projectMatch } from '../../../shared/protocol/match-state.js';
 import { addPlayer, applyCommand, createMatch, STEP_MS, stepMatch } from '../../../shared/simulation/match.js';
 
-export function connectLocal({ onSnapshot, onResult }) {
+export function connectLocal({ onSnapshot, onResult, spawnCave=false }) {
   const match = createMatch();
   const playerId = 'local';
-  addPlayer(match, playerId);
+  const player=addPlayer(match, playerId);
+  if(spawnCave){Object.assign(player,CAVE_ENTRY);enterCave(match,player);}
   let closed = false;
   const commands = [];
   const publish = () => onSnapshot(readSnapshot(projectMatch(match), playerId));

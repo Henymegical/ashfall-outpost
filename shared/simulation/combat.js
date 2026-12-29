@@ -1,4 +1,5 @@
 import { project } from './projection.js';
+import {projectSurface,terrainLineClear} from './terrain.js';
 import { canStand, naturalResources, PLAYER_SCALE, SPAWN } from './world.js';
 
 export const carbine = { cooldown: 380, range: 400 };
@@ -34,16 +35,16 @@ export function advanceRounds(rounds, time, resolveHit) {
 function hitCircle(target) {
   const natural = naturalResources[target.kind];
   if (!natural) {
-    const point = project(target.x, target.y);
+    const point = projectSurface(target.x, target.y);
     return { x: point.x, y: point.y - 9, radius: 13 };
   }
-  const point = project(target.x + target.w / 2, target.y + target.h / 2);
+  const point = projectSurface(target.x + target.w / 2, target.y + target.h / 2);
   const halfWidth = project(target.w / 2, -target.h / 2).x;
   return { x: point.x, y: point.y - natural.height * 0.35, radius: Math.max(9, halfWidth * 0.65) };
 }
 
 export function fireCarbine(position, target, candidates, weapon, time) {
-  const foot = project(position.x, position.y);
+  const foot = projectSurface(position.x, position.y);
   const origin = { x: foot.x, y: foot.y - 23 * PLAYER_SCALE };
   const angle = Math.atan2(target.y - origin.y, target.x - origin.x);
   const facing = { x: Math.cos(angle), y: Math.sin(angle) };
@@ -52,6 +53,8 @@ export function fireCarbine(position, target, candidates, weapon, time) {
   let hit = null;
   let nearest = 1;
   for (const candidate of candidates) {
+    const center=naturalResources[candidate.kind]?{x:candidate.x+candidate.w/2,y:candidate.y+candidate.h/2}:candidate;
+    if(!terrainLineClear(position,center,23*PLAYER_SCALE,naturalResources[candidate.kind]?.height*.35||9))continue;
     const p = hitCircle(candidate);
     const fraction = ((p.x - origin.x) * vx + (p.y - origin.y) * vy) / (vx * vx + vy * vy);
     const t = Math.max(0, Math.min(1, fraction));
@@ -126,13 +129,13 @@ export function damageBuilding(building, base, time) {
 export function turretTarget(turret, enemies) {
   const x = turret.x + turret.w / 2;
   const y = turret.y + turret.h / 2;
-  return enemies.find(enemy => Math.hypot(x - enemy.x, y - enemy.y) < 300);
+  return enemies.find(enemy => Math.hypot(x - enemy.x, y - enemy.y) < 300&&terrainLineClear({x,y},enemy,18,9));
 }
 
 export function fireTurret(turret, enemy, time) {
-  const center = project(turret.x + turret.w / 2, turret.y + turret.h / 2);
+  const center = projectSurface(turret.x + turret.w / 2, turret.y + turret.h / 2);
   const mount = { x: center.x, y: center.y - 18 };
-  const end = project(enemy.x, enemy.y);
+  const end = projectSurface(enemy.x, enemy.y);
   end.y -= 9;
   const angle = Math.atan2(end.y - mount.y, end.x - mount.x);
   if (time < (turret.nextShot || 0)) return { angle };
