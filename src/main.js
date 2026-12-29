@@ -1,5 +1,6 @@
 import { unit, items, slots, outputs, supply, tick, take, beltInput, drillOre, outputCell, rotateOutput, outputLanes } from './factory.js';
 import { setupUI } from './ui.js';
+import { machineKinds, depositResource, totalCargo } from './inventory.js';
 import Phaser from 'phaser';
 import { WIDTH, HEIGHT, CELL, SPAWN, PLAYER_SCALE, createProps, canStand, gameState, naturalResources } from './world.js';
 import { project, unproject, footprint } from './projection.js';
@@ -13,6 +14,7 @@ const entrance = { x: 1728, y: 744 };
 const surfaceReturn = { x: 1728, y: 785 };
 const BUILD_RANGE = 280;
 const MINE_RANGE = 48;
+const INTERACT_RANGE = 112;
 const status = document.getElementById('game-status');
 
 class Planet extends Phaser.Scene {
@@ -113,18 +115,27 @@ class Planet extends Phaser.Scene {
     camera.startFollow(this.player, false);
     setupUI(this);
     const bind=(key,fn)=>this.keys[key].on('down',(_,event)=>{
-      if(event.repeat || (this.inBag && key!=='I' && key!=='ESC'))return;
+      if(event.repeat || (this.inBag && !['I','ESC'].includes(key) && !(this.openUnit&&['E','Q','C'].includes(key))))return;
       fn();
     });
     bind('I',()=>this.toggleBag());
     bind('ESC',()=>this.inBag?this.toggleBag(false):this.select(false));
     bind('R',()=>this.repair());
     bind('E',()=>{
+      if(this.openUnit){this.toggleBag(false);return}
       if(Phaser.Math.Distance.BetweenPoints(this.position,entrance)<70){
         this.select(false);
         this.scene.launch('Facility');
         this.scene.pause();
+        return;
       }
+      const hovered=this.pointerInGame?this.targetUnit():null;
+      if(hovered&&machineKinds.includes(hovered.kind)){this.inspectMachine(hovered);return}
+      const near=this.units.filter(p=>machineKinds.includes(p.kind)&&this.near(p,INTERACT_RANGE))
+        .sort((a,b)=>Math.hypot(a.x+a.w/2-this.position.x,a.y+a.h/2-this.position.y)-
+          Math.hypot(b.x+b.w/2-this.position.x,b.y+b.h/2-this.position.y))[0];
+      if(near)this.inspectMachine(near);
+      else this.message('Подойди к буру, печи или складу');
     });
     bind('SPACE',()=>{if(this.phase==='prepare' && this.hasCore())this.startWave()});
     bind('B',()=>this.select('turret'));
@@ -138,7 +149,10 @@ class Planet extends Phaser.Scene {
       if(pointer.rightButtonDown()){
         if(this.building){this.select(false);return}
         const p=this.targetUnit();
-        if(p){p.enabled=!p.enabled;this.refreshPower()}
+        if(p){
+          if(machineKinds.includes(p.kind)&&!pointer.event?.shiftKey)this.inspectMachine(p);
+          else{p.enabled=!p.enabled;this.refreshPower()}
+        }
         return;
       }
       if(!pointer.leftButtonDown())return;
@@ -167,6 +181,12 @@ class Planet extends Phaser.Scene {
   }
 
   hasCore(){ return this.units.some(p=>p.kind==='relay') }
+
+  inspectMachine(p){
+    if(!this.units.includes(p)||!machineKinds.includes(p.kind))return;
+    if(!this.near(p,INTERACT_RANGE)){this.message('Подойди ближе к постройке');return}
+    this.openMachine(p);
+  }
 
   message(text){
     this.notice=text;
@@ -211,6 +231,11 @@ class Planet extends Phaser.Scene {
   }
 
   interact(key){
+    if(this.openUnit){
+      if(key==='Q'&&outputs.includes(this.openUnit.kind))rotateOutput(this.openUnit);
+      else if(key==='C')take(this.openUnit);
+      this.refreshPower();this.updateStatus();return;
+    }
     if(key==='Q' && this.building){
       if(outputs.includes(this.building)){
         rotateOutput(this.ghost);
@@ -228,8 +253,7 @@ class Planet extends Phaser.Scene {
     }
     if(key==='Q' && outputs.includes(p.kind))rotateOutput(p);
     if(key==='V'){
-      if(p.kind!=='furnace'||!gameState.ore||p.ore>=8){this.message('Нужна руда и свободная плавильня');return}
-      gameState.ore--;p.ore++;
+      if(p.kind!=='furnace'||!depositResource(p,gameState,'ore',1)){this.message('Нужна руда и свободная плавильня');return}
     }
     if(key==='C'||key==='X'){
       if(key==='X'&&p.kind==='relay'&&this.phase==='wave'){this.message('Перенос ядра доступен между волнами');return}
@@ -247,6 +271,7 @@ class Planet extends Phaser.Scene {
   }
 
   removeUnit(p){
+    if(this.openUnit===p)this.toggleBag(false);
     this.units.splice(this.units.indexOf(p),1);
     this.props.splice(this.props.indexOf(p),1);
     p.view.destroy();
@@ -316,14 +341,15 @@ class Planet extends Phaser.Scene {
   }
 
   update(time, delta) {
-    if(this.inBag){this.nextWaveAt+=delta;return}
+    if(this.inBag&&!this.openUnit){this.nextWaveAt+=delta;return}
+    if(this.openUnit&&!this.near(this.openUnit,INTERACT_RANGE))this.toggleBag(false);
     if(!this.hasCore())this.nextWaveAt+=delta;
     const keys = this.keys;
     const direction = new Phaser.Math.Vector2(
       Number(keys.D.isDown || keys.RIGHT.isDown) - Number(keys.A.isDown || keys.LEFT.isDown),
       Number(keys.S.isDown || keys.DOWN.isDown) - Number(keys.W.isDown || keys.UP.isDown),
     );
-    const moving = direction.lengthSq() > 0;
+    const moving = !this.inBag && direction.lengthSq() > 0;
     const { x, y } = this.position;
     if (moving) {
       direction.normalize();
@@ -363,6 +389,9 @@ class Planet extends Phaser.Scene {
     }
     this.drawPlayer();
     this.updateCombat(time, delta);
+    if(this.openUnit&&Math.floor(time/150)!==this.lastMachineUI){
+      this.lastMachineUI=Math.floor(time/150);this.refreshUI();
+    }
 
     const view = this.cameras.main;
     view.setZoom(Phaser.Math.Linear(view.zoom, this.zoom, 1 - Math.exp(-delta / 105)));
@@ -407,6 +436,8 @@ class Planet extends Phaser.Scene {
       }
     }else if(p){
       hint=items[p.kind][0]+' · '+(p.powered?'В сети':p.enabled?'Нет питания':'Отключено');
+      if(machineKinds.includes(p.kind))hint+=' · E / ПКМ Открыть';
+      if(p.kind==='crate')hint+=' · Заполнено '+totalCargo(p);
       if(outputs.includes(p.kind)||p.kind==='crate')hint+=' · Руда '+p.ore+' · Слитки '+p.metal;
       if(p.kind==='drill')hint+=p.deposit?.reserve>0?' · Запас жилы '+p.deposit.reserve:' · Жила истощена';
       if(p.kind==='furnace')hint+=' · V загрузить';
@@ -487,6 +518,7 @@ class Planet extends Phaser.Scene {
   }
 
   finish(result) {
+    if(this.inBag)this.toggleBag(false);
     this.phase = result;
     this.enemies.forEach(enemy => enemy.view.destroy());
     this.enemies = [];

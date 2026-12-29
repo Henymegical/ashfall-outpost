@@ -1,4 +1,5 @@
 import { CELL, gameState, oreAt } from './world.js';
+import { BUFFER_CAPACITY, freeCapacity, withdrawAll } from './inventory.js';
 
 export const items = {
   drill: ['Бур', 4, 'Ставится на жилу. Добывает руду каждые 4 секунды и передаёт по стрелке.'],
@@ -66,7 +67,7 @@ export function drillOre(p,cells){
 export function unit(kind,x,y,dir=2,portLane=0) {
   const [cols,rows]=footprints[kind];
   const rotated=kind==='crate' && dir%2===1;
-  const p={kind,x,y,w:(rotated?rows:cols)*CELL,h:(rotated?cols:rows)*CELL,dir,portLane,hp:100,maxHp:100,enabled:true,ore:0,metal:0,elapsed:0};
+  const p={kind,x,y,w:(rotated?rows:cols)*CELL,h:(rotated?cols:rows)*CELL,dir,portLane,hp:100,maxHp:100,enabled:true,ore:0,metal:0,stone:0,fiber:0,crystal:0,elapsed:0};
   p.portLane=laneOf(p);
   return p;
 }
@@ -78,10 +79,7 @@ export function supply(units) {
   return online;
 }
 export function take(p) {
-  gameState.ore+=p.ore;
-  gameState.metal+=p.metal;
-  p.ore=p.metal=0;
-  p.elapsed=0;
+  return withdrawAll(p,gameState);
 }
 export function tick(units,dt,oreCells=[]) {
   connectBelts(units);
@@ -90,11 +88,11 @@ export function tick(units,dt,oreCells=[]) {
   for(const p of units) {
     if(!p.powered) continue;
     if(p.kind==='drill')p.deposit=drillOre(p,oreCells);
-    if(p.kind==='drill' && p.ore<8 && p.deposit) {
+    if(p.kind==='drill' && p.ore<BUFFER_CAPACITY && p.deposit) {
       p.elapsed+=dt;
       if(p.elapsed>=4000){ p.ore++; p.deposit.reserve--; p.elapsed-=4000; }
     }
-    if(p.kind==='furnace' && p.ore && p.metal<8) {
+    if(p.kind==='furnace' && p.ore && p.metal<BUFFER_CAPACITY) {
       p.elapsed+=dt;
       if(p.elapsed>=3000){ p.ore--; p.metal++; p.elapsed-=3000; }
     }
@@ -107,8 +105,8 @@ export function tick(units,dt,oreCells=[]) {
     const {x,y}=outputCell(p);
     const dest=map.get(x+','+y);
     if(!dest?.powered) continue;
-    if(dest.kind==='crate' || (dest.kind==='belt' && dest.inDir===p.dir && !dest.ore && !dest.metal) ||
-      (dest.kind==='furnace' && cargo==='ore' && dest.ore<8)) {
+    if((dest.kind==='crate' && freeCapacity(dest,cargo)>0) || (dest.kind==='belt' && dest.inDir===p.dir && freeCapacity(dest,cargo)>0) ||
+      (dest.kind==='furnace' && cargo==='ore' && freeCapacity(dest,cargo)>0)) {
       p[cargo]--;
       dest[cargo]++;
       if(p.kind==='belt') p.elapsed=0;

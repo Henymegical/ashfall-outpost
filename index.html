@@ -7,15 +7,22 @@
 <section id="hud">
   <div id="vitals" class="panel"><div id="stats"></div><div id="game-status"></div></div>
   <div id="right"><button id="power"></button><button id="bag">Инвентарь <kbd>I</kbd></button></div>
-  <div id="dock"><div id="hint"></div><div id="slots"></div><div class="guide">H Оружие · F Добыча · C Забрать груз · Q Поворот · X Демонтаж · ПКМ Питание · Esc Отмена</div></div>
-  <div id="shade" hidden><section id="inventory" class="panel" role="dialog" aria-label="Инвентарь">
-    <header><h2>Инвентарь</h2><button id="close" aria-label="Закрыть">✕</button></header>
-    <div id="resources"></div><div id="cards"></div>
-    <div id="detail"></div>
-    <footer>ЛКМ — поставить или стрелять · G — сетка · R — ремонт · E — вход / выход<br>
-    F - добывать руду / ломать камни и растения · V - загрузить руду в плавильню · C - забрать груз<br>
-    H — убрать / достать карабин · Q — повернуть выход · X — снять модуль с грузом · Пробел — начать волну</footer>
+  <div id="dock"><div id="hint"></div><div id="slots"></div><div class="guide">H Оружие · F Добыча · E / ПКМ Открыть · C Забрать всё · Q Выход · X Демонтаж · Esc Отмена</div></div>
+  <div id="shade" hidden><section id="inventory" class="panel" role="dialog" aria-modal="true" aria-labelledby="modal-title">
+    <header class="modal-header"><div class="modal-heading"><img id="modal-icon" alt="" hidden><div><h2 id="modal-title">Инвентарь</h2><p id="modal-subtitle"></p></div></div><button id="close" aria-label="Закрыть">×</button></header>
+    <nav id="menu-tabs" class="menu-tabs" role="tablist"><button role="tab" data-tab="bag">Рюкзак</button><button role="tab" data-tab="craft">Крафт</button></nav>
+    <div id="resources"></div>
+    <section id="bag-page"><h3 class="section-title">Постройки</h3><div id="cards"></div><div id="detail"></div></section>
+    <section id="craft-page" hidden><div id="recipe-list" class="recipe-list"></div><div id="recipe-detail" class="recipe-detail"></div></section>
+    <section id="machine-page" hidden>
+      <div id="machine-summary"></div>
+      <div id="transfer-amount"></div>
+      <div id="transfer-table"></div>
+      <div class="machine-footer"><button id="take-all" class="primary">Забрать всё</button></div>
+    </section>
+    <div id="modal-feedback" role="status" aria-live="polite"></div>
+    <footer id="modal-footer"></footer>
   </section></div>
 </section>
-<div id="game-result" hidden><div class="panel"><p id="result-text"></p><button id="restart">Играть снова</button></div></div>
+<div id="game-result" hidden><div class="panel"><p id="result-text"></p><button id="restart">Начать снова</button></div></div>
 <script type="module" src="/src/main.js"></script></body></html>

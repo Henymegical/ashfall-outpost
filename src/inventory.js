@@ -1,0 +1,68 @@
+// Shared production and inventory rules. The UI never mutates counts directly.
+export const resources={
+  ore:'Руда',metal:'Слитки',stone:'Камень',fiber:'Волокно',crystal:'Кристаллы',
+};
+export const resourceKeys=Object.keys(resources);
+export const STORAGE_CAPACITY=120;
+export const BUFFER_CAPACITY=8;
+export const machineKinds=['drill','furnace','crate'];
+
+export const recipes={
+  belt:{ingredients:{metal:1},yield:2},
+  drill:{ingredients:{metal:4,stone:2},yield:1},
+  furnace:{ingredients:{stone:5,ore:2},yield:1},
+  crate:{ingredients:{metal:2,fiber:2},yield:1},
+  machine:{ingredients:{metal:6,crystal:1},yield:1},
+  turret:{ingredients:{metal:5,crystal:1},yield:1},
+};
+export function craftLimit(kind,bag){
+  const recipe=recipes[kind];
+  if(!recipe)return 0;
+  return Math.max(0,Math.min(...Object.entries(recipe.ingredients).map(([key,n])=>Math.floor((bag[key]??0)/n))));
+}
+export function craft(kind,quantity,bag,stock){
+  const recipe=recipes[kind];
+  if(!recipe||!Number.isSafeInteger(quantity)||quantity<1||quantity>craftLimit(kind,bag))return 0;
+  for(const [key,n] of Object.entries(recipe.ingredients))bag[key]-=n*quantity;
+  const count=recipe.yield*quantity;
+  stock[kind]=(stock[kind]??0)+count;
+  return count;
+}
+
+export function totalCargo(p){
+  return resourceKeys.reduce((n,key)=>n+(p[key]??0),0);
+}
+export function machineResources(p){
+  return p.kind==='crate'?resourceKeys:p.kind==='furnace'||p.kind==='belt'?['ore','metal']:p.kind==='drill'?['ore']:[];
+}
+export function capacity(p,key){
+  if(p.kind==='crate'&&resourceKeys.includes(key))return STORAGE_CAPACITY;
+  if((p.kind==='furnace'&&['ore','metal'].includes(key))||(p.kind==='drill'&&key==='ore'))return BUFFER_CAPACITY;
+  if(p.kind==='belt'&&['ore','metal'].includes(key))return 1;
+  return 0;
+}
+export function freeCapacity(p,key){
+  return Math.max(0,capacity(p,key)-(p.kind==='crate'||p.kind==='belt'?totalCargo(p):p[key]??0));
+}
+export function acceptsDeposit(p,key){
+  return (p.kind==='crate'&&resourceKeys.includes(key))||(p.kind==='furnace'&&key==='ore');
+}
+const quantity=n=>n===Infinity?Infinity:Number.isSafeInteger(n)&&n>0?n:0;
+export function depositResource(p,bag,key,n=Infinity){
+  if(!acceptsDeposit(p,key))return 0;
+  const moved=Math.min(quantity(n),bag[key]??0,freeCapacity(p,key));
+  if(moved>0){bag[key]-=moved;p[key]=(p[key]??0)+moved;p.pulse=6;}
+  return moved;
+}
+export function withdrawResource(p,bag,key,n=Infinity){
+  if(!resourceKeys.includes(key))return 0;
+  const moved=Math.min(quantity(n),p[key]??0);
+  if(moved>0){
+    p[key]-=moved;bag[key]=(bag[key]??0)+moved;
+    if(p.kind==='belt'||(p.kind==='furnace'&&key==='ore'&&!p.ore))p.elapsed=0;
+  }
+  return moved;
+}
+export function withdrawAll(p,bag){
+  return resourceKeys.reduce((n,key)=>n+withdrawResource(p,bag,key),0);
+}
