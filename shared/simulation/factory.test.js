@@ -1,7 +1,7 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import {unit,supply,tick,take,outputCell,outputPort,rotateOutput,beltInput,connectBelts,drillContact,drillOre} from './factory.js';
-import {gameState} from './world.js';
+import {createBag} from './world.js';
 
 function setup(){
   const nodes=[unit('drill',0,0,0),unit('belt',64,0,1),unit('furnace',64,32,0),
@@ -19,10 +19,10 @@ test('90 degree turn, refining, collection',()=>{
   const nodes=setup();
   run(nodes,8000);
   assert.equal(nodes[3].metal,1);
-  const old=gameState.metal;
-  take(nodes[3]);
-  take(nodes[3]);
-  assert.equal(gameState.metal,old+1);
+  const bag=createBag();
+  take(nodes[3],bag);
+  take(nodes[3],bag);
+  assert.equal(bag.metal,1);
 });
 test('power cut freezes work and cargo',()=>{
   const nodes=setup();

@@ -1,4 +1,4 @@
-import { CELL, gameState, oreAt } from './world.js';
+import { CELL, oreAt } from './world.js';
 import { BUFFER_CAPACITY, freeCapacity, withdrawAll } from './inventory.js';
 
 export const items = {
@@ -78,8 +78,8 @@ export function supply(units) {
   for(const p of units) p.powered=p.enabled && (online || p.kind==='machine');
   return online;
 }
-export function take(p) {
-  return withdrawAll(p,gameState);
+export function take(p, bag) {
+  return withdrawAll(p,bag);
 }
 export function tick(units,dt,oreCells=[]) {
   connectBelts(units);
@@ -113,4 +113,20 @@ export function tick(units,dt,oreCells=[]) {
       dest.pulse=6;
     }
   }
+}
+
+export function createStartingUnits() {
+  return [
+    unit('relay', 1088, 832),
+    unit('machine', 1344, 960),
+    unit('drill', 1216, 1088),
+    unit('belt', 1184, 1088),
+    unit('belt', 1152, 1088),
+    unit('furnace', 1088, 1088),
+    unit('crate', 1024, 1088),
+  ];
+}
+
+export function createStock() {
+  return { drill: 1, belt: 20, furnace: 1, crate: 2, machine: 1, turret: 2, relay: 0 };
 }

@@ -1,0 +1,97 @@
+import { defineTypes, MapSchema, Schema, StateView, view } from '@colyseus/schema';
+import {
+  enemyFields, matchFields, naturalFields, playerFields, roundFields, unitFields,
+} from '../shared/protocol/index.js';
+import { projectMatch } from '../shared/protocol/match-state.js';
+import { slots } from '../shared/simulation/factory.js';
+import { resourceKeys } from '../shared/simulation/inventory.js';
+
+const fieldsOfType = (fields, type) => Object.fromEntries(fields.map(key => [key, type]));
+class StockState extends Schema {}
+defineTypes(StockState, fieldsOfType(slots, 'number'));
+
+class BagState extends Schema {}
+defineTypes(BagState, { ...fieldsOfType(resourceKeys, 'number'), stock: StockState });
+
+class PlayerState extends Schema {}
+defineTypes(PlayerState, {
+  x: 'float32', y: 'float32', facingX: 'float32', facingY: 'float32', moving: 'boolean',
+  connected: 'boolean', zone: 'string', health: 'uint8', equipped: 'boolean', miningKind: 'string',
+  miningElapsed: 'uint16', aimUntil: 'number', flashUntil: 'number', aimX: 'float32', aimY: 'float32',
+});
+
+class UnitState extends Schema {}
+defineTypes(UnitState, {
+  kind: 'string', x: 'uint16', y: 'uint16', w: 'uint16', h: 'uint16', dir: 'uint8', portLane: 'uint8',
+  inDir: 'uint8', powered: 'boolean', enabled: 'boolean', elapsed: 'uint16', hp: 'uint8', maxHp: 'uint8',
+  flashUntil: 'number', aimAngle: 'float32', ...fieldsOfType(resourceKeys, 'uint16'),
+});
+
+class EnemyState extends Schema {}
+defineTypes(EnemyState, {
+  x: 'float32', y: 'float32', dx: 'float32', dy: 'float32', moving: 'boolean', health: 'uint8',
+  attackAt: 'number', flashUntil: 'number',
+});
+
+class RoundState extends Schema {}
+defineTypes(RoundState, {
+  x: 'float32', y: 'float32', endX: 'float32', endY: 'float32', time: 'number', duration: 'float32', source: 'string',
+});
+
+class NaturalState extends Schema {}
+defineTypes(NaturalState, { hp: 'uint8', flashUntil: 'number' });
+
+export class RoomState extends Schema {
+  constructor() {
+    super();
+    for (const key of ['players', 'units', 'enemies', 'rounds', 'natural', 'reserves', 'bags']) {
+      this[key] = new MapSchema();
+    }
+  }
+}
+
+defineTypes(RoomState, {
+  version: 'uint16', epoch: 'number', time: 'number', phase: 'string', wave: 'uint8', nextWaveAt: 'number',
+  coreHealth: 'uint8', online: 'boolean', hasCore: 'boolean', players: { map: PlayerState },
+  units: { map: UnitState }, enemies: { map: EnemyState }, rounds: { map: RoundState },
+  natural: { map: NaturalState }, reserves: { map: 'uint8' }, bags: { map: BagState },
+});
+view()(RoomState.prototype, 'bags');
+
+function assignFields(target, source, fields) {
+  for (const key of fields) if (source[key] !== undefined) target[key] = source[key];
+}
+
+function syncEntities(collection, entities, Type, fields) {
+  for (const id of collection.keys()) if (!Object.hasOwn(entities, id)) collection.delete(id);
+  for (const [id, item] of Object.entries(entities)) {
+    if (!collection.has(id)) collection.set(id, new Type());
+    assignFields(collection.get(id), item, fields);
+  }
+}
+
+export function addPlayerView(state, client, player) {
+  const bag = new BagState();
+  bag.stock = new StockState();
+  assignFields(bag, player.bag, resourceKeys);
+  assignFields(bag.stock, player.stock, slots);
+  state.bags.set(client.sessionId, bag);
+  client.view = new StateView();
+  client.view.add(bag);
+}
+
+export function syncRoomState(state, match) {
+  const source = projectMatch(match);
+  assignFields(state, source, ['version', ...matchFields]);
+  syncEntities(state.players, source.players, PlayerState, playerFields);
+  syncEntities(state.units, source.units, UnitState, unitFields);
+  syncEntities(state.enemies, source.enemies, EnemyState, enemyFields);
+  syncEntities(state.rounds, source.rounds, RoundState, roundFields);
+  syncEntities(state.natural, source.natural, NaturalState, naturalFields);
+  for (const [id, reserve] of Object.entries(source.reserves)) state.reserves.set(id, reserve);
+  for (const [id, personal] of Object.entries(source.bags)) {
+    const bag = state.bags.get(id);
+    assignFields(bag, personal, resourceKeys);
+    assignFields(bag.stock, personal.stock, slots);
+  }
+}

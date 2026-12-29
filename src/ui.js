@@ -1,8 +1,8 @@
-import { items,slots,unit,footprints,outputs,rotateOutput,outputLanes } from './factory.js';
-import { gameState as bag } from './world.js';
+import { items,slots,unit,footprints,createStock,outputs,rotateOutput,outputLanes } from '../shared/simulation/factory.js';
+import { gameState as soloBag } from './solo-state.js';
 import { equipmentIcon } from './primitives.js';
 import { resources,resourceKeys,recipes,craftLimit,craft,machineResources,capacity,freeCapacity,acceptsDeposit,
-  depositResource,withdrawResource,withdrawAll,totalCargo,STORAGE_CAPACITY,BUFFER_CAPACITY } from './inventory.js';
+  depositResource,withdrawResource,withdrawAll,totalCargo,STORAGE_CAPACITY,BUFFER_CAPACITY } from '../shared/simulation/inventory.js';
 
 const el=id=>document.getElementById(id);
 function resourceIcon(key){
@@ -35,14 +35,20 @@ function resourceIcon(key){
   return c.toDataURL();
 }
 
-export function setupUI(scene){
-  scene.stock={drill:1,belt:20,furnace:1,crate:2,machine:1,turret:2,relay:0};
+export function setupUI(scene, { bag = soloBag, dispatch } = {}){
+  scene.stock ??= createStock();
   scene.selected='drill';
   let tab='bag',recipeKind='belt',batch=1,transferAmount=1;
   const icons=Object.fromEntries(slots.map(k=>[k,equipmentIcon(scene,unit(k,0,0))]));
   const resourceIcons=Object.fromEntries(resourceKeys.map(k=>[k,resourceIcon(k)]));
   const image=(src)=>'<img src="'+src+'" alt="">';
   const feedback=msg=>{el('modal-feedback').textContent=msg||'';};
+  const action=(type, fields, local, label)=>{
+    if(dispatch){dispatch(type,fields,label);return}
+    const result=local();
+    if(result&&label)feedback(label(result));
+    scene.updateStatus();
+  };
   const resourceCards=Object.entries(resources).map(([k,name])=>
     '<div class="resource-card">'+image(resourceIcons[k])+'<div><span>'+name+'</span><strong data-bag="'+k+'">0</strong></div></div>').join('');
   el('resources').innerHTML=resourceCards;
@@ -90,8 +96,8 @@ export function setupUI(scene){
     el('batch').oninput=e=>{batch=Math.max(1,Math.min(999,Math.floor(Number(e.target.value)||1)));refreshCraft()};
     el('batch').onchange=e=>updateBatch(e.target.value);
     el('craft').onclick=()=>{
-      const made=craft(kind,batch,bag,scene.stock);
-      if(made){feedback('Изготовлено: '+name+' ×'+made);scene.updateStatus();}
+      action('craft',{kind,quantity:batch},()=>craft(kind,batch,bag,scene.stock),
+        made=>'Изготовлено: '+name+' ×'+made);
     };
   }
   function refreshCraft(){
@@ -154,20 +160,26 @@ export function setupUI(scene){
     el('bag-page').hidden=true;el('craft-page').hidden=true;
     transferAmount=1;
     el('machine-summary').innerHTML='<div class="machine-state"><strong id="machine-state"></strong><small id="machine-info"></small><div class="progress-track"><div id="machine-progress"></div></div></div><div class="machine-actions"><button id="machine-power"></button>'+(outputs.includes(p.kind)?'<button id="machine-output"></button>':'')+'</div>';
-    el('machine-power').onclick=()=>{p.enabled=!p.enabled;scene.refreshPower();refreshMachine()};
-    if(el('machine-output'))el('machine-output').onclick=()=>{rotateOutput(p);scene.refreshPower();refreshMachine()};
+    el('machine-power').onclick=()=>action('power',{unitId:p.id},()=>{p.enabled=!p.enabled;scene.refreshPower()});
+    if(el('machine-output'))el('machine-output').onclick=()=>action('rotate',{unitId:p.id},()=>{rotateOutput(p);scene.refreshPower()});
     el('transfer-table').innerHTML='<div class="transfer-head"><span>Материал</span><span>Рюкзак</span><span>Перенос</span><span>'+items[p.kind][0]+'</span></div>'+
       machineResources(p).map(k=>'<div class="transfer-row" data-resource="'+k+'"><div class="transfer-name">'+image(resourceIcons[k])+'<div>'+resources[k]+'<small data-role></small></div></div><strong data-player></strong><div class="transfer-buttons"><button data-take title="Забрать в рюкзак" aria-label="Забрать '+resources[k]+'">← Взять</button><button data-put title="Положить в постройку" aria-label="Положить '+resources[k]+'">Положить →</button></div><strong data-machine></strong></div>').join('');
     for(const row of el('transfer-table').querySelectorAll('.transfer-row')){
       const key=row.dataset.resource;
-      row.querySelector('[data-take]').onclick=()=>{const n=withdrawResource(p,bag,key,transferAmount);if(n)feedback('Забрано: '+resources[key]+' ×'+n);scene.updateStatus()};
-      row.querySelector('[data-put]').onclick=()=>{const n=depositResource(p,bag,key,transferAmount);if(n)feedback('Передано: '+resources[key]+' ×'+n);scene.updateStatus()};
+      row.querySelector('[data-take]').onclick=()=>action('transfer',{
+        unitId:p.id,direction:'withdraw',resource:key,quantity:transferAmount===Infinity?null:transferAmount,
+      },()=>withdrawResource(p,bag,key,transferAmount),n=>'Забрано: '+resources[key]+' ×'+n);
+      row.querySelector('[data-put]').onclick=()=>action('transfer',{
+        unitId:p.id,direction:'deposit',resource:key,quantity:transferAmount===Infinity?null:transferAmount,
+      },()=>depositResource(p,bag,key,transferAmount),n=>'Передано: '+resources[key]+' ×'+n);
     }
     el('transfer-amount').innerHTML='<span>За действие:</span><button data-count="1">1</button><button data-count="5">5</button><button data-count="10">10</button><button data-count="all">Всё</button>';
     for(const button of el('transfer-amount').querySelectorAll('button'))button.onclick=()=>{
       transferAmount=button.dataset.count==='all'?Infinity:Number(button.dataset.count);refreshMachine();
     };
-    el('take-all').onclick=()=>{const n=withdrawAll(p,bag);if(n)feedback('Забрано ресурсов: '+n);scene.updateStatus()};
+    el('take-all').onclick=()=>action('transfer',{
+      unitId:p.id,direction:'withdraw',resource:'all',quantity:null,
+    },()=>withdrawAll(p,bag),n=>'Забрано ресурсов: '+n);
     refreshMachine();
   }
   function refreshMachine(){

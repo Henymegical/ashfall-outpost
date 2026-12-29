@@ -1,8 +1,8 @@
-import { directions, outputs, items, outputPort } from './factory.js';
-import { PLAYER_SCALE } from './world.js';
+import { directions, outputs, items, outputPort } from '../shared/simulation/factory.js';
+import { naturalResources, PLAYER_SCALE } from '../shared/simulation/world.js';
 import { PixelBrush, pixelImage, PIXEL_SIZE } from './pixel-brush.js';
 import Phaser from 'phaser';
-import { footprint, project } from './projection.js';
+import { footprint, project } from '../shared/simulation/projection.js';
 
 const C = {
   ink: 0x171421, shadow: 0x171528, dark: 0x362c43, side: 0x654758,
@@ -389,7 +389,7 @@ function tree(g,w,h,r) {
     poly(g,0x64364e,[xy(0,2),xy(x-4,-3),xy(x+j*5,-10),xy(x+5,-3)],true);
   }
 }
-const heights = {relay:100,machine:52,crate:36,belt:5,furnace:70,drill:63,turret:34,ruin:99,rock:24,tree:54,crystal:35,deposit:0};
+const heights = {relay:100,machine:52,crate:36,belt:5,furnace:70,drill:63,turret:34,ruin:99,rock:naturalResources.rock.height,tree:naturalResources.tree.height,crystal:naturalResources.crystal.height,deposit:0};
 const equipment = new Set(Object.keys(items));
 export function createProp(scene,prop) {
   const {x,y,w,h,kind}=prop;

@@ -10,9 +10,10 @@ export const structures = [
   { x: 1664, y: 512, w: 256, h: 192, kind: 'ruin' },
 ];
 
-export const gameState = { ore: 4, metal: 0, stone: 0, fiber: 0, crystal: 0, coreHealth: 150 };
+export const CORE_HEALTH = 150;
+export const createBag = () => ({ ore: 4, metal: 0, stone: 0, fiber: 0, crystal: 0 });
 export const deposit = { x: 1216, y: 1088, w: CELL * 4, h: CELL * 4, kind: 'deposit' };
-export const naturalResources = { tree: { hp:2, resource:'fiber' }, rock:{hp:3,resource:'stone'}, crystal:{hp:3,resource:'crystal'} };
+export const naturalResources = { tree: { hp:2, height:54, resource:'fiber' }, rock:{hp:3,height:24,resource:'stone'}, crystal:{hp:3,height:35,resource:'crystal'} };
 
 export function createOreCells(field=deposit) {
   const cells=[];
@@ -61,3 +62,20 @@ export function canStand(x, y, props, radius=RADIUS) {
     return (x - closestX) ** 2 + (y - closestY) ** 2 < radius ** 2;
   });
 }
+
+export const MOVE_SPEED = 245;
+
+export function moveActor(position, direction, dt, canMove) {
+  const x = position.x + direction.x * MOVE_SPEED * dt / 1000;
+  if (canMove(x, position.y)) position.x = x;
+  const y = position.y + direction.y * MOVE_SPEED * dt / 1000;
+  if (canMove(position.x, y)) position.y = y;
+}
+
+export function distanceToProp(position, prop) {
+  const x = Math.max(prop.x, Math.min(position.x, prop.x + prop.w));
+  const y = Math.max(prop.y, Math.min(position.y, prop.y + prop.h));
+  return Math.hypot(x - position.x, y - position.y);
+}
+
+export const propId = prop => `${prop.kind}:${prop.x},${prop.y}`;
