@@ -1,9 +1,9 @@
 import { randomSource } from './world.js';
-import { project, footprint } from './projection.js';
+import { project, footprint, cameraSettings } from './projection.js';
 import {CAVE_ENTRY,projectSurface} from '../shared/simulation/terrain.js';
 import {terrainMaterialColor} from './terrain-visual.js';
 import { PixelBrush } from './pixel-brush.js';
-import { atmosphereTransform, wrapPhase } from './atmosphere-motion.js';
+import { AtmosphereCameraMotion, atmosphereTransform, wrapPhase } from './atmosphere-motion.js';
 
 // A single reusable radial texture per color, no per-frame re-painting.
 export function lightPool(scene,x,y,w,h,color,alpha=.72,depth=-1.9){
@@ -96,13 +96,16 @@ export function driftingDust(scene, underground) {
   const color=underground?0x99b9b1:0xd9b7ac;
   const periodX=920,periodY=620;
   let width=0,height=0,started=null,elapsed=0;
+  const motion=new AtmosphereCameraMotion();
 
   // Phaser updates camera follow just before rendering; use that exact centre,
   // not last frame's scroll or the player's unsmoothed position.
   const render=()=>{
     if(!ink.scene)return;
     const w=camera.width,h=camera.height,zoom=camera.zoom,z=1/zoom;
-    const cx=camera.midPoint.x,cy=camera.midPoint.y;
+    const {x:cx,y:cy}=motion.sample(camera.midPoint.x,camera.midPoint.y,
+      scene.viewAngle??cameraSettings.yaw,scene.motion?.position??scene.position,
+      scene.surfaceCamera?.elevation??0);
     const left=w*camera.originX*(1-z),top=h*camera.originY*(1-z);
     if(w!==width||h!==height){
       for(const {view} of layers)view.setSize(w,h);
