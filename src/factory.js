@@ -1,4 +1,4 @@
-import { CELL, gameState } from './world.js';
+import { CELL, gameState, oreAt } from './world.js';
 
 export const items = {
   drill: ['Бур', 4, 'Ставится на жилу. Добывает руду каждые 4 секунды и передаёт по стрелке.'],
@@ -19,12 +19,40 @@ export function outputCell(p){
   const laneY=Math.floor((p.h/CELL-1)/2)*CELL;
   return {x:p.x+(dx>0?p.w:dx<0?-CELL:laneX),y:p.y+(dy>0?p.h:dy<0?-CELL:laneY)};
 }
+// Every belt's incoming heading is derived from its neighbours, not cargo.
+export function beltInput(belt,units) {
+  const inputs=units.filter(p=>p!==belt && outputs.includes(p.kind) && p.dir!==(belt.dir+2)%4)
+    .filter(p=>{const out=outputCell(p);return out.x===belt.x && out.y===belt.y;});
+  return inputs.find(p=>p.dir===belt.dir)?.dir ?? inputs[0]?.dir ?? belt.dir;
+}
+export function connectBelts(units) {
+  const incoming=new Map();
+  for(const p of units)if(outputs.includes(p.kind)){
+    const {x,y}=outputCell(p),key=x+','+y;
+    if(!incoming.has(key))incoming.set(key,[]);
+    incoming.get(key).push(p.dir);
+  }
+  for(const p of units)if(p.kind==='belt'){
+    const dirs=(incoming.get(p.x+','+p.y)||[]).filter(dir=>dir!==(p.dir+2)%4);
+    p.inDir=dirs.includes(p.dir)?p.dir:dirs[0]??p.dir;
+  }
+}
+export function drillContact(p) {return {x:p.x+p.w/2,y:p.y+p.h/2};}
+export function drillOre(p,cells){
+  const {x,y}=drillContact(p);
+  // The centred cutting head straddles the four cells of the rig.
+  for(const [dx,dy] of [[1,1],[-1,1],[1,-1],[-1,-1]]){
+    const ore=oreAt(cells,x+dx,y+dy);
+    if(ore)return ore;
+  }
+}
 export function unit(kind,x,y,dir=2) {
   const [cols,rows]=footprints[kind];
   const rotated=kind==='crate' && dir%2===1;
   return {kind,x,y,w:(rotated?rows:cols)*CELL,h:(rotated?cols:rows)*CELL,dir,hp:100,maxHp:100,enabled:true,ore:0,metal:0,elapsed:0};
 }
 export function supply(units) {
+  connectBelts(units);
   const online=units.some(p=>p.kind==='machine' && p.enabled) &&
     units.some(p=>p.kind==='relay' && p.enabled);
   for(const p of units) p.powered=p.enabled && (online || p.kind==='machine');
@@ -36,14 +64,16 @@ export function take(p) {
   p.ore=p.metal=0;
   p.elapsed=0;
 }
-export function tick(units,dt) {
+export function tick(units,dt,oreCells=[]) {
+  connectBelts(units);
   const map=new Map();
   for(const p of units) for(let x=p.x;x<p.x+p.w;x+=CELL) for(let y=p.y;y<p.y+p.h;y+=CELL) map.set(x+','+y,p);
   for(const p of units) {
     if(!p.powered) continue;
-    if(p.kind==='drill' && p.ore<8) {
+    if(p.kind==='drill')p.deposit=drillOre(p,oreCells);
+    if(p.kind==='drill' && p.ore<8 && p.deposit) {
       p.elapsed+=dt;
-      if(p.elapsed>=4000){ p.ore++; p.elapsed-=4000; }
+      if(p.elapsed>=4000){ p.ore++; p.deposit.reserve--; p.elapsed-=4000; }
     }
     if(p.kind==='furnace' && p.ore && p.metal<8) {
       p.elapsed+=dt;
@@ -58,13 +88,12 @@ export function tick(units,dt) {
     const {x,y}=outputCell(p);
     const dest=map.get(x+','+y);
     if(!dest?.powered) continue;
-    if(dest.kind==='crate' || (dest.kind==='belt' && !dest.ore && !dest.metal) ||
+    if(dest.kind==='crate' || (dest.kind==='belt' && dest.inDir===p.dir && !dest.ore && !dest.metal) ||
       (dest.kind==='furnace' && cargo==='ore' && dest.ore<8)) {
       p[cargo]--;
       dest[cargo]++;
       if(p.kind==='belt') p.elapsed=0;
       dest.pulse=6;
-      if(dest.kind==='belt')dest.inDir=p.dir;
     }
   }
 }

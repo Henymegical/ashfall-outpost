@@ -1,7 +1,8 @@
 // Integer scanlines keep projected edges sharp at any camera zoom.
 // The same painter targets cached scenery and live Phaser graphics.
+export const PIXEL_SIZE = 1.6;
 export class PixelBrush {
-  constructor(target, step = 1.6) {
+  constructor(target, step = PIXEL_SIZE) {
     this.target = target;
     this.step = step;
   }
@@ -19,7 +20,8 @@ export class PixelBrush {
   }
   fillRect(x,y,w,h) {
     const s = this.step;
-    this.span(Math.round(x/s),Math.round(y/s),Math.max(1,Math.round(w/s)),Math.max(1,Math.round(h/s)));
+    const left=Math.round(x/s),top=Math.round(y/s);
+    this.span(left,top,Math.max(1,Math.round((x+w)/s)-left),Math.max(1,Math.round((y+h)/s)-top));
     return this;
   }
   lineBetween(x,y,u,v) {
@@ -75,7 +77,7 @@ export class PixelBrush {
 // Bounds are in projected world coordinates. The texture origin stays at the
 // ground contact point, including for asymmetric buildings and tall antennas.
 export function pixelImage(scene,key,x,y,left,top,right,bottom,paint) {
-  const step=1.6, ox=Math.ceil(-left/step), oy=Math.ceil(-top/step);
+  const step=PIXEL_SIZE, ox=Math.ceil(-left/step), oy=Math.ceil(-top/step);
   if(!scene.textures.exists(key)){
     const tex=scene.textures.createCanvas(key,ox+Math.ceil(right/step),oy+Math.ceil(bottom/step));
     const ctx=tex.context;

@@ -56,7 +56,7 @@ export function setupUI(scene){
   el('shade').onclick=e=>{if(e.target===el('shade'))scene.toggleBag(false)};
   scene.refreshUI=()=>{
     el('stats').innerHTML='<span>Жизнь '+scene.health+'</span><span>Ядро '+bag.coreHealth+'</span><span class="ore">Руда '+bag.ore+'</span><b>Слитки '+bag.metal+'</b>';
-    el('resources').textContent='Руда  '+bag.ore+'     /     Слитки  '+bag.metal+'   ·   1 слиток заменяет 2 руды';
+    el('resources').textContent='Руда '+bag.ore+'  ·  Слитки '+bag.metal+'  ·  Камень '+bag.stone+'  ·  Волокно '+bag.fiber+'  ·  Кристаллы '+bag.crystal;
     for(const button of document.querySelectorAll('.slot')){
       const k=button.dataset.item;
       button.classList.toggle('selected',k===(scene.inBag?scene.selected:scene.building));

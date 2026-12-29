@@ -1,6 +1,6 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
-import {unit,supply,tick,take,outputCell} from './factory.js';
+import {unit,supply,tick,take,outputCell,beltInput,connectBelts,drillContact,drillOre} from './factory.js';
 import {gameState} from './world.js';
 
 function setup(){
@@ -10,7 +10,10 @@ function setup(){
   return nodes;
 }
 function run(nodes,ms){
-  for(let i=0;i<ms;i+=50)tick(nodes,50);
+  nodes.testOre??=nodes.filter(p=>p.kind==='drill').map(p=>{
+    const {x,y}=drillContact(p);return {x:Math.floor(x/32)*32,y:Math.floor(y/32)*32,w:32,h:32,reserve:1000};
+  });
+  for(let i=0;i<ms;i+=50)tick(nodes,50,nodes.testOre);
 }
 test('90 degree turn, refining, collection',()=>{
   const nodes=setup();
@@ -61,4 +64,26 @@ test('input accepts any occupied cell of a large machine',()=>{
   const units=[unit('drill',64,0,1),unit('belt',64,64,1),unit('furnace',32,96,0),
     unit('crate',96,96),unit('machine',0,0),unit('relay',256,256)];
   supply(units);run(units,8000);assert.equal(units[3].metal,1);
+});
+test('belt shape follows adjacency before any cargo, after rotation and removal',()=>{
+  const inlet=unit('belt',0,0,0),corner=unit('belt',32,0,1);
+  connectBelts([inlet,corner]);
+  assert.equal(corner.inDir,0);
+  assert.equal(corner.ore,0);
+  inlet.dir=3;
+  connectBelts([inlet,corner]);
+  assert.equal(corner.inDir,1);
+  inlet.dir=0;corner.dir=2;
+  assert.equal(beltInput(corner,[inlet,corner]),2);
+  corner.dir=1;connectBelts([corner]);assert.equal(corner.inDir,1);
+});
+test('drill extracts only the physical cell beneath its bit and stops when empty',()=>{
+  const drill=unit('drill',0,0);
+  drill.powered=true;
+  const wrong={x:64,y:0,w:32,h:32,reserve:10};
+  const right={x:0,y:32,w:32,h:32,reserve:1};
+  assert.equal(drillOre(drill,[wrong]),undefined);
+  tick([drill],4000,[wrong]);assert.equal(drill.ore,0);
+  tick([drill],4000,[wrong,right]);assert.equal(drill.ore,1);assert.equal(right.reserve,0);
+  tick([drill],8000,[wrong,right]);assert.equal(drill.ore,1);assert.equal(wrong.reserve,10);
 });

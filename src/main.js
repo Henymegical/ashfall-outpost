@@ -1,17 +1,18 @@
-import { unit, items, slots, outputs, supply, tick, take } from './factory.js';
+import { unit, items, slots, outputs, supply, tick, take, beltInput, drillOre } from './factory.js';
 import { setupUI } from './ui.js';
 import Phaser from 'phaser';
-import { WIDTH, HEIGHT, CELL, SPAWN, RADIUS, createProps, canStand, gameState } from './world.js';
+import { WIDTH, HEIGHT, CELL, SPAWN, RADIUS, createProps, canStand, gameState, naturalResources } from './world.js';
 import { project, unproject, footprint } from './projection.js';
 import { Facility } from './facility.js';
 import { ground, createProp, paintEquipment, placeActor } from './primitives.js';
 import { carbine, drawRounds, launchRound } from './projectiles.js';
+import { PixelBrush } from './pixel-brush.js';
 import './style.css';
 
 const entrance = { x: 1728, y: 744 };
 const surfaceReturn = { x: 1728, y: 785 };
 const BUILD_RANGE = 280;
-const MINE_RANGE = 88;
+const MINE_RANGE = 48;
 const status = document.getElementById('game-status');
 
 class Planet extends Phaser.Scene {
@@ -32,7 +33,8 @@ class Planet extends Phaser.Scene {
     this.units=[unit('relay',1088,832),unit('machine',1344,960),
       unit('drill',1216,1088),unit('belt',1184,1088),unit('belt',1152,1088),unit('furnace',1088,1088),unit('crate',1024,1088)];
     this.props.push(...this.units);
-    this.oreField=this.props.find(p=>p.kind==='deposit');
+    this.oreCells=this.props.filter(p=>p.kind==='deposit');
+    this.debris=[];
     ground(this, WIDTH, HEIGHT);
     this.grid = this.add.graphics().setDepth(-1).setVisible(false);
     this.grid.setVisible(Boolean(gridVisible));
@@ -57,6 +59,7 @@ class Planet extends Phaser.Scene {
     this.input.mouse.disableContextMenu();
     this.refreshPower=()=>{
       this.online=supply(this.units);
+      for(const p of this.units)if(p.kind==='drill')p.deposit=drillOre(p,this.oreCells);
       const all=this.units.every(p=>p.enabled);
       power.textContent=(this.online?'● Сеть':'○ Нет питания')+'  '+this.units.filter(p=>p.powered).length+'/'+this.units.length;
       power.title=all?'Отключить всё':'Включить всё';
@@ -242,15 +245,58 @@ class Planet extends Phaser.Scene {
     p.marker.destroy();
   }
 
-  mine(){
-    if(this.mining||this.building||this.inBag)return;
-    const p=this.oreField;
+  naturalTarget(pointer=this.input.activePointer){
+    const pos=this.cameras.main.getWorldPoint(pointer.x,pointer.y);
+    return this.props.filter(p=>naturalResources[p.kind] && pos.x>p.view.x-p.halfWidth && pos.x<p.view.x+p.halfWidth &&
+      pos.y>p.top && pos.y<p.front).sort((a,b)=>b.front-a.front)[0];
+  }
+
+  near(p,range=MINE_RANGE){
     const dx=Phaser.Math.Clamp(this.position.x,p.x,p.x+p.w)-this.position.x;
     const dy=Phaser.Math.Clamp(this.position.y,p.y,p.y+p.h)-this.position.y;
-    if(Math.hypot(dx,dy)>MINE_RANGE){this.message('Подойди к залежи руды');return}
+    return Math.hypot(dx,dy)<=range;
+  }
+
+  damageNatural(p,time){
+    if(!this.props.includes(p))return;
+    p.hp--;
+    p.flashUntil=time+120;
+    const center=project(p.x+p.w/2,p.y+p.h/2);
+    const color=p.kind==='tree'?0xa95d72:p.kind==='crystal'?0xc16e8a:0x9a8182;
+    const count=p.hp<=0?12:5;
+    for(let i=0;i<count;i++){
+      const a=Math.random()*Math.PI*2,speed=12+Math.random()*42;
+      this.debris.push({x:center.x,y:center.y-4,vx:Math.cos(a)*speed,vy:Math.sin(a)*speed*.55,z:5+Math.random()*15,color,start:time});
+    }
+    if(p.hp<=0){
+      p.view.destroy();
+      this.props.splice(this.props.indexOf(p),1);
+      gameState[naturalResources[p.kind].resource]+=2;
+      this.updateStatus();
+    }
+  }
+
+  updateOreViews(){
+    for(const p of this.oreCells){
+      const alpha=p.reserve<=0?0:Math.min(1,.38+p.reserve/48*.62);
+      if(p.view.alpha!==alpha)p.view.setAlpha(alpha);
+    }
+  }
+
+  mine(continuing=null){
+    if(this.mining||this.building||this.inBag)return;
+    const aimed=this.naturalTarget();
+    const available=this.oreCells.filter(p=>p.reserve>0 && this.near(p) &&
+      !this.units.some(u=>u.kind==='drill' && p.x>=u.x && p.x<u.x+u.w && p.y>=u.y && p.y<u.y+u.h));
+    const distance=p=>Math.hypot(p.x+p.w/2-this.position.x,p.y+p.h/2-this.position.y);
+    const fallback=this.props.filter(p=>naturalResources[p.kind]&&this.near(p)).sort((a,b)=>distance(a)-distance(b))[0];
+    const p=continuing || (aimed && this.near(aimed)?aimed:available.sort((a,b)=>distance(a)-distance(b))[0]||fallback);
+    if(continuing && (!this.props.includes(p)||!this.near(p)||(p.kind==='deposit'&&!available.includes(p))))return;
+    if(!p){this.message('Подойди к руде, камню или растению');return}
+    const dx=p.x+p.w/2-this.position.x,dy=p.y+p.h/2-this.position.y;
     const dir=project(dx,dy),len=Math.hypot(dir.x,dir.y);
     this.facing=len?{x:dir.x/len,y:dir.y/len}:{x:0,y:1};
-    this.mining={elapsed:1};
+    this.mining={elapsed:1,target:p};
   }
 
   drawPlayer() {
@@ -286,18 +332,22 @@ class Planet extends Phaser.Scene {
     else if(this.mining){
       this.mining.elapsed+=delta;
       if(this.mining.elapsed>=1100){
-        gameState.ore++;
+        const target=this.mining.target;
+        if(target.kind==='deposit' && target.reserve>0){gameState.ore++;target.reserve--;}
+        else if(naturalResources[target.kind])this.damageNatural(target,time);
         this.mining=null;
-        if(keys.F.isDown)this.mine();
+        if(keys.F.isDown)this.mine(target);
         this.updateStatus();
       }
     }
-    tick(this.units,Math.min(delta,100));
-    const frame=Math.floor(time/90);
+    tick(this.units,Math.min(delta,100),this.oreCells);
+    this.updateOreViews();
+    const frame=Math.floor(time/33);
     if(frame!==this.frame){
       this.frame=frame;
       for(const p of this.units){
-        p.frame=frame;
+        p.frame=Math.floor(time/90);
+        p.animTime=time;
         if(p.pulse)p.pulse--;
         paintEquipment(p);
       }
@@ -333,6 +383,9 @@ class Planet extends Phaser.Scene {
       ghost.marker.setVisible(ghost.view.visible);
       if(cell){
         const {x,y}=cell,{w,h}=ghost,center=project(x+w/2,y+h/2);
+        ghost.x=x;ghost.y=y;
+        if(ghost.kind==='belt'){ghost.inDir=beltInput(ghost,this.units);ghost.animTime=this.time.now;paintEquipment(ghost);}
+        if(ghost.kind==='drill'){ghost.deposit=drillOre(ghost,this.oreCells);paintEquipment(ghost);}
         ghost.view.setPosition(center.x,center.y).setAlpha(.63).setTint(reason?0xff7575:0xbaffdf);
         ghost.marker.setPosition(center.x,center.y-(ghost.kind==='turret'?18:0)).setAlpha(.75);
         if(this.pointerInGame)this.cellPreview.lineStyle(2,reason?0xef8676:0x9bdabc).strokePoints(footprint(x,y,w,h),true);
@@ -340,13 +393,18 @@ class Planet extends Phaser.Scene {
     }else if(p){
       hint=items[p.kind][0]+' · '+(p.powered?'В сети':p.enabled?'Нет питания':'Отключено');
       if(outputs.includes(p.kind)||p.kind==='crate')hint+=' · Руда '+p.ore+' · Слитки '+p.metal;
+      if(p.kind==='drill')hint+=p.deposit?.reserve>0?' · Запас жилы '+p.deposit.reserve:' · Жила истощена';
       if(p.kind==='furnace')hint+=' · V загрузить';
       if(outputs.includes(p.kind))hint+=' · Выход '+['↗','↘','↙','↖'][p.dir];
       this.cellPreview.lineStyle(1,0xffcb97,.6).strokePoints(footprint(p.x,p.y,p.w,p.h),true);
+    }else if(this.pointerInGame && this.naturalTarget()){
+      const natural=this.naturalTarget();
+      const label={tree:'Растение',rock:'Камень',crystal:'Кристалл'}[natural.kind];
+      hint=label+' · F — разобрать / ЛКМ — выстрелить';
     }else if(this.grid.visible&&cell&&this.pointerInGame){
       this.cellPreview.lineStyle(2,0xffcb97).strokePoints(footprint(cell.x,cell.y,CELL,CELL),true);
     }else hint='Бур → Конвейер → Плавильня → Склад';
-    if(this.mining)hint='Добыча руды · '+Math.floor(this.mining.elapsed/11)+'%';
+    if(this.mining)hint=(this.mining.target.kind==='deposit'?'Добыча руды':'Разбор препятствия')+' · '+Math.floor(this.mining.elapsed/11)+'%';
     if(this.time.now<this.until)hint=this.notice;
     const label=document.getElementById('hint');
     if(label.textContent!==hint)label.textContent=hint;
@@ -368,9 +426,8 @@ class Planet extends Phaser.Scene {
     const {w,h,kind}=this.ghost;
     if(x+w>WIDTH||y+h>HEIGHT)return 'За границей';
     if(Math.hypot(x+w/2-this.position.x,y+h/2-this.position.y)>BUILD_RANGE)return 'Слишком далеко';
-    const d=this.oreField;
-    if(kind==='drill' && !(x>=d.x&&y>=d.y&&x+w<=d.x+d.w&&y+h<=d.y+d.h))return 'Только на руде';
-    if(this.props.some(p=>p!==d && x<p.x+p.w && x+w>p.x && y<p.y+p.h && y+h>p.y))return 'Место занято';
+    if(kind==='drill' && !drillOre({x,y,w,h},this.oreCells))return 'Буровая головка должна быть над рудой';
+    if(this.props.some(p=>p.kind!=='deposit' && x<p.x+p.w && x+w>p.x && y<p.y+p.h && y+h>p.y))return 'Место занято';
     if(kind!=='belt' && !canStand(this.position.x,this.position.y,[{kind,x,y,w,h}]))return 'Отойди от клетки';
     return '';
   }
@@ -438,20 +495,21 @@ class Planet extends Phaser.Scene {
     const end = { x: origin.x + Math.cos(angle) * weapon.range, y: origin.y + Math.sin(angle) * weapon.range };
     let hit = null;
     let nearest = Infinity;
-    for (const enemy of this.enemies) {
-      const p = project(enemy.x, enemy.y);
-      p.y -= 13;
+    for (const enemy of [...this.enemies,...this.props.filter(p=>naturalResources[p.kind])]) {
+      const natural=Boolean(naturalResources[enemy.kind]);
+      const p = natural?{x:enemy.view.x,y:enemy.view.y-(enemy.view.y-enemy.top)*.35}:project(enemy.x, enemy.y);
+      if(!natural)p.y-=9;
       const vx = end.x - origin.x, vy = end.y - origin.y;
       const t = Phaser.Math.Clamp(((p.x - origin.x) * vx + (p.y - origin.y) * vy) / (vx * vx + vy * vy), 0, 1);
-      if (Phaser.Math.Distance.Between(p.x, p.y, origin.x + vx * t, origin.y + vy * t) < 22 && t < nearest) {
+      const radius=natural?Math.max(9,enemy.halfWidth*.65):13;
+      if (Phaser.Math.Distance.Between(p.x, p.y, origin.x + vx * t, origin.y + vy * t) < radius && t < nearest) {
         nearest = t;
         hit = enemy;
       }
     }
     if (hit) {
-      const p = project(hit.x, hit.y);
-      end.x = p.x;
-      end.y = p.y - 13;
+      end.x=origin.x+(end.x-origin.x)*nearest;
+      end.y=origin.y+(end.y-origin.y)*nearest;
     }
     const muzzle = { x: origin.x + 22 * this.shotFacing.x, y: origin.y + 22 * this.shotFacing.y };
     this.rounds.push(launchRound(muzzle, end, now, 'player', hit));
@@ -471,7 +529,15 @@ class Planet extends Phaser.Scene {
     this.effects.clear();
     drawRounds(this.effects, this.rounds, time, (enemy, hitTime) => {
       if (this.enemies.includes(enemy)) this.damageEnemy(enemy, hitTime);
+      else if(naturalResources[enemy.kind])this.damageNatural(enemy,hitTime);
     });
+    this.debris=this.debris.filter(p=>time-p.start<440);
+    const brush=new PixelBrush(this.effects);
+    for(const p of this.debris){
+      const t=(time-p.start)/1000;
+      const z=Math.max(0,p.z+38*t-170*t*t);
+      brush.fillStyle(p.color,1-t/.45).fillRect(p.x+p.vx*t,p.y+p.vy*t-z,3.2,3.2);
+    }
     for (const prop of this.props) {
       if (!items[prop.kind]) continue;
       const hp = prop.kind === 'relay' ? gameState.coreHealth : prop.hp;
@@ -482,7 +548,7 @@ class Planet extends Phaser.Scene {
       this.effects.fillStyle(0x171b1a, 0.9).fillRect(center.x - 22, y, 44, 5);
       this.effects.fillStyle(0x94d5aa).fillRect(center.x - 22, y, 44 * Math.max(0, hp) / max, 5);
     }
-    const step = 75 * Math.min(delta, 50) / 1000;
+    const step = 126 * Math.min(delta, 50) / 1000;
     for (const enemy of [...this.enemies]) {
       const playerDistance = Phaser.Math.Distance.Between(enemy.x, enemy.y, this.position.x, this.position.y);
       const buildings = this.units.filter(p=>p.kind!=='belt');
@@ -490,19 +556,19 @@ class Planet extends Phaser.Scene {
         const distance = Phaser.Math.Distance.Between(enemy.x, enemy.y, p.x + p.w / 2, p.y + p.h / 2);
         return !best || distance < best.distance ? { prop: p, distance } : best;
       }, null);
-      const target = playerDistance < 100 ? this.position : { x: building.prop.x + building.prop.w / 2, y: building.prop.y + building.prop.h / 2 };
+      const target = playerDistance < 125 || !building ? this.position : { x: building.prop.x + building.prop.w / 2, y: building.prop.y + building.prop.h / 2 };
       const dx = target.x - enemy.x, dy = target.y - enemy.y;
       const distance = Math.hypot(dx, dy);
-      const attackDistance = target === this.position ? 36 : Math.max(building.prop.w, building.prop.h) / 2 + 23;
+      const attackDistance = target === this.position ? 25 : Math.max(building.prop.w, building.prop.h) / 2 + 14;
       const oldX=enemy.x,oldY=enemy.y;
       if (distance > attackDistance) {
         const amount = Math.min(step, distance - attackDistance);
-        const collisionProps = this.props.filter(p => p !== building.prop && !(building.prop.kind === 'drill' && p.kind === 'deposit'));
+        const collisionProps = this.props.filter(p => p !== building?.prop);
         const directions = [0, Math.PI / 4, -Math.PI / 4, Math.PI / 2, -Math.PI / 2];
         for (const angle of directions) {
           const vx = (dx * Math.cos(angle) - dy * Math.sin(angle)) / distance * amount;
           const vy = (dx * Math.sin(angle) + dy * Math.cos(angle)) / distance * amount;
-          if (canStand(enemy.x + vx, enemy.y + vy, collisionProps)) {
+          if (canStand(enemy.x + vx, enemy.y + vy, collisionProps,8)) {
             enemy.x += vx;
             enemy.y += vy;
             break;
@@ -530,16 +596,18 @@ class Planet extends Phaser.Scene {
       }
       const p = project(enemy.x, enemy.y);
       placeActor(enemy.view, p, null, time < enemy.flashUntil, { time, direction: project(dx, dy), moving:enemy.x!==oldX||enemy.y!==oldY, attack:Math.max(0,1-(time-(enemy.attackAt-1200))/260) });
-      const barY = p.y - 41;
-      this.effects.fillStyle(0x321f20).fillRect(p.x - 18, barY, 36, 4);
-      this.effects.fillStyle(0xe4ae78).fillRect(p.x - 18, barY, 36 * enemy.health / 3, 4);
+      if(enemy.health<3){
+        const barY = p.y - 21;
+        this.effects.fillStyle(0x321f20).fillRect(p.x - 10, barY, 20, 2);
+        this.effects.fillStyle(0xe4ae78).fillRect(p.x - 10, barY, 20 * enemy.health / 3, 2);
+      }
     }
     this.player.setAlpha(time < (this.playerFlashUntil || 0) ? 0.45 : 1);
     for (const prop of this.props.filter(p => p.powered && p.kind === 'turret')) {
       const enemy = this.enemies.find(e => Phaser.Math.Distance.Between(prop.x + prop.w / 2, prop.y + prop.h / 2, e.x, e.y) < 300);
       if (!enemy) continue;
       const end = project(enemy.x, enemy.y);
-      end.y -= 13;
+      end.y -= 9;
       const angle = Math.atan2(end.y - prop.marker.y, end.x - prop.marker.x);
       paintEquipment(prop, angle);
       if (time >= (prop.nextShot || 0)) {
