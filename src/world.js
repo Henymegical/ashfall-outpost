@@ -1,19 +1,28 @@
 // World coordinates use a square grid, independent of the camera.
 export const WIDTH = 2240;
 export const HEIGHT = 1920;
-export const CELL = 64;
+export const CELL = 32;
 export const SPAWN = { x: 1120, y: 1010 };
-export const RADIUS = 13;
+export const PLAYER_SCALE = .75;
+export const RADIUS = 10;
 
 export const structures = [
-  { x: 1088, y: 832, w: 128, h: 128, kind: 'relay' },
-  { x: 896, y: 1024, w: 128, h: 64, kind: 'machine' },
-  { x: 1344, y: 960, w: 64, h: 128, kind: 'machine' },
   { x: 1664, y: 512, w: 256, h: 192, kind: 'ruin' },
 ];
 
-export const gameState = { ore: 0, turrets: [], drills: [], coreHealth: 150 };
-export const deposit = { x: 1216, y: 1088, w: CELL * 2, h: CELL * 2, kind: 'deposit' };
+export const gameState = { ore: 4, metal: 0, stone: 0, fiber: 0, crystal: 0, coreHealth: 150 };
+export const deposit = { x: 1216, y: 1088, w: CELL * 4, h: CELL * 4, kind: 'deposit' };
+export const naturalResources = { tree: { hp:2, resource:'fiber' }, rock:{hp:3,resource:'stone'}, crystal:{hp:3,resource:'crystal'} };
+
+export function createOreCells(field=deposit) {
+  const cells=[];
+  for(let x=field.x;x<field.x+field.w;x+=CELL) for(let y=field.y;y<field.y+field.h;y+=CELL)
+    cells.push({x,y,w:CELL,h:CELL,kind:'deposit',reserve:48});
+  return cells;
+}
+export function oreAt(cells,x,y) {
+  return cells.find(p=>p.reserve>0 && x>=p.x && y>=p.y && x<p.x+p.w && y<p.y+p.h);
+}
 
 export function randomSource(seed) {
   let state = seed;
@@ -25,7 +34,7 @@ export function randomSource(seed) {
 
 export function createProps() {
   const random = randomSource(8237);
-  const props = [...structures.map(structure => ({ ...structure })), { ...deposit }, ...gameState.turrets, ...gameState.drills];
+  const props = [...structures.map(structure => ({ ...structure })), ...createOreCells()];
   for (let i = 0; i < 250; i++) {
     const x = 56 + random() * (WIDTH - 112);
     const y = 56 + random() * (HEIGHT - 112);
@@ -36,19 +45,19 @@ export function createProps() {
     if (Math.abs(y - (980 - (x - 1300) * 0.46)) < 46 && x > 1300) continue;
     if (props.some(p => x < p.x + p.w + 20 && x + w + 20 > p.x &&
                         y < p.y + p.h + 20 && y + h + 20 > p.y)) continue;
-    props.push({ x, y, w, h, kind });
+    props.push({ x, y, w, h, kind, hp:naturalResources[kind].hp });
   }
   return props;
 }
 
-export function canStand(x, y, props) {
-  if (x < RADIUS || y < RADIUS || x > WIDTH - RADIUS || y > HEIGHT - RADIUS) {
+export function canStand(x, y, props, radius=RADIUS) {
+  if (x < radius || y < radius || x > WIDTH - radius || y > HEIGHT - radius) {
     return false;
   }
   return !props.some(prop => {
-    if (prop.kind === 'deposit') return false;
+    if (prop.kind === 'deposit' || prop.kind === 'belt') return false;
     const closestX = Math.max(prop.x, Math.min(x, prop.x + prop.w));
     const closestY = Math.max(prop.y, Math.min(y, prop.y + prop.h));
-    return (x - closestX) ** 2 + (y - closestY) ** 2 < RADIUS ** 2;
+    return (x - closestX) ** 2 + (y - closestY) ** 2 < radius ** 2;
   });
 }

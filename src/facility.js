@@ -44,10 +44,10 @@ export class Facility extends Phaser.Scene {
       }
     });
     this.keys.R.on('down', () => { this.position = { ...start }; });
-    this.zoom = 1.12;
+    this.zoom = 1.5;
     this.input.on('wheel', (_p, _o, _x, dy) => { if (dy) this.zoom = Phaser.Math.Clamp(this.zoom - Math.sign(dy) * 0.12, 0.75, 1.65); });
     const foot = project(this.position.x, this.position.y);
-    placeActor(this.player, foot, this.facing);
+    placeActor(this.player, foot, this.facing,false,{equipment:null});
     this.cameras.main.setBackgroundColor('#18121f').setZoom(this.zoom).centerOn(foot.x, foot.y).startFollow(this.player);
   }
 
@@ -65,10 +65,10 @@ export class Facility extends Phaser.Scene {
       if (canMove(this.position.x, y + direction.y * step)) this.position.y += direction.y * step;
     }
     const foot = project(this.position.x, this.position.y);
-    placeActor(this.player, foot, this.facing);
+    placeActor(this.player, foot, this.facing, false, { equipment:null, moving: this.position.x !== x || this.position.y !== y, time });
     this.cover.setAlpha(foot.y < this.cover.y && Math.abs(foot.x - this.cover.x) < 110 ? 0.4 : 1);
     const enemy = project(805 + 85 * Math.sin(time / 1400), 330 + 45 * Math.cos(time / 1400));
-    placeActor(this.creature, enemy);
+    placeActor(this.creature, enemy, null, false, { time, moving:true, direction: project(Math.cos(time / 1400), -Math.sin(time / 1400)) });
     this.cameras.main.setZoom(Phaser.Math.Linear(this.cameras.main.zoom, this.zoom, 1 - Math.exp(-delta / 105)));
   }
 }

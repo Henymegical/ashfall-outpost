@@ -1,31 +1,28 @@
 <!doctype html>
-<html lang="ru">
-  <head>
-    <meta charset="UTF-8" />
-    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <title>Аванпост — прототип</title>
-  </head>
-  <body>
-    <main id="game" aria-label="Игровая сцена"></main>
-    <div id="game-status" class="game-status" aria-live="polite"></div>
-    <button id="power" aria-pressed="false">Включить все постройки</button>
-    <div id="game-result" class="result" hidden>
-      <div><p id="result-text"></p><button id="restart" type="button">Начать заново</button></div>
-    </div>
-    <aside class="controls" aria-label="Управление">
-      <span><kbd>WASD</kbd> или <kbd>↑↓←→</kbd> Движение</span>
-      <span><kbd>Колесо</kbd> Камера</span>
-      <span><kbd>ПКМ</kbd> Питание постройки</span>
-      <span><kbd>G</kbd> Сетка</span>
-      <span><kbd>R</kbd> Ремонт · 2 руды</span>
-      <span><kbd>E</kbd> Вход / выход у двери</span>
-      <span><kbd>F</kbd> Добыть руду</span>
-      <span><kbd>B</kbd> Турель · 5 руды</span>
-      <span><kbd>N</kbd> Бур · 4 руды</span>
-      <span><kbd>Пробел</kbd> Следующая волна</span>
-      <span><kbd>ЛКМ</kbd> Построить</span>
-      <span><kbd>ЛКМ</kbd> Стрелять</span>
-    </aside>
-    <script type="module" src="/src/main.js"></script>
-  </body>
-</html>
+<html lang="ru"><head>
+<meta charset="UTF-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Ashfall Outpost</title></head>
+<body>
+<main id="game" aria-label="Игровая сцена"></main>
+<section id="hud">
+  <div id="vitals" class="panel"><div id="stats"></div><div id="game-status"></div></div>
+  <div id="right"><button id="power"></button><button id="bag">Инвентарь <kbd>I</kbd></button></div>
+  <div id="dock"><div id="hint"></div><div id="slots"></div><div class="guide">H Оружие · F Добыча · E / ПКМ Открыть · C Забрать всё · Q Выход · X Демонтаж · Esc Отмена</div></div>
+  <div id="shade" hidden><section id="inventory" class="panel" role="dialog" aria-modal="true" aria-labelledby="modal-title">
+    <header class="modal-header"><div class="modal-heading"><img id="modal-icon" alt="" hidden><div><h2 id="modal-title">Инвентарь</h2><p id="modal-subtitle"></p></div></div><button id="close" aria-label="Закрыть">×</button></header>
+    <nav id="menu-tabs" class="menu-tabs" role="tablist"><button role="tab" data-tab="bag">Рюкзак</button><button role="tab" data-tab="craft">Крафт</button></nav>
+    <div id="resources"></div>
+    <section id="bag-page"><h3 class="section-title">Постройки</h3><div id="cards"></div><div id="detail"></div></section>
+    <section id="craft-page" hidden><div id="recipe-list" class="recipe-list"></div><div id="recipe-detail" class="recipe-detail"></div></section>
+    <section id="machine-page" hidden>
+      <div id="machine-summary"></div>
+      <div id="transfer-amount"></div>
+      <div id="transfer-table"></div>
+      <div class="machine-footer"><button id="take-all" class="primary">Забрать всё</button></div>
+    </section>
+    <div id="modal-feedback" role="status" aria-live="polite"></div>
+    <footer id="modal-footer"></footer>
+  </section></div>
+</section>
+<div id="game-result" hidden><div class="panel"><p id="result-text"></p><button id="restart">Начать снова</button></div></div>
+<script type="module" src="/src/main.js"></script></body></html>
