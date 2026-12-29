@@ -1,6 +1,6 @@
 import { surveyCave, centerOf, TILE } from './cave-layout.js';
 import { project, unproject } from './projection.js';
-import { SPAWN } from './world.js';
+import { SPAWN, RADIUS } from './world.js';
 import { launchRound, carbine } from './combat.js';
 
 export const CAVE_ENTRY = { x: 800, y: 800 };
@@ -8,12 +8,11 @@ const distance = (a,b) => Math.hypot(a.x-b.x,a.y-b.y);
 
 export function createCave(sector = 1) {
   const layout = surveyCave(sector);
-  const veins = [], beacons = [], vents = [];
+  const veins = [], vents = [];
   for (const [row,line] of layout.grid.entries()) for (const [col,cell] of line.entries()) {
     const id = row * line.length + col;
     const point = { ...centerOf(col,row), id };
     if (cell === 'c') veins.push(point);
-    if (cell === 's') beacons.push(point);
     if (cell === 'h') vents.push({ ...point, offset:id*37 });
   }
   const enemies = layout.rooms.slice(2).map((room,index) => {
@@ -21,7 +20,7 @@ export function createCave(sector = 1) {
     return { ...home, homeX:home.x, homeY:home.y, id:index+2, hp:3, flash:0,
       charge:0, recover:0, headingX:1, headingY:0, windup:0, aimX:0, aimY:0 };
   });
-  return { sector, layout, veins, beacons, vents, enemies, spores:[], shots:[], signals:[] };
+  return { sector, layout, veins, vents, enemies, spores:[], shots:[] };
 }
 
 export function enterCave(match, player) {
@@ -33,30 +32,23 @@ export function enterCave(match, player) {
       .map(([x,y])=>({x:start.x+x,y:start.y+y}))
       .find(point=>match.cave.layout.open(point.x,point.y) && occupied.every(other=>distance(point,other)>=20)) ?? start;
     Object.assign(player, { ...spawn,
-      zone:'cave',input:{x:0,y:0},moving:false,mining:null,mineHeld:false, caveSamples:[]});
+      zone:'cave',input:{x:0,y:0},moving:false,mining:null,mineHeld:false});
     return null;
   }
   if(player.zone !== 'cave' || distance(player,match.cave.layout.exit)>=55)return 'out-of-range';
-  let reward=0;
-  for(const id of player.caveSamples) if(!match.cave.signals.includes(id)) {
-    match.cave.signals.push(id); reward+=2;
-  }
-  player.bag.metal+=reward;
   Object.assign(player, { ...CAVE_ENTRY, zone:'surface', health:Math.min(100,player.health+25),
-    input:{x:0,y:0},moving:false,mining:null,mineHeld:false,caveSamples:[] });
-  if(match.cave.signals.length===3 && ![...match.players.values()].some(p=>p.zone==='cave')) {
-    match.cave=createCave(match.cave.sector+1);
-  }
+    input:{x:0,y:0},moving:false,mining:null,mineHeld:false });
   return null;
 }
 
-export function caveInteract(match, player) {
-  const beacon=match.cave.beacons.find(p=>distance(player,p)<57);
-  if(!beacon)return 'no-target';
-  if(!player.caveSamples.includes(beacon.id))player.caveSamples.push(beacon.id);
-  return null;
+export function caveCanStand(layout,veins,x,y,r=RADIUS){
+  if(!layout.open(x,y,r))return false;
+  return !veins.some(vein=>{
+    const v=vein.center??vein;
+    const dx=Math.max(0,Math.abs(x-v.x)-16),dy=Math.max(0,Math.abs(y-v.y)-16);
+    return dx*dx+dy*dy<r*r;
+  });
 }
-
 export function startCaveMining(match,player) {
   const vein=match.cave.veins.filter(v=>distance(v,player)<56)
     .sort((a,b)=>distance(a,player)-distance(b,player))[0];
@@ -121,17 +113,14 @@ function hurt(match,player,damage) {
   player.flashUntil=match.time+950;
   player.mining=null;
   if(!player.health)Object.assign(player,{...SPAWN,zone:'surface',health:55,
-    input:{x:0,y:0},moving:false,caveSamples:[]});
+    input:{x:0,y:0},moving:false});
 }
 
 export function stepCave(match,dt) {
   const cave=match.cave;
   cave.shots=cave.shots.filter(shot=>shot.until>match.time);
   const players=[...match.players.values()].filter(p=>p.connected && p.zone==='cave');
-  if(!players.length) {
-    if(cave.signals.length===3)match.cave=createCave(cave.sector+1);
-    return;
-  }
+  if(!players.length)return;
   for(const vent of cave.vents) {
     const hot=((match.time+vent.offset)%4500)/4500>.72;
     if(hot)for(const player of players)if(distance(vent,player)<42)hurt(match,player,12);

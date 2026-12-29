@@ -127,63 +127,18 @@ export function drawCaveSpore(g,spore,time,layout){
 }
 
 export function createCaveExit(scene,exit){
-  const p=project(exit.x,exit.y+32),floor=project(exit.x,exit.y-6);
-  // Fill the omitted south-wall edge, aligned with the actual isometric
-  // wall tangent. The silhouette is a recess cut into the same rock wall.
-  const view=scene.add.graphics({x:p.x,y:p.y}).setDepth(10000+p.y+1);
-  const g=new PixelBrush(view);
-  const pt=(x,z)=>{const a=project(x,0);return {x:a.x,y:a.y+z};};
-  const poly=(color,arr,alpha=1)=>g.fillStyle(color,alpha).fillPoints(arr.map(([x,z])=>pt(x,z)),true);
-  // Jagged side shoulders merge with the existing adjacent cave cliffs.
-  poly(0x302a34,[[-34,2],[-34,-31],[-24,-39],[-14,-35],[-9,-27],[-14,-17],[-14,0]]);
-  poly(0x443a44,[[-34,-31],[-24,-39],[-14,-35],[-17,-24],[-25,-15],[-34,-12]]);
-  poly(0x322c37,[[34,2],[34,-32],[24,-38],[13,-34],[8,-27],[14,-15],[14,0]]);
-  poly(0x49404a,[[34,-32],[24,-38],[13,-34],[16,-24],[25,-18],[34,-14]]);
-  // The actual passage is a narrow black fissure behind a broken ceiling lip.
-  poly(0x11131b,[[-14,0],[-14,-17],[-9,-27],[-5,-32],[3,-29],[8,-27],[14,-15],[14,0]]);
-  poly(0x39313c,[[-25,-36],[-14,-35],[-5,-32],[3,-29],[13,-34],[24,-38],[19,-27],[9,-21],[4,-23],[-4,-25],[-12,-22],[-19,-26]]);
-  // Tiny amber lamp on the wall and a warm, shallow spill at the threshold.
-  const lamp=pt(21,-13);
-  g.fillStyle(0x201e24).fillRect(lamp.x-2,lamp.y-3,6,9);
-  g.fillStyle(0xe4ac70).fillRect(lamp.x-1,lamp.y-2,4,5);
-  g.fillStyle(0xffdb9c).fillRect(lamp.x,lamp.y-1,2,2);
-  poly(0xb78a60,[[-9,0],[-7,-3],[7,-3],[10,0]],.62);
-  const glow=lightPool(scene,floor.x,floor.y+5,91,40,0xe3a05e,.64,-8.6);
+  const floor=project(exit.x,exit.y-6);
+  const glow=lightPool(scene,floor.x,floor.y+5,73,28,0xc3a17a,.29,-8.6);
   const label=scene.add.text(floor.x,floor.y-28,'[E]  НА ПОВЕРХНОСТЬ',{fontFamily:'monospace',fontSize:'12px',color:'#f9ce94',backgroundColor:'#221b20',padding:{x:5,y:3}}).setOrigin(.5).setDepth(20001).setVisible(false);
-  return {view,glow,label,exit};
+  return {glow,label,exit};
 }
-export function createCaveSignal(scene,p,id){
-  const view=scene.add.graphics({x:p.x,y:p.y}).setDepth(10000+p.y);
-  const amber=lightPool(scene,p.x,p.y,82,39,0xd7b47b,.46,-8.7);
-  const green=lightPool(scene,p.x,p.y,75,31,0x7abfaa,0,-8.7);
-  return {view,amber,green,id,p};
-}
-export function updateCaveEnvironment(scene,time,completed=new Set()){
+export function updateCaveEnvironment(scene,time){
   const env=scene.caveVfx;if(!env)return;
   if(env.exit){
-    const {view,glow,label,exit}=env.exit;
-    glow.setAlpha(.73+.07*Math.sin(time*.002));
+    const {glow,label,exit}=env.exit;
+    glow.setAlpha(.29);
     const near=scene.position&&Math.hypot(scene.position.x-exit.x,scene.position.y-exit.y);
     label.setVisible(typeof near==='number'&&near<120);
-    const actor=scene.position&&project(scene.position.x,scene.position.y);
-    view.setAlpha(actor&&Math.abs(actor.x-view.x)<25&&actor.y<view.y+9&&actor.y>view.y-32?.48:1);
-  }
-  for(const {view,amber,green,id} of env.signals){
-    const active=completed.has(id),pulse=.5+.5*Math.sin(time*.004+id*.83);
-    amber.setAlpha(active?0:.32+.15*pulse);green.setAlpha(active?.31:0);
-    view.clear();
-    const g=new PixelBrush(view);
-    const color=active?0x7dbfa5:0xe6b77c;
-    g.fillStyle(0x191925,.75).fillEllipse(0,1,25,11);
-    g.fillStyle(0x453e45).fillRect(-7,-17,14,18);
-    g.fillStyle(0x80716e).fillRect(-5,-15,10,9);
-    g.fillStyle(0x292831).fillRect(-4,-14,8,6);
-    g.fillStyle(color).fillRect(-3,-13,6,4);
-    if(active)g.fillStyle(0xbde5bf).fillRect(-1,-12,2,2);
-    else{
-      g.fillStyle(color,.35+pulse*.5).fillRect(-1,-22,2,6);
-      g.lineStyle(1.6,color,.14+pulse*.38).strokeEllipse(0,-19,10+pulse*10,5+pulse*5);
-    }
   }
   for(const f of env.fungi)f.glow.setAlpha(.13+.055*Math.sin(time*.0016+f.phase));
 }

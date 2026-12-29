@@ -1,12 +1,12 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { createMatch, addPlayer, applyCommand, stepMatch } from './match.js';
-import { CAVE_ENTRY } from './cave.js';
+import { CAVE_ENTRY,caveCanStand } from './cave.js';
 import { projectMatch } from '../protocol/match-state.js';
 import { readSnapshot } from '../protocol/index.js';
 import { project } from './projection.js';
 
-test('two explorers share cave resources and bank signals while the surface keeps working', () => {
+test('two explorers share cave resources and return without signal rewards', () => {
   const match=createMatch();
   const first=addPlayer(match,'first'), second=addPlayer(match,'second');
   Object.assign(first,CAVE_ENTRY);
@@ -22,18 +22,17 @@ test('two explorers share cave resources and bank signals while the surface keep
   assert.equal(first.bag.crystal+second.bag.crystal,2);
   assert.equal(match.cave.veins.some(vein=>vein.id===target.id),false);
   assert.equal(readSnapshot(projectMatch(match),'second').cave.veins.some(vein=>vein.id===target.id),false);
-  for(const beacon of match.cave.beacons){
-    Object.assign(first,beacon);
-    assert.equal(applyCommand(match,first,{type:'cave-interact'}).error,null);
-  }
+  assert.equal('beacons' in match.cave,false);
+  assert.equal('signals' in match.cave,false);
+  const initialMetal=first.bag.metal;
   Object.assign(first,match.cave.layout.exit);
   assert.equal(applyCommand(match,first,{type:'cave-door'}).error,null);
-  assert.equal(first.bag.metal,6);
+  assert.equal(first.bag.metal,initialMetal);
   assert.equal(match.cave.sector,1);
   assert.equal(second.zone,'cave');
   Object.assign(second,match.cave.layout.exit);
   assert.equal(applyCommand(match,second,{type:'cave-door'}).error,null);
-  assert.equal(match.cave.sector,2);
+  assert.equal(match.cave.sector,1);
 });
 
 test('cave combat and hazards use shared server state', () => {
@@ -71,4 +70,42 @@ test('scanner upgrades spend the acting player’s resources at the camp', () =>
   assert.equal(first.bag.crystal,0);
   assert.equal(second.bag.crystal,0);
   assert.equal(readSnapshot(projectMatch(match),'second').cave.scanner,1);
+});
+
+test('live crystals block movement but mined crystals release the same footprint',()=>{
+  const match=createMatch(),player=addPlayer(match,'miner');
+  Object.assign(player,CAVE_ENTRY);applyCommand(match,player,{type:'cave-door'});
+  const vein=match.cave.veins[0],layout=match.cave.layout;
+  assert.ok(layout.open(vein.x,vein.y));
+  assert.equal(caveCanStand(layout,match.cave.veins,vein.x,vein.y),false);
+  assert.equal(caveCanStand(layout,[{center:vein}],vein.x,vein.y),false);
+  const approach=[{x:vein.x+38,y:vein.y},{x:vein.x-38,y:vein.y},{x:vein.x,y:vein.y+38},{x:vein.x,y:vein.y-38}].find(p=>caveCanStand(layout,match.cave.veins,p.x,p.y));
+  assert.ok(approach);Object.assign(player,approach);
+  const before=player.bag.crystal;
+  assert.equal(applyCommand(match,player,{type:'mine'}).error,null);
+  for(let i=0;i<23;i++)stepMatch(match);
+  assert.equal(player.bag.crystal,before+2);
+  assert.equal(caveCanStand(layout,match.cave.veins,vein.x,vein.y),true);
+});
+test('authoritative movement stops at the crystal and crosses after mining',()=>{
+  const match=createMatch(),player=addPlayer(match,'walker');
+  Object.assign(player,CAVE_ENTRY);applyCommand(match,player,{type:'cave-door'});
+  match.cave.enemies=[];match.cave.vents=[];
+  const vein=match.cave.veins[0],layout=match.cave.layout;
+  const dir=[1,-1].find(sign=>caveCanStand(layout,match.cave.veins,vein.x-sign*45,vein.y)&&layout.open(vein.x+sign*45,vein.y));
+  assert.ok(dir);
+  Object.assign(player,{x:vein.x-dir*45,y:vein.y});
+  const aim=project(dir,0);
+  applyCommand(match,player,{type:'move',x:aim.x,y:aim.y});
+  for(let i=0;i<20;i++)stepMatch(match);
+  assert.ok((vein.x-player.x)*dir>=25.9);
+  assert.ok((vein.x-player.x)*dir<45);
+  applyCommand(match,player,{type:'move',x:0,y:0});
+  stepMatch(match);
+  assert.equal(applyCommand(match,player,{type:'mine'}).error,null);
+  for(let i=0;i<25;i++)stepMatch(match);
+  assert.equal(match.cave.veins.some(v=>v.id===vein.id),false);
+  applyCommand(match,player,{type:'move',x:aim.x,y:aim.y});
+  for(let i=0;i<8;i++)stepMatch(match);
+  assert.ok((player.x-vein.x)*dir>8);
 });

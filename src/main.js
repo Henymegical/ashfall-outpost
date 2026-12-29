@@ -32,7 +32,7 @@ class Planet extends Phaser.Scene {
     this.props = createProps();
     this.props.push({ ...caveMouth });
     this.depletedCaveVeins = new Set();
-    this.expedition = {sector:1, scanner:0, signals:new Set(), kills:new Set(), visited:new Set()};
+    this.expedition = {sector:1, scanner:0, kills:new Set(), visited:new Set()};
     this.caveEnteredAt = null;
     const cavePreview=!returning&&new URLSearchParams(location.search).get("spawn")==="cave";
     this.position = { ...(position || (cavePreview?caveEntry:returning ? surfaceReturn : SPAWN)) };
@@ -528,7 +528,7 @@ class Planet extends Phaser.Scene {
 
   updateStatus(){
     status.textContent=!this.hasCore()?'Поставь ядро · 7':this.phase==='prepare'?
-      'Сектор '+this.expedition.sector+' · Сигналы '+this.expedition.signals.size+'/3 · Разведай пещеру':
+      'Сектор '+this.expedition.sector+' · Исследуй пещеру':
       'Атака '+this.wave+' · Врагов '+this.enemies.length;
     const elevation=Math.round(terrainHeight(this.position.x,this.position.y));
     status.textContent+=' · Высота '+(elevation>0?'+':'')+elevation;

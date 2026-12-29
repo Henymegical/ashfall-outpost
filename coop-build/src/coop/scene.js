@@ -1,3 +1,4 @@
+import {caveCanStand} from '../../../shared/simulation/cave.js';
 import {updateCaveEnvironment,drawCaveVent,drawCaveAttack,drawCaveSpore} from '../../../src/cave-effects.js';
 import { updateCaveOcclusion } from '../../../src/cave-visual.js';
 import Phaser from 'phaser';
@@ -309,7 +310,7 @@ export class Coop extends SurfaceView {
       this.depleted=new Set();
       for(const [row,line] of this.layout.grid.entries())for(const [col,cell] of line.entries())
         if(cell==='c' && !active.has(row*line.length+col))this.depleted.add(row*line.length+col);
-      this.veins=[]; this.beacons=[]; this.vents=[]; this.enemies=[];
+      this.veins=[]; this.vents=[]; this.enemies=[];
       Cave.prototype.drawTerrain.call(this);
       this.caveCreatures=new Map();
       this.caveText=this.add.text(16,16,'',{
@@ -391,7 +392,7 @@ export class Coop extends SurfaceView {
     const { snapshot } = this;
     const setText=(id,text)=>{const node=el(id);if(node.textContent!==text)node.textContent=text;};
     const phaseText=!snapshot.hasCore?'Поставь ядро · 7':snapshot.phase==='prepare'
-      ? `Сектор ${snapshot.cave.sector} · Сигналы ${snapshot.cave.signals.length}/3 · Разведай пещеру`
+      ? "Сектор "+snapshot.cave.sector+" · Исследуй пещеру"
       : `Волна ${snapshot.wave} · Врагов ${Object.keys(snapshot.enemies).length}`;
     const elevation=Math.round(terrainHeight(this.position.x,this.position.y)/2)*2;
     setText('game-status',phaseText+(this.surfaceRelief?' · Высота '+(elevation>0?'+':'')+elevation:''));
@@ -436,7 +437,7 @@ export class Coop extends SurfaceView {
       const aiming = !player.miningKind && (Boolean(localAim)||player.aimUntil > this.snapshot.time);
       const facing = own ? this.motion.facing ?? {x:player.facingX,y:player.facingY} : {x:sample.facingX,y:sample.facingY};
       renderActor(view, foot, aiming ? localAim??{ x: player.aimX, y: player.aimY } : facing, false, {
-        moving: own ? this.motion.moving : sample.moving, moveFacing: facing, time, aiming,slope:this.surfaceRelief?surfaceGrade(sample.x,sample.y,facing.x,facing.y):0,
+        occlusion:this.zone==="cave",moving: own ? this.motion.moving : sample.moving, moveFacing: facing, time, aiming,slope:this.surfaceRelief?surfaceGrade(sample.x,sample.y,facing.x,facing.y):0,
         mining: player.miningElapsed / MINE_DURATION,
         equipment: this.zone === 'facility' ? null : player.miningKind ? 'drill' : player.equipped ? 'carbine' : null,
       });
@@ -495,7 +496,7 @@ export class Coop extends SurfaceView {
   }
 
   movementCollision(){
-    return this.zone==='cave'?this.caveLayout.open:
+    return this.zone==='cave'?(x,y)=>caveCanStand(this.caveLayout,this.snapshot.cave.veins,x,y):
       this.zone==='facility'?canMoveInFacility:(x,y)=>canStand(x,y,this.props);
   }
   captureMovementInput(now=performance.now()){
@@ -546,18 +547,15 @@ export class Coop extends SurfaceView {
     for(const spore of cave.spores)drawCaveSpore(this.effects,spore,this.snapshot.time,this.caveLayout);
     this.paintShots(cave.shots);
     const near=(a,b)=>Math.hypot(a.x-b.x,a.y-b.y);
-    const samples=cave.samples[this.session.playerId]??[];
-    let hint='Найди маяки · F — добыть · ЛКМ — стрелять';
+    let hint="F — добыть кристаллы · ЛКМ — стрелять";
     if(cave.veins.some(v=>near(v,this.position)<56))hint='F — добыть кристаллы';
-    if(cave.beacons.some(v=>near(v,this.position)<57))hint='E — считать сигнал';
     if(near(this.layout.exit,this.position)<55)hint='E — вернуться на поверхность';
     if(this.mining)hint=`Добыча · ${Math.min(100,Math.floor(this.mining.elapsed/11))}%`;
-    const caveHint=`СЕКТОР ${cave.sector} · Здоровье ${this.health}\nСигналы ${samples.length}/3 · Кристаллы ${this.bag.crystal}\n${hint}`;
+    const caveHint="Сектор "+cave.sector+" · Здоровье "+this.health+"\nКристаллы "+this.bag.crystal+"\n"+hint;
     if(this.caveText.text!==caveHint)this.caveText.setText(caveHint);
     const camera=this.cameras.main, z=1/camera.zoom;
     this.caveText.setScale(z).setPosition(camera.width/2+(16-camera.width/2)*z,camera.height/2+(16-camera.height/2)*z);
-    this.samples=new Set([...cave.signals,...samples]);
-    updateCaveEnvironment(this,time,this.samples);
+    updateCaveEnvironment(this,time);
     this.expedition.scanner=cave.scanner;
     Cave.prototype.drawMap.call(this);
     this.radar.setScale(z).setPosition(camera.width/2*(1-z),camera.height/2*(1-z));

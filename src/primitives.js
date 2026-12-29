@@ -785,6 +785,8 @@ function creature(g,hit,{time=0,direction={x:-1,y:0},moving=true,attack=0}={}) {
 export function placeActor(view,foot,facing,hit=false,options={}) {
   view.setPosition(foot.x,foot.y).setDepth(10000+foot.y+.01).clear();
   const brush=new PixelBrush(view,PIXEL_SIZE,facing?PLAYER_SCALE:1);
+  if(options.occlusion&&facing)brush.opaqueRows=new Map();
   if(facing) explorer(brush,facing,options);
   else creature(brush,hit,options);
+  if(brush.opaqueRows)view.occlusionSpans=brush.actorSilhouette();
 }

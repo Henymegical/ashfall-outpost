@@ -207,15 +207,27 @@ function paintConnectedWall(brush,edge,offset){
     }
     brush.lineStyle(2.4,stone(-18),.38);line(a.foot,b.foot);
   }
+  if(edge.portal){
+    const l=vs[2],m=vs[3],r=vs[4],q=(a,b,t)=>({x:lerp(a.x,b.x,t),y:lerp(a.y,b.y,t)});
+    // The recess is painted on the identical rock face, matching both ends.
+    // Asymmetry comes from the actual contour profile, not a separate doorway.
+    brush.fillStyle(0x11131b);
+    poly(l.foot,q(l.lower,l.mid,.31),q(l.mid,l.ledge,.45),q(m.mid,m.ledge,.8),
+      q(r.mid,r.ledge,.25),q(r.lower,r.mid,.74),r.foot,m.foot);
+    brush.fillStyle(palette(-16),.72);
+    poly(l.foot,q(l.lower,l.mid,.31),q(l.mid,l.ledge,.45),q(l.lower,m.lower,.24),q(l.foot,m.foot,.34));
+    brush.fillStyle(0x776659,.38);
+    poly(q(l.foot,m.foot,.53),q(m.foot,m.lower,.28),q(r.foot,r.lower,.17),q(m.foot,r.foot,.6));
+  }
 }
 export function createCaveWalls(scene,_staticBrush,map,tile){
   scene.caveForeground=[];
-  const edges=caveWallContours(map,tile).flatMap((loop,li)=>loop.map((edge,ei)=>({edge,li,ei,loopLength:loop.length}))).filter(({edge})=>!(edge.d===2&&map[edge.a[1]-1]?.[edge.b[0]]==="e"));
+  const edges=caveWallContours(map,tile).flatMap((loop,li)=>loop.map((edge,ei)=>({edge:{...edge,portal:edge.d===2&&map[edge.a[1]-1]?.[edge.b[0]]==="e"},li,ei,loopLength:loop.length})));
   const step=PIXEL_SIZE,frameW=126,frameH=104,cols=16,rows=18,capacity=cols*rows;
   const serial=scene.caveAtlasSerial=(scene.caveAtlasSerial??0)+1;
   for(let page=0;page*capacity<edges.length;page++){
     const batch=edges.slice(page*capacity,(page+1)*capacity);
-    const key='ash-cave-walls-v7-'+scene.sys.settings.key+'-'+serial+'-'+page;
+    const key='ash-cave-walls-v8-'+scene.sys.settings.key+'-'+serial+'-'+page;
     const texture=scene.textures.createCanvas(key,cols*frameW,Math.ceil(batch.length/cols)*frameH);
     const ctx=texture.context;let remaining=batch.length;
     for(const [index,{edge,li,ei,loopLength}] of batch.entries()){
@@ -236,7 +248,7 @@ export function createCaveWalls(scene,_staticBrush,map,tile){
       const depthY=Math.max(...edge.samples.map(s=>s.foot.y))+2;
       const image=scene.add.image(origin.x,origin.y,key,id).setOrigin(0).setScale(step)
         .setDepth(10000+depthY).setName('cave-wall');
-      scene.caveForeground.push({image,left,right,top,bottom,depthY,polygons:caveWallPolygons(edge.samples),loop:li,index:ei,loopLength,front:edge.front});
+      scene.caveForeground.push({image,left,right,top,bottom,depthY,polygons:caveWallPolygons(edge.samples),footline:edge.samples.map(s=>s.foot),loop:li,index:ei,loopLength,front:edge.front});
       image.once('destroy',()=>{if(--remaining===0){const textures=scene.textures;queueMicrotask(()=>{if(textures?.exists(key))textures.remove(key);});}});
     }
     texture.refresh();texture.setFilter(1);
@@ -259,24 +271,53 @@ function polygonIntersectsRect(poly,left,top,right,bottom){
   }
   return false;
 }
+export function wallDepthAtX(wall,x){
+  if(!wall.footline?.length)return wall.depthY;
+  let best=Infinity,y=wall.depthY;
+  for(let i=1;i<wall.footline.length;i++){
+    const a=wall.footline[i-1],b=wall.footline[i],dx=b.x-a.x;
+    const t=Math.abs(dx)<1e-8?.5:clamp((x-a.x)/dx,0,1);
+    const px=lerp(a.x,b.x,t),distance=Math.abs(x-px);
+    if(distance<best){best=distance;y=lerp(a.y,b.y,t);}
+  }
+  return y;
+}
 export function caveWallObscures(wall,actor){
-  const left=actor.x-13,right=actor.x+13,top=actor.y-46,bottom=actor.y+4;
-  if(right<wall.left||left>wall.right||bottom<wall.top||top>wall.bottom)return false;
-  if(!wall.polygons)return actor.y<wall.depthY;
-  // Foot contact is checked independently of painter depth, preventing a
-  // character from appearing to stand on a projected rock top.
-  if(wall.polygons.some(poly=>polygonIntersectsRect(poly,actor.x-7,actor.y-4,actor.x+7,bottom)))return true;
-  return actor.y<wall.depthY&&wall.polygons.some(poly=>polygonIntersectsRect(poly,left,top,right,bottom));
+  // The wall must actually render in front. Mere proximity or a wall under
+  // the character cannot make it transparent.
+  const localDepth=wallDepthAtX(wall,actor.x);
+  const behind=actor.y<localDepth-.15&&(!Number.isFinite(actor.depth)||!Number.isFinite(wall.image?.depth)||actor.depth<wall.image.depth);
+  if(!behind)return false;
+  const spans=actor.occlusionSpans?.length?actor.occlusionSpans:[[-9,-34,9,2]];
+  if(!wall.polygons){
+    return spans.some(([l,t,r,b])=>actor.x+r>wall.left&&actor.x+l<wall.right&&actor.y+b>wall.top&&actor.y+t<wall.bottom);
+  }
+  return spans.some(([l,t,r,b])=>{
+    const left=actor.x+l+.12,right=actor.x+r-.12,top=actor.y+t+.12,bottom=actor.y+b-.12;
+    if(right<=wall.left||left>=wall.right||bottom<=wall.top||top>=wall.bottom)return false;
+    return wall.polygons.some(poly=>polygonIntersectsRect(poly,left,top,right,bottom));
+  });
 }
 export function updateCaveOcclusion(scene,actors,delta=16){
   const now=performance.now(),elapsed=Math.max(delta,now-(scene.caveOcclusionTime??now));scene.caveOcclusionTime=now;
   const factor=1-Math.exp(-Math.min(elapsed,250)/90),walls=scene.caveForeground??[];
-  const hidden=walls.filter(w=>actors.some(a=>a&&a.visible!==false&&caveWallObscures(w,a)));
+
   for(const wall of walls){
     if(!wall.image.scene)continue;
-    // Feather the adjacent segment to avoid an isolated see-through tile.
-    const target=hidden.includes(wall)?.30:hidden.some(w=>w.loop===wall.loop&&(Math.abs(w.index-wall.index)===1||Math.abs(w.index-wall.index)===wall.loopLength-1))?.68:1;
+    // Sort a long sloping wall by its contact line at the closest visible
+    // actor, not the furthest endpoint. A player standing in front of that
+    // face must render in front and cannot trigger transparency.
+    let localActor=null,nearest=Infinity;
+    for(const a of actors){
+      if(!a||a.visible===false||a.x+15<wall.left||a.x-15>wall.right||a.y+4<wall.top||a.y-38>wall.bottom)continue;
+      const d=Math.abs(a.y-wallDepthAtX(wall,a.x));
+      if(d<nearest){nearest=d;localActor=a;}
+    }
+    const depth=10000+(localActor?wallDepthAtX(wall,localActor.x)+.005:wall.depthY);
+    if(wall.image.setDepth&&wall.image.depth!==depth)wall.image.setDepth(depth);
+    const target=actors.some(a=>a&&a.visible!==false&&caveWallObscures(wall,a))?.30:1;
     const current=wall.image.alpha;
+    if(target===1){if(current!==1)wall.image.setAlpha(1);continue;}
     if(target===.30&&current>.55){wall.image.setAlpha(.55);continue;}
     if(Math.abs(target-current)>.004)wall.image.setAlpha(current+(target-current)*factor);
     else if(current!==target)wall.image.setAlpha(target);

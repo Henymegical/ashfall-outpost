@@ -7,7 +7,7 @@ import {
   fireTurret, FIRST_WAVE_DELAY, NEXT_WAVE_DELAY, stepEnemy, turretTarget,
 } from './combat.js';
 import { canMoveInFacility, FACILITY } from './facility.js';
-import { createCave, enterCave, caveInteract, startCaveMining, stepCaveMining, caveFire, stepCave } from './cave.js';
+import { createCave, enterCave, caveCanStand, startCaveMining, stepCaveMining, caveFire, stepCave } from './cave.js';
 import { createStartingUnits, createStock, outputs, rotateOutput, supply, tick, unit } from './factory.js';
 import { craft, depositResource, machineResources, withdrawAll, withdrawResource } from './inventory.js';
 import { project, unproject } from './projection.js';
@@ -270,7 +270,6 @@ export function applyCommand(match, player, command) {
   }
   if (player.zone === 'cave') {
     switch(command.type) {
-      case 'cave-interact': return { error:caveInteract(match,player) };
       case 'mine': return { error:player.mining ? null : startCaveMining(match,player) };
       case 'mine-cancel': player.mining=null; return {error:null};
       case 'mine-stop': return {error:null};
@@ -397,7 +396,7 @@ export function stepMatch(match, dt = STEP_MS) {
       segments=input?.segments??[{x:0,y:0,ms:STEP_MS}];
       if(input)player.moveAck=input.seq;
     }
-    const canMove=player.zone==='cave'?match.cave.layout.open:
+    const canMove=player.zone==='cave'?(x,y)=>caveCanStand(match.cave.layout,match.cave.veins,x,y):
       player.zone==='facility'?canMoveInFacility:(x,y)=>canStand(x,y,match.props);
     let moved=false;
     for(const {x,y,ms} of segments){

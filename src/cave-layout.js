@@ -25,7 +25,7 @@ export function surveyCave(sector) {
       if(i*i/(rx*rx)+j*j/(ry*ry)<1.12) carve(x+i,y+j);
   }
   rooms.forEach(({x,y},i)=>{
-    grid[y][x]=['.','c','s','h','s','h','s'][i];
+    grid[y][x]=['.','c','.','h','.','h','.'][i];
     if(i>1) grid[y+1][x+1]='c';
   });
   // The return passage is the south wall of the starter grotto, not a prop

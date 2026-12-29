@@ -55,7 +55,7 @@ export function bindControls(scene) {
     if (scene.openUnit) return scene.toggleBag(false);
     if(scene.zone==='cave') {
       if(Phaser.Math.Distance.BetweenPoints(scene.position,scene.caveLayout.exit)<55)return send('cave-door');
-      return send('cave-interact');
+      return;
     }
     if(surface() && Phaser.Math.Distance.BetweenPoints(scene.position,CAVE_ENTRY)<62)return send('cave-door');
     if (!surface() || Phaser.Math.Distance.BetweenPoints(scene.position, FACILITY.entrance) < 70) return send('door');

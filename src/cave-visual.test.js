@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {caveDistanceField,caveFloor,caveWallObscures,updateCaveOcclusion,caveWallContours} from './cave-visual.js';
+import {caveDistanceField,caveFloor,caveWallObscures,updateCaveOcclusion,caveWallContours,wallDepthAtX} from './cave-visual.js';
 test('cave material uses original walkable cells and fades into solid rock',()=>{
   const map=['#####','#...#','#.c.#','#####'].map(x=>[...x]);
   const distance=caveDistanceField(map,64);
@@ -58,10 +58,34 @@ test('corner caps taper into compact shared bevels instead of sticking out',()=>
   }
   assert.ok(corners>4);
 });
-test('thin diagonal slivers and the actor head or feet trigger occlusion',()=>{
+test('thin foreground slivers trigger occlusion but walls behind the actor do not',()=>{
   const sliver={left:35,right:90,top:45,bottom:95,depthY:110,polygons:[[{x:35,y:72},{x:90,y:73.3},{x:90,y:74.3},{x:35,y:73}]]};
   assert.equal(caveWallObscures(sliver,{x:60,y:95}),true);
   assert.equal(caveWallObscures(sliver,{x:145,y:95}),false);
   const feet={left:40,right:80,top:90,bottom:104,depthY:90,polygons:[[{x:40,y:90},{x:80,y:91},{x:80,y:104},{x:40,y:103}]]};
-  assert.equal(caveWallObscures(feet,{x:60,y:100}),true);
+  assert.equal(caveWallObscures(feet,{x:60,y:100}),false);
+});
+test('actual painted actor spans determine overlap, not a broad proximity box',()=>{
+  const wall={left:0,right:10,top:0,bottom:10,depthY:30,polygons:[[{x:0,y:0},{x:10,y:0},{x:10,y:10},{x:0,y:10}]]};
+  assert.equal(caveWallObscures(wall,{x:5,y:20,occlusionSpans:[[9,-18,11,-16]]}),false);
+  assert.equal(caveWallObscures(wall,{x:5,y:20,occlusionSpans:[[-2,-18,1,-16]]}),true);
+  assert.equal(caveWallObscures({...wall,depthY:19},{x:5,y:20,occlusionSpans:[[-2,-18,1,-16]]}),false);
+  const image={scene:true,alpha:.3,setAlpha(v){this.alpha=v;}};
+  const neighbor={...image,alpha:1};
+  const scene={caveForeground:[{...wall,image,loop:1,index:0,loopLength:4},{...wall,left:80,right:100,image:neighbor,loop:1,index:1,loopLength:4}]};
+  updateCaveOcclusion(scene,[{x:5,y:20,occlusionSpans:[[9,-18,11,-16]]}],16);
+  assert.equal(image.alpha,1);
+  updateCaveOcclusion(scene,[{x:5,y:20,occlusionSpans:[[-2,-18,1,-16]]}],16);
+  assert.equal(neighbor.alpha,1);
+});
+test('a sloping wall sorts against the local contact point rather than its far end',()=>{
+  const wall={left:0,right:60,top:-30,bottom:40,depthY:42,footline:[{x:0,y:0},{x:60,y:40}],
+    polygons:[[{x:0,y:0},{x:60,y:40},{x:60,y:10},{x:0,y:-30}]]};
+  assert.equal(wallDepthAtX(wall,15),10);
+  assert.equal(caveWallObscures(wall,{x:15,y:14,occlusionSpans:[[-2,-8,2,-4]]}),false);
+  assert.equal(caveWallObscures(wall,{x:15,y:8,occlusionSpans:[[-2,-8,2,-4]]}),true);
+  const image={scene:true,depth:10042,alpha:1,setAlpha(v){this.alpha=v;},setDepth(v){this.depth=v;}};
+  updateCaveOcclusion({caveForeground:[{...wall,image}]},[{x:15,y:14,depth:10014.01,occlusionSpans:[[-2,-8,2,-4]]}],16);
+  assert.equal(image.alpha,1);
+  assert.ok(image.depth<10014.01);
 });

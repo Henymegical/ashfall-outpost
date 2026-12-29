@@ -8,6 +8,7 @@ export class PixelBrush {
     this.geometryScale = geometryScale;
   }
   fillStyle(color, alpha = 1) {
+    this.alpha=alpha;
     this.target.fillStyle(color, alpha);
     return this;
   }
@@ -17,7 +18,25 @@ export class PixelBrush {
   }
   span(x, y, w, h = 1) {
     const s = this.step;
-    if (w > 0) this.target.fillRect(x*s, y*s, w*s, h*s);
+    if (w > 0) {
+      this.target.fillRect(x*s, y*s, w*s, h*s);
+      if(this.opaqueRows&&this.alpha>=.8)for(let row=y;row<y+h;row++){
+        const spans=this.opaqueRows.get(row)??[];spans.push([x,x+w]);this.opaqueRows.set(row,spans);
+      }
+    }
+  }
+  actorSilhouette(){
+    const out=[],s=this.step;
+    for(const [row,spans] of this.opaqueRows??[]){
+      spans.sort((a,b)=>a[0]-b[0]);let run=null;
+      for(const span of spans){
+        if(!run)run=span.slice();
+        else if(span[0]<=run[1])run[1]=Math.max(run[1],span[1]);
+        else{out.push([run[0]*s,row*s,run[1]*s,(row+1)*s]);run=span.slice();}
+      }
+      if(run)out.push([run[0]*s,row*s,run[1]*s,(row+1)*s]);
+    }
+    return out;
   }
   fillRect(x,y,w,h) {
     const k=this.geometryScale;

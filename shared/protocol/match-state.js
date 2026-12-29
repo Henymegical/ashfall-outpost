@@ -13,10 +13,8 @@ export function projectMatch(match) {
     online: match.online,
     hasCore: match.hasCore,
     cave: JSON.stringify({
-      sector:match.cave.sector, scanner:match.scanner, veins:match.cave.veins, beacons:match.cave.beacons,
+      sector:match.cave.sector, scanner:match.scanner, veins:match.cave.veins,
       vents:match.cave.vents, enemies:match.cave.enemies, spores:match.cave.spores, shots:match.cave.shots,
-      signals:match.cave.signals,
-      samples:Object.fromEntries([...match.players].map(([id,player])=>[id,player.caveSamples??[]])),
     }),
     players: Object.fromEntries([...match.players].map(([id, player]) => [id, {
       ...player,
