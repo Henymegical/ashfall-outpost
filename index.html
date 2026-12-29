@@ -1,0 +1,31 @@
+<!doctype html>
+<html lang="ru">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Аванпост — прототип</title>
+  </head>
+  <body>
+    <main id="game" aria-label="Игровая сцена"></main>
+    <div id="game-status" class="game-status" aria-live="polite"></div>
+    <button id="power" aria-pressed="false">Включить все постройки</button>
+    <div id="game-result" class="result" hidden>
+      <div><p id="result-text"></p><button id="restart" type="button">Начать заново</button></div>
+    </div>
+    <aside class="controls" aria-label="Управление">
+      <span><kbd>WASD</kbd> или <kbd>↑↓←→</kbd> Движение</span>
+      <span><kbd>Колесо</kbd> Камера</span>
+      <span><kbd>ПКМ</kbd> Питание постройки</span>
+      <span><kbd>G</kbd> Сетка</span>
+      <span><kbd>R</kbd> Ремонт · 2 руды</span>
+      <span><kbd>E</kbd> Вход / выход у двери</span>
+      <span><kbd>F</kbd> Добыть руду</span>
+      <span><kbd>B</kbd> Турель · 5 руды</span>
+      <span><kbd>N</kbd> Бур · 4 руды</span>
+      <span><kbd>Пробел</kbd> Следующая волна</span>
+      <span><kbd>ЛКМ</kbd> Построить</span>
+      <span><kbd>ЛКМ</kbd> Стрелять</span>
+    </aside>
+    <script type="module" src="/src/main.js"></script>
+  </body>
+</html>
