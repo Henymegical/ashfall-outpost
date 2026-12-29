@@ -528,7 +528,9 @@ function limb(g,a,b,width,color) {
   const p=(v,offset)=>xy(v.x+n.x*offset,v.y+n.y*offset);
   const r=width/2;
   const plate=[p(a,-r),p(a,r),p(b,r*.8),p(b,-r*.8)];
-  poly(g,color,plate,true);
+  poly(g,0x372b3b,plate,true);
+  poly(g,color,[p(a,-r*.76),p(a,r*.65),p(b,r*.58),p(b,-r*.58)]);
+  line(g,0xb88b86,1,p(a,-r*.64),p(b,-r*.54),.85);
 }
 // Equipment defines grip positions relative to a single local anchor.
 const gear={
@@ -569,81 +571,90 @@ function poseGear(facing,kind,aiming,mining,time,bob){
   const p=(u,v)=>xy(origin.x+a.x*u-a.y*v,origin.y+a.y*u+a.x*v);
   return {part,p,grips:part.grips.map(([u,v])=>p(u,v))};
 }
-// Pixel-grid components at the same physical raster pitch as the scenery.
-// Each module is authored for the compact 21-pixel-tall figure, not scaled
-// down from a larger detailed sprite.
-const suit={
-  k:0x29232f,d:0x483a4c,m:0x6d5864,M:0x997d79,H:0xc2a08a,
-  L:0xe8c5a1,W:0xb38c79,B:0xb57753,O:0xffad59,V:0xffd995,
+// All actor pieces use the exact same primitive rasterizer and pixel pitch.
+const suit = {
+  k:0x352738, d:0x413049, m:0x86576b, r:0xc27268, t:0xe9a183,
+  w:0xffe6bc, p:0xd9a594, b:0x9b6b72, a:0xff9a49, y:0xffe38b,
 };
-const helmets={
-  profile:['..kkkkk..','.kLLHHMk.','kLHHHMMMk','kLHkddddk','kHMkOVOdk','.kMMkkkk.','..kkkkk..'],
-  front:['..kkkkk..','.kLLHHMk.','kLHHHMMMk','kdddddddk','kdOOVOddk','.kMMkMMk.','..kkkkk..'],
-  rear:['..kkkkk..','.kLLHHMk.','kLHHHMMMk','kHMMMMMMk','kMmmmmMMk','.kMdddMk.','..kkkkk..'],
-};
-const bodyArmor=['.kkMMMkk.','kMHLLHMMk','kMHHWWMmk','kMMBMMmmk','.kMMMMmk.','.kkBBkkk.','..kkkkk..'];
-const profileArmor=['.kkMMMkk.','kMMHLLHMk','kmmHWWBmk','kmmMMMMmk','.kmmMMmk.','.kkBBkkk.','..kkkkk..'];
-const rearArmor=['.kkMMMkk.','kMHLLHMMk','kMMMMMMmk','kMMmmMmmk','.kmmMmmk.','.kkkkkkk.','..kkkkk..'];
-const packPixels=['.kkk.','kMMMk','kWBBk','kMmmk','kMmmk','.kkk.'];
-function actorStamp(g,rows,x,y,flip=false){
-  const u=g.step/g.geometryScale,ox=Math.round(x/u),oy=Math.round(y/u);
-  for(let j=0;j<rows.length;j++){
-    const row=rows[j];
-    for(let i=0;i<row.length;i++){
-      const color=suit[row[i]];
-      if(color!==undefined)g.fillStyle(color).fillRect((ox+(flip?row.length-1-i:i))*u,(oy+j)*u,u,u);
-    }
+function helmet(g,facing,bob){
+  const side=facing.x<0?-1:1,profile=Math.abs(facing.x);
+  const rear=facing.y<-.45, center=xy(facing.x*1.6,-35-bob);
+  const p=(x,y)=>xy(center.x+x*side*.79,center.y+y*.88);
+  const shell=[p(-12,-4),p(-8,-10),p(4,-11),p(11,-7),p(13,0),p(10,8),p(3,10),p(-8,8),p(-12,3)];
+  poly(g,0x91857e,shell,true);
+  poly(g,0xb9a395,[shell[0],shell[1],shell[2],shell[3],p(8,-2),p(-8,-1)]);
+  poly(g,0xd2c1a8,[p(-8,-7),p(-6,-9),p(3,-9),p(7,-7),p(-3,-6),p(-9,-3)]);
+  poly(g,0x625861,[shell[0],p(-8,-1),p(-6,6),shell[7],shell[8]]);
+  if(rear){
+    poly(g,0x807772,[p(-7,-3),p(7,-4),p(10,3),p(5,7),p(-6,6)],true);
+    path(g,0x604351,1.3,[p(-5,5),p(0,7),p(6,5)]);
+  }else{
+    const l=-7+profile*4;
+    poly(g,0x2d2332,[p(l,-3),p(10,-5),p(13,-1),p(11,5),p(l+1,6),p(l-2,2)],true);
+    poly(g,0x96693f,[p(l+1,-1),p(9,-3),p(10,2),p(l+2,3)]);
+    poly(g,0xe1b577,[p(l+2,-1),p(8,-3),p(9,-.6),p(l+2,1)]);
   }
+  poly(g,0x8e6870,[p(-5,7),p(8,7),p(5,9),p(-4,9)]);
+  ellipse(g,p(-8,1).x,p(-8,1).y,4.5,6,0x624758,true);
+}
+function backpack(g,x,y){
+  const p=(u,v)=>xy(x+u,y+v);
+  poly(g,0x5e4358,[p(-6,1),p(-3,-3),p(6,-3),p(8,0),p(8,15),p(5,18),p(-5,17),p(-7,13)],true);
+  poly(g,0x96676d,[p(-4,-1),p(5,-1),p(6,3),p(-5,3)]);
+  poly(g,0x493846,[p(-4,5),p(5,5),p(5,14),p(-4,14)]);
+  for(let i=0;i<2;i++)line(g,0xb17b65,1.6,p(-3,7+i*4),p(4,7+i*4));
+}
+function torso(g,facing,bob){
+  const span=9-Math.abs(facing.x)*2;
+  const p=(x,y)=>xy(x+facing.x*.7,y-bob);
+  poly(g,0x584052,[p(-span,-27),p(-5,-30),p(5,-30),p(span,-27),p(span-1,-18),p(5,-13),p(-5,-13),p(-span+1,-18)],true);
+  poly(g,0xa16e71,[p(-span+1,-26),p(-4,-28),p(5,-28),p(span-1,-25),p(4,-22),p(-5,-22)]);
+  poly(g,0x75515e,[p(-5,-21),p(5,-21),p(4,-17),p(-4,-17)]);
+  line(g,0xb78a7c,1.6,p(-4,-25),p(4,-25));
+  poly(g,0x382b3a,[p(-6,-16),p(6,-16),p(5,-13),p(-5,-13)]);
+  g.fillStyle(0xaf8874).fillRect(-1.6,-16-bob,3.2,3.2);
 }
 function explorer(g,facing,{moving=false,time=0,moveFacing=facing,mining=0,equipment='carbine',aiming=false}={}) {
   shadow(g,26,15);
-  const u=g.step/g.geometryScale;
-  const gait=moving?Math.sin(time/83):0,bob=moving&&Math.abs(gait)>.55?u:0,
+  const gait=moving?Math.sin(time/83):0,bob=moving?Math.abs(gait)*2:0,
     rear=facing.y<-.45,side=facing.x<0,profile=Math.abs(facing.x);
-  const shoulderSpan=4.2*u;
-  const cell=(x,y)=>xy(x*u,y*u);
-  function jointSegment(a,b,color,width=2){
-    line(g,suit.k,(width+1)*u,a,b);
-    line(g,color,width*u,a,b);
-  }
+  const shoulderSpan=8-profile*3;
   const walk=[];
   for(const v of [-1,1]){
     const stride=gait*v;
-    const foot=cell(v*(3.1-profile*.35)+moveFacing.x*stride*2.7,moveFacing.y*stride*2-Math.max(0,stride)*1.3);
-    const knee=cell(v*2.5+moveFacing.x*stride*1.8,-4.2-bob/u+moveFacing.y*stride*1.3);
+    const foot=xy(v*(6-profile*2)+moveFacing.x*stride*8,moveFacing.y*stride*5-Math.max(0,stride)*3);
+    const knee=xy(v*(5-profile*2)+moveFacing.x*stride*5,-8-bob+moveFacing.y*stride*3);
     walk.push({v,foot,knee});
   }
   walk.sort((a,b)=>a.foot.y-b.foot.y);
   for(const {v,foot,knee} of walk){
-    jointSegment(cell(v*1.8,-8-bob/u),knee,suit.m,2.7);
-    jointSegment(knee,foot,suit.M,2.7);
-    g.fillStyle(suit.W).fillRect(knee.x-u,knee.y-u,2*u,u);
-    const toe=xy(foot.x+facing.x*u,foot.y);
-    g.fillStyle(suit.k).fillRect(toe.x-2*u,toe.y-u,4*u,2*u);
-    g.fillStyle(suit.m).fillRect(toe.x-2*u,toe.y-u,3*u,u);
+    limb(g,xy(v*4,-16-bob),knee,7,suit.d);
+    limb(g,knee,foot,6,suit.m);
+    poly(g,0xa77270,[xy(knee.x-2.8,knee.y-2.8),xy(knee.x+2.8,knee.y-2.8),xy(knee.x+2.4,knee.y+2.4),xy(knee.x-2.4,knee.y+2.4)],true);
+    const toe=foot.x+facing.x*2.7;
+    poly(g,0x634758,[xy(foot.x-3.5,foot.y-2.8),xy(foot.x+3.5,foot.y-2.8),xy(toe+4,foot.y+1),xy(toe+3,foot.y+3),xy(toe-4,foot.y+3),xy(foot.x-4,foot.y)],true);
   }
   const held=poseGear(facing,equipment,aiming,mining,time,bob);
-  const packX=-facing.x*3.8*u-2.5*u;
+  const packX=-facing.x*7;
   function arm(v,grip){
-    const sh=xy(v*shoulderSpan,-13.5*u-bob),swing=gait*v*2.5*u;
-    const hand=grip||xy(sh.x+moveFacing.x*swing+v*.45*u,-8.4*u-bob+moveFacing.y*swing);
-    const elbow=xy(sh.x*.64+hand.x*.36+v*u*.8,sh.y*.5+hand.y*.5+u*.8);
-    jointSegment(sh,elbow,suit.M,2.6);
-    g.fillStyle(suit.H).fillRect(sh.x-u,sh.y-u,2*u,u);
-    jointSegment(elbow,hand,suit.m,2);
-    g.fillStyle(suit.k).fillRect(hand.x-u,hand.y-u,2*u,2*u);
-    g.fillStyle(suit.m).fillRect(hand.x-u,hand.y-u,u,u);
+    const sh=xy(v*shoulderSpan,-26-bob);
+    const swing=gait*v*6;
+    const hand=grip||xy(sh.x+moveFacing.x*swing+v*1.5,-11-bob+moveFacing.y*swing-Math.abs(swing)*.3);
+    const elbow=xy(sh.x*.64+hand.x*.36+v*(grip?3:2),sh.y*.5+hand.y*.5+3);
+    limb(g,sh,elbow,6,0x8b5967);
+    poly(g,0xb47c75,[xy(sh.x-3.6,sh.y-2.8),xy(sh.x+2.7,sh.y-3.4),xy(sh.x+4,sh.y),xy(sh.x+2.5,sh.y+3),xy(sh.x-3,sh.y+2.5)],true);
+    limb(g,elbow,hand,5,0x745264);
+    poly(g,0x624958,[xy(hand.x-2.5,hand.y-2.4),xy(hand.x+2.5,hand.y-2.4),xy(hand.x+2.4,hand.y+2.4),xy(hand.x-2,hand.y+2.4)],true);
   }
   const grips=held?[...held.grips].sort((a,b)=>a.x-b.x):[];
   const far=side?1:-1,near=-far;
   arm(far,held?grips[far===-1?0:1]:null);
-  if(!rear)actorStamp(g,packPixels,packX,-14*u-bob);
-  actorStamp(g,rear?rearArmor:profile>.35?profileArmor:bodyArmor,-4.5*u,-14*u-bob,side);
+  if(!rear)backpack(g,packX,-26-bob);
+  torso(g,facing,bob);
   if(held)held.part.paint(g,held.p,time);
   arm(near,held?grips[near===-1?0:1]:null);
-  const helmet=rear?helmets.rear:profile>.35?helmets.profile:helmets.front;
-  actorStamp(g,helmet,-4.5*u+facing.x*u*.8,-21*u-bob,side);
-  if(rear)actorStamp(g,packPixels,-2.5*u,-13*u-bob);
+  helmet(g,facing,bob);
+  if(rear)backpack(g,packX,-25-bob);
   if(held&&equipment==='drill'&&mining>.17&&mining<.9){
     const tip=held.p(28,0);
     chips(g,tip,Math.floor(time/45));
