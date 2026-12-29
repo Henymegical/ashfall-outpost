@@ -1,3 +1,4 @@
+import {isPrimaryPress,isSecondaryPress} from '../../../src/fire-input.js';
 import Phaser from 'phaser';
 import { INTERACT_RANGE } from '../../../shared/simulation/actions.js';
 import { CAVE_ENTRY } from '../../../shared/simulation/cave.js';
@@ -104,19 +105,19 @@ export function bindControls(scene) {
   scene.input.on('pointerdown', pointer => {
     if ((!surface() && scene.zone!=='cave') || !scene.canPlay() || scene.inBag) return;
     if(scene.zone==='cave'){
-      if(pointer.leftButtonDown()){
+      if(isPrimaryPress(pointer)){
         const point=scene.cameras.main.getWorldPoint(pointer.x,pointer.y);
         send('fire',{x:point.x,y:point.y});
       }
       return;
     }
-    if (pointer.rightButtonDown()) {
+    if (isSecondaryPress(pointer)) {
       if (scene.building) return scene.select(false);
       const building = scene.targetUnit();
       if (!building) return;
       if (machineKinds.includes(building.kind) && !pointer.event?.shiftKey) inspect(building);
       else send('power', { unitId: building.id });
-    } else if (pointer.leftButtonDown()) {
+    } else if (isPrimaryPress(pointer)) {
       if (scene.building) {
         const cell = scene.getCell(pointer);
         const reason = scene.placementError(cell);

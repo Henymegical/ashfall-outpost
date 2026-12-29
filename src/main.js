@@ -1,3 +1,4 @@
+import {isPrimaryPress,isSecondaryPress,shotPose} from './fire-input.js';
 import {outputArrow} from './projection.js';
 import {worldAim,worldShot} from '../shared/simulation/shot.js';
 import {selectWorld,restoreWorld,autosave} from './save-world.js';
@@ -191,7 +192,7 @@ class Planet extends Phaser.Scene {
     for(const key of ['X','Z','C','V']) bind(key,()=>this.interact(key));
     this.input.on('pointerdown',pointer=>{
       if(this.inBag)return;
-      if(pointer.rightButtonDown()){
+      if(isSecondaryPress(pointer)){
         if(this.building){this.select(false);return}
         const p=this.targetUnit();
         if(p){
@@ -200,7 +201,7 @@ class Planet extends Phaser.Scene {
         }
         return;
       }
-      if(!pointer.leftButtonDown())return;
+      if(!isPrimaryPress(pointer))return;
       if(!this.building){this.mining=null;this.firePlayer(pointer);return}
       const cell=this.getCell(pointer),reason=this.placementError(cell);
       if(reason){this.message(reason);return}
@@ -383,9 +384,9 @@ class Planet extends Phaser.Scene {
   }
 
   drawPlayer() {
-    const aiming = this.equipped && !this.mining && this.time.now - (this.playerShotAt ?? -Infinity) < this.weapon.cooldown;
-    placeActor(this.player, projectSurface(this.position.x, this.position.y), aiming ? this.shotFacing??this.facing : this.facing, false, {
-      recoil:Math.max(0,1-(this.time.now-(this.playerShotAt??-Infinity))/125),equipment:this.mining?'drill':this.equipped?'carbine':null, aiming, mining: this.mining?.elapsed/1100, moving: this.walking, moveFacing: this.facing, time: this.time.now,slope:surfaceGrade(this.position.x,this.position.y,this.facing.x,this.facing.y),
+    const pose=shotPose(this.facing,this.shotFacing,this.time.now,this.playerShotAt??-Infinity,this.weapon.cooldown,!this.equipped||Boolean(this.mining));
+    placeActor(this.player, projectSurface(this.position.x, this.position.y),pose.facing,false, {
+      recoil:pose.recoil,equipment:this.mining?'drill':this.equipped?'carbine':null,aiming:pose.aiming, mining: this.mining?.elapsed/1100, moving: this.walking, moveFacing: this.facing, time: this.time.now,slope:surfaceGrade(this.position.x,this.position.y,this.facing.x,this.facing.y),
     });
   }
 

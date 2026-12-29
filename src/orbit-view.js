@@ -68,6 +68,10 @@ export function updateOrbit(scene,delta){
     const len=Math.hypot(d.x,d.y)||1;
     scene[key]={x:d.x/len,y:d.y/len};
   }
+  if(scene.localAim?.facing){
+    const d=reproject(scene.localAim.facing,old),n=Math.hypot(d.x,d.y)||1;
+    scene.localAim.facing={x:d.x/n,y:d.y/n};
+  }
   const camera=scene.cameras.main;
   camera.removeBounds();
   const pos=scene.motion?.position??scene.position;

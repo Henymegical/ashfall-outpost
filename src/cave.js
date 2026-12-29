@@ -1,3 +1,4 @@
+import {isPrimaryPress,shotPose} from './fire-input.js';
 import {worldAim,worldShot} from '../shared/simulation/shot.js';
 import {bindOrbit,updateOrbit} from './orbit-view.js';
 import {SurfaceCameraRig} from './surface-camera.js';
@@ -66,6 +67,8 @@ export class Cave extends Phaser.Scene {
     this.rounds = [];
     this.spores = [];
     this.nextShot = 0;
+    this.playerShotAt=-Infinity;
+    this.shotFacing=null;
     this.hurtUntil = 0;
     this.returning = false;
     this.health = this.base.health;
@@ -73,7 +76,9 @@ export class Cave extends Phaser.Scene {
     this.effects = this.add.graphics().setDepth(19500);
     this.dust = driftingDust(this,true);
     this.radar = this.add.graphics().setScrollFactor(0).setDepth(20000);
-    this.input.on('pointerdown',p=>{ if(p.leftButtonDown()) this.fire(p); });
+    const firePress=p=>{if(isPrimaryPress(p))this.fire(p);};
+    this.input.on('pointerdown',firePress);
+    this.events.once('shutdown',()=>this.input.off('pointerdown',firePress));
     this.depleted = depleted;
     this.position = { x:this.layout.exit.x, y:this.layout.exit.y-tile };
     this.facing = { x: 0, y: 1 };
@@ -195,6 +200,8 @@ export class Cave extends Phaser.Scene {
     const aim=this.cameras.main.getWorldPoint(pointer.x,pointer.y);
     const {round,facing}=worldShot(this.position,worldAim(aim,true),this.enemies,carbine,time,this.layout);
     this.facing=facing;
+    this.shotFacing=facing;
+    this.playerShotAt=time;
     this.rounds.push(round);
   }
 
@@ -305,14 +312,6 @@ export class Cave extends Phaser.Scene {
       this.mining = null;
     }
 
-    const pointer=this.input.activePointer;
-    if(!this.mining && pointer.withinGame){
-      const target=this.cameras.main.getWorldPoint(pointer.x,pointer.y);
-      const foot=project(this.position.x,this.position.y);
-      const dx=target.x-foot.x,dy=target.y-foot.y+16,len=Math.hypot(dx,dy);
-      if(len>1)this.facing={x:dx/len,y:dy/len};
-    }
-    if(pointer.leftButtonDown())this.fire(pointer);
     const distance = point => Math.hypot(point.x - this.position.x, point.y - this.position.y);
     const atExit = distance(this.layout.exit) < 55;
     const interact=Phaser.Input.Keyboard.JustDown(k.T);
@@ -356,8 +355,9 @@ export class Cave extends Phaser.Scene {
     if(atExit)hint='T — вернуться в лагерь';
     const radio=this.base.phase==='wave'?' · База под атакой':'';
     this.prompt.setText("Сектор "+this.expedition.sector+" · Здоровье "+this.health+radio+"\nКристаллы "+gameState.crystal+"\n"+hint);
-    placeActor(this.player, project(this.position.x, this.position.y), this.facing, false, {
-      occlusion:true,recoil:Math.max(0,1-(time-this.nextShot+carbine.cooldown)/125),equipment: this.mining ? 'drill' : 'carbine', aiming: !this.mining,
+    const pose=shotPose(this.facing,this.shotFacing,time,this.playerShotAt,carbine.cooldown,Boolean(this.mining));
+    placeActor(this.player, project(this.position.x, this.position.y), pose.facing, false, {
+      occlusion:true,recoil:pose.recoil,equipment: this.mining ? 'drill' : 'carbine', aiming:pose.aiming,
       mining: this.mining?.elapsed / mineDuration,
       moving: this.position.x !== x || this.position.y !== y,
       moveFacing:moving?direction:this.facing,

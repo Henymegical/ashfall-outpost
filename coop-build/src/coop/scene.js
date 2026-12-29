@@ -452,13 +452,13 @@ export class Coop extends SurfaceView {
         if(frame.reset)this.cameras.main.centerOn(frame.x,frame.y);
       }
       const localAim=own&&this.localAim?.until>performance.now()?this.localAim.facing:null;
-      const aiming = !player.miningKind && (Boolean(localAim)||player.aimUntil > this.snapshot.time);
+      const aiming = Boolean(localAim)||(!player.miningKind && player.aimUntil > this.snapshot.time);
       const facing = own&&this.motion.moving?this.motion.facing:reproject({x:sample.facingX,y:sample.facingY},BASE_YAW);
       renderActor(view, foot, aiming ? localAim??reproject({x:player.aimX,y:player.aimY},BASE_YAW) : facing, false, {
         occlusion:this.zone==="cave",moving: own ? this.motion.moving : sample.moving, moveFacing: facing, time, aiming,slope:this.surfaceRelief?surfaceGrade(sample.x,sample.y,facing.x,facing.y):0,
         recoil:aiming?Math.max(0,1-(own?performance.now()-this.lastVisualShot:this.snapshot.time-player.aimUntil+carbine.cooldown)/125):0,
         mining: player.miningElapsed / MINE_DURATION,
-        equipment: this.zone === 'facility' ? null : player.miningKind ? 'drill' : player.equipped ? 'carbine' : null,
+        equipment: this.zone === 'facility' ? null : localAim&&player.equipped ? 'carbine' : player.miningKind ? 'drill' : player.equipped ? 'carbine' : null,
       });
       view.setAlpha(!player.connected || player.flashUntil > this.snapshot.time ? 0.45 : 1);
     }
