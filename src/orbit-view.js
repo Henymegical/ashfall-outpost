@@ -1,7 +1,8 @@
+import {isSurfaceBillboard} from './surface-billboard.js';
 import {projectShot} from '../shared/simulation/shot.js';
 import {Orbit,cameraSettings,withYaw,footprint,reproject} from './projection.js';
 import {projectSurface,surfaceLine} from '../shared/simulation/terrain.js';
-import {artAngle,createProp,paintEquipment} from './primitives.js';
+import {propArtAngle,createProp,paintEquipment} from './primitives.js';
 import {rotateWalls} from './cave-visual.js';
 
 const orbit=new Orbit();
@@ -21,7 +22,7 @@ function refreshProp(scene,p){
     p.front=center.y+22;p.top=center.y-24;
     return;
   }
-  const yaw=artAngle(p);
+  const yaw=propArtAngle(p,true);
   if(p.viewYaw!==yaw){
     const old=p.view;
     withYaw(yaw,()=>createProp(scene,p));
@@ -30,7 +31,7 @@ function refreshProp(scene,p){
   }
   const base=footprint(-p.w/2,-p.h/2,p.w,p.h);
   p.front=center.y+Math.max(...base.map(v=>v.y));
-  p.halfWidth=Math.max(...base.map(v=>v.x));
+  p.halfWidth=isSurfaceBillboard(p.kind)?(p.artHalfWidth??p.halfWidth):Math.max(...base.map(v=>v.x));
   p.top=center.y-p.artHeight;
   p.view.setPosition(center.x,center.y);
   p.crystalLight?.setPosition(center.x,center.y);

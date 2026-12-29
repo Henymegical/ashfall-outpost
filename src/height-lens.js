@@ -67,12 +67,14 @@ export function enableHeightLens(scene,camera,position){
   const manager=scene.game.renderer?.pipelines;
   if(!manager||!camera.setPostPipeline)return null;
   if(camera.heightLens)return camera.heightLens;
-  const make=()=>makeHeightField(2240,1920,12,true);
+  const workspace={};
+  const make=()=>makeHeightField(2240,1920,12,true,workspace);
   let f=make();
   const texture=scene.textures.exists(TEX)?scene.textures.get(TEX):scene.textures.createCanvas(TEX,f.w,f.h);
   const ctx=texture.context,img=ctx.createImageData(f.w,f.h);
+  for(let i=3;i<img.data.length;i+=4)img.data[i]=255;
   function upload(){
-    for(let i=0;i<f.data.length;i++){img.data[i*4]=f.data[i];img.data[i*4+3]=255;}
+    for(let i=0;i<f.data.length;i++)img.data[i*4]=f.data[i];
     ctx.putImageData(img,0,0);texture.refresh();texture.setFilter(0);
   }
   upload();

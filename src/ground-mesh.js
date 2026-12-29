@@ -5,14 +5,22 @@ import {terrainHeight} from '../shared/simulation/terrain.js';
 // screen vertices change during orbit. Flat cavern floors need just two faces.
 export function groundMesh(image,width,height,relief){
   const ox=image.x-image.displayOriginX*image.scaleX,oy=image.y-image.displayOriginY*image.scaleY;
-  const nodes=[],faces=[],cols=relief?width/32:1,rows=relief?height/32:1;
+  const nodes=[],chunks=[],cols=relief?width/32:1,rows=relief?height/32:1;
   for(let j=0;j<=rows;j++)for(let i=0;i<=cols;i++){
     const x=i*width/cols,y=j*height/rows,z=relief?terrainHeight(x,y):0,p=project(x,y);
     nodes.push({x,y,z,u:(p.x-ox)/image.displayWidth,v:(p.y-z-oy)/image.displayHeight});
-    if(i&&j){
-      const c=nodes.length-1,d=c-1,b=c-cols-1,a=b-1;
-      faces.push([nodes[a],nodes[b],nodes[c]],[nodes[a],nodes[c],nodes[d]]);
+
+  }
+  // Build 8x8-cell chunks once, then cull them before transforming any
+  // screen vertices. The old renderer visited every world face every frame.
+  const span=8;
+  for(let j=0;j<rows;j+=span)for(let i=0;i<cols;i+=span){
+    const faces=[],list=[];
+    for(let y=j;y<=Math.min(rows,j+span);y++)for(let x=i;x<=Math.min(cols,i+span);x++){
+      const n=y*(cols+1)+x;list.push(nodes[n]);
+      if(x>i&&y>j){const a=n-cols-2,b=n-cols-1,d=n-1;faces.push([nodes[a],nodes[b],nodes[n]],[nodes[a],nodes[n],nodes[d]]);}
     }
+    chunks.push({faces,list});
   }
   // Expand the two cave triangles to the edges of the baked stone material.
   if(!relief){
@@ -32,19 +40,31 @@ export function groundMesh(image,width,height,relief){
       const p=project(n.x,n.y);
       n.px=p.x;n.py=p.y-n.z;
     }
-  }
-  function draw(camera,emit){
-    refresh();
-    const m=camera.matrix;
-    for(const n of nodes){
-      const x=n.px-camera.scrollX,y=n.py-camera.scrollY;
-      n.sx=m.getX(x,y);n.sy=m.getY(x,y);
+    for(const chunk of chunks){
+      let left=Infinity,top=Infinity,right=-Infinity,bottom=-Infinity;
+      for(const n of chunk.list){left=Math.min(left,n.px);right=Math.max(right,n.px);top=Math.min(top,n.py);bottom=Math.max(bottom,n.py);}
+      Object.assign(chunk,{left,top,right,bottom});
     }
-    for(const face of faces){
-      const [a,b,c]=face;
-      if(Math.max(a.sx,b.sx,c.sx)<0||Math.min(a.sx,b.sx,c.sx)>camera.width||
-        Math.max(a.sy,b.sy,c.sy)<0||Math.min(a.sy,b.sy,c.sy)>camera.height)continue;
-      emit(face);
+  }
+  let frame=0;
+  function draw(camera,emit){
+    refresh();frame++;
+    const m=camera.matrix,sx=camera.scrollX,sy=camera.scrollY,w=camera.width,h=camera.height;
+    for(const chunk of chunks){
+      const x0=chunk.left-sx,x1=chunk.right-sx,y0=chunk.top-sy,y1=chunk.bottom-sy;
+      const a=m.getX(x0,y0),b=m.getX(x1,y0),c=m.getX(x1,y1),d=m.getX(x0,y1);
+      const e=m.getY(x0,y0),f=m.getY(x1,y0),g=m.getY(x1,y1),k=m.getY(x0,y1);
+      if(Math.max(a,b,c,d)<0||Math.min(a,b,c,d)>w||Math.max(e,f,g,k)<0||Math.min(e,f,g,k)>h)continue;
+      for(const n of chunk.list){
+        if(n.frame===frame)continue;
+        const x=n.px-sx,y=n.py-sy;n.sx=m.getX(x,y);n.sy=m.getY(x,y);n.frame=frame;
+      }
+      for(const face of chunk.faces){
+        const [a,b,c]=face;
+        if(Math.max(a.sx,b.sx,c.sx)<0||Math.min(a.sx,b.sx,c.sx)>w||
+          Math.max(a.sy,b.sy,c.sy)<0||Math.min(a.sy,b.sy,c.sy)>h)continue;
+        emit(face);
+      }
     }
   }
   image.renderWebGL=(renderer,src,camera)=>{

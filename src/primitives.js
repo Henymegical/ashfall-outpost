@@ -1,3 +1,5 @@
+import {explorerVisualState} from './actor-visual-state.js';
+import {isSurfaceBillboard} from './surface-billboard.js';
 import {creatureHitTint} from './creature-motion.js';
 import { directions, outputs, items, outputPort } from './factory.js';
 import { PLAYER_SCALE } from './world.js';
@@ -488,11 +490,20 @@ export function artAngle({kind,x,y}){
   const bias=mechanical?0:((Math.imul(x,71)^Math.imul(y,53))>>>0)%31-15;
   return BASE_YAW+Math.round((cameraSettings.yaw-BASE_YAW+bias)/step)*step;
 }
+export function propArtAngle(prop,surface=false){
+  return surface&&isSurfaceBillboard(prop.kind)?BASE_YAW:artAngle(prop);
+}
 export function createProp(scene,prop) {
-  const snapped=artAngle(prop);
+  const snapped=propArtAngle(prop,scene.surfaceRelief);
   if(cameraSettings.yaw!==snapped){
     const view=withYaw(snapped,()=>createProp(scene,prop));
     const p=(scene.surfaceRelief?projectSurface:project)(prop.x+prop.w/2,prop.y+prop.h/2);
+    if(scene.surfaceRelief&&isSurfaceBillboard(prop.kind)){
+      const base=footprint(-prop.w/2,-prop.h/2,prop.w,prop.h);
+      prop.front=p.y+Math.max(...base.map(v=>v.y));prop.top=p.y-prop.artHeight;
+      view.setDepth(prop.kind==='deposit'?-2:10000+prop.front);
+      prop.crystalLight?.setPosition(p.x,p.y);
+    }
     return view.setPosition(p.x,p.y);
   }
   const {x,y,w,h,kind}=prop;
@@ -521,6 +532,7 @@ export function createProp(scene,prop) {
   prop.artHeight=heights[kind];
   prop.top=center.y-prop.artHeight;
   prop.halfWidth=margin-18;
+  prop.artHalfWidth=prop.halfWidth;
   prop.viewYaw=yaw;
   view.setDepth(kind==='deposit'?-2:kind==='belt'?-1.5:10000+prop.front);
   if(equipment.has(kind)){
@@ -874,12 +886,14 @@ function creature(g,hit,{time=0,direction={x:-1,y:0},moving=true,attack=0,walkPh
   }
 }
 export function placeActor(view,foot,facing,hit=false,options={}) {
+  if(!Number.isFinite(foot?.x)||!Number.isFinite(foot?.y))return;
+  const human=facing!=null||Object.hasOwn(options,"equipment");
+  const visual=human?explorerVisualState(view,facing,options):null;
   view.setPosition(foot.x,foot.y).setDepth(10000+foot.y+.01).clear();
-  const brush=new PixelBrush(view,PIXEL_SIZE,facing?PLAYER_SCALE:1);
-  if(facing)brush.opaqueRows=new Map();
-  if(facing){
-    const norm=d=>{const n=Math.hypot(d.x,d.y)||1;return xy(d.x/n,d.y/n);};
-    explorer(brush,norm(facing),{...options,moveFacing:norm(options.moveFacing??facing)});
+  const brush=new PixelBrush(view,PIXEL_SIZE,human?PLAYER_SCALE:1);
+  if(human)brush.opaqueRows=new Map();
+  if(visual){
+    explorer(brush,visual.direction,visual.options);
   }
   else creature(brush,hit,options);
   if(brush.opaqueRows)view.occlusionSpans=brush.actorSilhouette();

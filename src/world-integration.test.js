@@ -71,3 +71,17 @@ test('four camera views resolve the same build and shot in a live simulation',()
     assert.equal(target.health,2);
   }
 });
+
+test('ground renderer transforms visible chunks instead of the entire world',()=>{
+  withTerrain(createTerrain(45),()=>{
+    const image={x:0,y:0,scaleX:1,scaleY:1,displayOriginX:1500,displayOriginY:1500,
+      displayWidth:3000,displayHeight:3000,setPosition(){return this},setOrigin(){return this},setDisplaySize(){return this}};
+    groundMesh(image,2240,1920,true);
+    let transforms=0,vertices=0;
+    const camera={matrix:{getX(x,y){transforms++;return x+100;},getY(x,y){transforms++;return y+100;}},width:500,height:400,scrollX:500,scrollY:0};
+    const pipe={setGameObject:()=>0,shouldFlush:()=>false,batchVert:()=>vertices++};
+    image.renderWebGL({pipelines:{set:()=>pipe}},image,camera);
+    assert.ok(vertices>0);
+    assert.ok(transforms<2*71*61,'transformed '+transforms+' coordinates');
+  });
+});

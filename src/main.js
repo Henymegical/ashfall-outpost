@@ -384,7 +384,7 @@ class Planet extends Phaser.Scene {
 
   drawPlayer() {
     const aiming = this.equipped && !this.mining && this.time.now - (this.playerShotAt ?? -Infinity) < this.weapon.cooldown;
-    placeActor(this.player, projectSurface(this.position.x, this.position.y), aiming ? this.shotFacing : this.facing, false, {
+    placeActor(this.player, projectSurface(this.position.x, this.position.y), aiming ? this.shotFacing??this.facing : this.facing, false, {
       recoil:Math.max(0,1-(this.time.now-(this.playerShotAt??-Infinity))/125),equipment:this.mining?'drill':this.equipped?'carbine':null, aiming, mining: this.mining?.elapsed/1100, moving: this.walking, moveFacing: this.facing, time: this.time.now,slope:surfaceGrade(this.position.x,this.position.y,this.facing.x,this.facing.y),
     });
   }

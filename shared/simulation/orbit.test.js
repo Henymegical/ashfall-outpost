@@ -1,3 +1,4 @@
+import {worldShot} from './shot.js';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {Orbit,project,unproject,withYaw,reproject,BASE_YAW} from './projection.js';
@@ -23,5 +24,16 @@ test('orbit lands exactly on four views and keeps cell picking reversible on ram
       });
     }
     assert.equal(orbit.yaw,BASE_YAW+90*i);
+  }
+});
+
+test('clicking the player itself cannot select an unrelated target on a zero-length ray',()=>{
+  const player={x:1120,y:1010},enemy={x:1500,y:1550},weapon={range:400};
+  for(const aim of [player,{x:NaN,y:0}]){
+    const {round,facing}=worldShot(player,aim,[enemy],weapon,0);
+    assert.equal(round.enemy,null);
+    assert.equal(round.finish.x,player.x);
+    assert.equal(round.finish.y,player.y);
+    assert.ok(Number.isFinite(facing.x)&&Number.isFinite(facing.y));
   }
 });

@@ -9,15 +9,16 @@ export function worldAim(point,cave=false){
 // One horizontal ray in simulation units. Camera yaw and height compression
 // are used only for the cosmetic muzzle and tracer.
 export function worldShot(player,aim,targets,weapon,time,layout=null){
-  const dx=aim.x-player.x,dy=aim.y-player.y,length=Math.hypot(dx,dy)||1;
-  const ux=dx/length,uy=dy/length;
-  let distance=weapon.range,enemy=null;
+  const dx=aim.x-player.x,dy=aim.y-player.y,length=Math.hypot(dx,dy);
+  const directed=Number.isFinite(length)&&length>1e-6;
+  const ux=directed?dx/length:0,uy=directed?dy/length:0;
+  let distance=directed?weapon.range:0,enemy=null;
   if(layout){
     for(let d=3;d<=distance;d+=3){
       if(!layout.open(player.x+d*ux,player.y+d*uy,2)){distance=d-3;break;}
     }
   }
-  for(const candidate of targets){
+  for(const candidate of directed?targets:[]){
     const resource=naturalResources[candidate.kind];
     const center=resource?{x:candidate.x+candidate.w/2,y:candidate.y+candidate.h/2}:candidate;
     const x=center.x-player.x,y=center.y-player.y;
