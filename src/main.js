@@ -1,3 +1,5 @@
+import { unit, items, slots, outputs, supply, tick, take } from './factory.js';
+import { setupUI } from './ui.js';
 import Phaser from 'phaser';
 import { WIDTH, HEIGHT, CELL, SPAWN, RADIUS, createProps, canStand, gameState } from './world.js';
 import { project, unproject, footprint } from './projection.js';
@@ -8,9 +10,7 @@ import './style.css';
 
 const entrance = { x: 1728, y: 744 };
 const surfaceReturn = { x: 1728, y: 785 };
-const COST = 5;
-const DRILL_COST = 4;
-const BUILD_RANGE = 190;
+const BUILD_RANGE = 280;
 const MINE_RANGE = 88;
 const status = document.getElementById('game-status');
 
@@ -22,11 +22,17 @@ class Planet extends Phaser.Scene {
   create({ returning, position, gridVisible } = {}) {
     this.props = createProps();
     this.position = { ...(position || (returning ? surfaceReturn : SPAWN)) };
-    this.facing = { x: 0, y: 1 };
+    this.facing = { x: 1, y: 0 };
     this.weapon = carbine;
+    this.equipped=true;
     this.playerShotAt = undefined;
     this.building = false;
-    this.notice = 'Подойди к бирюзовой залежи и нажми F';
+    this.notice = '';
+    this.dir=2;
+    this.units=[unit('relay',1088,832),unit('machine',1344,960),
+      unit('drill',1216,1088),unit('belt',1184,1088),unit('belt',1152,1088),unit('furnace',1088,1088),unit('crate',1024,1088)];
+    this.props.push(...this.units);
+    this.oreField=this.props.find(p=>p.kind==='deposit');
     ground(this, WIDTH, HEIGHT);
     this.grid = this.add.graphics().setDepth(-1).setVisible(false);
     this.grid.setVisible(Boolean(gridVisible));
@@ -46,29 +52,26 @@ class Planet extends Phaser.Scene {
     this.pointerInGame = false;
     this.input.on('pointermove', () => { this.pointerInGame = true; });
     this.input.on('gameout', () => { this.pointerInGame = false; });
-    this.powered = false;
-    this.props.forEach(prop => this.drawProp(prop));
-    const power = document.getElementById('power');
+    this.props.forEach(prop=>this.drawProp(prop));
+    const power=document.getElementById('power');
     this.input.mouse.disableContextMenu();
-    this.refreshPower = () => {
-      const equipment = this.props.filter(prop => prop.powered !== undefined);
-      const count = equipment.filter(prop => prop.powered).length;
-      this.powered = count === equipment.length;
-      power.textContent = this.powered ? 'Выключить все постройки' : 'Включить все постройки';
-      power.setAttribute('aria-pressed', this.powered ? 'true' : count ? 'mixed' : 'false');
-      power.title = `Работают ${count} из ${equipment.length}. ПКМ по постройке переключает её отдельно`;
+    this.refreshPower=()=>{
+      this.online=supply(this.units);
+      const all=this.units.every(p=>p.enabled);
+      power.textContent=(this.online?'● Сеть':'○ Нет питания')+'  '+this.units.filter(p=>p.powered).length+'/'+this.units.length;
+      power.title=all?'Отключить всё':'Включить всё';
+      power.setAttribute('aria-pressed',String(this.online));
+      this.units.forEach(p=>paintEquipment(p));
     };
-    power.onclick = () => {
-      const enabled = !this.powered;
-      for (const prop of this.props) this.setPower(prop, enabled);
+    power.onclick=()=>{
+      const enabled=!this.units.every(p=>p.enabled);
+      for(const p of this.units)p.enabled=enabled;
       this.refreshPower();
-      this.notice = enabled ? 'Все постройки включены' : 'Питание отключено. Буры и турели остановлены';
-      this.updateStatus();
       power.blur();
     };
     this.refreshPower();
-    this.events.on('pause', () => { power.hidden = true; });
-    this.events.on('resume', () => { power.hidden = false; });
+    this.events.on('pause',()=>{document.getElementById('hud').hidden=true});
+    this.events.on('resume',()=>{document.getElementById('hud').hidden=false});
     const door = project(entrance.x, entrance.y);
     this.doorLabel = this.add.text(door.x + 98, door.y + 16, '[E] Комплекс', {
       fontFamily: 'monospace', fontSize: '15px', color: '#ffc58f',
@@ -80,14 +83,14 @@ class Planet extends Phaser.Scene {
     this.enemies = [];
     this.wave = 0;
     this.phase = 'prepare';
-    this.nextWaveAt = this.time.now + 60000;
-    this.waveText = '';
+    this.nextWaveAt = this.time.now + 120000;
+
     this.effects = this.add.graphics().setDepth(20002);
     this.rounds = [];
     this.nextShot = 0;
-    this.nextTurretShot = 0;
 
-    this.keys = this.input.keyboard.addKeys('W,A,S,D,UP,LEFT,DOWN,RIGHT,G,R,E,F,B,N,ESC,SPACE');
+
+    this.keys = this.input.keyboard.addKeys('W,A,S,D,UP,LEFT,DOWN,RIGHT,G,R,E,F,B,N,ESC,SPACE,I,X,Q,C,V,H,ONE,TWO,THREE,FOUR,FIVE,SIX,SEVEN');
     this.input.keyboard.addCapture(['UP', 'LEFT', 'DOWN', 'RIGHT']);
     this.keys.G.on('down', (_, event) => {
       if (!event.repeat) {
@@ -101,120 +104,165 @@ class Planet extends Phaser.Scene {
     const ys = corners.map(point => point.y);
     camera.setBounds(Math.min(...xs), Math.min(...ys) - 100, Math.max(...xs) - Math.min(...xs), Math.max(...ys) - Math.min(...ys) + 100);
     camera.setBackgroundColor('#17111d');
-    this.zoom = 1.12;
+    this.zoom = 1.5;
     camera.setZoom(this.zoom).centerOn(this.player.x, this.player.y);
     camera.startFollow(this.player, false);
-    this.keys.R.on('down', () => {
-      this.repair();
+    setupUI(this);
+    const bind=(key,fn)=>this.keys[key].on('down',(_,event)=>{
+      if(event.repeat || (this.inBag && key!=='I' && key!=='ESC'))return;
+      fn();
     });
-    this.keys.E.on('down', (_, event) => {
-      if (!event.repeat && Phaser.Math.Distance.BetweenPoints(this.position, entrance) < 70) {
-        this.notice = 'Вернись на поверхность, чтобы продолжить оборону';
+    bind('I',()=>this.toggleBag());
+    bind('ESC',()=>this.inBag?this.toggleBag(false):this.select(false));
+    bind('R',()=>this.repair());
+    bind('E',()=>{
+      if(Phaser.Math.Distance.BetweenPoints(this.position,entrance)<70){
+        this.select(false);
         this.scene.launch('Facility');
         this.scene.pause();
       }
     });
-    this.keys.F.on('down', (_, event) => {
-      if (event.repeat) return;
-      const ore = this.props.find(prop => prop.kind === 'deposit');
-      const distance = Phaser.Math.Distance.Between(this.position.x, this.position.y, Phaser.Math.Clamp(this.position.x, ore.x, ore.x + ore.w),
-        Phaser.Math.Clamp(this.position.y, ore.y, ore.y + ore.h));
-      if (distance > MINE_RANGE) {
-        this.notice = 'Подойди ближе к месторождению';
-      } else {
-        gameState.ore += 1;
-        this.notice = gameState.ore >= COST ? 'Руды достаточно. Нажми B и выбери клетку' : 'Добыто +1 руды. Нажимай F рядом с месторождением';
-      }
-      this.updateStatus();
-    });
-    this.keys.B.on('down', (_, event) => {
-      if (event.repeat) return;
-      this.building = this.building === 'turret' ? false : 'turret';
-      this.grid.setVisible(this.gridPreference || this.building);
-      this.notice = this.building ? 'Турель: свободная клетка рядом · ЛКМ поставить' : 'Строительство отменено';
-      this.updateStatus();
-    });
-    this.keys.N.on('down', (_, event) => {
-      if (event.repeat) return;
-      this.building = this.building === 'drill' ? false : 'drill';
-      this.grid.setVisible(this.gridPreference || this.building);
-      this.notice = this.building ? 'Бур: выбери клетку с рудой · ЛКМ поставить' : 'Строительство отменено';
-      this.updateStatus();
-    });
-    this.keys.SPACE.on('down', (_, event) => {
-      if (!event.repeat && this.phase === 'prepare') this.startWave();
-    });
-    this.keys.ESC.on('down', () => {
-      this.building = false;
-      this.grid.setVisible(this.gridPreference);
-      this.notice = 'Строительство отменено';
-      this.updateStatus();
-    });
-    this.input.on('pointerdown', pointer => {
-      if (!pointer.leftButtonDown()) return;
-      if (!this.building) {
-        this.firePlayer(pointer);
+    bind('SPACE',()=>{if(this.phase==='prepare' && this.hasCore())this.startWave()});
+    bind('B',()=>this.select('turret'));
+    bind('N',()=>this.select('drill'));
+    ['ONE','TWO','THREE','FOUR','FIVE','SIX','SEVEN'].forEach((key,i)=>bind(key,()=>this.select(slots[i])));
+    bind('F',()=>this.mine());
+    bind('H',()=>{this.equipped=!this.equipped;this.message(this.equipped?'Карабин экипирован':'Оружие убрано')});
+    for(const key of ['X','Q','C','V']) bind(key,()=>this.interact(key));
+    this.input.on('pointerdown',pointer=>{
+      if(this.inBag)return;
+      if(pointer.rightButtonDown()){
+        if(this.building){this.select(false);return}
+        const p=this.targetUnit();
+        if(p){p.enabled=!p.enabled;this.refreshPower()}
         return;
       }
-      const cell = this.getCell(pointer);
-      const reason = this.placementError(cell);
-      if (reason) {
-        this.notice = reason;
-      } else {
-        const kind = this.building;
-        const prop = { ...cell, w: CELL, h: CELL, kind, hp: 100, maxHp: 100 };
-        gameState.ore -= kind === 'drill' ? DRILL_COST : COST;
-        (kind === 'drill' ? gameState.drills : gameState.turrets).push(prop);
-        this.props.push(prop);
-        this.drawProp(prop);
-        this.refreshPower();
-        this.building = false;
-        this.grid.setVisible(this.gridPreference);
-        this.notice = !this.powered ? 'Постройка готова. Включи питание справа вверху' : kind === 'drill' ? 'Бур добывает 1 руду каждые 4 секунды' : 'Турель построена и готова к обороне';
-      }
+      if(!pointer.leftButtonDown())return;
+      if(!this.building){this.mining=null;this.firePlayer(pointer);return}
+      const cell=this.getCell(pointer),reason=this.placementError(cell);
+      if(reason){this.message(reason);return}
+      const kind=this.building,p=unit(kind,cell.x,cell.y,this.dir);
+      p.hp=this.savedHp?.[kind]?.pop()??100;
+      this.stock[kind]--;
+      this.units.push(p);
+      this.props.push(p);
+      this.drawProp(p);
+      this.refreshPower();
+      if(kind!=='belt'||!this.stock[kind])this.select(false);
       this.updateStatus();
     });
     this.input.on('wheel', (_pointer, _objects, _dx, dy) => {
-      if (dy) this.zoom = Phaser.Math.Clamp(this.zoom - Math.sign(dy) * 0.12, 0.75, 1.65);
+      if (!this.inBag && dy) this.zoom = Phaser.Math.Clamp(this.zoom - Math.sign(dy) * 0.12, 0.75, 1.65);
     });
     this.updateStatus();
     this.events.once('shutdown', () => { status.textContent = ''; });
   }
 
-  setPower(prop, enabled) {
-    if (!prop.view.input) return;
-    if (prop.kind === 'drill' && enabled && !prop.powered) prop.nextOreAt = this.time.now + 4000;
-    prop.powered = enabled;
-    paintEquipment(prop);
+  drawProp(p){
+    createProp(this,p);
   }
 
-  drawProp(prop) {
-    const view = createProp(this, prop);
-    if (prop.kind === 'deposit') {
-      prop.label = this.add.text(view.x, prop.front + 12, '[F] Руда', {
-        fontFamily: 'monospace', fontSize: '13px', color: '#b7eee0', backgroundColor: '#222134',
-        padding: { x: 4, y: 2 },
-      }).setOrigin(0.5).setDepth(20001);
+  hasCore(){ return this.units.some(p=>p.kind==='relay') }
+
+  message(text){
+    this.notice=text;
+    this.until=this.time.now+2000;
+  }
+
+  select(kind,force=false){
+    this.ghost?.view.destroy();
+    this.ghost?.marker?.destroy();
+    this.ghost=null;
+    this.mining=null;
+    this.until=0;
+    this.building=!force && this.building===kind?false:kind;
+    if(this.building && !this.stock[kind]){
+      this.building=false;
+      this.message(kind==='relay'?'Сначала сними ядро клавишей X':'Нет в рюкзаке · I — собрать');
+    }
+    if(this.building){
+      const p=this.ghost=unit(kind,0,0,this.dir);
+      createProp(this,p).disableInteractive().setDepth(19998).setVisible(false);
+      p.powered=true;
+      paintEquipment(p);
+      p.marker.setVisible(false);
+    }
+    this.grid.setVisible(Boolean(this.building||this.gridPreference));
+    this.updateStatus();
+  }
+
+  targetUnit(){
+    const pointer=this.input.activePointer;
+    const pos=this.cameras.main.getWorldPoint(pointer.x,pointer.y);
+    const cell=this.getCell(pointer);
+    const over=this.units.filter(p=>{
+      const v=p.view;
+      return v.input.hitArea.contains((pos.x-v.x)/v.scaleX+v.displayOriginX,(pos.y-v.y)/v.scaleY+v.displayOriginY);
+    });
+    return over.sort((a,b)=>b.view.depth-a.view.depth)[0] ||
+      (cell && this.units.find(p=>cell.x>=p.x&&cell.x<p.x+p.w&&cell.y>=p.y&&cell.y<p.y+p.h));
+  }
+
+  interact(key){
+    if(key==='Q' && this.building){
+      this.dir=(this.dir+1)%4;
+      if(this.building==='crate')this.select(this.building,true);
+      else {this.ghost.dir=this.dir;paintEquipment(this.ghost)}
       return;
     }
-    if (view.input) {
-      this.setPower(prop, this.powered);
-      view.on('pointerdown', pointer => {
-        if (!pointer.rightButtonDown()) return;
-        this.setPower(prop, !prop.powered);
-        this.refreshPower();
-        this.notice = prop.powered ? 'Постройка включена' : 'Постройка выключена';
-        this.updateStatus();
-      });
+    const p=this.targetUnit();
+    if(!p){this.message('Наведи курсор на постройку');return}
+    if(Math.hypot(p.x+p.w/2-this.position.x,p.y+p.h/2-this.position.y)>BUILD_RANGE){
+      this.message('Подойди ближе');return;
     }
+    if(key==='Q' && outputs.includes(p.kind))p.dir=(p.dir+1)%4;
+    if(key==='V'){
+      if(p.kind!=='furnace'||!gameState.ore||p.ore>=8){this.message('Нужна руда и свободная плавильня');return}
+      gameState.ore--;p.ore++;
+    }
+    if(key==='C'||key==='X'){
+      if(key==='X'&&p.kind==='relay'&&this.phase==='wave'){this.message('Перенос ядра доступен между волнами');return}
+      take(p);
+      if(key==='X'){
+        (this.savedHp??={})[p.kind]??=[];
+        this.savedHp[p.kind].push(p.hp);
+        this.stock[p.kind]++;
+        this.removeUnit(p);
+        this.message(items[p.kind][0]+' в рюкзаке');
+      }else this.message('Груз перенесён в рюкзак');
+    }
+    this.refreshPower();
+    this.updateStatus();
+  }
+
+  removeUnit(p){
+    this.units.splice(this.units.indexOf(p),1);
+    this.props.splice(this.props.indexOf(p),1);
+    p.view.destroy();
+    p.marker.destroy();
+  }
+
+  mine(){
+    if(this.mining||this.building||this.inBag)return;
+    const p=this.oreField;
+    const dx=Phaser.Math.Clamp(this.position.x,p.x,p.x+p.w)-this.position.x;
+    const dy=Phaser.Math.Clamp(this.position.y,p.y,p.y+p.h)-this.position.y;
+    if(Math.hypot(dx,dy)>MINE_RANGE){this.message('Подойди к залежи руды');return}
+    const dir=project(dx,dy),len=Math.hypot(dir.x,dir.y);
+    this.facing=len?{x:dir.x/len,y:dir.y/len}:{x:0,y:1};
+    this.mining={elapsed:1};
   }
 
   drawPlayer() {
-    const aiming = this.time.now - (this.playerShotAt ?? -Infinity) < this.weapon.cooldown;
-    placeActor(this.player, project(this.position.x, this.position.y), aiming ? this.shotFacing : this.facing);
+    const aiming = this.equipped && !this.mining && this.time.now - (this.playerShotAt ?? -Infinity) < this.weapon.cooldown;
+    placeActor(this.player, project(this.position.x, this.position.y), aiming ? this.shotFacing : this.facing, false, {
+      equipment:this.mining?'drill':this.equipped?'carbine':null, aiming, mining: this.mining?.elapsed/1100, moving: this.walking, moveFacing: this.facing, time: this.time.now,
+    });
   }
 
   update(time, delta) {
+    if(this.inBag){this.nextWaveAt+=delta;return}
+    if(!this.hasCore())this.nextWaveAt+=delta;
     const keys = this.keys;
     const direction = new Phaser.Math.Vector2(
       Number(keys.D.isDown || keys.RIGHT.isDown) - Number(keys.A.isDown || keys.LEFT.isDown),
@@ -234,6 +282,26 @@ class Planet extends Phaser.Scene {
     }
     const walked = this.position.x !== x || this.position.y !== y;
     this.walking = walked;
+    if(walked)this.mining=null;
+    else if(this.mining){
+      this.mining.elapsed+=delta;
+      if(this.mining.elapsed>=1100){
+        gameState.ore++;
+        this.mining=null;
+        if(keys.F.isDown)this.mine();
+        this.updateStatus();
+      }
+    }
+    tick(this.units,Math.min(delta,100));
+    const frame=Math.floor(time/90);
+    if(frame!==this.frame){
+      this.frame=frame;
+      for(const p of this.units){
+        p.frame=frame;
+        if(p.pulse)p.pulse--;
+        paintEquipment(p);
+      }
+    }
     this.drawPlayer();
     this.updateCombat(time, delta);
 
@@ -244,10 +312,7 @@ class Planet extends Phaser.Scene {
     const doorX = project(entrance.x, entrance.y).x;
     this.doorLabel.x = doorX + (this.player.x > doorX + 45 ? -98 : 98);
     for (const prop of this.props) {
-      if (prop.kind === 'deposit') {
-        prop.label.setVisible(!this.building && (Math.abs(this.player.x - prop.label.x) > 50 || Math.abs(this.player.y - prop.label.y - 20) > 34));
-        continue;
-      }
+      if(prop.kind==='deposit'||prop.kind==='belt')continue;
       const behind = Math.abs(this.player.x - prop.view.x) < prop.halfWidth &&
         this.player.y < prop.front && this.player.y > prop.top;
       prop.view.setAlpha(time < prop.flashUntil ? 0.45 : behind ? 0.4 : 1);
@@ -257,14 +322,34 @@ class Planet extends Phaser.Scene {
 
   drawCellPreview() {
     this.cellPreview.clear();
-    if ((!this.grid.visible && !this.building) || !this.pointerInGame) return;
-    const cell = this.getCell(this.input.activePointer);
-    if (!cell) return;
-    const { x, y } = cell;
-    const color = this.placementError(cell) ? 0xf2a979 : 0xb9e8d2;
-    const points = footprint(x, y, CELL, CELL);
-    this.cellPreview.fillStyle(color, 0.2).fillPoints(points, true);
-    this.cellPreview.lineStyle(2, color, 0.9).strokePoints(points, true);
+    const cell=this.getCell(this.input.activePointer);
+    const p=this.pointerInGame && this.targetUnit();
+    let hint='';
+    if(this.building){
+      const reason=this.placementError(cell);
+      hint=items[this.building][0]+' · '+(reason||'ЛКМ поставить')+((outputs.includes(this.building)||this.building==='crate')?' · Q повернуть':'');
+      const ghost=this.ghost;
+      ghost.view.setVisible(Boolean(cell && this.pointerInGame));
+      ghost.marker.setVisible(ghost.view.visible);
+      if(cell){
+        const {x,y}=cell,{w,h}=ghost,center=project(x+w/2,y+h/2);
+        ghost.view.setPosition(center.x,center.y).setAlpha(.63).setTint(reason?0xff7575:0xbaffdf);
+        ghost.marker.setPosition(center.x,center.y-(ghost.kind==='turret'?18:0)).setAlpha(.75);
+        if(this.pointerInGame)this.cellPreview.lineStyle(2,reason?0xef8676:0x9bdabc).strokePoints(footprint(x,y,w,h),true);
+      }
+    }else if(p){
+      hint=items[p.kind][0]+' · '+(p.powered?'В сети':p.enabled?'Нет питания':'Отключено');
+      if(outputs.includes(p.kind)||p.kind==='crate')hint+=' · Руда '+p.ore+' · Слитки '+p.metal;
+      if(p.kind==='furnace')hint+=' · V загрузить';
+      if(outputs.includes(p.kind))hint+=' · Выход '+['↗','↘','↙','↖'][p.dir];
+      this.cellPreview.lineStyle(1,0xffcb97,.6).strokePoints(footprint(p.x,p.y,p.w,p.h),true);
+    }else if(this.grid.visible&&cell&&this.pointerInGame){
+      this.cellPreview.lineStyle(2,0xffcb97).strokePoints(footprint(cell.x,cell.y,CELL,CELL),true);
+    }else hint='Бур → Конвейер → Плавильня → Склад';
+    if(this.mining)hint='Добыча руды · '+Math.floor(this.mining.elapsed/11)+'%';
+    if(this.time.now<this.until)hint=this.notice;
+    const label=document.getElementById('hint');
+    if(label.textContent!==hint)label.textContent=hint;
   }
 
   getCell(pointer) {
@@ -280,29 +365,25 @@ class Planet extends Phaser.Scene {
   placementError(cell) {
     if (!cell) return 'Выбери клетку внутри карты';
     const { x, y } = cell;
-    const drill = this.building === 'drill';
-    if (gameState.ore < (drill ? DRILL_COST : COST)) return drill ? 'Нужно 4 руды для бура' : 'Нужно 5 руды для турели';
-    if (Phaser.Math.Distance.Between(this.position.x, this.position.y, x + CELL / 2, y + CELL / 2) > BUILD_RANGE) return 'Слишком далеко — подойди ближе';
-    const deposit = this.props.find(p => p.kind === 'deposit');
-    const overDeposit = x >= deposit.x && x + CELL <= deposit.x + deposit.w &&
-                        y >= deposit.y && y + CELL <= deposit.y + deposit.h;
-    if (drill && !overDeposit) return 'Бур нужно поставить на месторождение';
-    const occupied = this.props.some(p => !(drill && p.kind === 'deposit') && p.x < x + CELL && p.x + p.w > x &&
-                                         p.y < y + CELL && p.y + p.h > y);
-    if (occupied) return 'Клетка занята';
-    const nearestX = Phaser.Math.Clamp(this.position.x, x, x + CELL);
-    const nearestY = Phaser.Math.Clamp(this.position.y, y, y + CELL);
-    if ((this.position.x - nearestX) ** 2 + (this.position.y - nearestY) ** 2 < RADIUS ** 2) return 'Персонаж занимает эту клетку';
+    const {w,h,kind}=this.ghost;
+    if(x+w>WIDTH||y+h>HEIGHT)return 'За границей';
+    if(Math.hypot(x+w/2-this.position.x,y+h/2-this.position.y)>BUILD_RANGE)return 'Слишком далеко';
+    const d=this.oreField;
+    if(kind==='drill' && !(x>=d.x&&y>=d.y&&x+w<=d.x+d.w&&y+h<=d.y+d.h))return 'Только на руде';
+    if(this.props.some(p=>p!==d && x<p.x+p.w && x+w>p.x && y<p.y+p.h && y+h>p.y))return 'Место занято';
+    if(kind!=='belt' && !canStand(this.position.x,this.position.y,[{kind,x,y,w,h}]))return 'Отойди от клетки';
     return '';
   }
 
-  updateStatus() {
-    const wave = this.phase === 'prepare' ? `Подготовка: ${Math.max(0, Math.ceil((this.nextWaveAt - this.time.now) / 1000))} сек · Пробел — начать` : `Волна ${this.wave}/3 · Врагов: ${this.enemies.length}`;
-    status.textContent = `Здоровье: ${this.health} · Ядро: ${gameState.coreHealth}/150 · Руда: ${gameState.ore}\n${wave}\n${this.notice}`;
+  updateStatus(){
+    status.textContent=!this.hasCore()?'Поставь ядро · 7':this.phase==='prepare'?
+      'Волна '+(this.wave+1)+' через '+Math.max(0,Math.ceil((this.nextWaveAt-this.time.now)/1000))+' с · Пробел — начать':
+      'Волна '+this.wave+'/3 · Врагов '+this.enemies.length;
+    this.refreshUI();
   }
 
   repair() {
-    const candidates = this.props.filter(p => p.kind === 'turret' || p.kind === 'drill' || p.kind === 'relay');
+    const candidates = this.units;
     const target = candidates.filter(p => Phaser.Math.Distance.Between(this.position.x, this.position.y, p.x + p.w / 2, p.y + p.h / 2) < 120)
       .sort((a, b) => Phaser.Math.Distance.Between(this.position.x, this.position.y, a.x + a.w / 2, a.y + a.h / 2) - Phaser.Math.Distance.Between(this.position.x, this.position.y, b.x + b.w / 2, b.y + b.h / 2))[0];
     if (!target) this.notice = 'Подойди к ядру, буру или турели для ремонта';
@@ -314,6 +395,7 @@ class Planet extends Phaser.Scene {
       else target.hp = Math.min(target.maxHp, target.hp + 35);
       this.notice = 'Постройка отремонтирована на 35 HP';
     }
+    this.message(this.notice);
     this.updateStatus();
   }
 
@@ -342,11 +424,12 @@ class Planet extends Phaser.Scene {
 
   firePlayer(pointer) {
     const now = this.time.now;
+    if(!this.equipped){this.message('H — экипировать карабин');return}
     if (this.phase === 'won' || this.phase === 'lost' || now < this.nextShot) return;
     const weapon = this.weapon;
     this.nextShot = now + weapon.cooldown;
     const foot = project(this.position.x, this.position.y);
-    const origin = { x: foot.x, y: foot.y - 13 };
+    const origin = { x: foot.x, y: foot.y - 23 };
     const target = this.cameras.main.getWorldPoint(pointer.x, pointer.y);
     const angle = Math.atan2(target.y - origin.y, target.x - origin.x);
     this.playerShotAt = now;
@@ -384,21 +467,16 @@ class Planet extends Phaser.Scene {
   }
 
   updateCombat(time, delta) {
-    if (this.phase === 'prepare' && time >= this.nextWaveAt) this.startWave();
-    for (const drill of gameState.drills) {
-      if (!drill.powered || time < drill.nextOreAt) continue;
-      gameState.ore++;
-      drill.nextOreAt = time + 4000;
-      this.updateStatus();
-    }
+    if (this.hasCore() && this.phase === 'prepare' && time >= this.nextWaveAt) this.startWave();
     this.effects.clear();
     drawRounds(this.effects, this.rounds, time, (enemy, hitTime) => {
       if (this.enemies.includes(enemy)) this.damageEnemy(enemy, hitTime);
     });
     for (const prop of this.props) {
-      if (!['relay', 'turret', 'drill'].includes(prop.kind)) continue;
+      if (!items[prop.kind]) continue;
       const hp = prop.kind === 'relay' ? gameState.coreHealth : prop.hp;
       const max = prop.kind === 'relay' ? 150 : prop.maxHp;
+      if (hp >= max) continue;
       const center = project(prop.x + prop.w / 2, prop.y + prop.h / 2);
       const y = prop.top - 11;
       this.effects.fillStyle(0x171b1a, 0.9).fillRect(center.x - 22, y, 44, 5);
@@ -407,7 +485,7 @@ class Planet extends Phaser.Scene {
     const step = 75 * Math.min(delta, 50) / 1000;
     for (const enemy of [...this.enemies]) {
       const playerDistance = Phaser.Math.Distance.Between(enemy.x, enemy.y, this.position.x, this.position.y);
-      const buildings = this.props.filter(p => ['relay', 'turret', 'drill'].includes(p.kind));
+      const buildings = this.units.filter(p=>p.kind!=='belt');
       const building = buildings.reduce((best, p) => {
         const distance = Phaser.Math.Distance.Between(enemy.x, enemy.y, p.x + p.w / 2, p.y + p.h / 2);
         return !best || distance < best.distance ? { prop: p, distance } : best;
@@ -416,6 +494,7 @@ class Planet extends Phaser.Scene {
       const dx = target.x - enemy.x, dy = target.y - enemy.y;
       const distance = Math.hypot(dx, dy);
       const attackDistance = target === this.position ? 36 : Math.max(building.prop.w, building.prop.h) / 2 + 23;
+      const oldX=enemy.x,oldY=enemy.y;
       if (distance > attackDistance) {
         const amount = Math.min(step, distance - attackDistance);
         const collisionProps = this.props.filter(p => p !== building.prop && !(building.prop.kind === 'drill' && p.kind === 'deposit'));
@@ -442,11 +521,7 @@ class Planet extends Phaser.Scene {
           building.prop.hp -= 10;
           building.prop.flashUntil = time + 200;
           if (building.prop.hp <= 0) {
-            const collection = building.prop.kind === 'drill' ? gameState.drills : gameState.turrets;
-            collection.splice(collection.indexOf(building.prop), 1);
-            this.props.splice(this.props.indexOf(building.prop), 1);
-            building.prop.marker.destroy();
-            building.prop.view.destroy();
+            this.removeUnit(building.prop);
             this.refreshPower();
             this.notice = 'Постройка уничтожена';
           }
@@ -454,14 +529,14 @@ class Planet extends Phaser.Scene {
         this.updateStatus();
       }
       const p = project(enemy.x, enemy.y);
-      placeActor(enemy.view, p, null, time < enemy.flashUntil);
+      placeActor(enemy.view, p, null, time < enemy.flashUntil, { time, direction: project(dx, dy), moving:enemy.x!==oldX||enemy.y!==oldY, attack:Math.max(0,1-(time-(enemy.attackAt-1200))/260) });
       const barY = p.y - 41;
       this.effects.fillStyle(0x321f20).fillRect(p.x - 18, barY, 36, 4);
       this.effects.fillStyle(0xe4ae78).fillRect(p.x - 18, barY, 36 * enemy.health / 3, 4);
     }
     this.player.setAlpha(time < (this.playerFlashUntil || 0) ? 0.45 : 1);
     for (const prop of this.props.filter(p => p.powered && p.kind === 'turret')) {
-      const enemy = this.enemies.find(e => Phaser.Math.Distance.Between(prop.x + CELL / 2, prop.y + CELL / 2, e.x, e.y) < 300);
+      const enemy = this.enemies.find(e => Phaser.Math.Distance.Between(prop.x + prop.w / 2, prop.y + prop.h / 2, e.x, e.y) < 300);
       if (!enemy) continue;
       const end = project(enemy.x, enemy.y);
       end.y -= 13;
@@ -490,7 +565,7 @@ class Planet extends Phaser.Scene {
 new Phaser.Game({
   type: Phaser.AUTO,
   parent: 'game',
-  antialias: true,
+  pixelArt: true,
   scale: { mode: Phaser.Scale.RESIZE, width: '100%', height: '100%' },
   scene: [Planet, Facility],
 });

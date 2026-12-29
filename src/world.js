@@ -1,19 +1,16 @@
 // World coordinates use a square grid, independent of the camera.
 export const WIDTH = 2240;
 export const HEIGHT = 1920;
-export const CELL = 64;
+export const CELL = 32;
 export const SPAWN = { x: 1120, y: 1010 };
 export const RADIUS = 13;
 
 export const structures = [
-  { x: 1088, y: 832, w: 128, h: 128, kind: 'relay' },
-  { x: 896, y: 1024, w: 128, h: 64, kind: 'machine' },
-  { x: 1344, y: 960, w: 64, h: 128, kind: 'machine' },
   { x: 1664, y: 512, w: 256, h: 192, kind: 'ruin' },
 ];
 
-export const gameState = { ore: 0, turrets: [], drills: [], coreHealth: 150 };
-export const deposit = { x: 1216, y: 1088, w: CELL * 2, h: CELL * 2, kind: 'deposit' };
+export const gameState = { ore: 4, metal: 0, coreHealth: 150 };
+export const deposit = { x: 1216, y: 1088, w: CELL * 4, h: CELL * 4, kind: 'deposit' };
 
 export function randomSource(seed) {
   let state = seed;
@@ -25,7 +22,7 @@ export function randomSource(seed) {
 
 export function createProps() {
   const random = randomSource(8237);
-  const props = [...structures.map(structure => ({ ...structure })), { ...deposit }, ...gameState.turrets, ...gameState.drills];
+  const props = [...structures.map(structure => ({ ...structure })), { ...deposit }];
   for (let i = 0; i < 250; i++) {
     const x = 56 + random() * (WIDTH - 112);
     const y = 56 + random() * (HEIGHT - 112);
@@ -46,7 +43,7 @@ export function canStand(x, y, props) {
     return false;
   }
   return !props.some(prop => {
-    if (prop.kind === 'deposit') return false;
+    if (prop.kind === 'deposit' || prop.kind === 'belt') return false;
     const closestX = Math.max(prop.x, Math.min(x, prop.x + prop.w));
     const closestY = Math.max(prop.y, Math.min(y, prop.y + prop.h));
     return (x - closestX) ** 2 + (y - closestY) ** 2 < RADIUS ** 2;
