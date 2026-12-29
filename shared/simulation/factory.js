@@ -1,0 +1,132 @@
+import { CELL, oreAt } from './world.js';
+import { BUFFER_CAPACITY, freeCapacity, withdrawAll } from './inventory.js';
+
+export const items = {
+  drill: ['Бур', 4, 'Ставится на жилу. Добывает руду каждые 4 секунды и передаёт по стрелке.'],
+  belt: ['Конвейер', 1, 'Переносит груз на соседнюю клетку. Поверни выход для поворота линии.'],
+  furnace: ['Плавильня', 5, 'Переплавляет одну руду в один слиток за 3 секунды. Принимает руду и вручную.'],
+  crate: ['Склад', 2, 'Хранит руду и слитки. Наведи курсор и нажми C, чтобы забрать содержимое.'],
+  machine: ['Генератор', 6, 'Питает всю базу. Для работы устройств нужен хотя бы один включённый генератор.'],
+  turret: ['Турель', 5, 'Автоматически обстреливает существ в радиусе 300 единиц.'],
+  relay: ['Ядро', 0, 'Центр базы. Переносится между волнами. Пока ядро снято, производство и отсчёт остановлены.'],
+};
+export const slots=Object.keys(items);
+export const directions=[[1,0],[0,1],[-1,0],[0,-1]];
+export const outputs=['drill','belt','furnace'];
+export const footprints={belt:[1,1],crate:[2,1],drill:[2,2],furnace:[2,2],machine:[2,2],turret:[2,2],relay:[4,4]};
+export function outputLanes(p){return (p.dir%2===0?p.h:p.w)/CELL;}
+function laneOf(p){return Math.max(0,Math.min(outputLanes(p)-1,p.portLane??0));}
+export function outputCell(p){
+  const [dx,dy]=directions[p.dir];
+  const lane=laneOf(p)*CELL;
+  const laneX=lane,laneY=lane;
+  return {x:p.x+(dx>0?p.w:dx<0?-CELL:laneX),y:p.y+(dy>0?p.h:dy<0?-CELL:laneY)};
+}
+// Walk the entire perimeter clockwise, one grid-cell outlet at a time.
+export function rotateOutput(p){
+  const step=p.dir===0||p.dir===3?1:-1;
+  const next=laneOf(p)+step;
+  if(next>=0&&next<outputLanes(p))p.portLane=next;
+  else{
+    p.dir=(p.dir+1)%4;
+    p.portLane=p.dir===0||p.dir===3?0:outputLanes(p)-1;
+  }
+  return p;
+}
+export function outputPort(p){
+  const {x,y}=outputCell(p),[dx,dy]=directions[p.dir];
+  return {x:x+CELL/2-dx*CELL/2,y:y+CELL/2-dy*CELL/2};
+}
+// Every belt's incoming heading is derived from its neighbours, not cargo.
+export function beltInput(belt,units) {
+  const inputs=units.filter(p=>p!==belt && outputs.includes(p.kind) && p.dir!==(belt.dir+2)%4)
+    .filter(p=>{const out=outputCell(p);return out.x===belt.x && out.y===belt.y;});
+  return inputs.find(p=>p.dir===belt.dir)?.dir ?? inputs[0]?.dir ?? belt.dir;
+}
+export function connectBelts(units) {
+  const incoming=new Map();
+  for(const p of units)if(outputs.includes(p.kind)){
+    const {x,y}=outputCell(p),key=x+','+y;
+    if(!incoming.has(key))incoming.set(key,[]);
+    incoming.get(key).push(p.dir);
+  }
+  for(const p of units)if(p.kind==='belt'){
+    const dirs=(incoming.get(p.x+','+p.y)||[]).filter(dir=>dir!==(p.dir+2)%4);
+    p.inDir=dirs.includes(p.dir)?p.dir:dirs[0]??p.dir;
+  }
+}
+export function drillContact(p) {return {x:p.x+p.w/2,y:p.y+p.h/2};}
+export function drillOre(p,cells){
+  const {x,y}=drillContact(p);
+  // The centred cutting head straddles the four cells of the rig.
+  for(const [dx,dy] of [[1,1],[-1,1],[1,-1],[-1,-1]]){
+    const ore=oreAt(cells,x+dx,y+dy);
+    if(ore)return ore;
+  }
+}
+export function unit(kind,x,y,dir=2,portLane=0) {
+  const [cols,rows]=footprints[kind];
+  const rotated=kind==='crate' && dir%2===1;
+  const p={kind,x,y,w:(rotated?rows:cols)*CELL,h:(rotated?cols:rows)*CELL,dir,portLane,hp:100,maxHp:100,enabled:true,ore:0,metal:0,stone:0,fiber:0,crystal:0,elapsed:0};
+  p.portLane=laneOf(p);
+  return p;
+}
+export function supply(units) {
+  connectBelts(units);
+  const online=units.some(p=>p.kind==='machine' && p.enabled) &&
+    units.some(p=>p.kind==='relay' && p.enabled);
+  for(const p of units) p.powered=p.enabled && (online || p.kind==='machine');
+  return online;
+}
+export function take(p, bag) {
+  return withdrawAll(p,bag);
+}
+export function tick(units,dt,oreCells=[]) {
+  connectBelts(units);
+  const map=new Map();
+  for(const p of units) for(let x=p.x;x<p.x+p.w;x+=CELL) for(let y=p.y;y<p.y+p.h;y+=CELL) map.set(x+','+y,p);
+  for(const p of units) {
+    if(!p.powered) continue;
+    if(p.kind==='drill')p.deposit=drillOre(p,oreCells);
+    if(p.kind==='drill' && p.ore<BUFFER_CAPACITY && p.deposit) {
+      p.elapsed+=dt;
+      if(p.elapsed>=4000){ p.ore++; p.deposit.reserve--; p.elapsed-=4000; }
+    }
+    if(p.kind==='furnace' && p.ore && p.metal<BUFFER_CAPACITY) {
+      p.elapsed+=dt;
+      if(p.elapsed>=3000){ p.ore--; p.metal++; p.elapsed-=3000; }
+    }
+    if(p.kind==='belt' && (p.ore || p.metal)) p.elapsed=Math.min(900,p.elapsed+dt);
+  }
+  for(const p of units) {
+    if(!p.powered || !outputs.includes(p.kind) || (p.kind==='belt' && p.elapsed<900)) continue;
+    const cargo=p.kind==='furnace'||p.metal?'metal':'ore';
+    if(!p[cargo]) continue;
+    const {x,y}=outputCell(p);
+    const dest=map.get(x+','+y);
+    if(!dest?.powered) continue;
+    if((dest.kind==='crate' && freeCapacity(dest,cargo)>0) || (dest.kind==='belt' && dest.inDir===p.dir && freeCapacity(dest,cargo)>0) ||
+      (dest.kind==='furnace' && cargo==='ore' && freeCapacity(dest,cargo)>0)) {
+      p[cargo]--;
+      dest[cargo]++;
+      if(p.kind==='belt') p.elapsed=0;
+      dest.pulse=6;
+    }
+  }
+}
+
+export function createStartingUnits() {
+  return [
+    unit('relay', 1088, 832),
+    unit('machine', 1344, 960),
+    unit('drill', 1216, 1088),
+    unit('belt', 1184, 1088),
+    unit('belt', 1152, 1088),
+    unit('furnace', 1088, 1088),
+    unit('crate', 1024, 1088),
+  ];
+}
+
+export function createStock() {
+  return { drill: 1, belt: 20, furnace: 1, crate: 2, machine: 1, turret: 2, relay: 0 };
+}

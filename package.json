@@ -6,9 +6,22 @@
   "scripts": {
     "dev": "vite --host 127.0.0.1",
     "build": "vite build",
-    "preview": "vite preview --host 127.0.0.1"
+    "preview": "vite preview --host 127.0.0.1",
+    "dev:client": "vite --host 127.0.0.1",
+    "dev:server": "node --watch server/index.js",
+    "start:server": "node server/index.js",
+    "test": "npm run test:solo && npm run test:shared && npm run test:client && npm run test:server",
+    "test:solo": "node --test src/*.test.js",
+    "test:shared": "node --test shared/simulation/*.test.js",
+    "test:client": "node --test coop-build/src/coop/*.test.js",
+    "test:server": "node --test server/*.test.js"
   },
   "dependencies": {
+    "@colyseus/core": "^0.17.57",
+    "@colyseus/schema": "^4.0.31",
+    "@colyseus/sdk": "^0.17.43",
+    "@colyseus/ws-transport": "^0.17.13",
+    "express": "^5.3.0",
     "phaser": "^3.90.0"
   },
   "devDependencies": {

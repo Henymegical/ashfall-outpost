@@ -6,7 +6,7 @@
 <main id="game" aria-label="Игровая сцена"></main>
 <section id="hud">
   <div id="vitals" class="panel"><div id="stats"></div><div id="game-status"></div></div>
-  <div id="right"><button id="power"></button><button id="bag">Инвентарь <kbd>I</kbd></button></div>
+  <div id="right"><a href="?coop=online" class="coop-link coop-entry">Кооп</a><button id="power"></button><button id="bag">Инвентарь <kbd>I</kbd></button></div>
   <div id="dock"><div id="hint"></div><details id="build-kit"><summary>Строительство · 1–7</summary><div id="slots"></div></details></div>
   <div id="shade" hidden><section id="inventory" class="panel" role="dialog" aria-modal="true" aria-labelledby="modal-title">
     <header class="modal-header"><div class="modal-heading"><img id="modal-icon" alt="" hidden><div><h2 id="modal-title">Инвентарь</h2><p id="modal-subtitle"></p></div></div><button id="close" aria-label="Закрыть">×</button></header>
@@ -23,6 +23,11 @@
     <div id="modal-feedback" role="status" aria-live="polite"></div>
     <footer id="modal-footer"></footer>
   </section></div>
+</section>
+<section id="coop-panel" class="panel" aria-label="Кооперативная сессия" hidden>
+  <div class="coop-header"><strong id="coop-status" role="status">Подключение…</strong><a class="mode-link" href="./">Одиночная игра</a></div>
+  <div id="coop-players"></div>
+  <label id="coop-invite-row" hidden>Ссылка для приглашения <input id="coop-invite" type="url" readonly></label>
 </section>
 <div id="game-result" hidden><div class="panel"><p id="result-text"></p><button id="restart">Начать снова</button></div></div>
 <script type="module" src="/src/main.js"></script></body></html>

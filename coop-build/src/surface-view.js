@@ -1,0 +1,152 @@
+import Phaser from 'phaser';
+import { beltInput, drillOre, items, outputCell, outputLanes, outputs, unit } from '../../shared/simulation/factory.js';
+import { machineKinds, totalCargo } from '../../shared/simulation/inventory.js';
+import { CELL, distanceToProp, HEIGHT, naturalResources, WIDTH } from '../../shared/simulation/world.js';
+import { MINE_RANGE, placementError } from '../../shared/simulation/actions.js';
+import { footprint, project, unproject } from '../../shared/simulation/projection.js';
+import { createProp, paintEquipment } from './primitives.js';
+
+const placementMessages = {
+  'outside-grid': 'Выбери клетку внутри карты',
+  'outside-map': 'За границей',
+  'too-far': 'Слишком далеко',
+  'no-ore': 'Буровая головка должна быть над рудой',
+  occupied: 'Место занято',
+  'player-blocking': 'Отойди от клетки',
+};
+export function drawBuildGrid(scene, visible) {
+  const grid = scene.add.graphics().setDepth(-1).setVisible(visible).lineStyle(1, 0xc997ae, 0.22);
+  for (let x = 0; x <= WIDTH; x += CELL) {
+    const a = project(x, 0), b = project(x, HEIGHT);
+    grid.lineBetween(a.x, a.y, b.x, b.y);
+  }
+  for (let y = 0; y <= HEIGHT; y += CELL) {
+    const a = project(0, y), b = project(WIDTH, y);
+    grid.lineBetween(a.x, a.y, b.x, b.y);
+  }
+  return grid;
+}
+
+export class SurfaceView extends Phaser.Scene {
+  message(text){
+    this.notice=text;
+    this.until=this.time.now+2000;
+  }
+
+  select(kind,force=false){
+    this.ghost?.view.destroy();
+    this.ghost?.marker?.destroy();
+    this.ghost?.portMarker?.destroy();
+    this.ghost=null;
+    this.mining=null;
+    this.until=0;
+    this.building=!force && this.building===kind?false:kind;
+    if(this.building && !this.stock[kind]){
+      this.building=false;
+      this.message(kind==='relay'?'Сначала сними ядро клавишей X':'Нет в рюкзаке · I — собрать');
+    }
+    if(this.building){
+      const p=this.ghost=unit(kind,0,0,this.dir,this.portLane);
+      this.portLane=p.portLane;
+      createProp(this,p).disableInteractive().setDepth(19998).setVisible(false);
+      p.powered=true;
+      paintEquipment(p);
+      p.marker.setVisible(false);
+      p.portMarker?.setVisible(false);
+    }
+    this.grid.setVisible(Boolean(this.building||this.gridPreference));
+    this.updateStatus();
+  }
+
+  targetUnit(){
+    const pointer=this.input.activePointer;
+    const pos=this.cameras.main.getWorldPoint(pointer.x,pointer.y);
+    const cell=this.getCell(pointer);
+    const over=this.units.filter(p=>{
+      const v=p.view;
+      return v.input.hitArea.contains((pos.x-v.x)/v.scaleX+v.displayOriginX,(pos.y-v.y)/v.scaleY+v.displayOriginY);
+    });
+    return over.sort((a,b)=>b.view.depth-a.view.depth)[0] ||
+      (cell && this.units.find(p=>cell.x>=p.x&&cell.x<p.x+p.w&&cell.y>=p.y&&cell.y<p.y+p.h));
+  }
+
+  naturalTarget(pointer=this.input.activePointer){
+    const pos=this.cameras.main.getWorldPoint(pointer.x,pointer.y);
+    return this.props.filter(p=>naturalResources[p.kind] && pos.x>p.view.x-p.halfWidth && pos.x<p.view.x+p.halfWidth &&
+      pos.y>p.top && pos.y<p.front).sort((a,b)=>b.front-a.front)[0];
+  }
+
+  near(p,range=MINE_RANGE){
+    return distanceToProp(this.position, p) <= range;
+  }
+
+  drawCellPreview() {
+    this.cellPreview.clear();
+    const cell=this.getCell(this.input.activePointer);
+    const p=this.pointerInGame && this.targetUnit();
+    let hint='';
+    if(this.building){
+      const reason=this.placementError(cell);
+      hint=items[this.building][0]+' · '+(reason||'ЛКМ поставить')+((outputs.includes(this.building)||this.building==='crate')?' · Q повернуть':'');
+      const ghost=this.ghost;
+      ghost.view.setVisible(Boolean(cell && this.pointerInGame));
+      ghost.marker.setVisible(ghost.view.visible);
+      ghost.portMarker?.setVisible(ghost.view.visible);
+      if(cell){
+        const {x,y}=cell,{w,h}=ghost,center=project(x+w/2,y+h/2);
+        ghost.x=x;ghost.y=y;
+        if(ghost.kind==='belt'){ghost.inDir=beltInput(ghost,this.units);ghost.animTime=this.time.now;paintEquipment(ghost);}
+        if(ghost.kind==='drill'){ghost.deposit=drillOre(ghost,this.oreCells);paintEquipment(ghost);}
+        ghost.view.setPosition(center.x,center.y).setAlpha(.63).setTint(reason?0xff7575:0xbaffdf);
+        ghost.marker.setPosition(center.x,center.y-(ghost.kind==='turret'?18:0)).setAlpha(.75);
+        ghost.portMarker?.setPosition(center.x,center.y).setAlpha(reason?0.6:1);
+        if(this.pointerInGame)this.cellPreview.lineStyle(2,reason?0xef8676:0x9bdabc).strokePoints(footprint(x,y,w,h),true);
+        if(this.pointerInGame&&outputs.includes(ghost.kind)){
+          const out=outputCell(ghost);
+          this.cellPreview.lineStyle(1,0xe9ba83,.7).strokePoints(footprint(out.x,out.y,CELL,CELL),true);
+        }
+      }
+    }else if(p){
+      hint=items[p.kind][0]+' · '+(p.powered?'В сети':p.enabled?'Нет питания':'Отключено');
+      if(machineKinds.includes(p.kind))hint+=' · E / ПКМ Открыть';
+      if(p.kind==='crate')hint+=' · Заполнено '+totalCargo(p);
+      if(outputs.includes(p.kind)||p.kind==='crate')hint+=' · Руда '+p.ore+' · Слитки '+p.metal;
+      if(p.kind==='drill')hint+=p.deposit?.reserve>0?' · Запас жилы '+p.deposit.reserve:' · Жила истощена';
+      if(p.kind==='furnace')hint+=' · V загрузить';
+      if(outputs.includes(p.kind))hint+=' · Выход '+['↗','↘','↙','↖'][p.dir]+(outputLanes(p)>1?' '+(p.portLane+1)+'/'+outputLanes(p):'');
+      this.cellPreview.lineStyle(1,0xffcb97,.6).strokePoints(footprint(p.x,p.y,p.w,p.h),true);
+      if(outputs.includes(p.kind)){
+        const out=outputCell(p);
+        this.cellPreview.lineStyle(1,0xe9ba83,.7).strokePoints(footprint(out.x,out.y,CELL,CELL),true);
+      }
+    }else if(this.pointerInGame && this.naturalTarget()){
+      const natural=this.naturalTarget();
+      const label={tree:'Растение',rock:'Камень',crystal:'Кристалл'}[natural.kind];
+      hint=label+' · F — разобрать / ЛКМ — выстрелить';
+    }else if(this.grid.visible&&cell&&this.pointerInGame){
+      this.cellPreview.lineStyle(2,0xffcb97).strokePoints(footprint(cell.x,cell.y,CELL,CELL),true);
+    }else if(Math.hypot(this.position.x-1090,this.position.y-985)<64 && this.snapshot?.cave?.scanner<3 && this.bag.metal>=2){
+      hint='J — улучшить сканер · 4 кристалла + 2 слитка';
+    }else hint='Бирюзовые огни ведут к пещере · E у входа';
+    if(this.mining)hint=(this.mining.target.kind==='deposit'?'Добыча руды':'Разбор препятствия')+' · '+Math.floor(this.mining.elapsed/11)+'%';
+    if(this.time.now<this.until)hint=this.notice;
+    const label=document.getElementById('hint');
+    if(label.textContent!==hint)label.textContent=hint;
+  }
+
+  getCell(pointer) {
+    const camera = this.cameras.main;
+    const screen = camera.getWorldPoint(pointer.x, pointer.y);
+    const world = unproject(screen.x, screen.y);
+    const x = Math.floor(world.x / CELL) * CELL;
+    const y = Math.floor(world.y / CELL) * CELL;
+    if (x < 0 || y < 0 || x + CELL > WIDTH || y + CELL > HEIGHT) return null;
+    return { x, y };
+  }
+
+  placementError(cell) {
+    const code = placementError(cell, this.ghost, this.position, this.props, this.oreCells);
+    return placementMessages[code] ?? '';
+  }
+
+}

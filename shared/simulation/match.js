@@ -1,0 +1,386 @@
+import {
+  BUILD_RANGE, INTERACT_RANGE, damageNaturalResource, mineOre, MINE_DURATION,
+  placementError, repairNearest, selectMiningTarget,
+} from './actions.js';
+import {
+  advanceRounds, carbine, createWave, damageBuilding, damageCreature, damagePlayer, fireCarbine,
+  fireTurret, FIRST_WAVE_DELAY, NEXT_WAVE_DELAY, stepEnemy, turretTarget,
+} from './combat.js';
+import { canMoveInFacility, FACILITY } from './facility.js';
+import { createCave, enterCave, caveInteract, startCaveMining, stepCaveMining, caveFire, stepCave } from './cave.js';
+import { createStartingUnits, createStock, outputs, rotateOutput, supply, tick, unit } from './factory.js';
+import { craft, depositResource, machineResources, withdrawAll, withdrawResource } from './inventory.js';
+import { project, unproject } from './projection.js';
+import {
+  canStand, CELL, CORE_HEALTH, createBag, createProps, distanceToProp, moveActor, naturalResources,
+  propId, RADIUS, SPAWN,
+} from './world.js';
+
+export const STEP_MS = 50;
+export const STORAGE_RANGE = INTERACT_RANGE;
+const spawnOffsets = [[0, 0], [-24, 0], [24, 0], [0, -24]];
+const stopped = () => ({ x: 0, y: 0 });
+const distance = (a, b) => Math.hypot(a.x - b.x, a.y - b.y);
+const finished = match => match.phase === 'won' || match.phase === 'lost';
+
+export function createMatch(epoch = 0) {
+  const props = createProps();
+  const units = createStartingUnits().filter(building => ['relay','crate'].includes(building.kind));
+  return {
+    props: [...props, ...units], units,
+    unitsById: new Map(units.map(building => [propId(building), building])),
+    natureById: new Map(props.filter(prop => naturalResources[prop.kind]).map(prop => [propId(prop), prop])),
+    oreCells: props.filter(prop => prop.kind === 'deposit'),
+    players: new Map(), enemies: [], rounds: [], visibleRounds: [], cave:createCave(),
+    epoch, nextId: 0, time: 0, phase: 'prepare', wave: 0, nextWaveAt: FIRST_WAVE_DELAY, scanner:0,
+    coreHealth: CORE_HEALTH, online: supply(units), hasCore: true,
+  };
+}
+
+export function addPlayer(match, id) {
+  const occupied = [...match.players.values()].filter(player => player.zone === 'surface');
+  const spawn = spawnOffsets.map(([x, y]) => ({ x: SPAWN.x + x, y: SPAWN.y + y }))
+    .find(point => canStand(point.x, point.y, match.props) &&
+      occupied.every(player => distance(point, player) >= RADIUS * 2));
+  const player = {
+    ...(spawn ?? SPAWN), bag: createBag(), stock: createStock(), savedHp: {}, input: stopped(),
+    facingX: 1, facingY: 0, moving: false, connected: true, zone: 'surface', health: 100,
+    equipped: true, aimUntil: 0, aimX: 1, aimY: 0, flashUntil: 0, mining: null, mineHeld: false,
+  };
+  match.players.set(id, player);
+  return player;
+}
+
+export function setConnected(player, connected) {
+  player.connected = connected;
+  player.input = stopped();
+  player.moving = false;
+  player.mining = null;
+  player.mineHeld = false;
+}
+
+function refreshPower(match) {
+  match.hasCore = match.units.some(building => building.kind === 'relay');
+  match.online = supply(match.units);
+}
+
+function addBuilding(match, building) {
+  match.unitsById.set(`unit:${match.epoch}:${++match.nextId}`, building);
+  match.units.push(building);
+  match.props.push(building);
+  refreshPower(match);
+}
+
+function removeBuilding(match, building) {
+  for (const [id, entry] of match.unitsById) {
+    if (entry === building) match.unitsById.delete(id);
+  }
+  match.units.splice(match.units.indexOf(building), 1);
+  match.props.splice(match.props.indexOf(building), 1);
+  refreshPower(match);
+}
+
+export function removePlayer(match, id) {
+  const player = match.players.get(id);
+  match.players.delete(id);
+  if (!player?.stock.relay) return;
+  const successor = match.players.values().next().value;
+  if (successor) {
+    successor.stock.relay = 1;
+    return;
+  }
+  // An empty room is normally disposed. Restore the core for a pending join.
+  const core = match.lastCore ?? createStartingUnits().find(building => building.kind === 'relay');
+  const cellIsFree = (x, y) => !match.props.some(p => p.kind !== 'deposit' &&
+    x < p.x + p.w && x + core.w > p.x && y < p.y + p.h && y + core.h > p.y);
+  for (let y = core.y; y >= 0; y -= CELL) {
+    if (!cellIsFree(core.x, y)) continue;
+    addBuilding(match, unit('relay', core.x, y));
+    break;
+  }
+}
+
+function restartMatch(match) {
+  const next = createMatch(match.epoch + 1);
+  for (const [id, player] of match.players) setConnected(addPlayer(next, id), player.connected);
+  Object.assign(match, next);
+}
+
+export function transferCargo(match, player, request) {
+  const building = match.unitsById.get(request.unitId);
+  if (!building || !machineResources(building).length) return { moved: 0, error: 'unknown-storage' };
+  const maxRange = request.resource === 'all' ? BUILD_RANGE : STORAGE_RANGE;
+  if (player.zone !== 'surface' || distanceToProp(player, building) > maxRange) return { moved: 0, error: 'out-of-range' };
+  if (request.resource === 'all') {
+    const moved = withdrawAll(building, player.bag);
+    return { moved, error: moved ? null : 'unavailable' };
+  }
+  const transfer = request.direction === 'deposit' ? depositResource : withdrawResource;
+  const moved = transfer(building, player.bag, request.resource, request.quantity ?? Infinity);
+  return { moved, error: moved ? null : 'unavailable' };
+}
+
+function build(match, player, command) {
+  const { kind, x, y, dir, portLane } = command;
+  if (x % CELL || y % CELL) return 'outside-grid';
+  if (!player.stock[kind]) return 'no-stock';
+  const building = unit(kind, x, y, dir, portLane);
+  const error = placementError({ x, y }, building, player, match.props, match.oreCells);
+  if (error) return error;
+  if (kind !== 'belt' && [...match.players.values()].some(other => other !== player &&
+    other.zone === 'surface' && !canStand(other.x, other.y, [building]))) return 'player-blocking';
+  building.hp = player.savedHp[kind]?.pop() ?? building.hp;
+  player.stock[kind]--;
+  addBuilding(match, building);
+  return null;
+}
+
+function interact(match, player, command) {
+  const building = match.unitsById.get(command.unitId);
+  if (!building) return 'no-target';
+  if (distanceToProp(player, building) > BUILD_RANGE) return 'out-of-range';
+  if (command.type === 'power') building.enabled = !building.enabled;
+  if (command.type === 'rotate') {
+    if (!outputs.includes(building.kind)) return 'no-output';
+    rotateOutput(building);
+  }
+  if (command.type === 'demolish') {
+    if (building.kind === 'relay' && match.phase === 'wave') return 'active-wave';
+    withdrawAll(building, player.bag);
+    (player.savedHp[building.kind] ??= []).push(building.hp);
+    player.stock[building.kind]++;
+    if (building.kind === 'relay') match.lastCore = building;
+    removeBuilding(match, building);
+  } else refreshPower(match);
+  return null;
+}
+
+function startWave(match) {
+  if (!match.hasCore || match.phase !== 'prepare') return 'wave-unavailable';
+  match.phase = 'wave';
+  match.enemies = createWave(++match.wave).map(enemy => ({
+    ...enemy, id: `enemy:${++match.nextId}`, dx: -1, dy: 0, moving: false,
+  }));
+  return null;
+}
+
+function startMining(match, player, aimed = null, continuing = null) {
+  const target = selectMiningTarget(player, match.props, match.oreCells, match.units, aimed, continuing);
+  if (!target) return 'no-resource';
+  player.mining = { elapsed: 0, target };
+  const direction = project(target.x + target.w / 2 - player.x, target.y + target.h / 2 - player.y);
+  const length = Math.hypot(direction.x, direction.y) || 1;
+  player.facingX = direction.x / length;
+  player.facingY = direction.y / length;
+  return null;
+}
+
+function damageNature(match, target, bag) {
+  if (!match.props.includes(target)) return;
+  target.flashUntil = match.time + 120;
+  if (damageNaturalResource(target, bag)) match.props.splice(match.props.indexOf(target), 1);
+}
+
+function updateMining(match, player, dt) {
+  if (player.moving) player.mining = null;
+  const mining = player.mining;
+  if (!mining) return;
+  mining.elapsed += dt;
+  if (mining.elapsed < MINE_DURATION) return;
+  const { target } = mining;
+  if (selectMiningTarget(player, match.props, match.oreCells, match.units, null, target)) {
+    if (target.kind === 'deposit') mineOre(target, player.bag);
+    else damageNature(match, target, player.bag);
+  }
+  player.mining = null;
+  if (player.mineHeld) startMining(match, player, null, target);
+}
+
+function addRound(match, round, bag) {
+  const shot = { ...round, id: `round:${++match.nextId}`, bag };
+  match.rounds.push(shot);
+  match.visibleRounds.push(shot);
+}
+
+function fire(match, player, command) {
+  if (!player.equipped) return 'weapon-stowed';
+  if (match.time < player.aimUntil) return 'cooldown';
+  player.mining = null;
+  player.mineHeld = false;
+  const targets = [...match.enemies, ...match.props.filter(prop => naturalResources[prop.kind])];
+  const { round, facing } = fireCarbine(player, command, targets, carbine, match.time);
+  player.aimUntil = match.time + carbine.cooldown;
+  player.aimX = facing.x;
+  player.aimY = facing.y;
+  if (!player.moving) {
+    player.facingX = facing.x;
+    player.facingY = facing.y;
+  }
+  addRound(match, round, player.bag);
+  return null;
+}
+
+function changeZone(player) {
+  const inside = player.zone === 'facility';
+  if (distance(player, inside ? FACILITY.door : FACILITY.entrance) >= (inside ? 100 : 70)) return 'out-of-range';
+  Object.assign(player, inside ? FACILITY.surfaceReturn : FACILITY.start, {
+    zone: inside ? 'surface' : 'facility', input: stopped(), moving: false, mining: null, mineHeld: false,
+  });
+  return null;
+}
+
+export function applyCommand(match, player, command) {
+  if (command.type === 'restart') {
+    if (!finished(match)) return { error: 'match-running' };
+    restartMatch(match);
+    return { error: null };
+  }
+  if (finished(match)) return { error: 'match-ended' };
+  if (command.type === 'move') {
+    player.input = { x: command.x, y: command.y };
+    return { error: null };
+  }
+  if (command.type === 'door') return { error: changeZone(player) };
+  if (command.type === 'cave-door') return { error: enterCave(match,player) };
+  if (player.zone === 'cave') {
+    switch(command.type) {
+      case 'cave-interact': return { error:caveInteract(match,player) };
+      case 'mine': return { error:player.mining ? null : startCaveMining(match,player) };
+      case 'mine-cancel': player.mining=null; return {error:null};
+      case 'mine-stop': return {error:null};
+      case 'fire': return {error:caveFire(match,player,command)};
+      case 'equip': player.equipped=!player.equipped; return {error:null};
+      default: return {error:'wrong-zone'};
+    }
+  }
+  if (player.zone === 'facility') {
+    if (command.type !== 'facility-reset') return { error: 'wrong-zone' };
+    Object.assign(player, FACILITY.start, { input: stopped() });
+    return { error: null };
+  }
+  switch (command.type) {
+    case 'transfer': return transferCargo(match, player, command);
+    case 'craft': {
+      const moved = craft(command.kind, command.quantity, player.bag, player.stock);
+      return { moved, error: moved ? null : 'materials' };
+    }
+    case 'build': return { error: build(match, player, command) };
+    case 'power':
+    case 'rotate':
+    case 'demolish': return { error: interact(match, player, command) };
+    case 'power-all': {
+      const enabled = !match.units.every(building => building.enabled);
+      for (const building of match.units) building.enabled = enabled;
+      refreshPower(match);
+      return { error: null };
+    }
+    case 'scanner': {
+      if(distance(player,{x:1090,y:985})>=64)return {error:'out-of-range'};
+      if(match.scanner>=3)return {error:'full'};
+      if(player.bag.crystal<4 || player.bag.metal<2)return {error:'materials'};
+      player.bag.crystal-=4;
+      player.bag.metal-=2;
+      match.scanner++;
+      return {error:null};
+    }
+    case 'repair': {
+      const result = repairNearest(player, match.units, player.bag, match);
+      return { error: result === 'repaired' ? null : result };
+    }
+    case 'mine': {
+      player.mineHeld = true;
+      const aimed = match.natureById.get(command.targetId);
+      return { error: player.mining ? null : startMining(match, player, aimed?.hp > 0 ? aimed : null) };
+    }
+    case 'mine-cancel':
+      player.mining = null;
+      player.mineHeld = false;
+      return { error: null };
+    case 'mine-stop':
+      player.mineHeld = false;
+      return { error: null };
+    case 'equip':
+      player.equipped = !player.equipped;
+      player.aimUntil = 0;
+      return { error: null };
+    case 'fire': return { error: fire(match, player, command) };
+    case 'start-wave': return { error: startWave(match) };
+    default: return { error: 'wrong-zone' };
+  }
+}
+
+function finish(match, phase) {
+  match.phase = phase;
+  match.enemies = [];
+  match.rounds = [];
+  match.visibleRounds = [];
+  for (const player of match.players.values()) {
+    player.input = stopped();
+    player.moving = false;
+    player.mining = null;
+    player.mineHeld = false;
+  }
+}
+
+function updateCombat(match, dt) {
+  advanceRounds(match.rounds, match.time, (target, time, round) => {
+    if (match.enemies.includes(target)) {
+      if (damageCreature(target, time)) match.enemies.splice(match.enemies.indexOf(target), 1);
+    } else if (round.bag) damageNature(match, target, round.bag);
+  });
+  const targets = [...match.players.values()].filter(player => player.connected && player.zone === 'surface');
+  for (const enemy of match.enemies) {
+    const player = targets.reduce((nearest, candidate) =>
+      !nearest || distance(enemy, candidate) < distance(enemy, nearest) ? candidate : nearest, null);
+    const { dx, dy, moving, attack } = stepEnemy(enemy, player, match.units, match.props, match.time, dt);
+    Object.assign(enemy, { dx, dy, moving });
+    if (attack?.player) {
+      const { health, respawn } = damagePlayer(player.health);
+      player.health = health;
+      player.flashUntil = match.time + 200;
+      if (respawn) Object.assign(player, respawn, { mining: null });
+    } else if (attack?.building) {
+      const result = damageBuilding(attack.building, match, match.time);
+      if (result === 'lost') return finish(match, 'lost');
+      if (result === 'destroyed') removeBuilding(match, attack.building);
+    }
+  }
+  for (const building of match.units) {
+    if (!building.powered || building.kind !== 'turret') continue;
+    const target = turretTarget(building, match.enemies);
+    if (!target) continue;
+    const { angle, round } = fireTurret(building, target, match.time);
+    building.aimAngle = angle;
+    if (round) addRound(match, round);
+  }
+  if (match.phase === 'wave' && match.enemies.length === 0) {
+    Object.assign(match, { phase: 'prepare', nextWaveAt: match.time + NEXT_WAVE_DELAY });
+  }
+}
+
+export function stepMatch(match, dt = STEP_MS) {
+  if (finished(match)) return;
+  match.time += dt;
+  for (const player of match.players.values()) {
+    const { x, y } = player.input;
+    const length = Math.hypot(x, y);
+    const lastX = player.x;
+    const lastY = player.y;
+    if (player.connected && length) {
+      player.facingX = x / length;
+      player.facingY = y / length;
+      const direction = unproject(player.facingX, player.facingY);
+      const canMove = player.zone === 'cave' ? match.cave.layout.open :
+        player.zone === 'facility' ? canMoveInFacility : (x, y) => canStand(x, y, match.props);
+      moveActor(player, direction, dt, canMove);
+    }
+    player.moving = player.x !== lastX || player.y !== lastY;
+    if (player.zone === 'surface') updateMining(match, player, dt);
+    if (player.zone === 'cave') stepCaveMining(match, player, dt);
+  }
+  if (match.hasCore) tick(match.units, dt, match.oreCells);
+  else match.nextWaveAt += dt;
+  updateCombat(match, dt);
+  stepCave(match,dt);
+  match.visibleRounds = match.visibleRounds.filter(round => match.time - round.time < round.duration + STEP_MS * 2);
+}

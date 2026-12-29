@@ -6,6 +6,7 @@ import { WIDTH, HEIGHT, CELL, SPAWN, PLAYER_SCALE, createProps, canStand, gameSt
 import { project, unproject, footprint } from './projection.js';
 import { Facility } from './facility.js';
 import { Cave, caveEntry, caveEntryRange, caveMouth, drawCaveMouth } from './cave.js';
+import { Coop } from '../coop-build/src/coop/scene.js';
 import { driftingDust, trailBeacon, surveyCamp } from './atmosphere.js';
 import { ground, createProp, paintEquipment, placeActor } from './primitives.js';
 import { carbine, drawRounds, launchRound } from './projectiles.js';
@@ -729,7 +730,9 @@ new Phaser.Game({
   parent: 'game',
   pixelArt: true,
   scale: { mode: Phaser.Scale.RESIZE, width: '100%', height: '100%' },
-  scene: [Planet, Facility, Cave],
+  scene: new URLSearchParams(location.search).has('coop') ? [Coop] : [Planet, Facility, Cave],
 });
 
-document.getElementById('restart').addEventListener('click', () => location.reload());
+if (!new URLSearchParams(location.search).has('coop')) {
+  document.getElementById('restart').addEventListener('click', () => location.reload());
+}

@@ -1,0 +1,105 @@
+// Integer scanlines keep projected edges sharp at any camera zoom.
+// The same painter targets cached scenery and live Phaser graphics.
+export const PIXEL_SIZE = 1.6;
+export class PixelBrush {
+  constructor(target, step = PIXEL_SIZE, geometryScale = 1) {
+    this.target = target;
+    this.step = step;
+    this.geometryScale = geometryScale;
+  }
+  fillStyle(color, alpha = 1) {
+    this.target.fillStyle(color, alpha);
+    return this;
+  }
+  lineStyle(width, color, alpha = 1) {
+    this.pen = Math.max(1, Math.round(width * this.geometryScale / this.step));
+    return this.fillStyle(color, alpha);
+  }
+  span(x, y, w, h = 1) {
+    const s = this.step;
+    if (w > 0) this.target.fillRect(x*s, y*s, w*s, h*s);
+  }
+  fillRect(x,y,w,h) {
+    const k=this.geometryScale;
+    x*=k;y*=k;w*=k;h*=k;
+    const s = this.step;
+    const left=Math.round(x/s),top=Math.round(y/s);
+    this.span(left,top,Math.max(1,Math.round((x+w)/s)-left),Math.max(1,Math.round((y+h)/s)-top));
+    return this;
+  }
+  lineBetween(x,y,u,v) {
+    const k=this.geometryScale;
+    x*=k;y*=k;u*=k;v*=k;
+    const s = this.step, size = this.pen, inset = Math.floor(size/2);
+    const a = Math.round(x/s), b = Math.round(y/s);
+    const dx = Math.round(u/s)-a, dy = Math.round(v/s)-b;
+    const steps = Math.max(1,Math.abs(dx),Math.abs(dy));
+    for (let i=0;i<=steps;i++) {
+      this.span(a+Math.round(i*dx/steps)-inset,b+Math.round(i*dy/steps)-inset,size,size);
+    }
+    return this;
+  }
+  strokePoints(points,closed) {
+    for(let i=closed?0:1;i<points.length;i++){
+      const a=points[(i+points.length-1)%points.length], b=points[i];
+      this.lineBetween(a.x,a.y,b.x,b.y);
+    }
+    return this;
+  }
+  fillPoints(points) {
+    if(this.geometryScale!==1)points=points.map(p=>({x:p.x*this.geometryScale,y:p.y*this.geometryScale}));
+    const s=this.step;
+    const ys=points.map(p=>p.y/s);
+    const bottom=Math.ceil(Math.max(...ys));
+    for(let y=Math.floor(Math.min(...ys));y<bottom;y++){
+      const cuts=[];
+      for(let i=0,j=points.length-1;i<points.length;j=i++){
+        if((ys[i]>y+.5)===(ys[j]>y+.5)) continue;
+        const t=(y+.5-ys[i])/(ys[j]-ys[i]);
+        cuts.push(Math.round((points[i].x+t*(points[j].x-points[i].x))/s));
+      }
+      cuts.sort((a,b)=>a-b);
+      for(let i=1;i<cuts.length;i+=2) this.span(cuts[i-1],y,cuts[i]-cuts[i-1]);
+    }
+    return this;
+  }
+  fillEllipse(x,y,w,h) {
+    const k=this.geometryScale;
+    x*=k;y*=k;w*=k;h*=k;
+    const s=this.step, rows=Math.max(1,Math.round(h/s));
+    for(let i=0;i<rows;i++){
+      const half=w/(2*s)*Math.sqrt(1-((2*i+1)/rows-1)**2);
+      this.span(Math.round(x/s-half),Math.round(y/s-rows/2)+i,Math.max(1,Math.round(2*half)));
+    }
+    return this;
+  }
+  strokeEllipse(x,y,w,h) {
+    const count=Math.max(8,Math.ceil(Math.PI*Math.max(w,h)*this.geometryScale/this.step));
+    return this.strokePoints(Array.from({length:count},(_,i)=>{
+      const a=2*Math.PI*i/count;
+      return {x:x+w*.5*Math.cos(a),y:y+h*.5*Math.sin(a)};
+    }),true);
+  }
+}
+
+// Bounds are in projected world coordinates. The texture origin stays at the
+// ground contact point, including for asymmetric buildings and tall antennas.
+export function pixelImage(scene,key,x,y,left,top,right,bottom,paint) {
+  const step=PIXEL_SIZE, ox=Math.ceil(-left/step), oy=Math.ceil(-top/step);
+  if(!scene.textures.exists(key)){
+    const tex=scene.textures.createCanvas(key,ox+Math.ceil(right/step),oy+Math.ceil(bottom/step));
+    const ctx=tex.context;
+    ctx.translate(ox,oy);
+    paint(new PixelBrush({
+      fillStyle(color,alpha) {
+        ctx.fillStyle='#'+color.toString(16).padStart(6,'0');
+        ctx.globalAlpha=alpha;
+      },
+      fillRect(a,b,w,h) { ctx.fillRect(Math.round(a/step),Math.round(b/step),Math.round(w/step),Math.round(h/step)); },
+    },step));
+    tex.refresh();
+    tex.setFilter(1);
+  }
+  const image=scene.add.image(x,y,key).setScale(step);
+  return image.setOrigin(ox/image.width,oy/image.height);
+}
