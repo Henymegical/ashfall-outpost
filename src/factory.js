@@ -13,11 +13,28 @@ export const slots=Object.keys(items);
 export const directions=[[1,0],[0,1],[-1,0],[0,-1]];
 export const outputs=['drill','belt','furnace'];
 export const footprints={belt:[1,1],crate:[2,1],drill:[2,2],furnace:[2,2],machine:[2,2],turret:[2,2],relay:[4,4]};
+export function outputLanes(p){return (p.dir%2===0?p.h:p.w)/CELL;}
+function laneOf(p){return Math.max(0,Math.min(outputLanes(p)-1,p.portLane??0));}
 export function outputCell(p){
   const [dx,dy]=directions[p.dir];
-  const laneX=Math.floor((p.w/CELL-1)/2)*CELL;
-  const laneY=Math.floor((p.h/CELL-1)/2)*CELL;
+  const lane=laneOf(p)*CELL;
+  const laneX=lane,laneY=lane;
   return {x:p.x+(dx>0?p.w:dx<0?-CELL:laneX),y:p.y+(dy>0?p.h:dy<0?-CELL:laneY)};
+}
+// Walk the entire perimeter clockwise, one grid-cell outlet at a time.
+export function rotateOutput(p){
+  const step=p.dir===0||p.dir===3?1:-1;
+  const next=laneOf(p)+step;
+  if(next>=0&&next<outputLanes(p))p.portLane=next;
+  else{
+    p.dir=(p.dir+1)%4;
+    p.portLane=p.dir===0||p.dir===3?0:outputLanes(p)-1;
+  }
+  return p;
+}
+export function outputPort(p){
+  const {x,y}=outputCell(p),[dx,dy]=directions[p.dir];
+  return {x:x+CELL/2-dx*CELL/2,y:y+CELL/2-dy*CELL/2};
 }
 // Every belt's incoming heading is derived from its neighbours, not cargo.
 export function beltInput(belt,units) {
@@ -46,10 +63,12 @@ export function drillOre(p,cells){
     if(ore)return ore;
   }
 }
-export function unit(kind,x,y,dir=2) {
+export function unit(kind,x,y,dir=2,portLane=0) {
   const [cols,rows]=footprints[kind];
   const rotated=kind==='crate' && dir%2===1;
-  return {kind,x,y,w:(rotated?rows:cols)*CELL,h:(rotated?cols:rows)*CELL,dir,hp:100,maxHp:100,enabled:true,ore:0,metal:0,elapsed:0};
+  const p={kind,x,y,w:(rotated?rows:cols)*CELL,h:(rotated?cols:rows)*CELL,dir,portLane,hp:100,maxHp:100,enabled:true,ore:0,metal:0,elapsed:0};
+  p.portLane=laneOf(p);
+  return p;
 }
 export function supply(units) {
   connectBelts(units);

@@ -3,7 +3,8 @@ export const WIDTH = 2240;
 export const HEIGHT = 1920;
 export const CELL = 32;
 export const SPAWN = { x: 1120, y: 1010 };
-export const RADIUS = 13;
+export const PLAYER_SCALE = .75;
+export const RADIUS = 10;
 
 export const structures = [
   { x: 1664, y: 512, w: 256, h: 192, kind: 'ruin' },

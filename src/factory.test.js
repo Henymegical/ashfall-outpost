@@ -1,6 +1,6 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
-import {unit,supply,tick,take,outputCell,beltInput,connectBelts,drillContact,drillOre} from './factory.js';
+import {unit,supply,tick,take,outputCell,outputPort,rotateOutput,beltInput,connectBelts,drillContact,drillOre} from './factory.js';
 import {gameState} from './world.js';
 
 function setup(){
@@ -64,6 +64,33 @@ test('input accepts any occupied cell of a large machine',()=>{
   const units=[unit('drill',64,0,1),unit('belt',64,64,1),unit('furnace',32,96,0),
     unit('crate',96,96),unit('machine',0,0),unit('relay',256,256)];
   supply(units);run(units,8000);assert.equal(units[3].metal,1);
+});
+test('outlet indicator marks the matching boundary on all four sides',()=>{
+  const expected=[{x:128,y:80},{x:80,y:128},{x:64,y:80},{x:80,y:64}];
+  for(const kind of ['drill','furnace'])for(let dir=0;dir<4;dir++){
+    assert.deepEqual(outputPort(unit(kind,64,64,dir)),expected[dir]);
+  }
+});
+test('Q cycles every outlet cell around a 2x2 machine, not just four faces',()=>{
+  const expected=[[64,0],[64,32],[32,64],[0,64],[-32,32],[-32,0],[0,-32],[32,-32]];
+  for(const kind of ['drill','furnace']){
+    const p=unit(kind,0,0,0);
+    for(const [x,y] of expected){
+      assert.deepEqual(outputCell(p),{x,y});
+      rotateOutput(p);
+    }
+    assert.deepEqual(outputCell(p),{x:64,y:0});
+  }
+  const belt=unit('belt',0,0,0);
+  rotateOutput(belt);
+  assert.equal(belt.dir,1);
+});
+test('material enters the selected second outlet lane',()=>{
+  const drill=unit('drill',0,0,0);
+  const first=unit('belt',64,0,0),second=unit('belt',64,32,0);
+  const nodes=[drill,first,second,unit('machine',0,128),unit('relay',256,256)];
+  rotateOutput(drill);supply(nodes);run(nodes,4000);
+  assert.equal(first.ore,0);assert.equal(second.ore,1);
 });
 test('belt shape follows adjacency before any cargo, after rotation and removal',()=>{
   const inlet=unit('belt',0,0,0),corner=unit('belt',32,0,1);

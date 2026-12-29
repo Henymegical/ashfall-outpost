@@ -2,16 +2,17 @@
 // The same painter targets cached scenery and live Phaser graphics.
 export const PIXEL_SIZE = 1.6;
 export class PixelBrush {
-  constructor(target, step = PIXEL_SIZE) {
+  constructor(target, step = PIXEL_SIZE, geometryScale = 1) {
     this.target = target;
     this.step = step;
+    this.geometryScale = geometryScale;
   }
   fillStyle(color, alpha = 1) {
     this.target.fillStyle(color, alpha);
     return this;
   }
   lineStyle(width, color, alpha = 1) {
-    this.pen = Math.max(1, Math.round(width / this.step));
+    this.pen = Math.max(1, Math.round(width * this.geometryScale / this.step));
     return this.fillStyle(color, alpha);
   }
   span(x, y, w, h = 1) {
@@ -19,12 +20,16 @@ export class PixelBrush {
     if (w > 0) this.target.fillRect(x*s, y*s, w*s, h*s);
   }
   fillRect(x,y,w,h) {
+    const k=this.geometryScale;
+    x*=k;y*=k;w*=k;h*=k;
     const s = this.step;
     const left=Math.round(x/s),top=Math.round(y/s);
     this.span(left,top,Math.max(1,Math.round((x+w)/s)-left),Math.max(1,Math.round((y+h)/s)-top));
     return this;
   }
   lineBetween(x,y,u,v) {
+    const k=this.geometryScale;
+    x*=k;y*=k;u*=k;v*=k;
     const s = this.step, size = this.pen, inset = Math.floor(size/2);
     const a = Math.round(x/s), b = Math.round(y/s);
     const dx = Math.round(u/s)-a, dy = Math.round(v/s)-b;
@@ -42,6 +47,7 @@ export class PixelBrush {
     return this;
   }
   fillPoints(points) {
+    if(this.geometryScale!==1)points=points.map(p=>({x:p.x*this.geometryScale,y:p.y*this.geometryScale}));
     const s=this.step;
     const ys=points.map(p=>p.y/s);
     const bottom=Math.ceil(Math.max(...ys));
@@ -58,6 +64,8 @@ export class PixelBrush {
     return this;
   }
   fillEllipse(x,y,w,h) {
+    const k=this.geometryScale;
+    x*=k;y*=k;w*=k;h*=k;
     const s=this.step, rows=Math.max(1,Math.round(h/s));
     for(let i=0;i<rows;i++){
       const half=w/(2*s)*Math.sqrt(1-((2*i+1)/rows-1)**2);
@@ -66,7 +74,7 @@ export class PixelBrush {
     return this;
   }
   strokeEllipse(x,y,w,h) {
-    const count=Math.max(8,Math.ceil(Math.PI*Math.max(w,h)/this.step));
+    const count=Math.max(8,Math.ceil(Math.PI*Math.max(w,h)*this.geometryScale/this.step));
     return this.strokePoints(Array.from({length:count},(_,i)=>{
       const a=2*Math.PI*i/count;
       return {x:x+w*.5*Math.cos(a),y:y+h*.5*Math.sin(a)};
