@@ -1,3 +1,4 @@
+import {SurfaceCameraRig} from './surface-camera.js';
 import { unit, items, slots, outputs, supply, tick, take, beltInput, drillOre, outputCell, rotateOutput, outputLanes } from './factory.js';
 import { setupUI } from './ui.js';
 import { machineKinds, depositResource, totalCargo } from './inventory.js';
@@ -128,8 +129,10 @@ class Planet extends Phaser.Scene {
     camera.setBounds(bounds.left,bounds.top-100,bounds.right-bounds.left,bounds.bottom-bounds.top+100);
     camera.setBackgroundColor('#17111d');
     this.zoom = 1.5;
-    camera.setZoom(this.zoom).centerOn(this.player.x, this.player.y);
-    camera.startFollow(this.player, false);
+    this.surfaceCamera=new SurfaceCameraRig();
+    const framing=this.surfaceCamera.reset(this.position);
+    this.cameraAnchor=this.add.zone(framing.x,framing.y,1,1);
+    camera.setZoom(this.zoom*this.surfaceCamera.zoomFactor).centerOn(framing.x,framing.y).startFollow(this.cameraAnchor,false,1,1);
     setupUI(this);
     const bind=(key,fn)=>this.keys[key].on('down',(_,event)=>{
       if(event.repeat || (this.inBag && !['I','ESC'].includes(key) && !(this.openUnit&&['E','Q','C'].includes(key))))return;
@@ -380,8 +383,14 @@ class Planet extends Phaser.Scene {
     });
   }
 
+  updateSurfaceCamera(delta,moving){
+    if(!this.surfaceCamera||!this.cameraAnchor)return;
+    const frame=this.surfaceCamera.update(this.position,delta,moving);
+    this.cameraAnchor.setPosition(frame.x,frame.y);
+    if(frame.reset)this.cameras.main.centerOn(frame.x,frame.y);
+  }
   update(time, delta) {
-    if(this.inBag&&!this.openUnit){this.dust(time);return;}
+    if(this.inBag&&!this.openUnit){this.updateSurfaceCamera(delta,false);this.dust(time);return;}
     if(this.openUnit&&!this.near(this.openUnit,INTERACT_RANGE))this.toggleBag(false);
     const keys = this.keys;
     const direction = new Phaser.Math.Vector2(
@@ -423,13 +432,14 @@ class Planet extends Phaser.Scene {
       }
     }
     this.drawPlayer();
+    this.updateSurfaceCamera(delta,walked);
     this.updateCombat(time, delta);
     if(this.openUnit&&Math.floor(time/150)!==this.lastMachineUI){
       this.lastMachineUI=Math.floor(time/150);this.refreshUI();
     }
 
     const view = this.cameras.main;
-    view.setZoom(Phaser.Math.Linear(view.zoom, this.zoom, 1 - Math.exp(-delta / 105)));
+    view.setZoom(Phaser.Math.Linear(view.zoom, this.zoom*(this.surfaceCamera?.zoomFactor??1), 1 - Math.exp(-delta / 165)));
     this.dust(time);
     this.drawCellPreview();
     const caveDistance = Phaser.Math.Distance.BetweenPoints(this.position, caveEntry);

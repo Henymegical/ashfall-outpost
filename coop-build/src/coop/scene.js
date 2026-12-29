@@ -1,3 +1,4 @@
+import {SurfaceCameraRig} from '../../../src/surface-camera.js';
 import {caveCanStand} from '../../../shared/simulation/cave.js';
 import {updateCaveEnvironment,drawCaveVent,drawCaveAttack,drawCaveSpore} from '../../../src/cave-effects.js';
 import { updateCaveOcclusion } from '../../../src/cave-visual.js';
@@ -251,7 +252,7 @@ export class Coop extends SurfaceView {
     this.ghost = null;
     this.building = false;
     this.cameras.main.stopFollow();
-    this.cameraAnchor=null;
+    this.cameraAnchor=null;this.surfaceCamera=null;
     this.children.removeAll(true);
     this.epoch = epoch;
     this.zone = zone;
@@ -422,16 +423,23 @@ export class Coop extends SurfaceView {
         view = this.add.graphics().setPosition(foot.x, foot.y);
         this.avatars.set(id, view);
         if (id === this.session.playerId) {
-          this.cameraAnchor=this.add.zone(foot.x,foot.y,1,1);
-          this.cameras.main.centerOn(foot.x,foot.y).startFollow(this.cameraAnchor,false,1,1);
+          this.surfaceCamera=this.surfaceRelief?new SurfaceCameraRig():null;
+          const frame=this.surfaceCamera?this.surfaceCamera.reset(sample):foot;
+          this.cameraAnchor=this.add.zone(frame.x,frame.y,1,1);
+          this.cameras.main.centerOn(frame.x,frame.y).startFollow(this.cameraAnchor,false,1,1);
         }
       }
-      // Follow deliberate motion without lerp delay; suppress sub-pixel
-      // reconciliation noise while pressed against a collider.
       if(own&&this.cameraAnchor){
-        const threshold=this.motion.moving?.45:1.2;
-        if(Math.hypot(foot.x-this.cameraAnchor.x,foot.y-this.cameraAnchor.y)>=threshold)
-          this.cameraAnchor.setPosition(foot.x,foot.y);
+        if(this.surfaceCamera){
+          const frame=this.surfaceCamera.update(sample,delta,this.motion.moving);
+          this.cameraAnchor.setPosition(frame.x,frame.y);
+          if(frame.reset)this.cameras.main.centerOn(frame.x,frame.y);
+        }else{
+          // Inside the cave/facility retain the existing immediate stable tracking.
+          const threshold=this.motion.moving?.45:1.2;
+          if(Math.hypot(foot.x-this.cameraAnchor.x,foot.y-this.cameraAnchor.y)>=threshold)
+            this.cameraAnchor.setPosition(foot.x,foot.y);
+        }
       }
       const localAim=own&&this.localAim?.until>performance.now()?this.localAim.facing:null;
       const aiming = !player.miningKind && (Boolean(localAim)||player.aimUntil > this.snapshot.time);
@@ -522,7 +530,7 @@ export class Coop extends SurfaceView {
       updateCaveOcclusion(this,[...this.avatars.values()],delta);
     }
     const camera = this.cameras.main;
-    camera.setZoom(Phaser.Math.Linear(camera.zoom, this.zoom, 1 - Math.exp(-delta / 105)));
+    camera.setZoom(Phaser.Math.Linear(camera.zoom, this.zoom*(this.surfaceCamera?.zoomFactor??1), 1 - Math.exp(-delta / (this.surfaceCamera?165:105))));
     this.dust?.(time);
   }
 
