@@ -69,9 +69,9 @@ function fogTexture(scene,underground,variant){
 export function driftingDust(scene, underground) {
   const random=randomSource(underground?618:392),camera=scene.cameras.main;
   const layers=[
-    {name:'ash-fog-ground',depth:-1.72,alpha:underground?.55:.66,scale:[2.8,1.7],parallax:1,zoomPower:1,vx:underground?.010:.019,vy:underground?.003:.005},
-    {name:'ash-fog-air',depth:18989,alpha:underground?.36:.44,scale:[3.5,2.0],parallax:.68,zoomPower:.65,vx:underground?.017:.031,vy:underground?-.003:.006},
-    {name:'ash-fog-near',depth:18990,alpha:underground?.19:.25,scale:[4.5,2.6],parallax:1.24,zoomPower:.85,vx:underground?.025:.043,vy:underground?.004:.010},
+    {name:'ash-fog-ground',depth:-1.72,alpha:underground?.55:.54,scale:[2.8,1.7],parallax:1,zoomPower:1,vx:underground?.010:.019,vy:underground?.003:.005},
+    {name:'ash-fog-air',depth:18989,alpha:underground?.36:.36,scale:[3.5,2.0],parallax:.68,zoomPower:.65,vx:underground?.017:.031,vy:underground?-.003:.006},
+    {name:'ash-fog-near',depth:18990,alpha:underground?.19:.22,scale:[4.5,2.6],parallax:1.24,zoomPower:.85,vx:underground?.025:.043,vy:underground?.004:.010},
   ].map((p,i)=>({...p,view:scene.add.tileSprite(0,0,camera.width,camera.height,fogTexture(scene,underground,i))
     .setOrigin(0).setName(p.name).setScrollFactor(0).setDepth(p.depth).setAlpha(p.alpha)}));
   const ink=scene.add.graphics().setName('ash-motes').setScrollFactor(0).setDepth(19000);

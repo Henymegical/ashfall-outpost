@@ -17,9 +17,13 @@ function materialAt(x,y){
   const slope=Math.hypot(hx,hy),rock=clamp(slope/.46,0,1);
   // One palette for the entire world: broad coherent color variations are
   // integrated into the material, never painted as unrelated flat patches.
-  const lighting=clamp(-hx*24-hy*22,-13,13);
+  // Broad directional light plus a local concavity/crest term. The latter
+  // restores small pits without reintroducing a discontinuous contour.
+  const around=(terrainHeight(x+64,y)+terrainHeight(x-64,y)+terrainHeight(x,y+64)+terrainHeight(x,y-64))*.25;
+  const curvature=clamp((z-around)*.65,-8,8);
+  const lighting=clamp(-hx*34-hy*30,-17,17)+curvature;
   const high=Math.max(0,z),low=Math.max(0,-z);
-  const flat=[54+high*.31-low*.19,45+high*.25-low*.035,64+high*.13-low*.035];
+  const flat=[54+high*.31-low*.31,45+high*.25-low*.19,64+high*.13-low*.17];
   const blend=clamp((z+34)/68,0,1),t=blend*blend*(3-2*blend);
   const shale=[mix(47,64,t)+high*.07,mix(45,53,t)+high*.07,mix(57,66,t)+high*.05];
   const variation=noise(x/170,y/170)*6+noise(x/69+22,y/69-13)*3;

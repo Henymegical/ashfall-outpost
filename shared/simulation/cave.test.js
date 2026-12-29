@@ -144,3 +144,22 @@ test('attack windups hold position and ranged creatures release one identifiable
   stepCaveCreature(open,[],runner,target,900,50);
   assert.equal(runner.charge,0);
 });
+
+test('dash recovery preserves trajectory and locomotion while blocking another attack',()=>{
+  const layout={open:()=>true},e=createCaveCreature({x:0,y:0},2),target={x:100,y:0};
+  stepCaveCreature(layout,[],e,target,0,50);
+  for(let t=50;t<800;t+=50)stepCaveCreature(layout,[],e,target,t,50);
+  const x=e.x;
+  const event=stepCaveCreature(layout,[],e,target,800,50);
+  assert.equal(e.charge,0);
+  assert.ok(e.x>x);
+  assert.equal(event.hit,false);
+  const later=e.x;
+  stepCaveCreature(layout,[],e,target,850,50);
+  assert.ok(e.x>later);
+  assert.equal(e.charge,0);
+  const before={x:e.x,y:e.y};
+  stepCaveCreature(layout,[],e,{x:e.x+170,y:e.y},1050,50);
+  assert.ok(e.x>before.x);
+  assert.equal(e.charge,0);
+});

@@ -76,23 +76,32 @@ export function stepCaveCreature(layout,veins,e,target,time,ms){
   }
   if(e.charge){
     if(time<e.charge)return event;
-    if(time>=e.charge+280){e.charge=0;e.recover=time+950;return event;}
-    walkCreature(layout,veins,e,{x:e.headingX,y:e.headingY},345,ms);
-    event.hit=Boolean(target&&distance(e,target)<30);
-    return event;
+    if(time>=e.charge+280){
+      e.charge=0;e.recover=time+950;e.coastUntil=time+180;
+    }else{
+      walkCreature(layout,veins,e,{x:e.headingX,y:e.headingY},345,ms);
+      event.hit=Boolean(target&&distance(e,target)<30);
+      return event;
+    }
+  }
+  // Recover the attack cooldown, not the feet: carry the dash direction
+  // through a short deceleration and immediately resume normal locomotion.
+  if(time<(e.coastUntil??0)){
+    const fraction=(e.coastUntil-time)/180;
+    if(walkCreature(layout,veins,e,{x:e.headingX,y:e.headingY},92+129*fraction,ms)>.01)return event;
+    e.coastUntil=0;
   }
   if(visible&&time>=e.recover&&range<(ranged?290:104)){
     const d=face(target);
     if(ranged){e.windup=time+850;e.aimX=d.x;e.aimY=d.y;}
     else e.charge=time+520;
-    e.patrolGoal=null;
+    e.patrolGoal=null;e.patrolWait=0;
     return event;
   }
-  if(visible&&!ranged&&time>=e.recover){
+  if(visible&&!ranged){
     const d=face(target);
     if(range>35&&walkCreature(layout,veins,e,d,92,ms,range-35)>.01){e.patrolGoal=null;return event;}
   }
-  if(time<e.recover&&!ranged)return event;
   if(time<e.patrolWait)return event;
   if(!e.patrolGoal)e.patrolGoal=patrolGoal(layout,veins,e);
   if(!e.patrolGoal){e.patrolWait=time+600;return event;}

@@ -1,3 +1,4 @@
+import {creatureHitTint} from '../../src/creature-motion.js';
 import { directions, outputs, items, outputPort } from '../../shared/simulation/factory.js';
 import { naturalResources, PLAYER_SCALE } from '../../shared/simulation/world.js';
 import { PixelBrush, pixelImage, PIXEL_SIZE } from './pixel-brush.js';
@@ -69,7 +70,7 @@ export function ground(scene,width,height,indoors=false) {
   const corners=footprint(0,0,width,height);
   const relief=!indoors&&scene.surfaceRelief;
   const bounds=relief?surfaceBounds(width,height):{left:0,top:corners[1].y,right:corners[2].x,bottom:corners[3].y};
-  pixelImage(scene,relief?'terrain-relief-v5':'terrain-'+indoors,0,0,bounds.left-4,bounds.top-4,bounds.right+4,bounds.bottom+4,
+  pixelImage(scene,relief?'terrain-relief-v6':'terrain-'+indoors,0,0,bounds.left-4,bounds.top-4,bounds.right+4,bounds.bottom+4,
     g=>paintGround(g,width,height,indoors,relief)).setDepth(-3);
 }
 
@@ -726,28 +727,41 @@ function explorer(g,facing,{moving=false,time=0,moveFacing=facing,mining=0,equip
     ellipse(g,tip.x,tip.y+2,10,4,0xc1947b,false,.2);
   }
 }
-function creature(g,hit,{time=0,direction={x:-1,y:0},moving=true,attack=0,walkPhase,gait}={}) {
+function creature(g,hit,{time=0,direction={x:-1,y:0},moving=true,attack=0,walkPhase,gait,dash=0,brace=0,impact}={}) {
   const dlen=Math.hypot(direction.x,direction.y)||1;
   const a=xy(direction.x/dlen,direction.y/dlen), n=xy(-a.y,a.x);
-  const p=(u,v,z=0)=>xy(a.x*u+n.x*v*.72,a.y*u+n.y*v*.72-z);
-  const walk=walkPhase??time/52, strideGain=gait??(moving?1:0),lunge=Math.sin(Math.max(0,attack)*Math.PI)*4;
-  const bob=Math.abs(Math.sin(walk))*1.35*strideGain+Math.sin(time/280)*.6*(1-strideGain);
-  const shell=hit?0xd4b2a1:0x83636c,edge=hit?0xffe1c4:0xb08a82;
-  const belly=hit?0x987785:0x4a3547,ink=0x302331;
+  const p=(u,v,z=0)=>{
+    const body=Math.max(0,Math.min(1,z/8));
+    const forward=u*(1+.12*dash*body)+body*(3.3*dash-2.8*brace);
+    const height=z-body*(2.5*dash+2*brace);
+    return xy(a.x*forward+n.x*v*.72,a.y*forward+n.y*v*.72-height);
+  };
+  const walk=walkPhase??time/52, strideGain=gait??(moving?1:0),lunge=Math.sin(Math.max(0,attack)*Math.PI)*2.5+dash*2.7;
+  // Keep the carapace steady in a fast attack; only limbs articulate.
+  const cavePose=walkPhase!==undefined,stability=cavePose?1-.90*Math.max(dash,brace,attack):1;
+  const bob=Math.abs(Math.sin(walk))*(cavePose?.8:1.35)*strideGain*stability+Math.sin(time/280)*.45*(1-strideGain);
+  const tint=(a,b,t)=>(Math.round(((a>>16)&255)*(1-t)+((b>>16)&255)*t)<<16)|
+    (Math.round(((a>>8)&255)*(1-t)+((b>>8)&255)*t)<<8)|Math.round((a&255)*(1-t)+(b&255)*t);
+  const damage=impact??(hit?1:0);
+  const tone=(color,strength=.65)=>creatureHitTint(color,damage,strength);
+  const shell=tone(0x83636c);
+  const edge=tone(0xb08a82);
+  const belly=tone(0x4a3547),ink=tone(0x302331,.28);
   ellipse(g,3,2,34,13,C.shadow,false,.55);
   // A low ambush runner: compact, six fine legs and interlocking carapace.
   const legs=[];
   for(const v of [-1,1]) for(let i=0;i<3;i++){
     const u=-7+i*7,phase=walk+i*Math.PI+(v===1?Math.PI:0);
-    const stride=Math.cos(phase)*4*strideGain, lift=Math.max(0,Math.sin(phase))*3*strideGain;
+    const stride=Math.cos(phase)*(4+3.4*dash)*strideGain*(1-.8*brace),
+      lift=Math.max(0,Math.sin(phase))*(3+1.6*dash)*strideGain*(1-.9*brace);
     const joint=p(u+(i-1)*3+stride*.4,v*(9+(i===1?1:0)),6+bob+lift*.5);
-    const foot=p(u+stride+(i-1)*6,v*(12+(i===1?2:0)),lift);
+    const foot=p(u+stride+(i-1)*(6+2.2*dash)-2*dash,v*(12+(i===1?2:0)+1.4*brace),lift);
     legs.push({hip:p(u+1,v*3.5,9+bob),joint,foot,far:n.y*v<0});
   }
   function leg({hip,joint,foot}){
     path(g,ink,4.2,[hip,joint,foot]);
-    line(g,0x6f505f,2.7,hip,joint);
-    line(g,0xa27b78,1.8,joint,foot);
+    line(g,tone(0x6f505f),2.7,hip,joint);
+    line(g,tone(0xa27b78),1.8,joint,foot);
     const claw=xy(foot.x+a.x*2.7,foot.y+a.y*2.7);
     line(g,ink,2.3,foot,claw);
   }
@@ -759,12 +773,12 @@ function creature(g,hit,{time=0,direction={x:-1,y:0},moving=true,attack=0,walkPh
     const shape=[p(u-5,0,z+2),p(u-2,-r,z+2),p(u+5,-r*.8,z),p(u+7,0,z-2),p(u+4,r,z),p(u-3,r*.8,z)];
     poly(g,belly,shape,true);
     poly(g,shell,[shape[0],shape[1],shape[2],ridge,shape[4],shape[5]]);
-    poly(g,0x634656,[ridge,shape[2],shape[3],shape[4]]);
+    poly(g,tone(0x634656),[ridge,shape[2],shape[3],shape[4]]);
     path(g,edge,1.2,[shape[1],ridge,shape[5]]);
     const node=p(u+1,0,z+4);
     const pulse=.44+.24*Math.sin(time/190+i*1.7);
-    ellipse(g,node.x,node.y,5,3,attack>0?0xffa06e:0x90d6bb,false,pulse);
-    g.fillStyle(attack>0?0xffcb8c:0xb9f0c4,.85).fillRect(node.x,node.y,1.6,1.6);
+    ellipse(g,node.x,node.y,5,3,tone(tint(0x90d6bb,0xffa06e,cavePose?attack:Number(attack>0))),false,pulse);
+    g.fillStyle(tone(tint(0xb9f0c4,0xffcb8c,cavePose?attack:Number(attack>0))),.85).fillRect(node.x,node.y,1.6,1.6);
   }
   legs.filter(l=>!l.far).forEach(leg);
   const h=8+lunge;
@@ -776,7 +790,7 @@ function creature(g,hit,{time=0,direction={x:-1,y:0},moving=true,attack=0,walkPh
     const eye=p(h+4,v*3.8,z+1);
     if(n.y*v>=-.25){
       ellipse(g,eye.x,eye.y,5,3,0xff784d,false,.24);
-      ellipse(g,eye.x,eye.y,2.7,1.8,attack>0?0xffe6ad:0xf0ba80);
+      ellipse(g,eye.x,eye.y,2.7,1.8,tone(tint(0xf0ba80,0xffe6ad,cavePose?attack:Number(attack>0))));
     }
     const jaw=[p(h+6,v*2.4,z-1),p(h+9,v*(3+attack*1.6),z-3),p(h+11,v*1.2,z-4)];
     path(g,ink,2.9,jaw);path(g,edge,1.2,jaw);

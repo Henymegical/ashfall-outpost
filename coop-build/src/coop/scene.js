@@ -1,4 +1,4 @@
-import {caveCreaturePose} from '../../../src/creature-motion.js';
+import {caveCreaturePose,creatureImpact} from '../../../src/creature-motion.js';
 import {enableHeightLens,disableHeightLens,cameraRenderZoom} from '../../../src/height-lens.js';
 import {SurfaceCameraRig} from '../../../src/surface-camera.js';
 import {caveCanStand} from '../../../shared/simulation/cave.js';
@@ -73,7 +73,7 @@ function destroyProp(prop) {
 function renderActor(view,foot,facing,hit,options){
   const d=facing??options.direction??{x:0,y:0};
   const pose=[Math.floor(options.time/33),Math.round(d.x*16),Math.round(d.y*16),
-    options.moving,options.equipment,options.aiming,hit,Math.round((options.attack??0)*10),Math.round((options.slope??0)*8)].join(':');
+    options.moving,options.equipment,options.aiming,hit,Math.round((options.attack??0)*10),Math.round((options.slope??0)*8),Math.round((options.impact??0)*12)].join(':');
   if(view.lastPose===pose)view.setPosition(foot.x,foot.y).setDepth(10000+foot.y+.01);
   else{view.lastPose=pose;placeActor(view,foot,facing,hit,options);}
 }
@@ -486,8 +486,9 @@ export class Coop extends SurfaceView {
       const point=projectSurface(sample.x,sample.y);
       if (!this.enemyViews.has(id)) this.enemyViews.set(id, this.add.graphics().setPosition(point.x, point.y));
       const view = this.enemyViews.get(id);
-      renderActor(view, point, null, enemy.flashUntil > snapshot.time, {
-        time, moving: sample.moving, direction: project(sample.dx, sample.dy),
+      const impact=creatureImpact(sample.flashUntil,this.renderPair?.time??snapshot.time);
+      renderActor(view, point, null, impact>0, {
+        time, impact, moving: sample.moving, direction: project(sample.dx, sample.dy),
         attack: Math.max(0, 1 - (snapshot.time - (enemy.attackAt - ATTACK_COOLDOWN)) / 260),
       });
       if (enemy.health < 3) {

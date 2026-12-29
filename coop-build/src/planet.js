@@ -1,3 +1,4 @@
+import {creatureImpact} from '../../src/creature-motion.js';
 import { unit, items, slots, outputs, supply, tick, take, drillOre, rotateOutput, createStartingUnits } from '../../shared/simulation/factory.js';
 import { drawBuildGrid, SurfaceView } from './surface-view.js';
 import { setupUI } from './ui.js';
@@ -443,7 +444,7 @@ export class Planet extends SurfaceView {
       }
       if (attack) this.updateStatus();
       const p = project(enemy.x, enemy.y);
-      placeActor(enemy.view, p, null, time < enemy.flashUntil, { time, direction: project(dx, dy), moving, attack:Math.max(0,1-(time-(enemy.attackAt-ATTACK_COOLDOWN))/260) });
+      placeActor(enemy.view, p, null, time < enemy.flashUntil, { time, impact:creatureImpact(enemy.flashUntil,time), direction: project(dx, dy), moving, attack:Math.max(0,1-(time-(enemy.attackAt-ATTACK_COOLDOWN))/260) });
       if(enemy.health<3){
         const barY = p.y - 21;
         this.effects.fillStyle(0x321f20).fillRect(p.x - 10, barY, 20, 2);

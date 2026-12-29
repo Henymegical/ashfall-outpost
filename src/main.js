@@ -1,3 +1,4 @@
+import {creatureImpact} from './creature-motion.js';
 import {enableHeightLens,cameraRenderZoom} from './height-lens.js';
 import {SurfaceCameraRig} from './surface-camera.js';
 import { unit, items, slots, outputs, supply, tick, take, beltInput, drillOre, outputCell, rotateOutput, outputLanes } from './factory.js';
@@ -706,7 +707,7 @@ class Planet extends Phaser.Scene {
         this.updateStatus();
       }
       const p = projectSurface(enemy.x, enemy.y);
-      placeActor(enemy.view, p, null, time < enemy.flashUntil, { time, direction: project(dx, dy), moving:enemy.x!==oldX||enemy.y!==oldY, attack:Math.max(0,1-(time-(enemy.attackAt-1200))/260) });
+      placeActor(enemy.view, p, null, time < enemy.flashUntil, { time, impact:creatureImpact(enemy.flashUntil,time), direction: project(dx, dy), moving:enemy.x!==oldX||enemy.y!==oldY, attack:Math.max(0,1-(time-(enemy.attackAt-1200))/260) });
       if(enemy.health<3){
         const barY = p.y - 21;
         this.effects.fillStyle(0x321f20).fillRect(p.x - 10, barY, 20, 2);
