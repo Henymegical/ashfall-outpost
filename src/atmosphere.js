@@ -145,25 +145,6 @@ export function driftingDust(scene, underground) {
     elapsed=time-started;
   };
 }
-export function trailBeacon(scene,x,y) {
-  const p=(scene.surfaceRelief?projectSurface:project)(x,y);
-  const g=scene.add.graphics({x:p.x,y:p.y}).setDepth(10000+p.y);
-  g.fillStyle(0x191923,.65).fillEllipse(3,0,20,7);
-  g.fillStyle(0x342d39).fillRect(-3,-23,6,23);
-  g.fillStyle(0x917d80).fillRect(-2,-20,2,19);
-  g.fillStyle(0x79d3be,.15).fillCircle(0,-23,12);
-  g.fillStyle(0x72acaa).fillRect(-4,-26,8,7);
-  g.fillStyle(0xd0f5d6).fillRect(-2,-25,4,3);
-  const halo=lightPool(scene,p.x,p.y,98,46,0x71c9b3,.55);
-  g.orbitAnchor=()=>{
-    const q=projectSurface(x,y);
-    g.setPosition(q.x,q.y).setDepth(10000+q.y);
-    halo.setPosition(q.x,q.y);
-  };
-  scene.tweens.add({targets:halo,alpha:{from:.53,to:.72},duration:1200+Math.abs(Math.round(x+y))%1000,yoyo:true,repeat:-1,ease:'Sine.inOut'});
-  g.once('destroy',()=>{scene.tweens.killTweensOf(halo);halo.destroy();});
-}
-
 export function surveyCamp(scene) {
   const ground=scene.add.graphics().setDepth(-2.8);
   ground.orbitAnchor=()=>{ground.clear();
@@ -207,22 +188,4 @@ export function surveyCamp(scene) {
   }
   };
   ground.orbitAnchor();
-  const x=1090,y=985,p=projectSurface(x,y);
-  const g=scene.add.graphics({x:p.x,y:p.y}).setDepth(10000+p.y);
-  g.fillStyle(0xe4a063,.05).fillEllipse(0,0,85,36);
-  g.fillStyle(0x28232c).fillEllipse(0,0,25,11);
-  for(let i=0;i<3;i++){
-    g.lineStyle(3,0x77646a).lineBetween((i-1)*11,0,(i-1)*3,-31);
-  }
-  g.fillStyle(0x3e3542).fillRect(-6,-29,12,16);
-  g.fillStyle(0xffbf79).fillRect(-4,-26,8,10);
-  g.fillStyle(0xffe6af).fillRect(-2,-24,3,7);
-  const halo=lightPool(scene,p.x,p.y,208,101,0xffa45f,.75);
-  g.orbitAnchor=()=>{
-    const q=projectSurface(x,y);
-    g.setPosition(q.x,q.y).setDepth(10000+q.y);
-    halo.setPosition(q.x,q.y);
-  };
-  scene.tweens.add({targets:halo,alpha:{from:.65,to:.83},duration:1800,yoyo:true,repeat:-1,ease:'Sine.inOut'});
-  g.once('destroy',()=>{scene.tweens.killTweensOf(halo);halo.destroy();});
 }

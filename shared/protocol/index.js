@@ -1,7 +1,7 @@
 import { slots } from '../simulation/factory.js';
 import { resourceKeys } from '../simulation/inventory.js';
 
-export const PROTOCOL_VERSION = 9;
+export const PROTOCOL_VERSION = 10;
 export const ROOM_NAME = 'outpost';
 export const COMMAND_MESSAGE = 'command';
 export const RESULT_MESSAGE = 'command-result';

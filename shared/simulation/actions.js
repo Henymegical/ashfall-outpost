@@ -63,3 +63,7 @@ export function repairNearest(position, units, bag, base = bag) {
   else target.hp = repaired;
   return 'repaired';
 }
+
+export function canUpgradeScanner(position,units){
+  return units.some(p=>p.kind==='relay'&&distanceToProp(position,p)<64);
+}

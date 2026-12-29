@@ -1,3 +1,4 @@
+import {canUpgradeScanner} from './actions.js';
 import {
   BUILD_RANGE, INTERACT_RANGE, damageNaturalResource, mineOre, MINE_DURATION,
   placementError, repairNearest, selectMiningTarget,
@@ -308,7 +309,7 @@ function apply(match,player,command){
       return { error: null };
     }
     case 'scanner': {
-      if(distance(player,{x:1090,y:985})>=64)return {error:'out-of-range'};
+      if(!canUpgradeScanner(player,match.units))return {error:'out-of-range'};
       if(match.scanner>=3)return {error:'full'};
       if(player.bag.crystal<4 || player.bag.metal<2)return {error:'materials'};
       player.bag.crystal-=4;

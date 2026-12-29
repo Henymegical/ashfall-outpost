@@ -27,7 +27,7 @@ import { setupUI } from '../ui.js';
 import { bindControls } from './controls.js';
 import { Cave, caveMouth, caveEntry, drawCaveMouth } from '../../../src/cave.js';
 import { surveyCave } from '../../../shared/simulation/cave-layout.js';
-import { surveyCamp, trailBeacon, driftingDust } from '../../../src/atmosphere.js';
+import { surveyCamp, driftingDust } from '../../../src/atmosphere.js';
 
 const el = id => document.getElementById(id);
 const statusText = {
@@ -295,7 +295,6 @@ export class Coop extends SurfaceView {
     if (surface) {
       ground(this, WIDTH, HEIGHT);
       surveyCamp(this);
-      for(const t of [.18,.42,.66,.85])trailBeacon(this,1090+t*(caveEntry.x-1090),985+t*(caveEntry.y-985));
       this.caveMouth = { ...caveMouth };
       drawCaveMouth(this,this.caveMouth);
       const marker=projectSurface(caveEntry.x,caveMouth.y+caveMouth.h/2);

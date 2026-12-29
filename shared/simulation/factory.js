@@ -9,11 +9,12 @@ export const items = {
   machine: ['Генератор', 6, 'Питает всю базу. Для работы устройств нужен хотя бы один включённый генератор.'],
   turret: ['Турель', 5, 'Автоматически обстреливает существ в радиусе 300 единиц.'],
   relay: ['Ядро', 0, 'Центр базы. Переносится между волнами. Пока ядро снято, производство и отсчёт остановлены.'],
+  lamp: ['Фонарь', 2, 'Автономный кристаллический светильник. Освещает местность, не расходует топливо. Включается и выключается ПКМ.'],
 };
 export const slots=Object.keys(items);
 export const directions=[[1,0],[0,1],[-1,0],[0,-1]];
 export const outputs=['drill','belt','furnace'];
-export const footprints={belt:[1,1],crate:[2,1],drill:[2,2],furnace:[2,2],machine:[2,2],turret:[2,2],relay:[4,4]};
+export const footprints={belt:[1,1],crate:[2,1],drill:[2,2],furnace:[2,2],machine:[2,2],turret:[2,2],relay:[4,4],lamp:[1,1]};
 export function outputLanes(p){return (p.dir%2===0?p.h:p.w)/CELL;}
 function laneOf(p){return Math.max(0,Math.min(outputLanes(p)-1,p.portLane??0));}
 export function outputCell(p){
@@ -75,7 +76,7 @@ export function supply(units) {
   connectBelts(units);
   const online=units.some(p=>p.kind==='machine' && p.enabled) &&
     units.some(p=>p.kind==='relay' && p.enabled);
-  for(const p of units) p.powered=p.enabled && (online || p.kind==='machine');
+  for(const p of units) p.powered=p.enabled && (online || p.kind==='machine' || p.kind==='lamp');
   return online;
 }
 export function take(p, bag) {
@@ -128,5 +129,5 @@ export function createStartingUnits() {
 }
 
 export function createStock() {
-  return { drill: 1, belt: 20, furnace: 1, crate: 2, machine: 1, turret: 2, relay: 0 };
+  return { drill: 1, belt: 20, furnace: 1, crate: 2, machine: 1, turret: 2, relay: 0, lamp: 2 };
 }

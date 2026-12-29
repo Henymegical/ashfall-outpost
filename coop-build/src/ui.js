@@ -144,7 +144,7 @@ export function setupUI(scene, { bag = soloBag, dispatch } = {}){
     el('modal-icon').hidden=!machine;
     if(machine)el('modal-icon').src=icons[scene.openUnit.kind];
     el('modal-subtitle').textContent=machine?'Управление постройкой':'';
-    el('modal-footer').textContent=machine?'T / Esc — закрыть · Мир продолжает работать':'I / Esc — закрыть · 1–7 — быстрый выбор построек вне меню';
+    el('modal-footer').textContent=machine?'T / Esc — закрыть · Мир продолжает работать':'I / Esc — закрыть · 1–8 — быстрый выбор построек вне меню';
     el('shade').hidden=false;
     feedback('');
   }

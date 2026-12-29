@@ -6,7 +6,7 @@ import { outputs, rotateOutput, slots } from '../../../shared/simulation/factory
 import { machineKinds } from '../../../shared/simulation/inventory.js';
 import { propId } from '../../../shared/simulation/world.js';
 
-const shortcutKeys = ['ONE', 'TWO', 'THREE', 'FOUR', 'FIVE', 'SIX', 'SEVEN'];
+const shortcutKeys = ['ONE', 'TWO', 'THREE', 'FOUR', 'FIVE', 'SIX', 'SEVEN', 'EIGHT'];
 
 export function bindControls(scene) {
   const keys = scene.input.keyboard.addKeys([

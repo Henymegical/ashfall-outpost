@@ -14,6 +14,7 @@ export const recipes={
   crate:{ingredients:{metal:2,fiber:2},yield:1},
   machine:{ingredients:{metal:6,crystal:1},yield:1},
   turret:{ingredients:{metal:5,crystal:1},yield:1},
+  lamp:{ingredients:{metal:2,crystal:1},yield:1},
 };
 export function craftLimit(kind,bag){
   const recipe=recipes[kind];

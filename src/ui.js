@@ -1,5 +1,5 @@
 import {outputArrow} from './projection.js';
-import { items,slots,unit,footprints,outputs,rotateOutput,outputLanes } from './factory.js';
+import { items,slots,unit,footprints,createStock,outputs,rotateOutput,outputLanes } from './factory.js';
 import { gameState as bag } from './world.js';
 import { equipmentIcon } from './primitives.js';
 import { resources,resourceKeys,recipes,craftLimit,craft,machineResources,capacity,freeCapacity,acceptsDeposit,
@@ -37,7 +37,7 @@ function resourceIcon(key){
 }
 
 export function setupUI(scene){
-  scene.stock={drill:1,belt:20,furnace:1,crate:2,machine:1,turret:2,relay:0};
+  scene.stock=createStock();
   scene.selected='drill';
   let tab='bag',recipeKind='belt',batch=1,transferAmount=1;
   const icons=Object.fromEntries(slots.map(k=>[k,equipmentIcon(scene,unit(k,0,0))]));
@@ -138,7 +138,7 @@ export function setupUI(scene){
     el('modal-icon').hidden=!machine;
     if(machine)el('modal-icon').src=icons[scene.openUnit.kind];
     el('modal-subtitle').textContent=machine?'Управление постройкой':'';
-    el('modal-footer').textContent=machine?'T / Esc — закрыть · Мир продолжает работать':'I / Esc — закрыть · 1–7 — быстрый выбор построек вне меню';
+    el('modal-footer').textContent=machine?'T / Esc — закрыть · Мир продолжает работать':'I / Esc — закрыть · 1–8 — быстрый выбор построек вне меню';
     el('shade').hidden=false;
     feedback('');
   }

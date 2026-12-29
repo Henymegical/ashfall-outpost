@@ -89,7 +89,7 @@ export class Planet extends SurfaceView {
     this.nextShot = 0;
 
 
-    this.keys = this.input.keyboard.addKeys('W,A,S,D,UP,LEFT,DOWN,RIGHT,G,R,E,F,B,N,ESC,SPACE,I,X,Q,C,V,H,ONE,TWO,THREE,FOUR,FIVE,SIX,SEVEN');
+    this.keys = this.input.keyboard.addKeys('W,A,S,D,UP,LEFT,DOWN,RIGHT,G,R,E,F,B,N,ESC,SPACE,I,X,Q,C,V,H,ONE,TWO,THREE,FOUR,FIVE,SIX,SEVEN,EIGHT');
     this.input.keyboard.addCapture(['UP', 'LEFT', 'DOWN', 'RIGHT']);
     this.keys.G.on('down', (_, event) => {
       if (!event.repeat) {
@@ -133,7 +133,7 @@ export class Planet extends SurfaceView {
     bind('SPACE',()=>{if(this.phase==='prepare' && this.hasCore())this.startWave()});
     bind('B',()=>this.select('turret'));
     bind('N',()=>this.select('drill'));
-    ['ONE','TWO','THREE','FOUR','FIVE','SIX','SEVEN'].forEach((key,i)=>bind(key,()=>this.select(slots[i])));
+    ['ONE','TWO','THREE','FOUR','FIVE','SIX','SEVEN','EIGHT'].forEach((key,i)=>bind(key,()=>this.select(slots[i])));
     bind('F',()=>this.mine());
     bind('H',()=>{this.equipped=!this.equipped;this.message(this.equipped?'Карабин экипирован':'Оружие убрано')});
     for(const key of ['X','Q','C','V']) bind(key,()=>this.interact(key));

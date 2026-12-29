@@ -1,3 +1,4 @@
+import {canUpgradeScanner} from '../../shared/simulation/actions.js';
 import {outputArrow} from '../../src/projection.js';
 import Phaser from 'phaser';
 import { beltInput, drillOre, items, outputCell, outputLanes, outputs, unit } from '../../shared/simulation/factory.js';
@@ -125,7 +126,7 @@ export class SurfaceView extends Phaser.Scene {
       hint=label+' · F — разобрать / ЛКМ — выстрелить';
     }else if(this.grid.visible&&cell&&this.pointerInGame){
       this.cellPreview.lineStyle(2,0xffcb97).strokePoints(surfaceFootprint(cell.x,cell.y,CELL,CELL),true);
-    }else if(Math.hypot(this.position.x-1090,this.position.y-985)<64 && this.snapshot?.cave?.scanner<3 && this.bag.metal>=2){
+    }else if(canUpgradeScanner(this.position,this.units) && this.snapshot?.cave?.scanner<3 && this.bag.metal>=2){
       hint='J — улучшить сканер · 4 кристалла + 2 слитка';
     }else hint='Q / E — камера · T — взаимодействие · Z — поворот выхода';
     if(this.mining)hint=(this.mining.target.kind==='deposit'?'Добыча руды':'Разбор препятствия')+' · '+Math.floor(this.mining.elapsed/11)+'%';

@@ -19,9 +19,9 @@ kbd,b{color:var(--gold)}
 #dock{left:50%;bottom:14px;transform:translateX(-50%);display:grid;justify-items:center;gap:7px;pointer-events:none;width:max-content;max-width:98vw}
 #hint,.guide{padding:5px 12px;text-align:center}
 #hint{color:#f5cfaa;font-size:13px}
-#slots,#cards{display:grid;grid-template-columns:repeat(7,minmax(0,1fr));gap:5px}
+#slots,#cards{display:grid;grid-template-columns:repeat(8,minmax(0,1fr));gap:5px}
 #slots{pointer-events:auto}
-.slot{position:relative;padding:0;width:min(78px,13vw);height:72px;display:grid;justify-items:center;align-content:end;background:#211b2af5}
+.slot{position:relative;padding:0;width:min(78px,11.5vw);height:72px;display:grid;justify-items:center;align-content:end;background:#211b2af5}
 .slot img{height:51px;width:95%;object-fit:contain;image-rendering:pixelated}
 .slot small{font-size:11px;padding-bottom:4px}
 .slot kbd,.slot b{position:absolute;top:3px;font:12px Consolas,monospace}

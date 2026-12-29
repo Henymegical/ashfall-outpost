@@ -1,5 +1,6 @@
 import {explorerVisualState} from './actor-visual-state.js';
-import {isSurfaceBillboard} from './surface-billboard.js';
+import {isSurfaceBillboard,isSurfaceDecal} from './surface-billboard.js';
+import {groundDecal} from './ground-decal.js';
 import {creatureHitTint} from './creature-motion.js';
 import { directions, outputs, items, outputPort } from './factory.js';
 import { PLAYER_SCALE } from './world.js';
@@ -415,6 +416,14 @@ function ruin(g,w,h) {
   const stepY=fy+2;
   for(let i=0;i<3;i++) box(g,-w*.2,stepY+i*7,w*.4,7,0,8-i*2,[0x78616a,0x4f3e4a,0x382c38]);
 }
+function lantern(g,w,h){
+  shadow(g,25,15);
+  box(g,-9,-9,18,18,0,4,[0x71646e,0x443746,0x332935]);
+  box(g,-4,-4,8,8,4,5,[0x91817b,0x574b55,C.dark]);
+  post(g,0,0,9,20,2.4,0x84737a);
+  box(g,-5,-5,10,10,29,11,[0x63535b,0x3e3341,0x302a37]);
+  box(g,-6,-6,12,12,40,3,[0x988075,0x594a50,0x453944]);
+}
 function rock(g,w,h,r,crystal=false) {
   shadow(g,w*1.1,h*.85);
   const n=crystal?5:3;
@@ -480,7 +489,7 @@ function tree(g,w,h,r) {
     poly(g,0x64364e,[xy(0,2),xy(x-4,-3),xy(x+j*5,-10),xy(x+5,-3)],true);
   }
 }
-const heights = {relay:100,machine:52,crate:36,belt:5,furnace:70,drill:63,turret:34,ruin:99,rock:24,tree:54,crystal:35,deposit:0};
+const heights = {relay:100,machine:52,crate:36,belt:5,furnace:70,drill:63,turret:34,ruin:99,rock:24,tree:54,crystal:35,deposit:0,lamp:43};
 const equipment = new Set(Object.keys(items));
 export function artAngle({kind,x,y}){
   const mechanical=equipment.has(kind);
@@ -491,7 +500,7 @@ export function artAngle({kind,x,y}){
   return BASE_YAW+Math.round((cameraSettings.yaw-BASE_YAW+bias)/step)*step;
 }
 export function propArtAngle(prop,surface=false){
-  return surface&&isSurfaceBillboard(prop.kind)?BASE_YAW:artAngle(prop);
+  return surface&&(isSurfaceBillboard(prop.kind)||isSurfaceDecal(prop.kind))?BASE_YAW:artAngle(prop);
 }
 export function createProp(scene,prop) {
   const snapped=propArtAngle(prop,scene.surfaceRelief);
@@ -519,9 +528,10 @@ export function createProp(scene,prop) {
       if(kind==='deposit') ore(g,w,h,r);
       else if(kind==='rock'||kind==='crystal') rock(g,w,h,r,kind==='crystal');
       else if(kind==='tree') tree(g,w,h,r);
-      else ({relay,machine,drill,turret,ruin,crate,belt,furnace})[kind](g,w,h);
+      else ({relay,machine,drill,turret,ruin,crate,belt,furnace,lamp:lantern})[kind](g,w,h);
     });
   prop.view=view;
+  if(scene.surfaceRelief&&isSurfaceDecal(kind))groundDecal(view,yaw);
   if(scene.surfaceRelief&&kind==='crystal'){
     const halo=lightPool(scene,center.x,center.y,2.4*w,1.4*w,0x68bdbc,.35,-1.85);
     halo.orbitAnchor=()=>halo.setPosition(view.x,view.y);
@@ -570,15 +580,15 @@ function chips(g,p,t){
 export function paintEquipment(prop,angle=prop.aimAngle||0) {
   const {kind,view}=prop;
   prop.aimAngle=angle;
-  if(view.depth<19000&&['machine','relay','furnace','drill'].includes(kind)){
+  if(view.depth<19000&&['machine','relay','furnace','drill','lamp'].includes(kind)){
     if(!prop.lamp){
-      const warm=kind==='furnace'||kind==='machine',size=kind==='relay'?186:122;
+      const warm=kind==='furnace'||kind==='machine'||kind==='lamp',size=kind==='lamp'?195:kind==='relay'?186:122;
       const pool=lightPool(view.scene,view.x,view.y,size,size*.59,warm?0xff9556:0x68c8c0,.4,-1.8);
       prop.lamp=pool;
       view.once('destroy',()=>{pool.destroy();if(prop.lamp===pool)prop.lamp=null;});
     }
-    const offset=project(0,prop.h*.27),pulse=Math.sin((prop.animTime??0)*.005+prop.x);
-    prop.lamp.setPosition(view.x+offset.x,view.y+offset.y).setAlpha(prop.powered?.5+.08*pulse:.025);
+    const offset=kind==='lamp'?{x:0,y:0}:project(0,prop.h*.27),pulse=Math.sin((prop.animTime??0)*.005+prop.x);
+    prop.lamp.setPosition(view.x+offset.x,view.y+offset.y).setAlpha(kind==='lamp'?(prop.powered?.78:0):prop.powered?.5+.08*pulse:.025);
   }
   const marker=prop.marker??=view.scene.add.graphics().setPosition(view.x,view.y-(kind==='turret'?18:0)).setDepth(view.depth+.1);
   drawMechanism(new PixelBrush(marker.clear()),prop,angle);
@@ -622,7 +632,12 @@ function drawMechanism(g,prop,angle){
     ellipse(g,p.x,p.y,Math.min(w*.82,42),8,glow,false,.07+.045*(1+Math.sin(phase)));
   }
   if(outputs.includes(kind)) transport(g,prop,t);
-  if(kind==='relay'){
+  if(kind==='lamp'){
+    const p=point(0,0,35);
+    ellipse(g,p.x,p.y,15,12,on?0xffbe75:0x493b48,false,on?.23:.3);
+    poly(g,on?0xffcc88:0x62545b,[xy(p.x-4,p.y-4),xy(p.x+4,p.y-4),xy(p.x+4,p.y+4),xy(p.x-4,p.y+4)]);
+    g.fillStyle(on?0xffedc4:0x887879).fillRect(p.x-2,p.y-3,3,5);
+  }else if(kind==='relay'){
     const beacon=point(-w*.23,h*.05,94);
     lamp(g,beacon,on && t%14<5,4,4);
     faceLamp(g,-11,h*.28+1.25,22,32,4,on);

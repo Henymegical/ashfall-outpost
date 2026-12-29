@@ -1,3 +1,4 @@
+import {canUpgradeScanner} from '../shared/simulation/actions.js';
 import {isPrimaryPress,isSecondaryPress,shotPose} from './fire-input.js';
 import {outputArrow} from './projection.js';
 import {worldAim,worldShot} from '../shared/simulation/shot.js';
@@ -18,7 +19,7 @@ import {moveActor} from '../shared/simulation/world.js';
 import { Facility } from './facility.js';
 import { Cave, caveEntry, caveEntryRange, caveMouth, drawCaveMouth } from './cave.js';
 import { Coop } from '../coop-build/src/coop/scene.js';
-import { driftingDust, trailBeacon, surveyCamp } from './atmosphere.js';
+import { driftingDust, surveyCamp } from './atmosphere.js';
 import { ground, createProp, paintEquipment, placeActor } from './primitives.js';
 import { carbine, drawRounds, launchRound } from './projectiles.js';
 import { PixelBrush } from './pixel-brush.js';
@@ -64,7 +65,6 @@ class Planet extends Phaser.Scene {
     ground(this, WIDTH, HEIGHT);
     this.dust=driftingDust(this,false);
     surveyCamp(this);
-    for(const t of [.18,.42,.66,.85])trailBeacon(this,1090+t*(caveEntry.x-1090),985+t*(caveEntry.y-985));
     this.grid = this.add.graphics().setDepth(-1).setVisible(false);
     this.grid.setVisible(Boolean(gridVisible));
     this.gridPreference = Boolean(gridVisible);
@@ -124,7 +124,7 @@ class Planet extends Phaser.Scene {
     this.nextShot = 0;
 
 
-    this.keys = this.input.keyboard.addKeys('W,A,S,D,UP,LEFT,DOWN,RIGHT,G,R,T,F,B,N,ESC,SPACE,I,X,Z,C,V,H,ONE,TWO,THREE,FOUR,FIVE,SIX,SEVEN');
+    this.keys = this.input.keyboard.addKeys('W,A,S,D,UP,LEFT,DOWN,RIGHT,G,R,T,F,B,N,ESC,SPACE,I,X,Z,C,V,H,ONE,TWO,THREE,FOUR,FIVE,SIX,SEVEN,EIGHT');
     this.input.keyboard.addCapture(['UP', 'LEFT', 'DOWN', 'RIGHT']);
     bindOrbit(this);
     this.keys.G.on('down', (_, event) => {
@@ -152,7 +152,7 @@ class Planet extends Phaser.Scene {
     });
     this.keys.J=this.input.keyboard.addKey('J');
     bind('J',()=>{
-      if(!this.atSurveyLamp()){this.message('Калибровка доступна у янтарного фонаря в лагере');return;}
+      if(!this.atSurveyCore()){this.message('Калибровка доступна рядом с ядром форпоста');return;}
       if(this.expedition.scanner>=3){this.message('Сканер полностью настроен');return;}
       if(gameState.crystal<4 || gameState.metal<2){this.message('Для сканера нужны 4 кристалла и 2 слитка');return;}
       gameState.crystal-=4;
@@ -186,7 +186,7 @@ class Planet extends Phaser.Scene {
     bind('SPACE',()=>{if(this.phase==='prepare' && this.hasCore())this.startWave()});
     bind('B',()=>this.select('turret'));
     bind('N',()=>this.select('drill'));
-    ['ONE','TWO','THREE','FOUR','FIVE','SIX','SEVEN'].forEach((key,i)=>bind(key,()=>this.select(slots[i])));
+    ['ONE','TWO','THREE','FOUR','FIVE','SIX','SEVEN','EIGHT'].forEach((key,i)=>bind(key,()=>this.select(slots[i])));
     bind('F',()=>this.mine());
     bind('H',()=>{this.equipped=!this.equipped;this.message(this.equipped?'Карабин экипирован':'Оружие убрано')});
     for(const key of ['X','Z','C','V']) bind(key,()=>this.interact(key));
@@ -230,7 +230,7 @@ class Planet extends Phaser.Scene {
 
   hasCore(){ return this.units.some(p=>p.kind==='relay') }
 
-  atSurveyLamp(){ return Math.hypot(this.position.x-1090,this.position.y-985)<64; }
+  atSurveyCore(){ return canUpgradeScanner(this.position,this.units); }
 
   inspectMachine(p){
     if(!this.units.includes(p)||!machineKinds.includes(p.kind))return;
@@ -508,7 +508,7 @@ class Planet extends Phaser.Scene {
       hint=label+' · F — разобрать / ЛКМ — выстрелить';
     }else if(this.grid.visible&&cell&&this.pointerInGame){
       this.cellPreview.lineStyle(2,0xffcb97).strokePoints(surfaceFootprint(cell.x,cell.y,CELL,CELL),true);
-    }else if(this.atSurveyLamp() && this.expedition.scanner<3 && gameState.metal>=2){
+    }else if(this.atSurveyCore() && this.expedition.scanner<3 && gameState.metal>=2){
       hint='J — улучшить сканер · 4 кристалла + 2 слитка';
     }else hint='Q / E — камера · T — взаимодействие · Z — поворот выхода';
     if(this.mining)hint=(this.mining.target.kind==='deposit'?'Добыча руды':'Разбор препятствия')+' · '+Math.floor(this.mining.elapsed/11)+'%';
