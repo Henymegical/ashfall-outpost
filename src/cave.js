@@ -1,5 +1,5 @@
 import {SurfaceCameraRig} from './surface-camera.js';
-import {caveCanStand} from '../shared/simulation/cave.js';
+import {caveCanStand,createCaveCreature,stepCaveCreature} from '../shared/simulation/cave.js';
 import Phaser from 'phaser';
 import { PixelBrush } from './pixel-brush.js';
 import { paintCaveMaterial, createCaveWalls, updateCaveOcclusion } from './cave-visual.js';
@@ -9,6 +9,7 @@ import { driftingDust, lightPool } from './atmosphere.js';
 import { launchRound, drawRounds, carbine } from './projectiles.js';
 import { footprint, project, unproject } from './projection.js';
 import {CAVE_MOUTH,projectSurface} from '../shared/simulation/terrain.js';
+import { caveCreaturePose } from './creature-motion.js';
 import { createProp, placeActor } from './primitives.js';
 import { gameState, randomSource, SPAWN } from './world.js';
 import { tick } from './factory.js';
@@ -156,7 +157,7 @@ export class Cave extends Phaser.Scene {
     for(const [i,room] of rooms.entries()){
       if(i<2 || this.expedition.kills.has(i)) continue;
       const home=centerOf(room.x-1,room.y);
-      this.enemies.push({...home,home,id:i,hp:3,charge:0,recover:0,heading:{x:1,y:0},view:this.add.graphics()});
+      this.enemies.push({...createCaveCreature(home,i),view:this.add.graphics()});
     }
     this.caveVfx.exit=createCaveExit(this,exit);
     // Bake static strata once, including tiles above projected screen Y zero.
@@ -228,51 +229,12 @@ export class Cave extends Phaser.Scene {
       if(state.hot&&dist(vent,this.position)<42)this.hurt(time,12);
     }
     for(const e of this.enemies){
-      const range=dist(e,this.position);
-      const target=range<300?this.position:{
-        x:e.home.x+Math.cos(time/2100+e.id)*36,y:e.home.y+Math.sin(time/2300+e.id)*28,
-      };
-      let speed=range<300?92:34;
-      if(e.id===3 || e.id===6){
-        const head=project(e.x,e.y);
-        const ready=range<290 && time>=e.recover;
-        if(ready && !e.windup){
-          e.windup=time+850;
-          e.aim={x:(this.position.x-e.x)/Math.max(1,range),y:(this.position.y-e.y)/Math.max(1,range)};
-        }
-
-        if(e.windup){
-          drawCaveAttack(this.effects,this.layout,e,time,'spore');
-          if(time>=e.windup){
-            this.spores.push({x:e.x,y:e.y,dx:e.aim.x,dy:e.aim.y,until:time+1700});
-            e.windup=0;
-            e.recover=time+2100;
-          }
-        }
-        placeActor(e.view,head,null,time<e.flash,{time,direction:project(target.x-e.x,target.y-e.y),moving:false,attack:e.windup?1:0});
-        continue;
-      }
-      if(!e.charge && time>=e.recover && range<104){
-        e.charge=time+520;
-        const d=Math.max(1,range);
-        e.heading={x:(target.x-e.x)/d,y:(target.y-e.y)/d};
-      }
-      if(e.charge){
-        speed=time<e.charge?0:345;
-        drawCaveAttack(this.effects,this.layout,e,time,'charge');
-        if(time>=e.charge&&range<30)this.hurt(time,17);
-        if(time>e.charge+280){e.charge=0;e.recover=time+950;}
-      }else{
-        const d=Math.max(1,dist(e,target));
-        e.heading={x:(target.x-e.x)/d,y:(target.y-e.y)/d};
-        if(time<e.recover)speed=0;
-      }
-      const nx=e.x+e.heading.x*speed*dt,ny=e.y+e.heading.y*speed*dt;
-      if(this.layout.open(nx,e.y))e.x=nx;
-      if(this.layout.open(e.x,ny))e.y=ny;
-      placeActor(e.view,project(e.x,e.y),null,time<e.flash,{
-        time,moving:speed>0,direction:project(e.heading.x,e.heading.y),attack:e.charge?1:0,
-      });
+      const event=stepCaveCreature(this.layout,this.veins,e,this.position,time,dt*1000);
+      if(event.spore)this.spores.push(event.spore);
+      if(event.hit)this.hurt(time,17);
+      if(e.charge)drawCaveAttack(this.effects,this.layout,e,time,'charge');
+      if(e.windup)drawCaveAttack(this.effects,this.layout,e,time,'spore');
+      placeActor(e.view,project(e.x,e.y),null,time<e.flash,caveCreaturePose(e.view,e,time,time));
     }
     this.spores=this.spores.filter(spore=>{
       spore.x+=spore.dx*225*dt;

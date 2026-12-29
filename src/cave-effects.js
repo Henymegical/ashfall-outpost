@@ -1,5 +1,4 @@
 import {project} from './projection.js';
-import {PixelBrush} from './pixel-brush.js';
 import {lightPool} from './atmosphere.js';
 
 const clamp=(v,a=0,b=1)=>Math.max(a,Math.min(b,v));
@@ -42,70 +41,94 @@ function radiusArc(g,x,y,r,start,end,color,alpha,width){
   g.lineStyle(width,color,alpha).strokePoints(points,false);
 }
 
+// A small stepped motes palette matches the game's 1.6-world-pixel sprites.
+const pixel=1.6;
+const snap=n=>Math.round(n/pixel)*pixel;
+function mote(g,x,y,size,color,alpha){
+  x=snap(x);y=snap(y);
+  const r=Math.max(1,Math.round(size/pixel));
+  g.fillStyle(color,alpha);
+  if(r<=1){g.fillRect(x,y,pixel,pixel);return;}
+  g.fillRect(x-pixel,y-pixel*(r-1),pixel*2,pixel*(2*r-1));
+  g.fillRect(x-pixel*(r-1),y-pixel*(r-2),pixel*(2*r-1),pixel*Math.max(1,2*r-3));
+}
+const fract=n=>n-Math.floor(n);
+const rand=n=>fract(Math.sin(n*127.1+311.7)*43758.5453);
+
 export function drawCaveVent(g,vent,time){
   const state=caveVentState(time,vent.offset),p=project(vent.x,vent.y);
-  const {phase,hot,warning,buildup,eruption}=state;
-  const color=hot?0xe2a276:warning?0xd4b68a:0x91aba4;
-  // At idle there are only a few faint threads. Warm edges and a thin stream
-  // signal the coming eruption before the damage radius becomes active.
-  const intensity=hot?1:warning?.24+.40*buildup:.11;
+  const {hot,warning,buildup,eruption}=state;
+  const intensity=hot?Math.min(1,.55+eruption*4):warning?.13+.28*buildup:.055;
+  const tint=hot?0xc6b399:0x9ca9a2;
   if(warning||hot){
-    const pulse=.55+.45*Math.sin(time*.015);
-    for(let i=0;i<4;i++)radiusArc(g,vent.x,vent.y,42,i*Math.PI/2+.09,(i+1)*Math.PI/2-.16,
-      color,hot?.56:.19+.32*buildup*pulse,hot?2.3:1.55);
-    g.fillStyle(color,hot?.15:.04+buildup*.06).fillEllipse(p.x,p.y,71,35);
+    const pulse=.72+.28*Math.sin(time*.008);
+    // Faint interrupted mineral-coloured footprint, exact damage radius.
+    for(let i=0;i<6;i++)radiusArc(g,vent.x,vent.y,42,i*Math.PI/3+.16,(i+1)*Math.PI/3-.16,
+      0xc3a17a,hot?.42:.13+.2*buildup*pulse,1.35);
+    g.fillStyle(0xc3a17a,hot?.075:.025+buildup*.023).fillEllipse(p.x,p.y,67,34);
   }
-  const count=hot?20:warning?11:4;
-  const height=hot?47:warning?7+24*buildup:8;
+  const count=hot?32:warning?14:5;
+  const plume=hot?56:warning?10+19*buildup:7;
   for(let i=0;i<count;i++){
-    const age=((time*(hot?.0016:.0010)+i/count+vent.offset*.001)%1);
-    const sway=Math.sin(i*2.39+age*4.4)*((hot?7+age*19:1.8+age*3));
-    const x=p.x+sway,y=p.y-age*height;
-    const alpha=(1-age)*intensity*(hot?.46:.41);
-    g.fillStyle(color,alpha).fillEllipse(x,y,hot?5+age*15:2+age*4,hot?3+age*9:2+age*3);
-    if((i%3===0)&&age<.8)g.fillStyle(hot?0xf9d1a2:0xbad0ba,alpha*.85).fillRect(x,y,1.8,1.8);
+    const seed=vent.offset+i*17.31;
+    const age=fract(time*(hot?.00145:.00086)+rand(seed)*.99);
+    const spread=(hot?4+age*18:2+age*3);
+    const drift=(rand(seed+1)-.5)*2*spread+Math.sin(age*3+seed)*2+age*age*6;
+    const x=p.x+drift,y=p.y-2-age*plume+Math.sin(seed)*2;
+    const fade=Math.sin(Math.PI*age)*intensity;
+    // Small semitransparent vapour clusters, then distinct dust grains.
+    if(i%3===0)g.fillStyle(tint,fade*.16).fillEllipse(x,y,5+age*(hot?15:5),4+age*(hot?10:4));
+    const size=hot&&i%5===0?2.8:1.6;
+    mote(g,x,y,size,i%4===0?0xe1ceb0:tint,fade*(i%4===0?.8:.52));
   }
-  if(hot&&eruption<.22){
-    g.fillStyle(0xffdaae,(1-eruption/.22)*.35).fillEllipse(p.x,p.y-9,24,12);
-  }
+  if(hot)g.fillStyle(0xe4c29a,.20*(1-eruption)).fillEllipse(p.x,p.y-4,17,7);
   return state;
 }
+
 export function drawCaveAttack(g,layout,enemy,time,kind){
   const spore=kind==='spore',deadline=spore?enemy.windup:enemy.charge;
   if(!deadline)return;
   const x=enemy.x,y=enemy.y,dx=spore?(enemy.aimX??enemy.aim?.x??0):(enemy.headingX??enemy.heading?.x??0),
     dy=spore?(enemy.aimY??enemy.aim?.y??0):(enemy.headingY??enemy.heading?.y??0);
-  const color=spore?0xacd7a2:0xed975f,bright=spore?0xd4edbc:0xffcb92;
   const phase=caveAttackProgress(time,deadline,spore?850:520);
-  const {a,b,range}=caveAttackPath(layout,x,y,dx,dy,spore?80:90);
+  const {a,b,range}=caveAttackPath(layout,x,y,dx,dy,spore?80:96);
   const u=norm(b.x-a.x,b.y-a.y),n={x:-u.y,y:u.x};
-  const p=(t,w)=>{const v=mix(a,b,t);return {x:v.x+n.x*w,y:v.y+n.y*w};};
+  const p=(t,w,z=0)=>{const v=mix(a,b,t);return {x:v.x+n.x*w,y:v.y+n.y*w-z};};
+  const tint=spore?0x9dc797:0xc79578,bright=spore?0xc8e9b5:0xf5c49a;
   if(time<deadline){
-    // Soft, narrow ground wedge + travelling chevrons, not an unexplained line.
-    const width=spore?8:11;
-    polygon(g,[p(0,-3),p(.83,-width),p(1,0),p(.83,width),p(0,3)],color,.075+phase*.12);
-    if(range>8)for(let i=0;i<3;i++){
-      const t=.32+i*.26,lead=(t+phase*.24)%1;
-      const spread=width*(.37+lead*.46),opacity=.23+phase*.55;
-      const v1=p(Math.max(0,lead-.13),-spread),v2=p(lead,0),v3=p(Math.max(0,lead-.13),spread);
-      g.lineStyle(1.8,bright,opacity).strokePoints([v1,v2,v3],false);
+    const width=spore?5:12;
+    // A restrained directional danger footprint instead of floating UI arrows.
+    if(range>8&&!spore){
+      polygon(g,[p(.13,-5),p(.90,-width),p(1,0),p(.90,width),p(.13,5)],tint,.04+phase*.10);
+      for(const side of [-1,1]){
+        for(let i=0;i<3;i++){
+          const start=.23+i*.23,end=Math.min(.98,start+.10+phase*.05);
+          g.lineStyle(1.6,bright,.20+phase*.46).strokePoints([p(start,side*width*start),p(end,side*width*end)],false);
+        }
+      }
+      for(let i=0;i<9;i++){
+        const t=.1+fract(i*.618+phase*.44)*.9;
+        const q=p(t,(rand(i+27)-.5)*width*.9);
+        mote(g,q.x,q.y,1.6,tint,.13+phase*.34);
+      }
     }
-    // A compact charge at the source gives a clear rising wind-up.
-    g.fillStyle(color,.10+phase*.12).fillEllipse(a.x,a.y-7,18+phase*12,10+phase*6);
-    if(spore)for(let i=0;i<7;i++){
-      const t=(time*.002+i/7)%1;
-      const pos=p(t*.45,Math.sin(i*2.8+t*4)*(2+phase*5));
-      g.fillStyle(bright,(1-t)*(.26+phase*.48)).fillRect(pos.x,pos.y-8-t*5,1.8,1.8);
-    }
-    else{
-      for(let i=0;i<3;i++)radiusArc(g,x,y,12+phase*8,i*Math.PI*2/3,(i+1)*Math.PI*2/3-.17,color,.27+phase*.38,1.5);
+    const source=p(spore?.12:.04,0,9);
+    g.fillStyle(tint,.05+phase*.12).fillEllipse(source.x,source.y,10+phase*12,6+phase*5);
+    // The insect's mouth lights up and gathers spores as the timer completes.
+    for(let i=0;i<(spore?11:7);i++){
+      const t=fract(i*.618+time*.003);
+      const q=p((spore?.22:.12)*(1-t),Math.sin(i*2.7+t*4)*(2+phase*5),8+t*4);
+      mote(g,q.x,q.y,i%4===0?2.8:1.6,i%3===0?bright:tint,(1-t)*(.26+phase*.54));
     }
   }else if(!spore&&time-deadline<280){
-    // During the actual dash, angular dust kicks trail the moving creature.
-    for(let i=0;i<5;i++){
-      const t=(time*.005+i/5)%1,back=6+t*25;
-      const v={x:a.x-u.x*back+n.x*Math.sin(i*4)*6,y:a.y-u.y*back+n.y*Math.sin(i*4)*6};
-      g.fillStyle(color,(1-t)*.24).fillEllipse(v.x,v.y,4+t*8,2+t*3);
+    // Ground dust kicks off behind the runner; no graphic arrows during dash.
+    for(let i=0;i<13;i++){
+      const t=fract(time*.003+i*.618),back=5+t*29;
+      if(layout?.open&&!layout.open(x-dx*back,y-dy*back,2))continue;
+      const v=(rand(i+34)-.5)*18;
+      const q={x:a.x-u.x*back+n.x*v,y:a.y-u.y*back+n.y*v-t*5};
+      if(i%4===0)g.fillStyle(0x9e8d82,(1-t)*.15).fillEllipse(q.x,q.y,5+t*5,3+t*2);
+      mote(g,q.x,q.y,1.6,0xc3ab95,(1-t)*.55);
     }
   }
 }
@@ -113,17 +136,21 @@ export function drawCaveAttack(g,layout,enemy,time,kind){
 export function drawCaveSpore(g,spore,time,layout){
   const p=project(spore.x,spore.y),d=norm(spore.dx??0,spore.dy??0),u=norm(project(d.x,d.y).x,project(d.x,d.y).y),
     n={x:-u.y,y:u.x};
-  // Detached motes trail the projectile along the actual travel direction.
-  for(let i=0;i<7;i++){
-    const t=i/7,back=3+t*29;
-    if(layout?.open&&!layout.open(spore.x-d.x*back,spore.y-d.y*back,2))break;
-    const v=Math.sin(time*.012+i*2.7)*(1+t*4);
-    g.fillStyle(0x93bd83,(1-t)*.24).fillEllipse(p.x-u.x*back+n.x*v,p.y-9-u.y*back+n.y*v,4+t*7,3+t*4);
+  const age=Math.max(0,1700-(spore.until??time+1700)+time);
+  // A compact luminous organic seed and separate, diminishing pollen motes.
+  for(let i=0;i<13;i++){
+    const t=fract(i*.618+time*.0028),back=3+t*30;
+    if(back>Math.max(4,age*.225))continue;
+    if(layout?.open&&!layout.open(spore.x-d.x*back,spore.y-d.y*back,2))continue;
+    const v=(rand(i+53)-.5)*(3+t*11)+Math.sin(time*.009+i)*1.5;
+    const x=p.x-u.x*back+n.x*v,y=p.y-10-u.y*back+n.y*v-t*3;
+    mote(g,x,y,i%5===0?2.8:1.6,i%3===0?0xc6e8aa:0x91b486,(1-t)*.62);
   }
-  g.fillStyle(0x91bd8e,.22).fillEllipse(p.x,p.y-9,19,12);
-  g.fillStyle(0xa6ce9a,.68).fillEllipse(p.x,p.y-9,9,6);
-  g.fillStyle(0xd0efb9,.94).fillEllipse(p.x,p.y-9,5,4);
-  g.fillStyle(0xebf4d0,.86).fillRect(p.x+u.x*2-1,p.y-10+u.y*2,2,2);
+  g.fillStyle(0x90bc8e,.13).fillEllipse(p.x,p.y-10,15,12);
+  const q=(a,b)=>({x:snap(p.x+u.x*a+n.x*b),y:snap(p.y-10+u.y*a+n.y*b)});
+  polygon(g,[q(-5,0),q(-2,-4),q(3,-3),q(5,0),q(2,4),q(-2,3)],0x5d815e,.95);
+  polygon(g,[q(-3,0),q(-1,-3),q(3,-2),q(4,0),q(1,2)],0xa5cc91);
+  mote(g,p.x+u.x*1.5,p.y-11+u.y*1.5,1.6,0xe3f4bf,.96);
 }
 
 export function createCaveExit(scene,exit){

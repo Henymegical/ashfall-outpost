@@ -17,12 +17,13 @@ function materialAt(x,y){
   const slope=Math.hypot(hx,hy),rock=clamp(slope/.46,0,1);
   // One palette for the entire world: broad coherent color variations are
   // integrated into the material, never painted as unrelated flat patches.
-  const lighting=clamp(-hx*44-hy*39,-24,24);
+  const lighting=clamp(-hx*24-hy*22,-13,13);
   const high=Math.max(0,z),low=Math.max(0,-z);
   const flat=[54+high*.31-low*.19,45+high*.25-low*.035,64+high*.13-low*.035];
-  const shale=z>=0?[73+high*.11,59+high*.10,69+high*.07]:[41,48,59];
+  const blend=clamp((z+34)/68,0,1),t=blend*blend*(3-2*blend);
+  const shale=[mix(47,64,t)+high*.07,mix(45,53,t)+high*.07,mix(57,66,t)+high*.05];
   const variation=noise(x/170,y/170)*6+noise(x/69+22,y/69-13)*3;
-  return {slope,channels:flat.map((channel,i)=>mix(channel,shale[i],rock*.65)+lighting+variation)};
+  return {slope,channels:flat.map((channel,i)=>mix(channel,shale[i],rock*.42)+lighting+variation)};
 }
 export function terrainMaterialColor(x,y,offset=0){
   return rgb(...materialAt(x,y).channels.map(v=>v+offset));
@@ -103,7 +104,15 @@ export function paintSurfaceRelief(g,width,height){
     const a=node(x,y),b=node(x2,y),c=node(x2,y2),d=node(x,y2);
     for(const t of [[a,b,c],[a,c,d]]){
       const seed=x*17+y*71,m=material(...t);
-      g.fillStyle(m.color).fillPoints(t.map(v=>v.p),true);
+      // Subdivide sloping faces for a finer material gradient without
+      // changing the original planar mesh or the building-grid geometry.
+      if(m.slope>.025||Math.max(...t.map(v=>v.z))-Math.min(...t.map(v=>v.z))>.2){
+        const [u,v,w]=t,uv=node((u.x+v.x)/2,(u.y+v.y)/2),
+          vw=node((v.x+w.x)/2,(v.y+w.y)/2),wu=node((w.x+u.x)/2,(w.y+u.y)/2);
+        for(const sub of [[u,uv,wu],[uv,v,vw],[wu,vw,w],[uv,vw,wu]]){
+          g.fillStyle(material(...sub).color).fillPoints(sub.map(v=>v.p),true);
+        }
+      }else g.fillStyle(m.color).fillPoints(t.map(v=>v.p),true);
       triangles.push({t,seed,slope:m.slope});
     }
   }

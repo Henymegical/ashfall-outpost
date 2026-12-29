@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { createMatch, addPlayer, applyCommand, stepMatch } from './match.js';
-import { CAVE_ENTRY,caveCanStand } from './cave.js';
+import { CAVE_ENTRY,caveCanStand,stepCaveCreature,createCaveCreature } from './cave.js';
 import { projectMatch } from '../protocol/match-state.js';
 import { readSnapshot } from '../protocol/index.js';
 import { project } from './projection.js';
@@ -108,4 +108,39 @@ test('authoritative movement stops at the crystal and crosses after mining',()=>
   applyCommand(match,player,{type:'move',x:aim.x,y:aim.y});
   for(let i=0;i<8;i++)stepMatch(match);
   assert.ok((player.x-vein.x)*dir>8);
+});
+test('all cave creatures patrol independently with pauses and legal positions',()=>{
+  const match=createMatch(),{layout,veins,enemies}=match.cave;
+  for(const enemy of enemies){
+    const from={x:enemy.x,y:enemy.y};let travel=0,stops=0,max=0;
+    for(let time=50;time<=20000;time+=50){
+      const event=stepCaveCreature(layout,veins,enemy,null,time,50);
+      assert.equal(event.spore,null);
+      const d=Math.hypot(enemy.x-from.x,enemy.y-from.y);
+      max=Math.max(max,d);travel+=d;if(d<.001)stops++;
+      Object.assign(from,{x:enemy.x,y:enemy.y});
+      assert.ok(caveCanStand(layout,veins,enemy.x,enemy.y,10));
+    }
+    assert.ok(travel>140,'creature '+enemy.id+' patrol distance '+travel);
+    assert.ok(stops>5&&max<=2.41);
+  }
+});
+test('attack windups hold position and ranged creatures release one identifiable spore',()=>{
+  const open={open:()=>true};
+  const ranged=createCaveCreature({x:10,y:10},3),target={x:110,y:10};
+  assert.equal(stepCaveCreature(open,[],ranged,target,100,50).spore,null);
+  assert.equal(ranged.windup,950);
+  stepCaveCreature(open,[],ranged,target,500,50);
+  assert.equal(ranged.x,10);
+  const event=stepCaveCreature(open,[],ranged,target,950,50);
+  assert.equal(event.spore.id,'3:950');
+  assert.equal(stepCaveCreature(open,[],ranged,target,1000,50).spore,null);
+  const runner=createCaveCreature({x:10,y:10},2);
+  stepCaveCreature(open,[],runner,target,100,50);
+  stepCaveCreature(open,[],runner,target,500,50);
+  assert.equal(runner.x,10);
+  stepCaveCreature(open,[],runner,target,650,50);
+  assert.ok(runner.x>25);
+  stepCaveCreature(open,[],runner,target,900,50);
+  assert.equal(runner.charge,0);
 });

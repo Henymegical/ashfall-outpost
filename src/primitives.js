@@ -69,7 +69,7 @@ export function ground(scene,width,height,indoors=false) {
   const corners=footprint(0,0,width,height);
   const relief=!indoors&&scene.surfaceRelief;
   const bounds=relief?surfaceBounds(width,height):{left:0,top:corners[1].y,right:corners[2].x,bottom:corners[3].y};
-  pixelImage(scene,relief?'terrain-relief-v4':'terrain-'+indoors,0,0,bounds.left-4,bounds.top-4,bounds.right+4,bounds.bottom+4,
+  pixelImage(scene,relief?'terrain-relief-v5':'terrain-'+indoors,0,0,bounds.left-4,bounds.top-4,bounds.right+4,bounds.bottom+4,
     g=>paintGround(g,width,height,indoors,relief)).setDepth(-3);
 }
 
@@ -726,12 +726,12 @@ function explorer(g,facing,{moving=false,time=0,moveFacing=facing,mining=0,equip
     ellipse(g,tip.x,tip.y+2,10,4,0xc1947b,false,.2);
   }
 }
-function creature(g,hit,{time=0,direction={x:-1,y:0},moving=true,attack=0}={}) {
+function creature(g,hit,{time=0,direction={x:-1,y:0},moving=true,attack=0,walkPhase,gait}={}) {
   const dlen=Math.hypot(direction.x,direction.y)||1;
   const a=xy(direction.x/dlen,direction.y/dlen), n=xy(-a.y,a.x);
   const p=(u,v,z=0)=>xy(a.x*u+n.x*v*.72,a.y*u+n.y*v*.72-z);
-  const walk=time/52,lunge=Math.sin(Math.max(0,attack)*Math.PI)*4;
-  const bob=moving?Math.abs(Math.sin(walk))*1.35:Math.sin(time/280)*.6;
+  const walk=walkPhase??time/52, strideGain=gait??(moving?1:0),lunge=Math.sin(Math.max(0,attack)*Math.PI)*4;
+  const bob=Math.abs(Math.sin(walk))*1.35*strideGain+Math.sin(time/280)*.6*(1-strideGain);
   const shell=hit?0xd4b2a1:0x83636c,edge=hit?0xffe1c4:0xb08a82;
   const belly=hit?0x987785:0x4a3547,ink=0x302331;
   ellipse(g,3,2,34,13,C.shadow,false,.55);
@@ -739,7 +739,7 @@ function creature(g,hit,{time=0,direction={x:-1,y:0},moving=true,attack=0}={}) {
   const legs=[];
   for(const v of [-1,1]) for(let i=0;i<3;i++){
     const u=-7+i*7,phase=walk+i*Math.PI+(v===1?Math.PI:0);
-    const stride=moving?Math.cos(phase)*4:0, lift=moving?Math.max(0,Math.sin(phase))*3:0;
+    const stride=Math.cos(phase)*4*strideGain, lift=Math.max(0,Math.sin(phase))*3*strideGain;
     const joint=p(u+(i-1)*3+stride*.4,v*(9+(i===1?1:0)),6+bob+lift*.5);
     const foot=p(u+stride+(i-1)*6,v*(12+(i===1?2:0)),lift);
     legs.push({hip:p(u+1,v*3.5,9+bob),joint,foot,far:n.y*v<0});

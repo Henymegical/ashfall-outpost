@@ -1,3 +1,4 @@
+import {caveCreaturePose} from '../../../src/creature-motion.js';
 import {enableHeightLens,disableHeightLens,cameraRenderZoom} from '../../../src/height-lens.js';
 import {SurfaceCameraRig} from '../../../src/surface-camera.js';
 import {caveCanStand} from '../../../shared/simulation/cave.js';
@@ -532,7 +533,7 @@ export class Coop extends SurfaceView {
   }
 
   drawCave(time) {
-    const cave=this.snapshot.cave;
+    const cave=this.snapshot.cave,clock=this.renderPair?.time??this.snapshot.time;
     this.effects.clear();
     const living=new Set(cave.enemies.map(enemy=>enemy.id));
     for(const [id,view] of this.caveCreatures)if(!living.has(id)){view.destroy();this.caveCreatures.delete(id);}
@@ -540,16 +541,18 @@ export class Coop extends SurfaceView {
       if(!this.caveCreatures.has(enemy.id))this.caveCreatures.set(enemy.id,this.add.graphics());
       const sample=interpolatedEntity(this.renderPair,enemy,s=>s.cave.enemies.find(e=>e.id===enemy.id));
       const p=project(sample.x,sample.y);
-      renderActor(this.caveCreatures.get(enemy.id),p,null,enemy.flash>this.snapshot.time,{
-        time,moving:true,direction:project(sample.headingX,sample.headingY),attack:enemy.charge||enemy.windup?1:0,
-      });
-      if(enemy.charge)drawCaveAttack(this.effects,this.caveLayout,{...enemy,x:sample.x,y:sample.y},this.snapshot.time,'charge');
-      if(enemy.windup)drawCaveAttack(this.effects,this.caveLayout,{...enemy,x:sample.x,y:sample.y},this.snapshot.time,'spore');
+      const view=this.caveCreatures.get(enemy.id);
+      renderActor(view,p,null,sample.flash>clock,caveCreaturePose(view,sample,time,clock));
+      if(sample.charge)drawCaveAttack(this.effects,this.caveLayout,sample,clock,'charge');
+      if(sample.windup)drawCaveAttack(this.effects,this.caveLayout,sample,clock,'spore');
     }
     const active=new Set(cave.veins.map(vein=>vein.id));
     for(const vein of this.veins){vein.view.setVisible(active.has(vein.id));vein.glow.setVisible(active.has(vein.id));}
-    for(const vent of cave.vents)drawCaveVent(this.effects,vent,this.snapshot.time);
-    for(const spore of cave.spores)drawCaveSpore(this.effects,spore,this.snapshot.time,this.caveLayout);
+    for(const vent of cave.vents)drawCaveVent(this.effects,vent,clock);
+    for(const spore of cave.spores){
+      const sample=spore.id?interpolatedEntity(this.renderPair,spore,s=>s.cave.spores.find(p=>p.id===spore.id)):spore;
+      drawCaveSpore(this.effects,sample,clock,this.caveLayout);
+    }
     this.paintShots(cave.shots);
     const near=(a,b)=>Math.hypot(a.x-b.x,a.y-b.y);
     let hint="F — добыть кристаллы · ЛКМ — стрелять";

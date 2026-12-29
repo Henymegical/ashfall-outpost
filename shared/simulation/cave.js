@@ -17,10 +17,90 @@ export function createCave(sector = 1) {
   }
   const enemies = layout.rooms.slice(2).map((room,index) => {
     const home = centerOf(room.x-1,room.y);
-    return { ...home, homeX:home.x, homeY:home.y, id:index+2, hp:3, flash:0,
-      charge:0, recover:0, headingX:1, headingY:0, windup:0, aimX:0, aimY:0 };
+    return createCaveCreature(home,index+2);
   });
   return { sector, layout, veins, vents, enemies, spores:[], shots:[] };
+}
+
+export function createCaveCreature(home,id){
+  return {...home,homeX:home.x,homeY:home.y,id,hp:3,flash:0,charge:0,recover:0,
+    headingX:1,headingY:0,windup:0,aimX:0,aimY:0,patrolStep:0,patrolWait:0};
+}
+
+const creatureRadius=10;
+const direction=(a,b)=>{
+  const d=distance(a,b)||1;return {x:(b.x-a.x)/d,y:(b.y-a.y)/d};
+};
+function clearWalk(layout,veins,a,b,r=creatureRadius){
+  const n=Math.max(1,Math.ceil(distance(a,b)/12));
+  for(let i=1;i<=n;i++)if(!caveCanStand(layout,veins,a.x+(b.x-a.x)*i/n,a.y+(b.y-a.y)*i/n,r))return false;
+  return true;
+}
+function patrolGoal(layout,veins,e){
+  // Deterministic, room-sized destinations, not tiny oscillation around spawn.
+  const home={x:e.homeX,y:e.homeY};
+  for(let i=0;i<24;i++){
+    const step=e.patrolStep++,angle=e.id*1.71+step*2.399963;
+    const radius=60+(step%4)*19;
+    const p={x:home.x+Math.cos(angle)*radius,y:home.y+Math.sin(angle)*radius};
+    if(distance(e,p)>42&&clearWalk(layout,veins,e,p))return p;
+  }
+  return clearWalk(layout,veins,e,home)?home:null;
+}
+function walkCreature(layout,veins,e,heading,speed,ms,limit=Infinity){
+  const movement=Math.min(speed*ms/1000,limit);
+  if(movement<=0)return 0;
+  const before={x:e.x,y:e.y};
+  // Substeps also keep fast charges from tunnelling through small deposits.
+  const steps=Math.ceil(movement/6);
+  for(let i=0;i<steps;i++){
+    const nx=e.x+heading.x*movement/steps,ny=e.y+heading.y*movement/steps;
+    if(caveCanStand(layout,veins,nx,e.y,creatureRadius))e.x=nx;
+    if(caveCanStand(layout,veins,e.x,ny,creatureRadius))e.y=ny;
+  }
+  return distance(before,e);
+}
+
+export function stepCaveCreature(layout,veins,e,target,time,ms){
+  const ranged=e.id===3||e.id===6;
+  const range=target?distance(e,target):Infinity;
+  const visible=range<300&&clearWalk(layout,[],e,target,3);
+  const event={spore:null,hit:false};
+  const face=p=>{const d=direction(e,p);if(Math.hypot(d.x,d.y)>.01){e.headingX=d.x;e.headingY=d.y;}return d;};
+  if(e.windup){
+    if(time>=e.windup){
+      event.spore={id:e.id+':'+e.windup,x:e.x,y:e.y,dx:e.aimX,dy:e.aimY,until:time+1700};
+      e.windup=0;e.recover=time+2100;
+    }
+    return event;
+  }
+  if(e.charge){
+    if(time<e.charge)return event;
+    if(time>=e.charge+280){e.charge=0;e.recover=time+950;return event;}
+    walkCreature(layout,veins,e,{x:e.headingX,y:e.headingY},345,ms);
+    event.hit=Boolean(target&&distance(e,target)<30);
+    return event;
+  }
+  if(visible&&time>=e.recover&&range<(ranged?290:104)){
+    const d=face(target);
+    if(ranged){e.windup=time+850;e.aimX=d.x;e.aimY=d.y;}
+    else e.charge=time+520;
+    e.patrolGoal=null;
+    return event;
+  }
+  if(visible&&!ranged&&time>=e.recover){
+    const d=face(target);
+    if(range>35&&walkCreature(layout,veins,e,d,92,ms,range-35)>.01){e.patrolGoal=null;return event;}
+  }
+  if(time<e.recover&&!ranged)return event;
+  if(time<e.patrolWait)return event;
+  if(!e.patrolGoal)e.patrolGoal=patrolGoal(layout,veins,e);
+  if(!e.patrolGoal){e.patrolWait=time+600;return event;}
+  const remaining=distance(e,e.patrolGoal);
+  if(remaining<3||walkCreature(layout,veins,e,face(e.patrolGoal),ranged?36:48,ms,remaining)<.01){
+    e.patrolGoal=null;e.patrolWait=time+500+(e.id*193+e.patrolStep*137)%1000;
+  }
+  return event;
 }
 
 export function enterCave(match, player) {
@@ -128,37 +208,9 @@ export function stepCave(match,dt) {
   for(const enemy of cave.enemies) {
     const target=players.filter(p=>p.zone==='cave').sort((a,b)=>distance(a,enemy)-distance(b,enemy))[0];
     if(!target)continue;
-    const range=distance(enemy,target);
-    if(enemy.id===3 || enemy.id===6) {
-      if(range<290 && match.time>=enemy.recover && !enemy.windup) {
-        enemy.windup=match.time+850;
-        enemy.aimX=(target.x-enemy.x)/Math.max(1,range);
-        enemy.aimY=(target.y-enemy.y)/Math.max(1,range);
-      }
-      if(enemy.windup && match.time>=enemy.windup) {
-        cave.spores.push({x:enemy.x,y:enemy.y,dx:enemy.aimX,dy:enemy.aimY,until:match.time+1700});
-        enemy.windup=0; enemy.recover=match.time+2100;
-      }
-      continue;
-    }
-    if(!enemy.charge && match.time>=enemy.recover && range<104) {
-      enemy.charge=match.time+520;
-      enemy.headingX=(target.x-enemy.x)/Math.max(1,range);
-      enemy.headingY=(target.y-enemy.y)/Math.max(1,range);
-    }
-    let speed=range<300?92:0;
-    if(enemy.charge) {
-      speed=match.time<enemy.charge?0:345;
-      if(match.time>=enemy.charge && range<30)hurt(match,target,17);
-      if(match.time>enemy.charge+280){enemy.charge=0;enemy.recover=match.time+950;}
-    } else {
-      enemy.headingX=(target.x-enemy.x)/Math.max(1,range);
-      enemy.headingY=(target.y-enemy.y)/Math.max(1,range);
-      if(match.time<enemy.recover)speed=0;
-    }
-    const nx=enemy.x+enemy.headingX*speed*dt/1000,ny=enemy.y+enemy.headingY*speed*dt/1000;
-    if(cave.layout.open(nx,enemy.y))enemy.x=nx;
-    if(cave.layout.open(enemy.x,ny))enemy.y=ny;
+    const event=stepCaveCreature(cave.layout,cave.veins,enemy,target,match.time,dt);
+    if(event.spore)cave.spores.push(event.spore);
+    if(event.hit)hurt(match,target,17);
   }
   cave.spores=cave.spores.filter(spore=>{
     spore.x+=spore.dx*225*dt/1000; spore.y+=spore.dy*225*dt/1000;
