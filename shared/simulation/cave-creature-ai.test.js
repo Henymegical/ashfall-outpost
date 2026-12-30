@@ -1,0 +1,110 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {surveyCave} from './cave-layout.js';
+import {CAVE_CREATURES,caveCreatureSpawns,caveCreatureProfile,caveCreatureReward,caveCreatureFury} from './cave-creatures.js';
+import {createCaveCreature,stepCaveCreature,caveBurstHits,caveCanStand,stepCave,caveFire} from './cave.js';
+import {createMatch,addPlayer} from './match.js';
+import {projectMatch} from '../protocol/match-state.js';
+import {readSnapshot} from '../protocol/index.js';
+
+const open={open:()=>true};
+test('seeded excavation has four ordinary roles and one distant reachable Warden without changing room ids or geology',()=>{
+  const seeds=[null,54,8237,...Array.from({length:64},(_,i)=>i)];
+  for(const seed of seeds)for(const sector of [1,2,3]){
+    const layout=surveyCave(sector,seed),before=JSON.stringify(layout.grid),spawns=caveCreatureSpawns(layout,sector);
+    assert.deepEqual(spawns,caveCreatureSpawns(layout,sector));
+    assert.equal(JSON.stringify(layout.grid),before);
+    const unique=new Set(spawns.map(s=>s.id));assert.equal(unique.size,spawns.length);
+    assert.equal(spawns.filter(s=>s.species==='warden').length,1,`${seed}/${sector}`);
+    assert.deepEqual(spawns.slice(0,4).map(s=>s.species),['runner','spitter','skitter','bell']);
+    const crystals=layout.grid.flatMap((row,y)=>row.flatMap((c,x)=>c==='c'?[{x:(x+.5)*64,y:(y+.5)*64}]:[]));
+    for(const spawn of spawns){
+      assert.equal(spawn.room,spawn.id);assert.ok(spawn.id>=2);
+      assert.ok(caveCanStand(layout,crystals,spawn.home.x,spawn.home.y,caveCreatureProfile(spawn).radius));
+    }
+    const boss=spawns.find(s=>s.species==='warden');assert.ok(boss.id>=6);
+    // Existing room paths connect; verify the lair itself can be reached from
+    // the same entry using legal player positions and mineable crystal cells.
+    const cols=layout.grid[0].length,rows=layout.grid.length,startX=Math.floor(layout.exit.x/64),startY=Math.floor(layout.exit.y/64),goal=Math.floor(boss.home.y/64)*cols+Math.floor(boss.home.x/64);
+    const queue=[[startX,startY]],seen=new Set([startY*cols+startX]);
+    for(let i=0;i<queue.length;i++)for(const [dx,dy] of [[1,0],[-1,0],[0,1],[0,-1]]){
+      const x=queue[i][0]+dx,y=queue[i][1]+dy,k=y*cols+x;
+      if(x<0||x>=cols||y<0||y>=rows||seen.has(k)||!layout.open((x+.5)*64,(y+.5)*64,10))continue;
+      seen.add(k);queue.push([x,y]);
+    }
+    assert.ok(seen.has(goal),`unreachable ${seed}/${sector}`);
+    const enemy=createCaveCreature(boss.home,boss.id,'warden',sector);
+    assert.equal(enemy.maxHp,CAVE_CREATURES.warden.hp+(sector-1)*2);
+    assert.equal(caveCreatureReward(enemy),4+(sector-1)*2);
+    assert.equal(createCaveCreature({x:0,y:0},2,'runner',sector).hp,CAVE_CREATURES.runner.hp+sector-1);
+  }
+});
+test('skitter pounce locks direction, travels faster, then retreats instead of immediately repeating',()=>{
+  const e=createCaveCreature({x:0,y:0},4),target={x:75,y:0};
+  stepCaveCreature(open,[],e,target,100,50);
+  assert.equal(e.charge,790);
+  for(let t=150;t<790;t+=50)assert.equal(stepCaveCreature(open,[],e,{x:0,y:80},t,50).hit,false);
+  assert.equal(e.x,0);assert.equal(e.headingX,1);assert.equal(e.headingY,0);
+  const dash=stepCaveCreature(open,[],e,target,800,50);
+  assert.ok(dash.contact&&e.x>19&&e.y===0);
+  for(let t=850;t<=1000;t+=50)stepCaveCreature(open,[],e,target,t,50);
+  assert.equal(e.charge,0);const recovery=e.recover;
+  const before={...e};
+  stepCaveCreature(open,[],e,{x:e.x+45,y:e.y},1200,50);
+  assert.ok(e.x<before.x);assert.equal(e.recover,recovery);assert.equal(e.charge,0);
+});
+test('bell and Warden warn in place then release one wall-clipped pulse that can be dodged',()=>{
+  for(const species of ['bell','warden']){
+    const e=createCaveCreature({x:0,y:0},5,species),profile=caveCreatureProfile(e),target={x:44,y:0};
+    const started=stepCaveCreature(open,[],e,target,100,50);assert.equal(started.burst,null);
+    assert.equal(e.pulseAt,100+profile.pulseWindup);
+    assert.equal(stepCaveCreature(open,[],e,{x:400,y:400},e.pulseAt-10,50).burst,null);
+    assert.equal(e.x,0);assert.equal(e.y,0);
+    const t=e.pulseAt,burst=stepCaveCreature(open,[],e,target,t,50).burst;
+    assert.equal(burst.radius,profile.pulseRadius);assert.equal(burst.damage,profile.pulseDamage);
+    assert.equal(caveBurstHits(open,burst,target),true);
+    assert.equal(caveBurstHits(open,burst,{x:profile.pulseRadius+1,y:0}),false);
+    assert.equal(caveBurstHits({open:(x)=>x<20||x>30},burst,target),false);
+    assert.equal(stepCaveCreature(open,[],e,target,t+50,50).burst,null);assert.ok(e.recover>t);
+  }
+});
+test('Warden launches an aimed three-seed fan, then a different five-seed pattern in phase two',()=>{
+  const layout={open:()=>true,relief:{height:x=>x>20?18:0}},e=createCaveCreature({x:0,y:0},9,'warden'),target={x:220,y:0};
+  stepCaveCreature(layout,[],e,target,100,50);
+  assert.equal(e.fanCount,3);assert.equal(e.pulseAt,0);assert.equal(e.windup,1300);
+  let evt=stepCaveCreature(layout,[],e,{x:-200,y:0},1300,50);
+  const shots=[evt.spore,...evt.spores];assert.equal(shots.length,3);assert.equal(new Set(shots.map(s=>s.id)).size,3);
+  assert.equal(evt.spore.dx,1);assert.equal(evt.spore.dy,0);assert.equal(evt.spore.originZ,22);
+  assert.ok(shots.every(s=>s.originX===0&&s.originY===0&&Math.abs(Math.hypot(s.dx,s.dy)-1)<1e-8));
+  assert.equal(stepCaveCreature(layout,[],e,target,1350,50).spore,null);
+  e.hp=e.maxHp/2;assert.equal(caveCreatureFury(e),true);
+  e.recover=0;e.x=0;e.y=0;
+  stepCaveCreature(layout,[],e,target,4000,50);assert.equal(e.fanCount,5);
+  evt=stepCaveCreature(layout,[],e,target,5200,50);assert.equal(1+evt.spores.length,5);
+  assert.ok(evt.spores.every(s=>s.damage===CAVE_CREATURES.warden.sporeDamage));
+});
+test('the same authoritative pulse can hurt both present players but not a different-sector or surface peer',()=>{
+  const enemy=createCaveCreature({x:0,y:0},5,'bell');enemy.pulseAt=100;enemy.pulseRadius=76;enemy.pulseX=enemy.pulseY=0;
+  const mk=(id,zone,x,y,caveSector)=>({id,zone,x,y,caveSector,connected:true,health:100,flashUntil:0});
+  const first=mk('a','cave',25,0,1),second=mk('b','cave',-25,0,1),outside=mk('c','surface',0,0),other=mk('d','cave',20,0,2),dodge=mk('e','cave',120,0,1);
+  const match={time:100,players:new Map([first,second,outside,other,dodge].map(p=>[p.id,p])),cave:{sector:1,layout:open,vents:[],veins:[],enemies:[enemy],shots:[],spores:[]}};
+  stepCave(match,50);
+  assert.equal(first.health,84);assert.equal(second.health,84);assert.equal(outside.health,100);assert.equal(other.health,100);assert.equal(dodge.health,100);
+  match.time+=50;stepCave(match,50);assert.equal(first.health,84);
+});
+test('Warden reward is awarded exactly once to the shooter and replicated as ordinary crystal inventory',()=>{
+  const match=createMatch(0,8237),player=addPlayer(match,'first'),peer=addPlayer(match,'second');
+  player.zone=peer.zone='cave';
+  const boss=match.cave.enemies.find(e=>e.species==='warden');assert.ok(boss);
+  boss.hp=1;const positions=[[0,1],[1,0],[0,-1],[-1,0]].map(([x,y])=>({x:boss.x+x*38,y:boss.y+y*38}));
+  const start=positions.find(p=>match.cave.layout.open(p.x,p.y,10));assert.ok(start);
+  Object.assign(player,start);match.cave.enemies=[boss];
+  const previous=player.bag.crystal,other=peer.bag.crystal;
+  const command={world:true,x:boss.x,y:boss.y};
+  assert.equal(caveFire(match,player,command),null);
+  assert.equal(player.bag.crystal,previous+caveCreatureReward(boss));assert.equal(peer.bag.crystal,other);
+  assert.equal(match.cave.enemies.length,0);
+  match.time=1000;assert.equal(caveFire(match,player,command),null);assert.equal(player.bag.crystal,previous+4);
+  const localA=readSnapshot(projectMatch(match),'first'),localB=readSnapshot(projectMatch(match),'second');
+  assert.equal(localA.bag.crystal,previous+4);assert.equal(localB.bag.crystal,other);assert.equal(localB.cave.enemies.length,0);
+});

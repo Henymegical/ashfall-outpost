@@ -1,0 +1,90 @@
+import {TILE as cellSize,centerOf as center} from './cave-layout.js';
+
+// Cave fauna use one deterministic catalogue in the simulation and the painter.
+// IDs remain room indices: existing saves keep their depleted veins and kills.
+const kinds={
+  runner:{name:'Резец',hp:3,radius:10,hitRadius:14,patrol:48,chase:92,range:104,chargeWindup:520,chargeTime:280,chargeSpeed:345,chargeDamage:17,recover:950,coast:180},
+  spitter:{name:'Нектарник',hp:3,radius:10,hitRadius:15,patrol:36,chase:0,range:290,sporeWindup:850,sporeRecover:2100,sporeDamage:13,shotHeight:10},
+  skitter:{name:'Скользень',hp:2,radius:9,hitRadius:12,patrol:45,chase:115,range:90,chargeWindup:690,chargeTime:200,chargeSpeed:390,chargeDamage:13,recover:1450,coast:120},
+  bell:{name:'Гулун',hp:4,radius:12,hitRadius:17,patrol:34,chase:64,pulseRadius:76,pulseWindup:1060,pulseDamage:16,pulseRecover:1550},
+  warden:{name:'Хранитель жил',hp:14,radius:18,hitRadius:22,patrol:31,chase:63,pulseRadius:112,pulseWindup:1320,pulseDamage:24,pulseRecover:1480,range:300,sporeWindup:1200,sporeRecover:1900,sporeDamage:15,shotHeight:22,reward:4},
+};
+export const CAVE_CREATURES=Object.freeze(Object.fromEntries(Object.entries(kinds).map(([id,p])=>[id,Object.freeze(p)])));
+export function caveCreatureSpecies(id){
+  if(id===3||id===6)return 'spitter';
+  if(id===4)return 'skitter';
+  if(id===5)return 'bell';
+  return ['runner','spitter','skitter','bell'][Math.max(0,id-2)%4];
+}
+export function caveCreatureProfile(creature){return CAVE_CREATURES[creature?.species??caveCreatureSpecies(creature?.id??2)]??CAVE_CREATURES.runner;}
+export const caveCreatureReward=creature=>creature?.reward??caveCreatureProfile(creature).reward??0;
+export const caveCreatureFury=creature=>creature?.species==='warden'&&creature.hp<=(creature.maxHp??CAVE_CREATURES.warden.hp)/2;
+
+// The boss always lives in one of the late rooms, chosen by shortest walking
+// path distance, not just Euclidean proximity; the first four encounters stay
+// gentle and predictable. The room geometry/vein IDs are not touched.
+function distances(layout){
+  const {grid,exit}=layout,cols=grid[0].length;
+  const start=[Math.floor(exit.x/cellSize),Math.floor(exit.y/cellSize)];
+  const key=(x,y)=>y*cols+x,result=new Map([[key(...start),0]]),queue=[start];
+  for(let i=0;i<queue.length;i++){
+    const [x,y]=queue[i],d=result.get(key(x,y));
+    for(const [dx,dy] of [[1,0],[-1,0],[0,1],[0,-1]]){
+      const a=x+dx,b=y+dy,k=key(a,b);
+      if(!grid[b]?.[a]||grid[b][a]==='#'||result.has(k))continue;
+      result.set(k,d+1);queue.push([a,b]);
+    }
+  }
+  return (x,y)=>result.get(key(x,y))??-1;
+}
+function site(layout,room,profile,occupied,arena=false){
+  const grid=layout.grid,home=center(room.x-1,room.y),candidates=[];
+  const clear=p=>{
+    if(!layout.open(p.x,p.y,profile.radius))return false;
+    if(occupied.some(o=>Math.hypot(p.x-o.x,p.y-o.y)<profile.radius+o.radius+12))return false;
+    for(let j=Math.floor((p.y-64)/64);j<=Math.floor((p.y+64)/64);j++)for(let i=Math.floor((p.x-64)/64);i<=Math.floor((p.x+64)/64);i++){
+      if(!['h','c'].includes(grid[j]?.[i]))continue;
+      const v=center(i,j),dx=p.x-v.x,dy=p.y-v.y;
+      if(grid[j][i]==='h'&&Math.hypot(dx,dy)<42+profile.radius)return false;
+      if(grid[j][i]==='c'&&Math.hypot(Math.max(0,Math.abs(dx)-16),Math.max(0,Math.abs(dy)-16))<profile.radius)return false;
+    }
+    return true;
+  };
+  if(!arena&&clear(home))return home;
+  for(let j=-Math.max(room.ry-1,1);j<=Math.max(room.ry-1,1);j++)
+    for(let i=-Math.max(room.rx-1,1);i<=Math.max(room.rx-1,1);i++){
+      const p=center(room.x+i,room.y+j);if(!clear(p))continue;
+      let reach=0;
+      if(arena)for(let a=0;a<8;a++){
+        const dx=Math.cos(a*Math.PI/4),dy=Math.sin(a*Math.PI/4);
+        for(let r=24;r<=profile.pulseRadius+24;r+=16){if(!layout.open(p.x+dx*r,p.y+dy*r,10))break;reach++;}
+      }
+      candidates.push({...p,score:reach*1000-Math.hypot(i,j)*64-((Math.abs(i)+Math.abs(j))*.01)});
+    }
+  candidates.sort((a,b)=>b.score-a.score);
+  return candidates.length?{x:candidates[0].x,y:candidates[0].y}:null;
+}
+export function caveCreatureSpawns(layout,sector=1){
+  const path=distances(layout),eligible=layout.rooms.map((room,id)=>({room,id,path:path(room.x,room.y)})).filter(r=>r.id>=6&&r.path>=0);
+  eligible.sort((a,b)=>b.path-a.path||b.room.rx*b.room.ry-a.room.rx*a.room.ry||a.id-b.id);
+  const boss=eligible.map(r=>({...r,home:site(layout,r.room,CAVE_CREATURES.warden,[],true)})).find(r=>r.home);
+  const result=[],occupied=boss?[{...boss.home,radius:CAVE_CREATURES.warden.radius}]:[];
+  for(const [id,room] of layout.rooms.entries()){
+    if(id<2)continue;
+    const species=id===boss?.id?'warden':caveCreatureSpecies(id),profile=CAVE_CREATURES[species];
+    const home=id===boss?.id?boss.home:site(layout,room,profile,occupied);
+    // Never spawn an inaccessible hostile or overwrite a natural obstacle.
+    if(!home)continue;
+    if(id!==boss?.id)occupied.push({...home,radius:profile.radius});
+    result.push({id,species,home,room:id,sector});
+  }
+  return result;
+}
+export function caveCreatureStatus(enemies,position){
+  const boss=enemies.find(e=>e.species==='warden'&&Math.hypot(e.x-position.x,e.y-position.y)<350);
+  if(boss)return `${CAVE_CREATURES.warden.name} · ${Math.max(0,boss.hp)} / ${boss.maxHp??14}${caveCreatureFury(boss)?' · ЯРОСТЬ':''}`;
+  let nearest=null,range=145;
+  for(const enemy of enemies){const d=Math.hypot(enemy.x-position.x,enemy.y-position.y);if(d<range){nearest=enemy;range=d;}}
+  if(!nearest)return '';
+  const profile=caveCreatureProfile(nearest);return `${profile.name} · ${Math.max(0,nearest.hp)} / ${nearest.maxHp??profile.hp}`;
+}

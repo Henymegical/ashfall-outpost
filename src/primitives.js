@@ -11,6 +11,7 @@ import {explorerVisualState} from './actor-visual-state.js';
 import {isSurfaceBillboard,isSurfaceDecal} from './surface-billboard.js';
 import {groundDecal} from './ground-decal.js';
 import {creatureHitTint} from './creature-motion.js';
+import {drawSpecialCaveCreature} from './cave-creature-art.js';
 import { directions, outputs, items, outputPort } from './factory.js';
 import { PLAYER_SCALE } from './world.js';
 import { PixelBrush, pixelImage, PIXEL_SIZE } from './pixel-brush.js';
@@ -1091,6 +1092,6 @@ export function placeActor(view,foot,facing,hit=false,options={}) {
   if(visual){
     explorer(brush,visual.direction,visual.options);
   }
-  else creature(brush,hit,options);
+  else if(!drawSpecialCaveCreature(brush,hit,options))creature(brush,hit,options);
   if(brush.opaqueRows)view.occlusionSpans=brush.actorSilhouette();
 }

@@ -9,11 +9,12 @@ import {GENERATOR_VERSION} from '../../../shared/simulation/geography.js';
 import {worldAim,projectShot} from '../../../shared/simulation/shot.js';
 import {bindOrbit,updateOrbit,coversPlayer} from '../../../src/orbit-view.js';
 import {caveCreaturePose,creatureImpact} from '../../../src/creature-motion.js';
+import {caveCreatureStatus} from '../../../shared/simulation/cave-creatures.js';
 import {enableHeightLens,disableHeightLens,cameraRenderZoom} from '../../../src/height-lens.js';
 import {SurfaceCameraRig,applyCameraFrame} from '../../../src/surface-camera.js';
 import {caveWorldGrade,caveDirection} from '../../../shared/simulation/cave-relief.js';
 import {caveCanStand} from '../../../shared/simulation/cave.js';
-import {caveActorVisible,updateCaveEnvironment,drawCaveVent,drawCaveAttack,drawCaveSpore} from '../../../src/cave-effects.js';
+import {caveActorVisible,updateCaveEnvironment,drawCaveVent,drawCaveAttack,drawCaveSpore,addCaveCreatureDeath,drawCaveCreatureDeaths} from '../../../src/cave-effects.js';
 import { updateCaveOcclusion } from '../../../src/cave-visual.js';
 import Phaser from 'phaser';
 import { MOVE } from '../../../shared/protocol/index.js';
@@ -394,7 +395,10 @@ export class Coop extends SurfaceView {
     if(this.zone==='cave'){
       const {veins,enemies}=snapshot.cave;
       for(const [id,view] of this.caveCreatures){
-        if(!enemies.some(enemy=>enemy.id===id)){view.destroy();this.caveCreatures.delete(id);}
+        if(!enemies.some(enemy=>enemy.id===id)){
+          if(view.visible&&view.caveMotion)addCaveCreatureDeath(this,{...view.caveMotion,id,species:view.caveSpecies},snapshot.time);
+          view.destroy();this.caveCreatures.delete(id);
+        }
       }
       for(const vein of this.veins){
         const visible=veins.some(v=>v.id===vein.id);
@@ -608,15 +612,19 @@ export class Coop extends SurfaceView {
     const cave=this.snapshot.cave,clock=this.renderPair?.time??this.snapshot.time;
     this.expedition.sample=cave.expedition;paintExpeditionSample(this,cave.expedition);paintCaveShaft(this,cave.expedition);
     this.effects.clear();
+    drawCaveCreatureDeaths(this.effects,this,this.caveLayout,clock);
     for(const enemy of cave.enemies){
       if(!this.caveCreatures.has(enemy.id))this.caveCreatures.set(enemy.id,this.add.graphics());
       const sample=interpolatedEntity(this.renderPair,enemy,s=>s.cave.enemies.find(e=>e.id===enemy.id));
       const p=this.caveLayout.relief.project(sample.x,sample.y);
-      const view=this.caveCreatures.get(enemy.id);
+      const view=this.caveCreatures.get(enemy.id);view.caveSpecies=sample.species;
       const pose=caveCreaturePose(view,sample,time,clock);
-      if(caveActorVisible(this,view,p))renderActor(view,p,null,sample.flash>clock,pose);
-      if(sample.charge)drawCaveAttack(this.effects,this.caveLayout,sample,clock,'charge');
-      if(sample.windup)drawCaveAttack(this.effects,this.caveLayout,sample,clock,'spore');
+      if(caveActorVisible(this,view,p,sample.species==='warden'?160:120)){
+        renderActor(view,p,null,sample.flash>clock,pose);
+        if(sample.charge)drawCaveAttack(this.effects,this.caveLayout,sample,clock,'charge');
+        if(sample.windup)drawCaveAttack(this.effects,this.caveLayout,sample,clock,'spore');
+        if(sample.pulseAt||sample.pulseFlashAt>clock)drawCaveAttack(this.effects,this.caveLayout,sample,clock,'pulse');
+      }
     }
     for(const vent of cave.vents)drawCaveVent(this.effects,vent,clock,this.caveLayout,true);
     for(const spore of cave.spores){
@@ -634,9 +642,15 @@ export class Coop extends SurfaceView {
     if(passage==='locked')hint='Разлом заперт: нужен анализатор на базе';
     if(cave.expedition?.stage==='available'&&sampleSite(this.layout)&&near(sampleSite(this.layout),this.position)<SAMPLE_RANGE)hint='T — забрать глубинный образец';
     if(this.mining)hint=`Добыча · ${Math.min(100,Math.floor(this.mining.elapsed/11))}%`;
+    const aliveWarden=cave.enemies.some(e=>e.species==='warden'),wardenKey=this.snapshot.epoch+':'+cave.sector;
+    if(this.wardenEncounter?.key!==wardenKey)this.wardenEncounter={key:wardenKey,alive:aliveWarden,defeatedAt:-Infinity};
+    if(this.wardenEncounter.alive&&!aliveWarden)this.wardenEncounter.defeatedAt=clock;
+    this.wardenEncounter.alive=aliveWarden;
+    if(clock-this.wardenEncounter.defeatedAt<2600)hint='Хранитель повержен';
+    const encounter=caveCreatureStatus(cave.enemies,this.position);
     const radio=this.snapshot.phase==='wave'?` · ⚠ База под атакой · Ядро ${this.snapshot.coreHealth}/150`:
       this.snapshot.coreHealth<120?` · ⚠ Ядро повреждено ${this.snapshot.coreHealth}/150`:'';
-    const caveHint=sectorTitle(cave.sector)+" · уровень "+cave.sector+" · Здоровье "+this.health+radio+"\nКристаллы "+this.bag.crystal+"\n"+sampleHint(cave.expedition,this.session.playerId)+"\n"+hint;
+    const caveHint=sectorTitle(cave.sector)+" · уровень "+cave.sector+" · Здоровье "+this.health+radio+"\nКристаллы "+this.bag.crystal+"\n"+sampleHint(cave.expedition,this.session.playerId)+"\n"+hint+(encounter?"\n"+encounter:"");
     if(this.caveText.text!==caveHint)this.caveText.setText(caveHint);
     const camera=this.cameras.main, z=cameraRenderZoom(camera,1)/camera.zoom;
     this.caveText.setScale(z).setPosition(camera.width/2+(16-camera.width/2)*z,camera.height/2+(16-camera.height/2)*z);

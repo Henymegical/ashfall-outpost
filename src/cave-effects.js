@@ -2,6 +2,7 @@ import {project} from './projection.js';
 import {lightPool,fitTerrainLight} from './atmosphere.js';
 import {graphicsSettings} from './graphics-settings.js';
 import {ventFissure} from './cave-floor-material.js';
+import {caveCreatureProfile,caveCreatureFury} from '../shared/simulation/cave-creatures.js';
 
 const clamp=(v,a=0,b=1)=>Math.max(a,Math.min(b,v));
 const lerp=(a,b,t)=>a+(b-a)*t;
@@ -41,10 +42,10 @@ function mote(g,x,y,size,color,alpha){
 const fract=n=>n-Math.floor(n);
 const rand=n=>fract(Math.sin(n*127.1+311.7)*43758.5453);
 
-export function caveActorVisible(scene,view,p){
+export function caveActorVisible(scene,view,p,margin=100){
   const camera=scene.cameras.main,focus=scene.cameraAnchor;
-  const visible=!focus||(Math.abs(p.x-focus.x)<camera.width/(2*camera.zoom)+100&&
-    Math.abs(p.y-focus.y)<camera.height/(2*camera.zoom)+100);
+  const visible=!focus||(Math.abs(p.x-focus.x)<camera.width/(2*camera.zoom)+margin&&
+    Math.abs(p.y-focus.y)<camera.height/(2*camera.zoom)+margin);
   if(view.visible!==visible)view.setVisible(visible);
   return visible;
 }
@@ -156,12 +157,14 @@ export function drawCaveVent(g,vent,time,layout,useParticleSetting=false){
 }
 
 export function drawCaveAttack(g,layout,enemy,time,kind){
-  const spore=kind==='spore',deadline=spore?enemy.windup:enemy.charge;
+  if(kind==='pulse'){drawCavePulse(g,layout,enemy,time);return;}
+  const profile=caveCreatureProfile(enemy),spore=kind==='spore',deadline=spore?enemy.windup:enemy.charge;
   if(!deadline)return;
   const x=enemy.x,y=enemy.y,dx=spore?(enemy.aimX??enemy.aim?.x??0):(enemy.headingX??enemy.heading?.x??0),
     dy=spore?(enemy.aimY??enemy.aim?.y??0):(enemy.headingY??enemy.heading?.y??0);
-  const phase=caveAttackProgress(time,deadline,spore?850:520);
-  const {a,b,range}=caveAttackPath(layout,x,y,dx,dy,spore?80:96);
+  const phase=caveAttackProgress(time,deadline,spore?(enemy.windupDuration??profile.sporeWindup??850):(profile.chargeWindup??520));
+  const chargeDistance=(profile.chargeSpeed??345)*(profile.chargeTime??280)/1000;
+  const {a,b,range}=caveAttackPath(layout,x,y,dx,dy,spore?80:chargeDistance);
   const u=norm(b.x-a.x,b.y-a.y),n={x:-u.y,y:u.x};
   const d=norm(dx,dy);
   const p=(t,w,z=0)=>{
@@ -187,7 +190,7 @@ export function drawCaveAttack(g,layout,enemy,time,kind){
         mote(g,q.x,q.y,1.6,tint,.13+phase*.34);
       }
     }
-    const source=p(spore?.12:.04,0,9);
+    const source=p(spore?.12:.04,0,spore?(profile.shotHeight??10)-1:9);
     // A compact charge at the mouth, not a green pool over the insect.
     if(spore){
       // Two broken arcs live at the mouth, closing in on the forming seed.
@@ -202,6 +205,18 @@ export function drawCaveAttack(g,layout,enemy,time,kind){
         if(alpha>.025)g.lineStyle(1.6,phase>.55?bright:tint,alpha).strokePoints(points,false);
       }
       mote(g,source.x,source.y,phase>.72?3.2:1.6,bright,.35+phase*.58);
+      // A late-game fan has one bright seed and a tiny row of orbiting seeds.
+      // Their spacing shows the actual spread count without arrows on the floor.
+      if(enemy.fanCount>1){
+        const count=enemy.fanCount,step=count===5?.26:.34;
+        for(let i=0;i<count;i++){
+          const spread=(i-(count-1)/2)*step,dx2=d.x*Math.cos(spread)-d.y*Math.sin(spread),dy2=d.x*Math.sin(spread)+d.y*Math.cos(spread);
+          const reach=13+phase*5,z=profile.shotHeight??22;
+          const q=layout?.relief?layout.relief.project(x+dx2*reach,y+dy2*reach,z):project(x+dx2*reach,y+dy2*reach);
+          if(!layout?.relief)q.y-=z;
+          mote(g,q.x,q.y,phase>.75?2.8:1.6,bright,.30+.62*phase);
+        }
+      }
     }else{
       g.fillStyle(tint,.05+phase*.12).fillEllipse(source.x,source.y,10+phase*12,6+phase*5);
       for(let i=0;i<7;i++){
@@ -209,7 +224,7 @@ export function drawCaveAttack(g,layout,enemy,time,kind){
         mote(g,q.x,q.y,i%4===0?2.8:1.6,i%3===0?bright:tint,(1-t)*(.26+phase*.54));
       }
     }
-  }else if(!spore&&time-deadline<280){
+  }else if(!spore&&time-deadline<(profile.chargeTime??280)){
     // Ground dust kicks off behind the runner; no graphic arrows during dash.
     for(let i=0;i<13;i++){
       const t=fract(time*.003+i*.618),back=5+t*29;
@@ -219,6 +234,74 @@ export function drawCaveAttack(g,layout,enemy,time,kind){
         {x:a.x-u.x*back+n.x*v,y:a.y-u.y*back+n.y*v-t*5};
       if(i%4===0)g.fillStyle(0x9e8d82,(1-t)*.15).fillEllipse(q.x,q.y,5+t*5,3+t*2);
       mote(g,q.x,q.y,1.6,0xc3ab95,(1-t)*.55);
+    }
+  }
+}
+
+// Ring-casters telegraph a real radius in world space. Each spoke clips at a
+// wall with the same radius-3 floor test as the authoritative burst. We paint
+// short illuminated fractures and a moving edge, not a screen-fixed halo.
+const pulseEdges=new WeakMap();
+export function cavePulseBoundary(layout,enemy){
+  const profile=caveCreatureProfile(enemy),radius=enemy.pulseRadius??profile.pulseRadius??0;
+  const x=enemy.pulseX??enemy.x,y=enemy.pulseY??enemy.y,points=[];
+  let cache;if(layout&&typeof layout==='object'){
+    cache=pulseEdges.get(layout);if(!cache){cache=new Map();pulseEdges.set(layout,cache);}
+    const last=cache.get(enemy.id??enemy.species);if(last&&last.x===x&&last.y===y&&last.radius===radius)return last.points;
+  }
+  for(let i=0;i<32;i++){
+    const angle=i*Math.PI/16,dx=Math.cos(angle),dy=Math.sin(angle);let reach=0;
+    for(let d=Math.min(8,radius);d<=radius+.001;d=Math.min(radius,d+8)){
+      if(layout?.open&&!layout.open(x+dx*d,y+dy*d,3))break;
+      reach=d;if(d===radius)break;
+    }
+    points.push({x:x+dx*reach,y:y+dy*reach,dx,dy,reach,radius});
+  }
+  for(let i=0;i<points.length;i++){
+    const a=points[i],b=points[(i+1)%points.length];
+    a.joinNext=a.reach>=8&&b.reach>=8&&Math.abs(a.reach-b.reach)<24&&(!layout?.open||layout.open((a.x+b.x)/2,(a.y+b.y)/2,3));
+  }
+  if(cache){if(cache.size>24)cache.clear();cache.set(enemy.id??enemy.species,{x,y,radius,points});}
+  return points;
+}
+export function drawCavePulse(g,layout,enemy,time){
+  const profile=caveCreatureProfile(enemy),casting=enemy.pulseAt&&time<enemy.pulseAt,flashing=enemy.pulseFlashAt&&time<enemy.pulseFlashAt;
+  if(!casting&&!flashing)return;
+  const phase=casting?caveAttackProgress(time,enemy.pulseAt,enemy.pulseDuration??profile.pulseWindup??1060):1;
+  const fade=casting?1:clamp((enemy.pulseFlashAt-time)/340);
+  const tint=enemy.species==='warden'?(caveCreatureFury(enemy)?0xeaac78:0x9de0c2):0xf0af87;
+  const bright=enemy.species==='warden'&&!caveCreatureFury(enemy)?0xe5ffdd:0xffe6af;
+  const center={x:enemy.pulseX??enemy.x,y:enemy.pulseY??enemy.y},ground=layout?.relief?.project??project;
+  const edge=cavePulseBoundary(layout,enemy);
+  const at=(p,ratio,z=0)=>{
+    const x=center.x+(p.x-center.x)*ratio,y=center.y+(p.y-center.y)*ratio;
+    if(layout?.relief)return layout.relief.project(x,y,z);
+    const q=ground(x,y);q.y-=z;return q;
+  };
+  for(let i=0;i<edge.length;i++){
+    const a=edge[i],b=edge[(i+1)%edge.length];
+    if(a.reach<8||b.reach<8)continue;
+    // Do not bridge the far end of a wall where adjacent rays have sharply
+    // different legal distances. A sparse edge is clearer than a dense disk.
+    if(a.joinNext){
+      const pa=at(a,1),pb=at(b,1);
+      // A soft broken outer trace shows the exact danger boundary. The inner
+      // moving fracture brightens in irregular segments as the pulse charges.
+      g.lineStyle(3.2,tint,(.07+.13*phase)*fade).lineBetween(pa.x,pa.y,pb.x,pb.y);
+      if(i%3!==1)g.lineStyle(1.6,bright,(.27+.54*phase)*fade).lineBetween(pa.x,pa.y,pb.x,pb.y);
+      if(i%4===0){
+        const u=at(a,.91-.12*phase),v=at(b,.94-.08*phase);
+        g.lineStyle(1.6,tint,(.12+.26*phase)*fade).lineBetween(u.x,u.y,v.x,v.y);
+      }
+    }
+    if(i%4===0){
+      const q=at(a,.73),r=at(a,.91),s=at(a,.98);
+      g.lineStyle(1.6,tint,(.15+.34*phase)*fade).strokePoints([q,r,s],false);
+      if(casting){
+        const t=.80-.58*phase,q=at(a,t,1);mote(g,q.x,q.y,phase>.75?2.8:1.6,tint,.16+.5*phase);
+      }else{
+        const t=Math.max(.15,1-fade*.84),q=at(a,t,5);mote(g,q.x,q.y,2.8,bright,fade*.9);
+      }
     }
   }
 }
@@ -294,6 +377,36 @@ export function createVentLight(scene,vent){
   const key=ventSteamTexture(scene),depth=scene.effects?.depth??19500;
   const steam=Array.from({length:27},(_,i)=>scene.add.image(0,0,key,'0').setName('vent-steam-wisp').setDepth(depth-.2+i*.001).setVisible(false));
   return {soil,mouth,vent,steam};
+}
+
+// Compact demise cues share the simulation positions; never leave persistent
+// blood-like decals or particle objects that accumulate across visits.
+export function addCaveCreatureDeath(scene,creature,time){
+  if(!Number.isFinite(creature?.x)||!Number.isFinite(creature?.y))return;
+  const list=scene.caveDeaths??(scene.caveDeaths=[]);
+  if(list.length>=12)list.shift();
+  list.push({x:creature.x,y:creature.y,species:creature.species,id:creature.id??0,time});
+}
+export function drawCaveCreatureDeaths(g,scene,layout,time){
+  const list=scene.caveDeaths;if(!list)return;
+  for(let i=list.length-1;i>=0;i--){
+    const death=list[i],boss=death.species==='warden',life=boss?720:420,age=(time-death.time)/life;
+    if(age>=1){list.splice(i,1);continue;}
+    if(age<0||!graphicsSettings.enabled('particles'))continue;
+    const ground=layout?.relief?.project??project;
+    const p=ground(death.x,death.y),focus=scene.cameraAnchor,cam=scene.cameras?.main;
+    if(focus&&cam&&(Math.abs(p.x-focus.x)>cam.width/(cam.zoom*2)+130||Math.abs(p.y-focus.y)>cam.height/(cam.zoom*2)+130))continue;
+    const palette=death.species==='spitter'?[0x6a9372,0xb4e4a6]:death.species==='bell'?[0x936b70,0xf5c591]:death.species==='skitter'?[0x79688c,0xaed0cd]:boss?[0x75627b,0xace6c8]:[0x88666e,0xc3a093];
+    const count=boss?16:7,opacity=(1-age)**1.5;
+    for(let n=0;n<count;n++){
+      const a=rand(death.id*11+n*7)*Math.PI*2,spread=(8+rand(n+death.id*31)*16)*(boss?1.7:1);
+      const reach=spread*(1-(1-age)**2),x=death.x+Math.cos(a)*reach,y=death.y+Math.sin(a)*reach;
+      if(layout?.open&&!layout.open(x,y,2))continue;
+      const z=4+Math.sin(age*Math.PI)*(5+rand(n+43)*14)*(boss?1.4:1),q=layout?.relief?layout.relief.project(x,y,z):ground(x,y);
+      if(!layout?.relief)q.y-=z;
+      mote(g,q.x,q.y,(boss&&n%4===0)?3.2:1.6,palette[n%3===0?1:0],opacity*(.55+rand(n+2)*.35));
+    }
+  }
 }
 
 export function createCaveExit(scene,exit){

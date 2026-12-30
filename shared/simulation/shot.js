@@ -22,7 +22,7 @@ export function worldShot(player,aim,targets,weapon,time,layout=null){
     const resource=naturalResources[candidate.kind];
     const center=resource?{x:candidate.x+candidate.w/2,y:candidate.y+candidate.h/2}:candidate;
     const x=center.x-player.x,y=center.y-player.y;
-    const along=x*ux+y*uy,radius=resource?Math.max(11,Math.min(candidate.w,candidate.h)*.49):14;
+    const along=x*ux+y*uy,radius=resource?Math.max(11,Math.min(candidate.w,candidate.h)*.49):layout?(candidate.hitRadius??14):14;
     if(along<0||along>distance||Math.abs(x*uy-y*ux)>radius)continue;
     if(!layout&&!terrainLineClear(player,center,17.25,resource?resource.height*.35:9))continue;
     distance=along;enemy=candidate;
