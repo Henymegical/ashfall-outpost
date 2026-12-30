@@ -1,3 +1,4 @@
+import {surfaceOreName} from '../../shared/simulation/surface-geology.js';
 import {refreshSurfaceGrid} from '../../src/surface-build-grid.js';
 import {nearbyFieldFind} from '../../shared/simulation/frontier-find.js';
 import {canUpgradeScanner} from '../../shared/simulation/actions.js';
@@ -7,7 +8,8 @@ import { beltInput, drillOre, items, outputCell, outputLanes, outputs, unit } fr
 import { totalCargo } from '../../shared/simulation/inventory.js';
 import { isInspectableBuilding } from '../../src/ui-model.js';
 import { CELL, distanceToProp, HEIGHT, naturalResources, WIDTH } from '../../shared/simulation/world.js';
-import { INTERACT_RANGE, MINE_RANGE, placementError } from '../../shared/simulation/actions.js';
+import {gearMiningTime} from '../../shared/simulation/expedition-gear.js';
+import { INTERACT_RANGE, MINE_RANGE, MINE_DURATION, placementError } from '../../shared/simulation/actions.js';
 import { surfaceFootprint,projectSurface,unprojectSurface,surfaceLine,terrainHeight } from '../../shared/simulation/terrain.js';
 import { createProp, paintEquipment } from './primitives.js';
 
@@ -79,13 +81,21 @@ export class SurfaceView extends Phaser.Scene {
       pos.y>p.top && pos.y<p.front).sort((a,b)=>b.front-a.front)[0];
   }
 
+  surfaceOreTarget(pointer=this.input.activePointer){
+    const c=this.getCell(pointer);return c?this.oreCells.find(p=>p.x===c.x&&p.y===c.y):null;
+  }
+  surfaceMiningTarget(pointer=this.input.activePointer){
+    const natural=this.naturalTarget(pointer),ore=this.surfaceOreTarget(pointer);
+    return natural??(ore&&ore.reserve>0&&this.near(ore)?ore:null);
+  }
+
   near(p,range=MINE_RANGE){
     return distanceToProp(this.position, p) <= range;
   }
 
   drawCellPreview() {
     this.cellPreview.clear();
-    const cell=this.getCell(this.input.activePointer);
+    const cell=this.getCell(this.input.activePointer),hoveredOre=this.pointerInGame&&cell?this.oreCells.find(o=>o.x===cell.x&&o.y===cell.y):null;
     const p=this.pointerInGame && this.targetUnit();
     let hint='';
     if(this.building){
@@ -113,8 +123,8 @@ export class SurfaceView extends Phaser.Scene {
       hint=items[p.kind][0]+' · '+(p.powered?'В сети':p.enabled?'Нет питания':'Отключено');
       if(isInspectableBuilding(p))hint+=this.near(p,INTERACT_RANGE)?' · T / ПКМ — открыть':' · Подойди ближе';
       if(p.kind==='crate')hint+=' · Заполнено '+totalCargo(p);
-      if(outputs.includes(p.kind)||p.kind==='crate')hint+=' · Руда '+p.ore+' · Слитки '+p.metal;
-      if(p.kind==='drill')hint+=p.deposit?.reserve>0?' · Запас жилы '+p.deposit.reserve:' · Жила истощена';
+      if(p.kind==='drill')hint+=' · Буфер '+totalCargo(p)+'/8'+(p.deposit?.reserve>0?' · '+surfaceOreName(p.deposit)+' '+p.deposit.reserve:' · Жила истощена');
+      else if(outputs.includes(p.kind)||p.kind==='crate')hint+=' · Буфер '+totalCargo(p);
       if(p.kind==='furnace')hint+=' · V загрузить';
       if(outputs.includes(p.kind))hint+=' · Выход '+outputArrow(p.dir)+(outputLanes(p)>1?' '+(p.portLane+1)+'/'+outputLanes(p):'');
       this.cellPreview.lineStyle(1,0xffcb97,.6).strokePoints(surfaceFootprint(p.x,p.y,p.w,p.h),true);
@@ -126,13 +136,16 @@ export class SurfaceView extends Phaser.Scene {
       const natural=this.naturalTarget();
       const label={tree:'Растение',rock:'Камень',crystal:'Кристалл'}[natural.kind];
       hint=label+' · F — разобрать / ЛКМ — выстрелить';
+    }else if(hoveredOre&&this.near(hoveredOre)){
+      const ore=hoveredOre;hint=surfaceOreName(ore)+' · '+(ore.reserve>0?'F — добыть · запас '+ore.reserve:'Залежь истощена');
+      this.cellPreview.lineStyle(1.6,0xc0ad8e,.6).strokePoints(surfaceFootprint(ore.x,ore.y,CELL,CELL),true);
     }else if(this.grid.visible&&cell&&this.pointerInGame){
       this.cellPreview.lineStyle(2,0xffcb97).strokePoints(surfaceFootprint(cell.x,cell.y,CELL,CELL),true);
     }else if(canUpgradeScanner(this.position,this.units) && this.snapshot?.cave?.scanner<3 && this.bag.metal>=2){
       hint='J — улучшить сканер · 4 кристалла + 2 слитка';
     }else hint='Q / E — камера · T — взаимодействие · Z — поворот выхода';
     const find=nearbyFieldFind(this.snapshot?.cave?.surfaceFinds,this.motion?.position??this.position);if(find&&!this.building)hint='T — собрать '+find.name;
-    if(this.mining)hint=(this.mining.target.kind==='deposit'?'Добыча руды':'Разбор препятствия')+' · '+Math.floor(this.mining.elapsed/11)+'%';
+    if(this.mining)hint=(this.mining.target.kind==='deposit'?'Добыча: '+surfaceOreName(this.mining.target):'Разбор препятствия')+' · '+Math.min(100,Math.floor(100*this.mining.elapsed/gearMiningTime(this.gear,MINE_DURATION)))+'%';
     if(this.grid.visible)hint+=' · Высота '+Math.round(terrainHeight((cell?.x??this.position.x)+(cell?CELL/2:0),(cell?.y??this.position.y)+(cell?CELL/2:0)));
     if(this.time.now<this.until)hint=this.notice;
     const label=document.getElementById('hint');

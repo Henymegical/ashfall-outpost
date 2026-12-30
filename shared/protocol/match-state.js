@@ -1,3 +1,4 @@
+import {surfaceOreKey} from '../simulation/surface-geology.js';
 import {serializeCaveIndustry} from '../simulation/cave-industry.js';
 import {trialSnapshot} from '../simulation/cave-events.js';
 import {shaftSite} from '../simulation/cave-sector.js';
@@ -41,7 +42,7 @@ export function projectMatch(match) {
     players: Object.fromEntries([...match.players].map(([id, player]) => [id, {
       ...player,
       miningElapsed: player.mining?.elapsed ?? 0,
-      miningKind: player.mining?.target.kind ?? '',suitLevel:player.gear?.suit??0,cutterLevel:player.gear?.cutter??0,
+      miningKind: player.mining?.target.kind ?? '',miningMaterial:player.mining?.target.kind==='deposit'?surfaceOreKey(player.mining.target):'',suitLevel:player.gear?.suit??0,cutterLevel:player.gear?.cutter??0,
     }])),
     bags: Object.fromEntries([...match.players].map(([id, player]) => [id, { ...player.bag, stock: player.stock }])),
     units: Object.fromEntries([...match.unitsById].map(([id, unit]) => [id, {

@@ -1,3 +1,4 @@
+import {surfaceOreName,surfaceRawMaterials} from '../shared/simulation/surface-geology.js';
 import {freightReach,freightDuration,freightCargoDescription} from '../shared/simulation/freight.js';
 import {smeltingPlan,smeltingDescription,assemblyState,assemblyDescription} from '../shared/simulation/materials.js';
 import {RESERVE_CAPACITY,DAMPENER_RANGE,DAMPENER_INTERVAL,hasGenerator,reserveTime} from '../shared/simulation/base-energy.js';
@@ -60,13 +61,13 @@ export function buildingStatus(p,{coreHealth,scanner,health=100,rocketModules,sa
   const powerState=!switched?'Выключено вручную':!connected?'Требуется питание сети':local?'Не требует питания сети':'Получает питание';
   const hpMax=p.kind==='relay'?CORE_HEALTH:(p.maxHp??100);
   const hp=Math.max(0,Math.min(hpMax,p.kind==='relay'?(coreHealth??p.hp??hpMax):(p.hp??hpMax)));
-  const cargo=totalCargo(p),resourceList=machineResources(p),sharedCargo=p.kind==='crate'||['belt','feeder'].includes(p.kind);
-  const cargoCapacity=sharedCargo?(p.kind==='crate'?STORAGE_CAPACITY:1):resourceList.reduce((n,k)=>n+capacity(p,k),0);
+  const cargo=totalCargo(p),resourceList=machineResources(p),sharedCargo=p.kind==='crate'||p.kind==='drill'||['belt','feeder'].includes(p.kind);
+  const cargoCapacity=sharedCargo?(p.kind==='crate'?STORAGE_CAPACITY:p.kind==='drill'?BUFFER_CAPACITY:1):resourceList.reduce((n,k)=>n+capacity(p,k),0);
   let title=powerText,detail=powerState,progress=null,progressLabel='';
   switch(p.kind){
     case 'drill':
-      detail='Запас жилы: '+(p.deposit?.reserve??0)+' · цикл 4 с';
-      if(connected){title=p.ore>=BUFFER_CAPACITY?'Выход заполнен':!(p.deposit?.reserve>0)?'Залежь истощена':'Добыча руды';}
+      detail=(p.deposit?surfaceOreName(p.deposit)+' · ':surfaceRawMaterials.includes(p.filter)?'Выбран: '+surfaceOreName({material:p.filter})+' · ':'')+'Запас жилы: '+(p.deposit?.reserve??0)+' · цикл 4 с';
+      if(connected){title=cargo>=BUFFER_CAPACITY?'Выход заполнен':!(p.deposit?.reserve>0)?(surfaceRawMaterials.includes(p.filter)?'Нет выбранного сырья':'Залежь истощена'):'Добыча: '+surfaceOreName(p.deposit);}
       progress=clamp(p.elapsed/4000);progressLabel='Цикл добычи';
       break;
     case 'furnace':
@@ -180,7 +181,7 @@ export function baseServiceFeedback(type,result){
   if(type==='heal')return Number.isFinite(result.moved)?'Медстанция: +'+result.moved+' здоровья':'Здоровье восстановлено';
   if(type==='medgel-pack')return 'Биогель упакован: K — использовать в походе';
   if(type==='medgel-use')return 'Биогель: +'+result.moved+' здоровья';
-  if(type==='rocket-module')return 'Экспериментальный модуль собран';
+  if(type==='rocket-module')return 'Технологическая ступень подтверждена';
   return null;
 }
 

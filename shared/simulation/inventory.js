@@ -1,3 +1,4 @@
+import {surfaceRawMaterials} from './surface-geology.js';
 import {freightResources} from './freight.js';
 // Shared production and inventory rules. The UI never mutates counts directly.
 import {materialNames,smeltingInputs,smeltingOutputs,smeltingMaterials,assemblyMaterials,assemblyAccepts} from './materials.js';
@@ -48,17 +49,17 @@ export function totalCargo(p){
   return resourceKeys.reduce((n,key)=>n+(p[key]??0),0);
 }
 export function machineResources(p){
-  return p.kind==='crate'?resourceKeys:['belt','feeder'].includes(p.kind)?conveyorResources:p.kind==='furnace'?smeltingMaterials:p.kind==='assembler'?assemblyMaterials:p.kind==='freight'?freightResources:p.kind==='drill'?['ore']:p.kind==='synth'?['metal','crystal','alloy']:p.kind==='fabricator'?['resonite','membrane','alloy','matrix']:p.kind==='medbay'?['fiber']:p.kind==='repairbay'?['ore']:p.kind==='dampener'?['crystal']:[];
+  return p.kind==='crate'?resourceKeys:['belt','feeder'].includes(p.kind)?conveyorResources:p.kind==='furnace'?smeltingMaterials:p.kind==='assembler'?assemblyMaterials:p.kind==='freight'?freightResources:p.kind==='drill'?surfaceRawMaterials:p.kind==='synth'?['metal','crystal','alloy']:p.kind==='fabricator'?['resonite','membrane','alloy','matrix']:p.kind==='medbay'?['fiber']:p.kind==='repairbay'?['ore']:p.kind==='dampener'?['crystal']:[];
 }
 export function capacity(p,key){
   if(p.kind==='crate'&&resourceKeys.includes(key))return STORAGE_CAPACITY;
-  if((p.kind==='freight'&&freightResources.includes(key))||(p.kind==='assembler'&&assemblyMaterials.includes(key))||(p.kind==='furnace'&&smeltingMaterials.includes(key))||(p.kind==='drill'&&key==='ore'))return BUFFER_CAPACITY;
+  if((p.kind==='freight'&&freightResources.includes(key))||(p.kind==='assembler'&&assemblyMaterials.includes(key))||(p.kind==='furnace'&&smeltingMaterials.includes(key))||(p.kind==='drill'&&surfaceRawMaterials.includes(key)))return BUFFER_CAPACITY;
   if(['belt','feeder'].includes(p.kind)&&conveyorResources.includes(key))return 1;
   if(p.kind==='synth'&&['metal','crystal','alloy'].includes(key)||p.kind==='medbay'&&key==='fiber'||p.kind==='repairbay'&&key==='ore'||p.kind==='dampener'&&key==='crystal'||p.kind==='fabricator'&&['resonite','membrane','alloy','matrix'].includes(key))return BUFFER_CAPACITY;
   return 0;
 }
 export function freeCapacity(p,key){
-  return Math.max(0,capacity(p,key)-(p.kind==='crate'||['belt','feeder'].includes(p.kind)?totalCargo(p):p[key]??0));
+  return Math.max(0,capacity(p,key)-(p.kind==='crate'||p.kind==='drill'||['belt','feeder'].includes(p.kind)?totalCargo(p):p[key]??0));
 }
 export function acceptsDeposit(p,key){
   return (p.kind==='crate'&&resourceKeys.includes(key))||(p.kind==='furnace'&&smeltingInputs.includes(key))||(p.kind==='assembler'&&assemblyAccepts(p,key))||(p.kind==='synth'&&['metal','crystal'].includes(key))||(p.kind==='medbay'&&key==='fiber')||(p.kind==='repairbay'&&key==='ore')||(p.kind==='dampener'&&key==='crystal')||(p.kind==='fabricator'&&['resonite','membrane','alloy'].includes(key));

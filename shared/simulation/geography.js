@@ -22,7 +22,7 @@ export function remoteGeography(seed){
   if(r()<.18)continue;
   const kind=REMOTE_FAMILIES[Math.floor(r()*REMOTE_FAMILIES.length)],x=ax+Math.floor((r()-.5)*16)*32,y=ay+Math.floor((r()-.5)*16)*32,radius=kind==='marsh'?380:kind==='grove'?350:300;
   sites.push({id:`remote:${col}:${row}`,kind,x,y,radius,far:true,remote:true});
-  if(['basalt','shard','spire','basin'].includes(kind))deposits.push({kind:'deposit',x:Math.floor(x/32)*32-32,y:Math.floor(y/32)*32-32,w:128,h:128,far:true,remote:true});
+  if(['basalt','shard','spire','basin'].includes(kind))deposits.push({kind:'deposit',x:Math.floor(x/32)*32-32,y:Math.floor(y/32)*32-32,w:128,h:128,far:true,remote:true,mineral:({basalt:'hematite',shard:'crystal',spire:'cuprite',basin:'ore'})[kind]});
  }
  // Additional mundane regolith seams do not require a distant landmark or
  // quest. Stable coordinates and flat pads are generated independently.

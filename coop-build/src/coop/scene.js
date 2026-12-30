@@ -121,7 +121,7 @@ const actionMessages = {
   'start-wave': 'Существа атакуют! Защити ядро',
   scanner: 'Сканирование обновлено',
   'sample-claim': 'Глубинный образец получен. Вернись к выходу!',
-  'rocket-module':'Экспериментальный модуль собран',
+  'rocket-module':'Технологическая ступень подтверждена',
   heal:'Здоровье восстановлено',
   'gear-upgrade':'Модернизация установлена',
 };
@@ -455,7 +455,7 @@ export class Coop extends SurfaceView {
     this.timeline.push(snapshot,this.snapshotReceivedAt);
     this.health = player.health;this.gear=createGear({suit:player.suitLevel,cutter:player.cutterLevel});
     this.defenses=defenseTelemetry(snapshot.units);
-    this.mining = player.miningKind ? { elapsed: player.miningElapsed, target: { kind: player.miningKind } } : null;
+    this.mining = player.miningKind ? { elapsed: player.miningElapsed, target: { kind: player.miningKind,material:player.miningMaterial } } : null;
     if (this.zone === 'surface') this.applySurfaceSnapshot();
     if(this.zone==='cave'){
       const {veins,enemies}=snapshot.cave;
@@ -518,11 +518,11 @@ export class Coop extends SurfaceView {
       if(newBuilding){
         building={id,...state};createProp(this,building);this.unitViews.set(id,building);unitsDirty=propsDirty=true;
       }
-      const moved=building.x!==state.x||building.y!==state.y||building.w!==state.w||building.h!==state.h;
+      const moved=building.x!==state.x||building.y!==state.y||building.w!==state.w||building.h!==state.h,filterChanged=building.filter!==state.filter;
       Object.assign(building,state);if(moved)propsDirty=true;
       // The contacted ore cell is a stable object. Its reserve changes in
       // place, so drilling need not scan all deposits on every network tick.
-      if(building.kind==='drill'&&(newBuilding||moved||building.deposit===undefined||reservesDirty&&!(building.deposit?.reserve>0)))building.deposit=drillOre(building,this.oreCells)??null;
+      if(building.kind==='drill'&&(newBuilding||moved||filterChanged||this.surfacePropsDirty||building.deposit===undefined||reservesDirty&&!(building.deposit?.reserve>0)))building.deposit=drillOre(building,this.oreCells)??null;
     }
     if(unitsDirty)this.units=[...this.unitViews.values()];
     if(propsDirty)this.props=registerPropIndex([...this.staticProps.values()].filter(p=>p.kind==='deposit'||p.hp>0).concat(this.units,this.caveMouth?[this.caveMouth]:[]));
@@ -591,7 +591,7 @@ export class Coop extends SurfaceView {
       });
       view.setAlpha(!player.connected || player.flashUntil > this.snapshot.time ? 0.45 : 1);
       if(player.connected&&this.zone!=='facility'){
-        actorVfx(this,id,sample.x,sample.y,own?this.motion.moving:sample.moving,time,player.miningKind||null);
+        actorVfx(this,id,sample.x,sample.y,own?this.motion.moving:sample.moving,time,player.miningKind?{kind:player.miningKind,material:player.miningMaterial||null}:null);
       }
     }
   }

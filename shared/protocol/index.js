@@ -5,7 +5,7 @@ import {MAX_CAVE_SECTOR} from '../simulation/cave-sector.js';
 import { slots } from '../simulation/factory.js';
 import { resourceKeys,conveyorResources } from '../simulation/inventory.js';
 
-export const PROTOCOL_VERSION = 30;
+export const PROTOCOL_VERSION = 31;
 export const ROOM_NAME = 'outpost';
 export const COMMAND_MESSAGE = 'command';
 export const RESULT_MESSAGE = 'command-result';
@@ -66,7 +66,7 @@ export function parseCommand(value) {
     }
     case 'freight-upgrade': return entityId(unitId)?{type,id,unitId}:null;
     case 'assembly-process': return entityId(unitId)&&assemblyRecipe(value.process)?{type,id,unitId,process:value.process}:null;
-    case 'filter': return entityId(unitId)&&conveyorResources.includes(resource)?{type,id,unitId,resource}:null;
+    case 'filter': return entityId(unitId)&&(resource==='auto'||conveyorResources.includes(resource))?{type,id,unitId,resource}:null;
     case 'rotate':
     case 'demolish':
     case 'power':
@@ -110,7 +110,7 @@ export function parseCommand(value) {
 
 export const playerFields = [
   'x', 'y', 'facingX', 'facingY', 'moving', 'connected', 'zone', 'caveSector','passageDepth','passageSide', 'health', 'equipped',
-  'miningElapsed', 'miningKind', 'suitLevel','cutterLevel','aimUntil', 'flashUntil', 'aimX', 'aimY', 'moveAck',
+  'miningElapsed', 'miningKind','miningMaterial', 'suitLevel','cutterLevel','aimUntil', 'flashUntil', 'aimX', 'aimY', 'moveAck',
 ];
 export const unitFields = [
   'kind', 'x', 'y', 'w', 'h', 'dir', 'portLane', 'inDir', 'powered', 'enabled', 'elapsed',

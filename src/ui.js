@@ -1,3 +1,4 @@
+import {surfaceRawMaterials} from '../shared/simulation/surface-geology.js';
 import {freightUpgradeRecipe,freightReach} from '../shared/simulation/freight.js';
 import {MAX_CAVE_SECTOR} from '../shared/simulation/cave-sector.js';
 import {MATERIALS,MATERIAL_GROUPS,SMELTING,smeltingPlan,ASSEMBLY,setAssemblyProcess} from '../shared/simulation/materials.js';
@@ -328,6 +329,7 @@ export function setupUI(scene,{bag=soloBag,dispatch}={}){
       +(p.kind==='freight'?'<button id="freight-upgrade" class="primary"></button><small id="freight-upgrade-hint" class="muted"></small>':'')
       +(p.kind==='assembler'?'<label class="machine-filter">Операция<select id="assembly-process">'+ASSEMBLY.map(r=>'<option value="'+r.id+'">'+r.name+'</option>').join('')+'</select></label><small class="muted">Выход и входы зависят от выбранной операции. Смена сбрасывает незавершённый цикл, но не материалы.</small>':'')
       +(p.kind==='feeder'?'<label class="machine-filter">Фильтр загрузки<select id="machine-filter">'+conveyorResources.map(k=>'<option value="'+k+'">'+resources[k]+'</option>').join('')+'</select></label>':'')
+      +(p.kind==='drill'?'<label class="machine-filter">Сырьё под головкой<select id="machine-filter"><option value="auto">Авто · предпочтение минералу</option>'+surfaceRawMaterials.map(k=>'<option value="'+k+'">'+resources[k]+'</option>').join('')+'</select></label><small class="muted">Выбор ограничен четырьмя реальными клетками под буром. Буфер общий на 8 единиц.</small>':'')
       +(p.kind==='relay'&&(dispatch||scene.upgradeScanner)?'<button id="machine-scanner" class="scanner-action">Сканер / находка · J</button>':'')
       +(p.kind==='relay'&&Number.isFinite(rocketModules())&&(dispatch||scene.assembleRocketCore)?'<button id="machine-rocket" class="scanner-action">Подготовка будущей экспедиции</button><small id="rocket-hint" class="muted"></small>':'')
       +(p.kind==='medbay'&&(dispatch||scene.healAt)?'<button id="machine-heal" class="primary">Лечиться · +40 HP</button>':'')
@@ -343,7 +345,7 @@ export function setupUI(scene,{bag=soloBag,dispatch}={}){
     if(el('assembly-process'))el('assembly-process').onchange=event=>{
       const process=event.target.value;action('assembly-process',{unitId:p.id,process},()=>{const ok=setAssemblyProcess(p,process);scene.saveProgress?.();return ok},()=> 'Операция изменена');
     };
-    if(el('machine-filter'))el('machine-filter').onchange=event=>{const key=event.target.value;action('filter',{unitId:p.id,resource:key},()=>{p.filter=key;scene.saveProgress?.();return true},()=> 'Фильтр: '+resources[key]);};
+    if(el('machine-filter'))el('machine-filter').onchange=event=>{const key=event.target.value;action('filter',{unitId:p.id,resource:key},()=>{if(p.filter!==key&&p.kind==='drill'){p.elapsed=0;p.deposit=undefined;}p.filter=key;scene.saveProgress?.();return true},()=> 'Фильтр: '+(key==='auto'?'Авто':resources[key]));};
     if(el('machine-scanner'))el('machine-scanner').onclick=()=>{
       if(dispatch)dispatch('scanner',{});
       else {scene.upgradeScanner?.();if(scene.notice)feedback(scene.notice);scene.updateStatus();}
@@ -421,7 +423,7 @@ export function setupUI(scene,{bag=soloBag,dispatch}={}){
       setText(el('freight-upgrade-hint'),recipe?Object.entries(recipe.cost).map(([k,n])=>MATERIALS[k].short+' '+(bag[k]??0)+'/'+n).join(' · '):'Доступ до уровня '+freightReach(p));
     }
     if(el('assembly-process')&&document.activeElement!==el('assembly-process'))el('assembly-process').value=p.process||'wire';
-    if(el('machine-filter')&&document.activeElement!==el('machine-filter'))el('machine-filter').value=p.filter??'ore';
+    if(el('machine-filter')&&document.activeElement!==el('machine-filter'))el('machine-filter').value=p.filter??(p.kind==='drill'?'auto':'ore');
     const onCore=p.kind==='relay'&&canUpgradeScanner(scene.position,scene.units??[]);
     const delivered=sampleStage()==='delivered',scannerComplete=scanner()>=3;
     if(el('machine-scanner')){

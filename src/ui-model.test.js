@@ -22,7 +22,8 @@ test('inspection status prioritizes lack of power and reports actual production,
   const p={...unit('drill',0,0),powered:false,enabled:true,ore:8,elapsed:1000,deposit:{reserve:24}};
   assert.equal(buildingStatus(p).title,'Нет питания');
   assert.equal(buildingStatus({...p,powered:true}).title,'Выход заполнен');
-  assert.equal(buildingStatus({...p,powered:true,ore:1}).title,'Добыча руды');
+  assert.equal(buildingStatus({...p,powered:true,ore:1}).title,'Добыча: Реголит');
+  const mineral=buildingStatus({...p,powered:true,ore:1,hematite:6,deposit:{reserve:24,material:'hematite'}});assert.equal(mineral.title,'Добыча: Гематит');assert.equal(mineral.cargo,7);assert.equal(mineral.cargoCapacity,8);
   assert.equal(buildingStatus({...p,powered:true,ore:1}).progress,0.25);
   const furnace={...unit('furnace',0,0),powered:true,ore:0};
   assert.equal(buildingStatus(furnace).title,'Ожидает сырьё');
@@ -88,7 +89,7 @@ test('delivered sample status, capped heal estimate and authoritative service fe
   assert.equal(med.canHeal,true);assert.equal(med.healAmount,20);
   assert.equal(baseServiceFeedback('heal',{error:null,moved:20}),'Медстанция: +20 здоровья');
   assert.equal(baseServiceFeedback('heal',{error:'full'}),'Здоровье полное');
-  assert.equal(baseServiceFeedback('rocket-module',{error:null,moved:1}),'Экспериментальный модуль собран');
+  assert.equal(baseServiceFeedback('rocket-module',{error:null,moved:1}),'Технологическая ступень подтверждена');
   assert.match(baseServiceFeedback('rocket-module',{error:'full'}),/ступени/);
   assert.equal(baseServiceFeedback('transfer',{error:null,moved:1}),null);
   assert.equal(baseServiceFeedback('heal',{error:'out-of-range'}),null);

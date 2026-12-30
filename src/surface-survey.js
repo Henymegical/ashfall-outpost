@@ -1,3 +1,4 @@
+import {MATERIALS} from '../shared/simulation/materials.js';
 import {surveyGrid,fullSurfaceSurvey,revealSurvey,surfaceSurveyRange,revealBeaconCoverage} from './surface-survey-state.js';
 import {activeTerrain,terrainOverviewHeight,projectSurface} from '../shared/simulation/terrain.js';
 import {surfaceLocation,SITE_NAMES} from '../shared/simulation/surface-ecology.js';
@@ -8,7 +9,7 @@ const siteColors={grove:'#92c8a9',basalt:'#e0a77c',shard:'#ba97e7',basin:'#84cbd
 function createPanel(){
  let panel=document.getElementById('surface-survey');if(panel)return panel;
  panel=document.createElement('aside');panel.id='surface-survey';panel.hidden=true;panel.setAttribute('aria-label','Разведывательная карта');
- panel.innerHTML='<header><div><span>ПОЛЕВАЯ КАРТОГРАФИЯ</span><strong>Поверхность</strong></div><button type="button" title="Закрыть карту" aria-label="Закрыть карту">×</button></header><div class="survey-modes"><button data-survey-mode="world">Континент</button><button data-survey-mode="region">Район</button><button data-survey-mode="local">Поблизости</button><button class="survey-clear">Снять метку</button></div><canvas width="420" height="340"></canvas><div class="survey-legend"><span><i style="background:#ffbc83"></i> База</span><span><i style="background:#95dfd1"></i> Пещера</span><span><i style="background:#f5eedb"></i> Игрок</span></div><div class="survey-summary"></div><small>Полная карта поверхности · M — закрыть</small>';
+ panel.innerHTML='<header><div><span>ПОЛЕВАЯ КАРТОГРАФИЯ</span><strong>Поверхность</strong></div><button type="button" title="Закрыть карту" aria-label="Закрыть карту">×</button></header><div class="survey-modes"><button data-survey-mode="world">Континент</button><button data-survey-mode="region">Район</button><button data-survey-mode="local">Поблизости</button><button class="survey-clear">Снять метку</button></div><canvas width="420" height="340"></canvas><div class="survey-legend"><span><i style="background:#ffbc83"></i> База</span><span><i style="background:#95dfd1"></i> Пещера</span><span><i style="background:#f5eedb"></i> Игрок</span><span><i style="background:#b66e63"></i> Гематит</span><span><i style="background:#b97856"></i> Куприт</span><span><i style="background:#b6d5ca"></i> Кварц</span></div><div class="survey-summary"></div><small>Полная карта поверхности · M — закрыть</small>';
  document.body.append(panel);return panel;
 }
 function makeMapButton(){
@@ -74,6 +75,14 @@ function paint(scene,survey){
  const mouth=activeTerrain.mouth;marker({x:mouth.x+mouth.w/2,y:mouth.y+mouth.h/2},'#95dfd1','Пещера',4);
  let found=0;
  for(const site of activeTerrain.frontier?.sites??[]){const id=Math.floor(site.y/(survey.cell??64))*survey.cols+Math.floor(site.x/(survey.cell??64));if(!survey.visited.has(id))continue;found++;const find=(scene.snapshot?.cave?.surfaceFinds??scene.surfaceFinds)?.find(f=>f.site===site.id);marker(site,find?.collected?'#647d80':siteColors[site.kind],view.mode==='local'||Math.hypot(site.x-scene.position.x,site.y-scene.position.y)<1800?SITE_NAMES[site.kind]?.split(' ')[0]:'',site.far?2.2:3);}
+ // At useful map scales mark the actual mineral-bearing physical fields.
+ // The global overview stays legible instead of covering it in 900 dots.
+ if(view.mode!=='world')for(const d of activeTerrain.remoteDeposits??[]){
+   if(!d.mineral||d.mineral==='ore'||!MATERIALS[d.mineral])continue;
+   const p={x:d.x+d.w/2,y:d.y+d.h/2},id=Math.floor(p.y/(survey.cell??64))*survey.cols+Math.floor(p.x/(survey.cell??64));
+   if(!survey.visited.has(id)||!inside(p))continue;
+   marker(p,'#'+MATERIALS[d.mineral].color.toString(16).padStart(6,'0'),view.mode==='local'||Math.hypot(p.x-scene.position.x,p.y-scene.position.y)<1800?MATERIALS[d.mineral].short:'',3.3);
+ }
  if(scene.snapshot)for(const [id,p] of Object.entries(scene.snapshot.players))if(id!==scene.session?.playerId&&p.connected&&p.zone==='surface')marker(p,'#e1aae4','',3);
  for(const h of (scene.snapshot?.cave?.surfaceHazards??scene.surfaceHazards??[]))marker(h,'#d7ae91','',2);
  for(const e of (scene.snapshot?Object.values(scene.snapshot.enemies):scene.enemies??[]))marker(e,e.raid===false?'#dca685':'#ef8272','',e.raid===false?1.8:2.5);

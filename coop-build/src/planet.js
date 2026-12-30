@@ -258,7 +258,7 @@ export class Planet extends SurfaceView {
 
   mine(continuing=null){
     if(this.mining||this.building||this.inBag)return;
-    const p = selectMiningTarget(this.position, this.props, this.oreCells, this.units, this.naturalTarget(), continuing);
+    const p = selectMiningTarget(this.position, this.props, this.oreCells, this.units, this.surfaceMiningTarget(), continuing);
     if (continuing && !p) return;
     if(!p){this.message('Подойди к руде, камню или растению');return}
     const dx=p.x+p.w/2-this.position.x,dy=p.y+p.h/2-this.position.y;

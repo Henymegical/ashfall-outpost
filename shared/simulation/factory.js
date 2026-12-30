@@ -1,13 +1,14 @@
+import {surfaceRawMaterials,surfaceOreKey} from './surface-geology.js';
 import {advanceFreight,freightResources} from './freight.js';
 import {recordResearch,recordReserveUse} from './ground-research.js';
 import {emptyMaterials,smeltingJob,smeltingOutputs,assemblyState,assemblyOutputs} from './materials.js';
 import {advanceReserve,advanceDampener,hasPoweredCore,hasGenerator,hasReserve,reserveTime} from './base-energy.js';
 import { CELL, oreAt } from './world.js';
 import {SYNTH_TIME,MED_READY,synthesisReady,advanceRepairStation} from './base-services.js';
-import { BUFFER_CAPACITY, freeCapacity, withdrawAll, conveyorResources, acceptsDeposit } from './inventory.js';
+import { BUFFER_CAPACITY, freeCapacity, withdrawAll, conveyorResources, acceptsDeposit,totalCargo } from './inventory.js';
 
 export const items = {
-  drill: ['Бур', 4, 'Ставится на жилу. Добывает рыхлый реголит каждые 4 секунды и передаёт по стрелке.'],
+  drill: ['Бур', 4, 'Ставится на жилу. Добывает её фактическое сырьё каждые 4 секунды и передаёт по стрелке.'],
   belt: ['Конвейер', 1, 'Переносит груз на соседнюю клетку. Поверни выход для поворота линии.'],
   furnace: ['Плавильня', 5, 'Спекает реголит в керамику, перерабатывает конкретные руды с графитом. Автоматический выбор полностью обеспеченного процесса.'],
   crate: ['Склад', 2, 'Хранит добычу, материалы и походные инъекторы. T/ПКМ — открыть, C — забрать доступное содержимое.'],
@@ -93,15 +94,20 @@ export function drillContact(p) {return {x:p.x+p.w/2,y:p.y+p.h/2};}
 export function drillOre(p,cells){
   const {x,y}=drillContact(p);
   // The centred cutting head straddles the four cells of the rig.
+  const exposed=[];
   for(const [dx,dy] of [[1,1],[-1,1],[1,-1],[-1,-1]]){
-    const ore=oreAt(cells,x+dx,y+dy);
-    if(ore)return ore;
+    const ore=oreAt(cells,x+dx,y+dy);if(ore&&!exposed.includes(ore))exposed.push(ore);
   }
+  // An actual mixed mineral/regolith pad can be surveyed before construction.
+  // Automatic mode prefers the exposed mineral; a paid rig may also choose
+  // a specific raw material without pretending to reach beyond its footprint.
+  if(surfaceRawMaterials.includes(p.filter))return exposed.find(o=>surfaceOreKey(o)===p.filter);
+  return exposed.find(o=>surfaceOreKey(o)!=='ore')??exposed[0];
 }
 export function unit(kind,x,y,dir=2,portLane=0) {
   const [cols,rows]=footprints[kind];
   const rotated=kind==='crate' && dir%2===1;
-  const p={kind,x,y,w:(rotated?rows:cols)*CELL,h:(rotated?cols:rows)*CELL,dir,portLane,hp:100,maxHp:100,enabled:true,...emptyMaterials(),elapsed:0,filter:'ore',process:kind==='assembler'?'wire':'',freightLevel:0,freightDepth:0,freightCount:0,freightAutomatic:false};
+  const p={kind,x,y,w:(rotated?rows:cols)*CELL,h:(rotated?cols:rows)*CELL,dir,portLane,hp:100,maxHp:100,enabled:true,...emptyMaterials(),elapsed:0,filter:kind==='drill'?'auto':'ore',process:kind==='assembler'?'wire':'',freightLevel:0,freightDepth:0,freightCount:0,freightAutomatic:false};
   p.portLane=laneOf(p);
   return p;
 }
@@ -123,10 +129,14 @@ export function tick(units,dt,oreCells=[],baseState=null,enemies=baseState?.enem
   const network=topology(units);applyHeadings(network);
   for(const p of units) {
     if(!p.powered) continue;
-    if(p.kind==='drill')p.deposit=drillOre(p,oreCells);
-    if(p.kind==='drill' && p.ore<BUFFER_CAPACITY && p.deposit) {
-      p.elapsed+=dt;
-      if(p.elapsed>=4000){ p.ore++; p.deposit.reserve--; p.elapsed-=4000; }
+    if(p.kind==='drill'){
+      const deposit=drillOre(p,oreCells),material=deposit?surfaceOreKey(deposit):'';
+      if(p.process&&p.process!==material)p.elapsed=0;
+      p.deposit=deposit;p.process=material;
+      if(deposit&&totalCargo(p)<BUFFER_CAPACITY){
+        p.elapsed+=dt;
+        if(p.elapsed>=4000){p[material]=(p[material]??0)+1;deposit.reserve--;p.elapsed-=4000;}
+      }
     }
     if(p.kind==='furnace'){
       const job=smeltingJob(p);
@@ -165,7 +175,7 @@ export function tick(units,dt,oreCells=[],baseState=null,enemies=baseState?.enem
   }
   for(const p of units) {
     if(!p.powered || !outputs.includes(p.kind) || (['belt','feeder'].includes(p.kind) && p.elapsed<900)) continue;
-    const candidates=p.kind==='fabricator'?['matrix']:p.kind==='synth'?['alloy']:p.kind==='furnace'?smeltingOutputs:p.kind==='freight'?freightResources:p.kind==='assembler'?assemblyOutputs.filter(k=>!assemblyState(p).recipe?.input[k]):p.kind==='drill'?['ore']:conveyorResources;
+    const candidates=p.kind==='fabricator'?['matrix']:p.kind==='synth'?['alloy']:p.kind==='furnace'?smeltingOutputs:p.kind==='freight'?freightResources:p.kind==='assembler'?assemblyOutputs.filter(k=>!assemblyState(p).recipe?.input[k]):p.kind==='drill'?surfaceRawMaterials:conveyorResources;
     const dest=network.destinations.get(p);
     if(!dest?.powered) continue;
     const cargo=candidates.find(key=>p[key]>0&&freeCapacity(dest,key)>0&&(dest.kind==='belt'?dest.inDir===p.dir:acceptsDeposit(dest,key)));

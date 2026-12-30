@@ -1,3 +1,4 @@
+import {surfaceOreKey} from './surface-geology.js';
 import {somePropNear,filterPropsNear} from './prop-index.js';
 import { drillOre } from './factory.js';
 import {FREIGHT_MOUTH_RANGE,freightBlocksEntrance} from './freight.js';
@@ -37,6 +38,7 @@ export function selectMiningTarget(position, props, oreCells, units, aimed, cont
     return props.includes(continuing) && close(continuing) &&
       (continuing.kind !== 'deposit' || available.includes(continuing)) ? continuing : null;
   }
+  if(aimed?.kind==='deposit')return available.includes(aimed)?aimed:null;
   if (aimed && close(aimed)) return aimed;
   const nearest = candidates => candidates.sort((a, b) => distance(a) - distance(b))[0];
   return nearest(available) ?? nearest(filterPropsNear(props,position.x-MINE_RANGE,position.y-MINE_RANGE,position.x+MINE_RANGE,position.y+MINE_RANGE,p => naturalResources[p.kind] && close(p)));
@@ -45,7 +47,7 @@ export function selectMiningTarget(position, props, oreCells, units, aimed, cont
 export function mineOre(prop, bag) {
   if (prop.reserve <= 0) return false;
   prop.reserve--;
-  bag.ore++;
+  const key=surfaceOreKey(prop);bag[key]=(bag[key]??0)+1;
   return true;
 }
 

@@ -48,7 +48,7 @@ export function bindControls(scene) {
     if (scene.building) return;
     if(scene.zone==='cave'){const pointer=scene.input.activePointer,screen=scene.cameras.main.getWorldPoint(pointer.x,pointer.y);const at=scene.motion.position??scene.position,targetId=caveMiningAim(scene.layout,scene.snapshot.cave.veins,at,screen),target=caveMineTarget(scene.layout,scene.snapshot.cave.veins,at,targetId);if(target?.excavation)prepareCaveExcavation(scene,target.id);return send('mine',{targetId});}
     if(!surface())return;
-    const prop = scene.pointerInGame && scene.naturalTarget();
+    const prop = scene.pointerInGame && scene.surfaceMiningTarget();
     send('mine', { targetId: prop ? propId(prop) : null });
   });
   keys.F.on('up', () => { if (scene.canPlay() && surface()) send('mine-stop'); });

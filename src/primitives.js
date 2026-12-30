@@ -1,3 +1,5 @@
+import {surfaceOreKey,surfaceOrePalette} from '../shared/simulation/surface-geology.js';
+import {totalCargo} from '../shared/simulation/inventory.js';
 import {materialColors,smeltingJob} from '../shared/simulation/materials.js';
 import {surfaceChunks,chunkDistance,chunksToPrepare,chunksToRetire,groundViewRadius} from './surface-chunks.js';
 import {surfaceMaterialPlan,paintSurfaceCanvas,compareSurfacePixels} from './surface-material-bake.js';
@@ -249,15 +251,16 @@ function paintGround(g,width,height,indoors,relief) {
   }
 }
 
-function ore(g,w,h,r) {
+function ore(g,w,h,r,material='ore') {
+  const palette=surfaceOrePalette[material];
   // Mineral fragments sit directly in the ash, with no solid tile underneath.
   for(let i=0;i<11;i++){
     const p=i<4?point((i%2?1:-1)*w*.43,(i<2?1:-1)*h*.43):point((r()-.5)*w*.88,(r()-.5)*h*.88),s=1.8+r()*3.6;
-    const z=1+r()*2.5;
+    const z=1+r()*(material==='crystal'?3.5:2.5);
     ellipse(g,p.x+1,p.y+1,s*2.7,s*1.3,0x252231,false,.65);
-    poly(g,0x62584f,[xy(p.x-s,p.y),xy(p.x-s*.55,p.y-z),xy(p.x+s*.4,p.y-z-1),xy(p.x+s,p.y),xy(p.x+s*.25,p.y+s*.4)]);
-    poly(g,pick(r,[0x978879,0xb0a391,0x807367]),[xy(p.x-s*.55,p.y-z),xy(p.x+s*.4,p.y-z-1),xy(p.x+s*.65,p.y-1),xy(p.x-s*.2,p.y-.5)]);
-    if(i%3===0) line(g,0xcac0ad,1,xy(p.x-s*.5,p.y-z),xy(p.x+s*.25,p.y-z-1));
+    poly(g,palette?.side??0x62584f,[xy(p.x-s,p.y),xy(p.x-s*.55,p.y-z),xy(p.x+s*.4,p.y-z-1),xy(p.x+s,p.y),xy(p.x+s*.25,p.y+s*.4)]);
+    poly(g,pick(r,palette?.top??[0x978879,0xb0a391,0x807367]),[xy(p.x-s*.55,p.y-z),xy(p.x+s*.4,p.y-z-1),xy(p.x+s*.65,p.y-1),xy(p.x-s*.2,p.y-.5)]);
+    if(i%3===0) line(g,palette?.edge??0xcac0ad,1,xy(p.x-s*.5,p.y-z),xy(p.x+s*.25,p.y-z-1));
   }
 }
 
@@ -824,11 +827,11 @@ export function createProp(scene,prop,forceSprite=false,reuse=null,textureOnly=f
   const margin=Math.max(...base.map(p=>p.x))+18,dy=Math.max(...base.map(p=>p.y));
   const style=scene.surfaceRelief&&isSurfaceBillboard(kind)?frontierArtStyle(activeTerrain,prop,variation):'standard';
   const yaw=snapped,artHeight=landmarkArtHeight(style,w)??heights[kind];
-  const view=mesh?createBuildingMeshView(scene,kind,w,h,center.x,center.y,heights[kind]):pixelImage(scene,[kind==='relay'?'relay-v3':isSurfaceBillboard(kind)?kind+'-contact-v2-'+style:kind,w,h,variation,(yaw%360+360)%360].join('-'),center.x,center.y,
+  const view=mesh?createBuildingMeshView(scene,kind,w,h,center.x,center.y,heights[kind]):pixelImage(scene,[kind==='relay'?'relay-v3':isSurfaceBillboard(kind)?kind+'-contact-v2-'+style:kind==='deposit'&&surfaceOreKey(prop)!=='ore'?'deposit-'+surfaceOreKey(prop):kind,w,h,variation,(yaw%360+360)%360].join('-'),center.x,center.y,
     -margin,-dy-artHeight-18,margin,dy+18,g=>{
       const r=rnd(w*431+variation*7919);
       if(landmarkStyle(style))paintRemoteLandmark(g,w,h,r,style);
-      else if(kind==='deposit') ore(g,w,h,r);
+      else if(kind==='deposit') ore(g,w,h,r,surfaceOreKey(prop));
       else if(kind==='rock'||kind==='crystal') rock(g,w,h,r,kind==='crystal',style);
       else if(kind==='tree') style==='standard'?tree(g,w,h,r):frontierPlant(g,w,h,r,style);
       else ({relay,machine,drill,turret,ruin,crate,belt,furnace,lamp:lantern,synth,medbay,repairbay,battery,dampener,feeder,workbench,fabricator,beacon,assembler,freight,caveprobe})[kind](g,w,h);
@@ -900,10 +903,11 @@ function smoke(g,p,t){
     ellipse(g,p.x+v*.65,p.y-v*1.7,4+v*.6,4+v*.45,0xc6abb0,false,.35-v*.022);
   }
 }
-function chips(g,p,t){
+function chips(g,p,t,material='ore'){
+  const palette=surfaceOrePalette[material];
   for(let i=0;i<5;i++){
     const v=((t+2*i)%9)/9;
-    g.fillStyle(i%2?0x95b5a2:0xc38d71,1-v).fillRect(p.x+(i%2?1:-1)*v*(12+i*2),p.y-Math.sin(v*Math.PI)*(5+i*2),3,3);
+    g.fillStyle(palette?(i%2?palette.edge:palette.top[0]):i%2?0x95b5a2:0xc38d71,1-v).fillRect(p.x+(i%2?1:-1)*v*(12+i*2),p.y-Math.sin(v*Math.PI)*(5+i*2),3,3);
   }
 }
 export function paintEquipment(prop,angle=prop.aimAngle||0) {
@@ -920,7 +924,7 @@ export function paintEquipment(prop,angle=prop.aimAngle||0) {
     withYaw(propArtAngle(prop,true),()=>createProp(scene,prop,false,view));
   }
   if(kind==='drill'){
-    const time=prop.animTime??scene.time.now,active=!ghost&&prop.powered&&prop.ore<8&&prop.deposit?.reserve>0;
+    const time=prop.animTime??scene.time.now,active=!ghost&&prop.powered&&totalCargo(prop)<8&&prop.deposit?.reserve>0;
     prop.drillVisual=advanceDrillMotion(prop.drillVisual,time,active);
     // Derive from the immutable world anchor, never from last frame's offset.
     if(!ghost){const p=(scene.surfaceRelief?projectSurface:project)(prop.x+prop.w/2,prop.y+prop.h/2),j=drillShake(prop.drillVisual,time);view.setPosition(p.x+j.x,p.y+j.y);}
@@ -1066,7 +1070,7 @@ function drawMechanism(g,prop,angle){
     faceLamp(g,-20,24.3,4,23,4,on);
     if(hot&&!prop.view?.scene) smoke(g,point(10,-10,60),t);
   }else if(kind==='drill'){
-    const active=on && prop.ore<8 && prop.deposit?.reserve>0;
+    const active=on && totalCargo(prop)<8 && prop.deposit?.reserve>0;
     const yaw=prop.viewYaw??cameraSettings.yaw;
     const motion=prop.drillVisual??{lift:0,spin:0,contact:false};
     // The animation must use the exact same quantized projection as the frame;
@@ -1074,7 +1078,7 @@ function drawMechanism(g,prop,angle){
     withYaw(yaw,()=>{
       const paint=()=>{
         auger(g,w,h,motion.spin,motion.lift);
-        if(motion.contact&&graphicsSettings.enabled('particles')) chips(g,point(0,0,1),t);
+        if(motion.contact&&graphicsSettings.enabled('particles')) chips(g,point(0,0,1),t,surfaceOreKey(prop.deposit));
       };
       if(prop.view?.gpuMesh)paint();else withDrillMask(g,drillFrontMask(w,h,yaw),paint);
       faceLamp(g,-w*.40,-h*.11+.2,w*.12,21,4,on);

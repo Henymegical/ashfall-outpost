@@ -1,3 +1,4 @@
+import {surfaceRawMaterials} from './surface-geology.js';
 import {createGroundResearch} from './ground-research.js';
 import {createRemoteWorld,reconcileRemoteWorld,recordRemoteProp,activeRemoteHazards} from './remote-world.js';
 import {registerPropIndex,invalidatePropIndex,somePropNear} from './prop-index.js';
@@ -203,7 +204,12 @@ function startWave(match) {
   return null;
 }
 
+function surfaceMiningAim(match,id){
+ if(typeof id==='string'&&id.startsWith('deposit:'))return match.oreCells.find(p=>propId(p)===id)??false;
+ const natural=match.natureById.get(id);return natural?.hp>0?natural:null;
+}
 function startMining(match, player, aimed = null, continuing = null) {
+  if(aimed===false)return 'no-resource';
   const target = selectMiningTarget(player, match.props, match.oreCells, match.units, aimed, continuing);
   if (!target) return 'no-resource';
   player.mining = { elapsed: 0, target };
@@ -228,8 +234,8 @@ function updateMining(match, player, dt) {
   // after exhausting a stationary vein or ore cell.
   if(!player.mining&&player.mineHeld&&player.mineResume){
     player.mineResume=false;
-    const aimed=match.natureById.get(player.mineAimed);
-    startMining(match,player,aimed?.hp>0?aimed:null);
+    const aimed=surfaceMiningAim(match,player.mineAimed);
+    startMining(match,player,aimed);
   }
   const mining = player.mining;
   if (!mining) return;
@@ -369,7 +375,7 @@ function apply(match,player,command){
     case 'gear-upgrade': return upgradeGear(match.unitsById.get(command.unitId),player,command.kind,match.expedition);
     case 'freight-upgrade': return upgradeFreight(match.unitsById.get(command.unitId),player);
     case 'assembly-process': {const station=match.unitsById.get(command.unitId);if(station?.kind!=='assembler')return {error:'no-target'};if(distanceToProp(player,station)>STORAGE_RANGE)return {error:'out-of-range'};return {error:setAssemblyProcess(station,command.process)?null:'unavailable'};}
-    case 'filter': {const station=match.unitsById.get(command.unitId);if(station?.kind!=='feeder')return {error:'no-target'};if(distanceToProp(player,station)>STORAGE_RANGE)return {error:'out-of-range'};if(!conveyorResources.includes(command.resource))return {error:'unavailable'};station.filter=command.resource;return {error:null};}
+    case 'filter': {const station=match.unitsById.get(command.unitId);if(!station||!['feeder','drill'].includes(station.kind))return {error:'no-target'};if(distanceToProp(player,station)>STORAGE_RANGE)return {error:'out-of-range'};const valid=station.kind==='drill'?command.resource==='auto'||surfaceRawMaterials.includes(command.resource):conveyorResources.includes(command.resource);if(!valid)return {error:'unavailable'};if(station.filter!==command.resource&&station.kind==='drill'){station.elapsed=0;station.deposit=undefined;}station.filter=command.resource;return {error:null};}
     case 'field-collect': return collectFieldFind(match.surfaceFinds,player,command.targetId);
     case 'medgel-pack': return packMedgel(match.unitsById.get(command.unitId),player);
     case 'heal': return healAtStation(match.unitsById.get(command.unitId),player);
@@ -412,8 +418,8 @@ function apply(match,player,command){
     }
     case 'mine': {
       player.mineHeld = true;player.mineResume=false;player.mineAimed=command.targetId;
-      const aimed = match.natureById.get(command.targetId);
-      return { error: player.mining ? null : startMining(match, player, aimed?.hp > 0 ? aimed : null) };
+      const aimed=surfaceMiningAim(match,command.targetId);
+      return { error: player.mining ? null : startMining(match,player,aimed) };
     }
     case 'mine-cancel':
       player.mining = null;

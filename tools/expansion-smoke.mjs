@@ -176,22 +176,22 @@ try{
     if(name==='solo'){
       const saved=await get("(()=>{s.saveProgress();const key=Object.keys(localStorage).find(k=>k.startsWith('ashfall.world.'));return {key,data:JSON.parse(localStorage.getItem(key))}})()");
       check(saved?.data?.seed===seed,'failed to read actual save structure');
-      const data={...saved.data,bag:{...saved.data.bag,...fixtureBag},health:70,sample:{stage:(process.env.GEOLOGY_ONLY||process.env.DEPTH_ONLY||process.env.ASSEMBLY_ONLY||process.env.FAR_ONLY||process.env.FREIGHT_ONLY||process.env.INDUSTRY_ONLY||process.env.FOLLOW_ONLY||process.env.DEEP_FAUNA_ONLY||process.env.MAP_ONLY||process.env.ANNEX_ONLY||process.env.REMOTE_ONLY||process.env.RESEARCH_ONLY||process.env.SURFACE_ART_ONLY||process.env.PASSAGE_ONLY)?'open':'delivered',carrier:null},rocketModules:0};
+      const data={...saved.data,bag:{...saved.data.bag,...fixtureBag},health:70,sample:{stage:(process.env.GEOLOGY_ONLY||process.env.DEPTH_ONLY||process.env.ASSEMBLY_ONLY||process.env.FAR_ONLY||process.env.FREIGHT_ONLY||process.env.INDUSTRY_ONLY||process.env.FOLLOW_ONLY||process.env.DEEP_FAUNA_ONLY||process.env.MAP_ONLY||process.env.ANNEX_ONLY||process.env.REMOTE_ONLY||process.env.MINERAL_ONLY||process.env.RESEARCH_ONLY||process.env.SURFACE_ART_ONLY||process.env.PASSAGE_ONLY)?'open':'delivered',carrier:null},rocketModules:0};
       if(oldTunnel){data.depleted=oldTunnel.depleted;data.caveLevels={1:{geometryVersion:1,kills:[],visited:oldTunnel.depleted,depleted:oldTunnel.depleted,roomEvents:[],trialReady:[]}};}
       const script=await call('Page.addScriptToEvaluateOnNewDocument',{source:`if(location.origin===${JSON.stringify(base)})localStorage.setItem(${JSON.stringify(saved.key)},${JSON.stringify(JSON.stringify(data))});`});
       await call('Page.reload');
       await waitFor(async()=>await get('!!s.cameraAnchor&&s.health===70&&s.expedition?.sample?.stage==="open"')&&await bagNumber('metal')===fixtureBag.metal,'solo fixture loaded');
       await call('Page.removeScriptToEvaluateOnNewDocument',{identifier:script.identifier});
-      if(!process.env.GEOLOGY_ONLY&&!process.env.DEPTH_ONLY&&!process.env.ASSEMBLY_ONLY&&!process.env.FAR_ONLY&&!process.env.FREIGHT_ONLY&&!process.env.INDUSTRY_ONLY&&!process.env.FOLLOW_ONLY&&!process.env.DEEP_FAUNA_ONLY&&!process.env.MAP_ONLY&&!process.env.ANNEX_ONLY&&!process.env.REMOTE_ONLY&&!process.env.RESEARCH_ONLY&&!process.env.SURFACE_ART_ONLY&&!process.env.PASSAGE_ONLY)await get("(s.expedition.sample={stage:'delivered',carrier:null},true)");
+      if(!process.env.GEOLOGY_ONLY&&!process.env.DEPTH_ONLY&&!process.env.ASSEMBLY_ONLY&&!process.env.FAR_ONLY&&!process.env.FREIGHT_ONLY&&!process.env.INDUSTRY_ONLY&&!process.env.FOLLOW_ONLY&&!process.env.DEEP_FAUNA_ONLY&&!process.env.MAP_ONLY&&!process.env.ANNEX_ONLY&&!process.env.REMOTE_ONLY&&!process.env.MINERAL_ONLY&&!process.env.RESEARCH_ONLY&&!process.env.SURFACE_ART_ONLY&&!process.env.PASSAGE_ONLY)await get("(s.expedition.sample={stage:'delivered',carrier:null},true)");
     }else if(name==='online'){
       const connected=await waitFor(()=>get("s.connectionStatus==='connected'&&s.session.roomId&&{room:s.session.roomId,id:s.session.playerId}"),'online room');
       room=matchMaker.getLocalRoomById(connected.room);playerId=connected.id;
       const player=room.match.players.get(playerId);
-      Object.assign(player.bag,fixtureBag);player.health=70;room.match.expedition={stage:(process.env.GEOLOGY_ONLY||process.env.DEPTH_ONLY||process.env.ASSEMBLY_ONLY||process.env.FAR_ONLY||process.env.FREIGHT_ONLY||process.env.INDUSTRY_ONLY||process.env.FOLLOW_ONLY||process.env.DEEP_FAUNA_ONLY||process.env.MAP_ONLY||process.env.ANNEX_ONLY||process.env.REMOTE_ONLY||process.env.RESEARCH_ONLY||process.env.SURFACE_ART_ONLY||process.env.PASSAGE_ONLY)?'open':'delivered',carrier:null};room.match.rocketModules=0;
+      Object.assign(player.bag,fixtureBag);player.health=70;room.match.expedition={stage:(process.env.GEOLOGY_ONLY||process.env.DEPTH_ONLY||process.env.ASSEMBLY_ONLY||process.env.FAR_ONLY||process.env.FREIGHT_ONLY||process.env.INDUSTRY_ONLY||process.env.FOLLOW_ONLY||process.env.DEEP_FAUNA_ONLY||process.env.MAP_ONLY||process.env.ANNEX_ONLY||process.env.REMOTE_ONLY||process.env.MINERAL_ONLY||process.env.RESEARCH_ONLY||process.env.SURFACE_ART_ONLY||process.env.PASSAGE_ONLY)?'open':'delivered',carrier:null};room.match.rocketModules=0;
     }else{
-      await evaluate(`(()=>{const m=window.__ashTestLocalMatch;if(!m)throw Error('Local fixture instrumentation missing');const p=m.players.get('local');Object.assign(p.bag,${JSON.stringify(fixtureBag)});p.health=70;m.expedition={stage:${JSON.stringify((process.env.GEOLOGY_ONLY||process.env.DEPTH_ONLY||process.env.ASSEMBLY_ONLY||process.env.FAR_ONLY||process.env.FREIGHT_ONLY||process.env.INDUSTRY_ONLY||process.env.FOLLOW_ONLY||process.env.DEEP_FAUNA_ONLY||process.env.MAP_ONLY||process.env.ANNEX_ONLY||process.env.REMOTE_ONLY||process.env.RESEARCH_ONLY||process.env.SURFACE_ART_ONLY||process.env.PASSAGE_ONLY)?'open':'delivered')},carrier:null};m.rocketModules=0;return true})()`);
+      await evaluate(`(()=>{const m=window.__ashTestLocalMatch;if(!m)throw Error('Local fixture instrumentation missing');const p=m.players.get('local');Object.assign(p.bag,${JSON.stringify(fixtureBag)});p.health=70;m.expedition={stage:${JSON.stringify((process.env.GEOLOGY_ONLY||process.env.DEPTH_ONLY||process.env.ASSEMBLY_ONLY||process.env.FAR_ONLY||process.env.FREIGHT_ONLY||process.env.INDUSTRY_ONLY||process.env.FOLLOW_ONLY||process.env.DEEP_FAUNA_ONLY||process.env.MAP_ONLY||process.env.ANNEX_ONLY||process.env.REMOTE_ONLY||process.env.MINERAL_ONLY||process.env.RESEARCH_ONLY||process.env.SURFACE_ART_ONLY||process.env.PASSAGE_ONLY)?'open':'delivered')},carrier:null};m.rocketModules=0;return true})()`);
     }
-    await waitFor(async()=>{const s=await status();return s.health===70&&s.stage===((process.env.GEOLOGY_ONLY||process.env.DEPTH_ONLY||process.env.ASSEMBLY_ONLY||process.env.FAR_ONLY||process.env.FREIGHT_ONLY||process.env.INDUSTRY_ONLY||process.env.FOLLOW_ONLY||process.env.DEEP_FAUNA_ONLY||process.env.MAP_ONLY||process.env.ANNEX_ONLY||process.env.REMOTE_ONLY||process.env.RESEARCH_ONLY||process.env.SURFACE_ART_ONLY||process.env.PASSAGE_ONLY)?'open':'delivered')&&await bagNumber('metal')===fixtureBag.metal;},name+' fixture applied');
+    await waitFor(async()=>{const s=await status();return s.health===70&&s.stage===((process.env.GEOLOGY_ONLY||process.env.DEPTH_ONLY||process.env.ASSEMBLY_ONLY||process.env.FAR_ONLY||process.env.FREIGHT_ONLY||process.env.INDUSTRY_ONLY||process.env.FOLLOW_ONLY||process.env.DEEP_FAUNA_ONLY||process.env.MAP_ONLY||process.env.ANNEX_ONLY||process.env.REMOTE_ONLY||process.env.MINERAL_ONLY||process.env.RESEARCH_ONLY||process.env.SURFACE_ART_ONLY||process.env.PASSAGE_ONLY)?'open':'delivered')&&await bagNumber('metal')===fixtureBag.metal;},name+' fixture applied');
     check(await bagNumber('alloy')===fixtureBag.alloy&&await stock('workbench')===5&&await stock('battery')===5,'fixture preloaded new buildings');
     await wait(450);
   };
@@ -219,7 +219,7 @@ try{
   for(const [name,url] of scenarios){errors.length=0;const steps=[],screens=[];
     try{
       await prepare(name,url);console.log(name,'ready');
-      if(!process.env.WALL_ONLY&&!process.env.GEOLOGY_ONLY&&!process.env.DEPTH_ONLY&&!process.env.ASSEMBLY_ONLY&&!process.env.FAR_ONLY&&!process.env.FREIGHT_ONLY&&!process.env.INDUSTRY_ONLY&&!process.env.FOLLOW_ONLY&&!process.env.DEEP_FAUNA_ONLY&&!process.env.MAP_ONLY&&!process.env.ANNEX_ONLY&&!process.env.REMOTE_ONLY&&!process.env.RESEARCH_ONLY&&!process.env.SURFACE_ART_ONLY&&!process.env.PASSAGE_ONLY){
+      if(!process.env.WALL_ONLY&&!process.env.GEOLOGY_ONLY&&!process.env.DEPTH_ONLY&&!process.env.ASSEMBLY_ONLY&&!process.env.FAR_ONLY&&!process.env.FREIGHT_ONLY&&!process.env.INDUSTRY_ONLY&&!process.env.FOLLOW_ONLY&&!process.env.DEEP_FAUNA_ONLY&&!process.env.MAP_ONLY&&!process.env.ANNEX_ONLY&&!process.env.REMOTE_ONLY&&!process.env.MINERAL_ONLY&&!process.env.RESEARCH_ONLY&&!process.env.SURFACE_ART_ONLY&&!process.env.PASSAGE_ONLY){
       await openTarget('relay');await click('#machine-scanner');await waitFor(async()=>(await status()).stage==='installed','actual analyzer installed');await close();
       await placeAt('machine',5,1344,960);await placeAt('turret',6,960,928);await placeAt('turret',6,1248,832);
       for(const [kind,x,y] of [['battery',1024,928],['dampener',1248,896],['workbench',1216,992],['feeder',1088,1088]]){
@@ -498,6 +498,44 @@ try{
         await click('#freight-upgrade');await waitFor(async()=>await unitRead('freight','freightLevel')===1,'actual line upgrade');await shot(name+'-lift-upgraded');await close();
         steps.push('real freight lift built at natural mouth; actual F mined hematite, selected shipment in cave, real delayed surface delivery, withdrew once, manufactured-parts line upgrade');
         const gl=await get('s.game.renderer.gl?.getError()??0');result.push({name,steps,errors:[...errors],gl});console.log(JSON.stringify(result.at(-1)));
+        if(name!=='solo')await get("(async()=>{await s.session.close();return true})()");continue;
+      }
+      if(process.env.MINERAL_ONLY){
+        // Isolate actual mining, drill selection and material routing from combat.
+        if(mode==='online'){room.match.ecology.groups=[];room.match.enemies=[];room.match.surfaceHazards=[];}
+        else if(mode==='local')await evaluate("(()=>{const m=window.__ashTestLocalMatch;m.ecology.groups=[];m.enemies=[];m.surfaceHazards=[];return true})()");
+        else await get("(()=>{s.ecology.groups=[];s.enemies=[];s.surfaceHazards=[];return true})()");
+        const {remoteChunkProps}=await import('../shared/simulation/remote-world.js'),{canStand,propId}=await import('../shared/simulation/world.js'),{unit,drillOre}=await import('../shared/simulation/factory.js'),{placementError}=await import('../shared/simulation/actions.js');
+        const props=field=>{const a=[];for(let j=Math.floor(field.y/1024)-1;j<=Math.floor(field.y/1024)+1;j++)for(let i=Math.floor(field.x/1024)-1;i<=Math.floor(field.x/1024)+1;i++)a.push(...remoteChunkProps(terrain,i,j));return a;};
+        let ha;for(const f of terrain.remoteDeposits.filter(d=>d.mineral==='hematite'&&d.x>40000)){const p=props(f).find(p=>p.kind==='deposit'&&p.material==='hematite'&&p.x>=f.x&&p.x<f.x+f.w&&p.y>=f.y&&p.y<f.y+f.h);if(p){ha=p;break;}}
+        check(ha,'actual distant hematite cell');await setPosition(ha.x+16,ha.y+16);
+        await waitFor(()=>get(`s.props.some(p=>p.kind==='deposit'&&p.x===${ha.x}&&p.y===${ha.y}&&p.material==='hematite'&&p.view?.texture?.key.includes('deposit-hematite'))`),'distinct actual ore art and material');
+        const angle=await get('s.viewAngle'),p=withTerrain(terrain,()=>withYaw(angle,()=>projectSurface(ha.x+16,ha.y+16)));
+        let aimed=false;for(let attempt=0;attempt<12&&!aimed;attempt++){
+          const point=await get(`(()=>{const cam=s.cameras.main,a=cam.getWorldPoint(0,0),b=cam.getWorldPoint(1,1),q={x:(${p.x}-a.x)/(b.x-a.x),y:(${p.y}-a.y)/(b.y-a.y)};let best=null,dist=Infinity;for(let dy=-40;dy<=40;dy+=2)for(let dx=-40;dx<=40;dx+=2){const v={x:q.x+dx,y:q.y+dy},t=s.surfaceMiningTarget(v),n=dx*dx+dy*dy;if(t?.x===${ha.x}&&t?.y===${ha.y}&&t.material==='hematite'&&n<dist){best=v;dist=n;}}return best;})()`);
+          if(!point){await wait(150);continue;}await mouse('mouseMoved',point.x,point.y);await wait(160);
+          aimed=await get(`(()=>{const t=s.surfaceMiningTarget();return t?.x===${ha.x}&&t?.y===${ha.y}&&t.material==='hematite'})()`)&&await evaluate("document.querySelector('#hint').textContent.includes('Гематит')");
+        }
+        check(aimed,'actual aimed mineral and hint '+JSON.stringify(await get("({position:s.position,pointer:{x:s.input.activePointer.x,y:s.input.activePointer.y},target:(()=>{const t=s.surfaceMiningTarget();return t&&{x:t.x,y:t.y,material:t.material,kind:t.kind}})(),hint:document.querySelector('#hint').textContent})")));await shot(name+'-surface-hematite');
+        const hb=await bagNumber('hematite'),ob=await bagNumber('ore');await press('f','KeyF',70);await waitFor(async()=>await bagNumber('hematite')===hb+1,'actual targeted surface hematite');check(await bagNumber('ore')===ob,'did not grant generic ore');
+        const reserve=await get(`s.oreCells.find(p=>p.x===${ha.x}&&p.y===${ha.y}).reserve`);check(reserve===47,'finite actual mineral reserve');
+        await press('m','KeyM',77);await waitFor(()=>evaluate("!document.querySelector('#surface-survey').hidden"),'survey visible');await click('[data-survey-mode=local]');await waitFor(()=>get("s.surfaceSurvey.terrain?.key.startsWith('local:')"),'local geology survey');await shot(name+'-surface-mineral-map');await press('m','KeyM',77);
+        let target;withTerrain(terrain,()=>{for(const f of terrain.remoteDeposits.filter(d=>d.mineral==='cuprite'&&d.x>40000)){const ps=props(f),ore=ps.filter(p=>p.kind==='deposit'),d=unit('drill',f.x+64,f.y,2),c=unit('crate',f.x,f.y,2),g=unit('machine',f.x,f.y+64,2),a={x:f.x+145,y:f.y+64};
+          if(drillOre(d,ore)?.material==='cuprite'&&drillOre({...d,filter:'ore'},ore)&&canStand(a.x,a.y,ps,10)&&!placementError(g,g,a,ps,ore)&&!placementError(d,d,a,[...ps,g],ore)&&!placementError(c,c,a,[...ps,g,d],ore)){target={f,a,d,g,c};break;}}});
+        check(target,'actual flat mixed cuprite/regolith industrial site');const {a,d,g,c}=target;await setPosition(a.x,a.y);
+        await placeAt('machine',5,g.x,g.y);await placeAt('drill',1,d.x,d.y);await placeAt('crate',4,c.x,c.y);
+        const remoteCargo=key=>get(`s.units.find(p=>p.kind==='crate'&&p.x===${c.x}&&p.y===${c.y})?.[${JSON.stringify(key)}]`);
+        await waitFor(async()=>await remoteCargo('cuprite')>=1,'real powered copper ore reaches warehouse');
+        const first=await remoteCargo('cuprite');await setPosition(d.x+d.w+14,d.y+d.h/2);await openTarget('drill');
+        const choose=async(key,index)=>{await click('#machine-filter');await press('Home','Home',36);for(let n=0;n<index;n++)await press('ArrowDown','ArrowDown',40);await press('Enter','Enter',13);await waitFor(()=>get(`s.units.find(p=>p.kind==='drill').filter===${JSON.stringify(key)}`),'actual selected drill filter '+key);};
+        await shot(name+'-mineral-drill-auto');await choose('ore',1);await waitFor(async()=>await remoteCargo('ore')>=1,'same rig separately mines actual regolith');await choose('hematite',2);
+        await waitFor(()=>evaluate("document.querySelector('#machine-state').textContent==='Нет выбранного сырья'"),'cannot pretend unavailable geology');await shot(name+'-mineral-drill-blocked');
+        const before=await remoteCargo('hematite');await wait(1400);check(await remoteCargo('hematite')===before,'no fabricated ore from filter');
+        await choose('cuprite',3);await waitFor(async()=>await remoteCargo('cuprite')>first,'switch back to actual copper-bearing cells');await shot(name+'-mineral-drill-cuprite');await close();
+        await setPosition(ha.x+16,ha.y+16);await waitFor(()=>get(`s.oreCells.find(p=>p.x===${ha.x}&&p.y===${ha.y})?.reserve===${reserve}`),'mineral reserve persisted when region retired and revisited');
+        if(mode==='solo'){await get("(s.saveProgress(),true)");await call('Page.reload');await waitFor(()=>get(`s.oreCells.find(p=>p.x===${ha.x}&&p.y===${ha.y})?.reserve===${reserve}&&s.units.some(p=>p.kind==='drill'&&p.x===${d.x}&&p.y===${d.y})`),'actual solo reload preserves mineral depletion and distant working rig');}
+        steps.push('weathered surface hematite targeted by actual pointer and F; physical copper-bearing outcrop with powered drill and storage, real ore filter, blocked nonexistent material, normal production and persistence after retirement');
+        const gl=await get('s.game.renderer.gl?.getError()??0');result.push({name,steps,errors:[...errors],gl,hematite:propId(ha),reserve,cupriteSite:target.f});console.log(JSON.stringify(result.at(-1)));
         if(name!=='solo')await get("(async()=>{await s.session.close();return true})()");continue;
       }
       if(process.env.REMOTE_ONLY){

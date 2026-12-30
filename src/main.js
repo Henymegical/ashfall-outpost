@@ -29,7 +29,8 @@ import {actorVfx,updateWorldVfx} from './world-vfx.js';
 import {setupGraphicsFinish} from './graphics-postfx.js';
 import {setupFogToggle} from './fog-settings.js';
 import {canEnterSurfaceCave} from '../shared/simulation/cave.js';
-import {canUpgradeScanner} from '../shared/simulation/actions.js';
+import {canUpgradeScanner,mineOre,MINE_DURATION} from '../shared/simulation/actions.js';
+import {surfaceOreName,surfaceOreKey} from '../shared/simulation/surface-geology.js';
 import {isPrimaryPress,isSecondaryPress,shotPose} from './fire-input.js';
 import {outputArrow} from './projection.js';
 import {worldAim,worldShot} from '../shared/simulation/shot.js';
@@ -406,6 +407,13 @@ class Planet extends Phaser.Scene {
       pos.y>p.top && pos.y<p.front).sort((a,b)=>b.front-a.front)[0];
   }
 
+  surfaceOreTarget(pointer=this.input.activePointer){
+    const c=this.getCell(pointer);return c?this.oreCells.find(p=>p.x===c.x&&p.y===c.y):null;
+  }
+  surfaceMiningTarget(pointer=this.input.activePointer){
+    const natural=this.naturalTarget(pointer),ore=this.surfaceOreTarget(pointer);
+    return natural??(ore&&ore.reserve>0&&this.near(ore)?ore:null);
+  }
   near(p,range=MINE_RANGE){
     const dx=Phaser.Math.Clamp(this.position.x,p.x,p.x+p.w)-this.position.x;
     const dy=Phaser.Math.Clamp(this.position.y,p.y,p.y+p.h)-this.position.y;
@@ -440,12 +448,13 @@ class Planet extends Phaser.Scene {
 
   mine(continuing=null){
     if(this.mining||this.building||this.inBag)return;
-    const aimed=this.naturalTarget();
+    const aimed=this.pointerInGame?this.surfaceMiningTarget():null;
     const available=this.oreCells.filter(p=>p.reserve>0 && this.near(p) &&
       !this.units.some(u=>u.kind==='drill' && p.x>=u.x && p.x<u.x+u.w && p.y>=u.y && p.y<u.y+u.h));
     const distance=p=>Math.hypot(p.x+p.w/2-this.position.x,p.y+p.h/2-this.position.y);
     const fallback=this.props.filter(p=>naturalResources[p.kind]&&this.near(p)).sort((a,b)=>distance(a)-distance(b))[0];
     const p=continuing || (aimed && this.near(aimed)?aimed:available.sort((a,b)=>distance(a)-distance(b))[0]||fallback);
+    if(p?.kind==='deposit'&&!available.includes(p))return;
     if(continuing && (!this.props.includes(p)||!this.near(p)||(p.kind==='deposit'&&!available.includes(p))))return;
     if(!p){this.message('Подойди к руде, камню или растению');return}
     const dx=p.x+p.w/2-this.position.x,dy=p.y+p.h/2-this.position.y;
@@ -498,7 +507,7 @@ class Planet extends Phaser.Scene {
       this.mining.elapsed+=delta;
       if(this.mining.elapsed>=gearMiningTime(this.gear,1100)){
         const target=this.mining.target;
-        if(target.kind==='deposit' && target.reserve>0){gameState.ore++;target.reserve--;}
+        if(target.kind==='deposit')mineOre(target,gameState);
         else if(naturalResources[target.kind])this.damageNatural(target,time);
         surfaceNoise(this.ecology,.7);
         this.mining=null;
@@ -523,7 +532,7 @@ class Planet extends Phaser.Scene {
     }
     this.drawPlayer();
     const mineTarget=this.mining?.target;
-    actorVfx(this,'player',this.position.x,this.position.y,walked,time,mineTarget?{x:mineTarget.x+(mineTarget.w??0)/2,y:mineTarget.y+(mineTarget.h??0)/2,kind:mineTarget.kind}:null);
+    actorVfx(this,'player',this.position.x,this.position.y,walked,time,mineTarget?{x:mineTarget.x+(mineTarget.w??0)/2,y:mineTarget.y+(mineTarget.h??0)/2,kind:mineTarget.kind,material:mineTarget.kind==='deposit'?surfaceOreKey(mineTarget):undefined}:null);
     updateWorldVfx(this,time,delta);
     this.updateSurfaceCamera(delta,walked);
     if(this.openUnit&&Math.floor(time/150)!==this.lastMachineUI){
@@ -544,7 +553,7 @@ class Planet extends Phaser.Scene {
 
   drawCellPreview() {
     this.cellPreview.clear();
-    const cell=this.getCell(this.input.activePointer);
+    const cell=this.getCell(this.input.activePointer),hoveredOre=this.pointerInGame&&cell?this.oreCells.find(o=>o.x===cell.x&&o.y===cell.y):null;
     const p=this.pointerInGame && this.targetUnit();
     let hint='';
     if(this.building){
@@ -572,8 +581,8 @@ class Planet extends Phaser.Scene {
       hint=items[p.kind][0]+' · '+(p.powered?'В сети':p.enabled?'Нет питания':'Отключено');
       if(isInspectableBuilding(p))hint+=this.near(p,INTERACT_RANGE)?' · T / ПКМ — открыть':' · Подойди ближе';
       if(p.kind==='crate')hint+=' · Заполнено '+totalCargo(p);
-      if(outputs.includes(p.kind)||p.kind==='crate')hint+=' · Руда '+p.ore+' · Слитки '+p.metal;
-      if(p.kind==='drill')hint+=p.deposit?.reserve>0?' · Запас жилы '+p.deposit.reserve:' · Жила истощена';
+      if(p.kind==='drill')hint+=' · Буфер '+totalCargo(p)+'/8'+(p.deposit?.reserve>0?' · '+surfaceOreName(p.deposit)+' '+p.deposit.reserve:' · Жила истощена');
+      else if(outputs.includes(p.kind)||p.kind==='crate')hint+=' · Буфер '+totalCargo(p);
       if(p.kind==='furnace')hint+=' · V загрузить';
       if(outputs.includes(p.kind))hint+=' · Выход '+outputArrow(p.dir)+(outputLanes(p)>1?' '+(p.portLane+1)+'/'+outputLanes(p):'');
       this.cellPreview.lineStyle(1,0xffcb97,.6).strokePoints(surfaceFootprint(p.x,p.y,p.w,p.h),true);
@@ -585,6 +594,9 @@ class Planet extends Phaser.Scene {
       const natural=this.naturalTarget();
       const label={tree:'Растение',rock:'Камень',crystal:'Кристалл'}[natural.kind];
       hint=label+' · F — разобрать / ЛКМ — выстрелить';
+    }else if(hoveredOre&&this.near(hoveredOre)){
+      const ore=hoveredOre;hint=surfaceOreName(ore)+' · '+(ore.reserve>0?'F — добыть · запас '+ore.reserve:'Залежь истощена');
+      this.cellPreview.lineStyle(1.6,0xc0ad8e,.6).strokePoints(surfaceFootprint(ore.x,ore.y,CELL,CELL),true);
     }else if(this.grid.visible&&cell&&this.pointerInGame){
       this.cellPreview.lineStyle(2,0xffcb97).strokePoints(surfaceFootprint(cell.x,cell.y,CELL,CELL),true);
     }else if(this.atSurveyCore() && this.expedition.sample.stage==='delivered'){
@@ -593,7 +605,7 @@ class Planet extends Phaser.Scene {
       hint='J — улучшить сканер · 4 кристалла + 2 слитка';
     }else hint='Q / E — камера · T — взаимодействие · Z — поворот выхода';
     const find=nearbyFieldFind(this.surfaceFinds,this.position);if(find&&!this.building)hint='T — собрать '+find.name;
-    if(this.mining)hint=(this.mining.target.kind==='deposit'?'Добыча руды':'Разбор препятствия')+' · '+Math.floor(this.mining.elapsed/11)+'%';
+    if(this.mining)hint=(this.mining.target.kind==='deposit'?'Добыча: '+surfaceOreName(this.mining.target):'Разбор препятствия')+' · '+Math.min(100,Math.floor(100*this.mining.elapsed/gearMiningTime(this.gear,MINE_DURATION)))+'%';
     if(this.grid.visible)hint+=' · Высота '+Math.round(terrainHeight((cell?.x??this.position.x)+ (cell?CELL/2:0),(cell?.y??this.position.y)+(cell?CELL/2:0)));
     if(this.time.now<this.until)hint=this.notice;
     const label=document.getElementById('hint');

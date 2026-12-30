@@ -1,3 +1,6 @@
+import {surfaceOreKey} from '../shared/simulation/surface-geology.js';
+import {materialColors,smeltingJob} from '../shared/simulation/materials.js';
+import {totalCargo} from '../shared/simulation/inventory.js';
 import {nearbyWallTargets} from '../shared/simulation/cave-excavation.js';
 import {graphicsSettings} from './graphics-settings.js';
 import {projectSurface} from '../shared/simulation/terrain.js';
@@ -75,9 +78,9 @@ export function actorVfx(scene,id,x,y,moving,time,mining=null){
    for(let i=0;i<step.emit;i++)emit(scene,fx,'dust',x,y,1,scene.surfaceRelief?0x9b8490:0x89949c,1,direction);
  }
  if(mining&&cooldown(fx,'mine:'+id,time,120)){
-   if(typeof mining==='string')mining=closestMiningVisual(scene,x,y,mining);
+   if(typeof mining==='string')mining=closestMiningVisual(scene,x,y,mining);else if(!Number.isFinite(mining.x))mining=closestMiningVisual(scene,x,y,mining.kind,mining.material);
    if(!mining||!Number.isFinite(mining.x)||!Number.isFinite(mining.y))return;
-   const color=mining.kind==='crystal'?0xb0f2df:mining.kind==='tree'?0xc7a28d:0xc9a296;
+   const color=materialColors[mining.material]??(mining.kind==='crystal'?0xb0f2df:mining.kind==='tree'?0xc7a28d:0xc9a296);
    const angle=Math.atan2(y-mining.y,x-mining.x),dx=Math.cos(angle),dy=Math.sin(angle);
    const radius=mining.wall?33/Math.max(Math.abs(dx),Math.abs(dy),.01):5;
    const cx=mining.x+dx*radius,cy=mining.y+dy*radius;
@@ -85,26 +88,26 @@ export function actorVfx(scene,id,x,y,moving,time,mining=null){
    emit(scene,fx,'chip',cx,cy,4,color,1,angle);
  }
 }
-export function closestMiningVisual(scene,x,y,kind){
+export function closestMiningVisual(scene,x,y,kind,material=null){
  const cave=!scene.surfaceRelief&&scene.layout?.relief;
  if(cave&&kind==='excavation'){const t=nearbyWallTargets(scene.layout,{x,y}).sort((a,b)=>Math.hypot(a.x-x,a.y-y)-Math.hypot(b.x-x,b.y-y))[0];return t?{x:t.x,y:t.y,kind:'stone',wall:true}:null;}
  const props=cave?(scene.snapshot?.cave?.veins??scene.veins??[]):scene.props??[];
  let best=null,dist=72*72;
  for(const p of props){
-   if(!cave&&p.kind!==kind)continue;if(!cave&&p.kind==='deposit'&&p.reserve<=0)continue;
+   if(!cave&&p.kind!==kind)continue;if(!cave&&p.kind==='deposit'&&(p.reserve<=0||material&&surfaceOreKey(p)!==material))continue;
    const cx=p.center?.x??(p.x+(p.w??0)/2),cy=p.center?.y??(p.y+(p.h??0)/2),d=(cx-x)**2+(cy-y)**2;
-   if(d<dist){best={x:cx,y:cy,kind:cave?(p.excavation||p.sealed?'stone':'crystal'):kind};dist=d;}
+   if(d<dist){best={x:cx,y:cy,kind:cave?(p.excavation||p.sealed?'stone':'crystal'):kind,material:!cave&&p.kind==='deposit'?surfaceOreKey(p):undefined};dist=d;}
  }return best;
 }
 function machines(scene,fx,time){
  for(const p of scene.units??[]){
    if(!p.powered||p.enabled===false||!p.view?.visible)continue;
    const x=p.x+p.w/2,y=p.y+p.h/2,key=p.kind+':'+p.x+':'+p.y;
-   if(p.kind==='furnace'&&p.ore>0&&p.metal<8&&cooldown(fx,key,time,220)){
+   if(p.kind==='furnace'&&smeltingJob(p)&&cooldown(fx,key,time,220)){
      emit(scene,fx,'steam',x+10,y-10,59,0xc0a59e,1);
      if(cooldown(fx,key+':spark',time,560))emit(scene,fx,'spark',x,y+p.h*.41,17,0xffcb83,1);
-   }else if(p.kind==='drill'&&p.drillVisual?.contact&&p.deposit?.reserve>0&&p.ore<8&&cooldown(fx,key,time,230)){
-     emit(scene,fx,'dust',x,y,1,0x829e9d,1);
+   }else if(p.kind==='drill'&&p.drillVisual?.contact&&p.deposit?.reserve>0&&totalCargo(p)<8&&cooldown(fx,key,time,230)){
+     emit(scene,fx,'dust',x,y,1,materialColors[surfaceOreKey(p.deposit)]??0x829e9d,1);
    }else if(p.kind==='repairbay'&&p.ore>0&&p.elapsed>0&&cooldown(fx,key,time,470)){
      emit(scene,fx,'spark',x+4,y-8,34,0xffd69f,1);
    }else if(p.kind==='machine'&&cooldown(fx,key,time,460)){

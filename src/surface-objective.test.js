@@ -8,3 +8,10 @@ test('free exploration points to real production when ore arrives, rather than a
  assert.match(surfaceObjective({bag:{},units:[furnace,{...crate,iron:2},base],position,mouth}).title,/металлы/);
  assert.match(surfaceObjective({bag:{copper:1},units:u,position,mouth}).title,/мастерскую/);
 });
+
+test('distant explorer receives actual nearby mineral guidance rather than a compulsory distant cave marker',()=>{
+ const position={x:42000,y:32000},ore={x:42032,y:32032,w:32,h:32,kind:'deposit',material:'hematite',reserve:48};
+ const next=surfaceObjective({position,oreCells:[ore],units:[],bag:{},mouth:{x:600,y:800,w:64,h:32}});
+ assert.equal(next.title,'Открытая жила · Гематит');assert.deepEqual(next.target,{x:42048,y:32048});
+ assert.match(surfaceObjective({position,oreCells:[{...ore,reserve:0}]}).title,/Разведка дальнего района/);
+});

@@ -16,7 +16,7 @@ defineTypes(BagState, { ...fieldsOfType(resourceKeys, 'number'), stock: StockSta
 class PlayerState extends Schema {}
 defineTypes(PlayerState, {
   x: 'float32', y: 'float32', facingX: 'float32', facingY: 'float32', moving: 'boolean',
-  connected: 'boolean', zone: 'string', caveSector:'uint8',passageDepth:'uint8',passageSide:'string', health: 'uint8', equipped: 'boolean', miningKind: 'string',
+  connected: 'boolean', zone: 'string', caveSector:'uint8',passageDepth:'uint8',passageSide:'string', health: 'uint8', equipped: 'boolean', miningKind: 'string', miningMaterial:'string',
   miningElapsed: 'uint16', suitLevel:'uint8', cutterLevel:'uint8', aimUntil: 'number', flashUntil: 'number', aimX: 'float32', aimY: 'float32', moveAck:'number',
 });
 

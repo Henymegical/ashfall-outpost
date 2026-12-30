@@ -1,4 +1,5 @@
 import {REMOTE_CHUNK,EXTENDED_WIDTH,EXTENDED_HEIGHT,CONTINENT_WIDTH,CONTINENT_HEIGHT,isRemoteFrontier,remoteHabitat,mixSeed,randomSource} from './geography.js';
+import {surfaceOreMaterial} from './surface-geology.js';
 import {naturalResources,propId,createOreCells} from './world.js';
 const CHUNK=REMOTE_CHUNK;
 const key=(x,y)=>x+':'+y;
@@ -13,7 +14,7 @@ function chunkDeposits(terrain,cx,cy){
 export function remoteChunkProps(terrain,cx,cy){
  if(!validChunk(terrain,cx,cy))return [];
  const x0=cx*CHUNK,y0=cy*CHUNK,width=Math.min(CHUNK,terrain.width-x0),height=Math.min(CHUNK,terrain.height-y0);
- const deposits=chunkDeposits(terrain,cx,cy),ores=deposits.flatMap(createOreCells).filter(p=>Math.floor(p.x/CHUNK)===cx&&Math.floor(p.y/CHUNK)===cy).map(p=>({...p,remote:true}));
+ const deposits=chunkDeposits(terrain,cx,cy),ores=deposits.flatMap(field=>createOreCells(field).map(p=>({...p,remote:true,material:surfaceOreMaterial(terrain.seed,field,p)}))).filter(p=>Math.floor(p.x/CHUNK)===cx&&Math.floor(p.y/CHUNK)===cy);
  const props=ores.slice(),occupied=deposits.slice();
  const rng=randomSource(mixSeed(terrain.seed^Math.imul(cx+1,0x3fb7c169)^Math.imul(cy+1,0x56b924df))),habitat=remoteHabitat(terrain.seed,cx,cy);
  const sites=(terrain.frontier?.sites??[]).filter(s=>s.remote&&Math.hypot(Math.max(0,x0-s.x,s.x-x0-width),Math.max(0,y0-s.y,s.y-y0-height))<s.radius+64);
