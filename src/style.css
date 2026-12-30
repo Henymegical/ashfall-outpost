@@ -434,3 +434,6 @@ button.primary kbd{color:#fff3d4}
   #cards.many-buildings .slot{height:83px}
   #cards.many-buildings .slot img{height:57px}
 }
+
+.vital-medgel>strong{color:#b1e3ba}
+#stats:not(.has-medgel) .vital-alloy{padding-right:0;border:0}

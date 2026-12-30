@@ -3,7 +3,7 @@ import {items,slots,unit,createStock,outputs,rotateOutput,outputLanes} from './f
 import {CELL,gameState as soloBag} from './world.js';
 import {equipmentIcon} from './primitives.js';
 import {resources,resourceKeys,recipes,craftLimit,craft,machineResources,capacity,freeCapacity,acceptsDeposit,
-  depositResource,withdrawResource,withdrawAll,totalCargo,FIELD_MEDGEL_LIMIT} from './inventory.js';
+  depositResource,withdrawResource,withdrawAll,FIELD_MEDGEL_LIMIT} from './inventory.js';
 import {canUpgradeScanner} from '../shared/simulation/actions.js';
 import {rocketModuleRecipe} from '../shared/simulation/base-services.js';
 import {buildingProfile,buildingStatus,isInspectableBuilding,recipeState,expeditionUIProgress} from './ui-model.js';
@@ -394,7 +394,7 @@ export function setupUI(scene,{bag=soloBag,dispatch}={}){
   scene.events.once('shutdown',()=>{document.removeEventListener('keydown',keydown,true);if(scene.inBag)closeModal();});
   scene.refreshUI=()=>{
     const values={health:scene.health,coreHealth:bag.coreHealth,ore:bag.ore,metal:bag.metal,alloy:bag.alloy,medgel:bag.medgel??0};
-    const medgelHUD=el('stats').querySelector('.vital-medgel');if(medgelHUD)medgelHUD.hidden=!(values.medgel>0);
+    const medgelHUD=el('stats').querySelector('.vital-medgel');if(medgelHUD){medgelHUD.hidden=!(values.medgel>0);el('stats').classList.toggle('has-medgel',values.medgel>0);}
     for(const node of el('stats').querySelectorAll('[data-vital]'))setText(node,values[node.dataset.vital]??'—');
     for(const node of el('resources').querySelectorAll('[data-bag]'))setText(node,bag[node.dataset.bag]??0);
     for(const button of document.querySelectorAll('.slot')){
