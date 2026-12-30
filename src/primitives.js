@@ -436,6 +436,21 @@ function fabricator(g,w,h){
   post(g,-8,0,47,10,5,0xa78aab);post(g,14,0,49,7,4,0x9ca9a0);
   panel(g,-18,23.5,15,12,10,0x2d3940);panel(g,7,23.5,11,11,9,0x554958);
 }
+// A steel-blue, copper-accented precision assembly bench: a rotating head
+// over a slotted work tray and a visibly separate conductor spool.
+function assembler(g,w,h){
+  chassis(g,w,h);
+  box(g,-25,-23,50,46,6,14,[0x777e81,0x535f69,0x333e4b]);
+  box(g,-25,-23,50,46,20,5,[0x9ca6a2,0x66767b,0x424e56]);
+  box(g,-20,-16,28,32,25,3,[0x536b72,0x3e555d,0x303b45]);
+  for(let y=-13;y<=13;y+=8)box(g,-19,y,26,2,28,2,[0x80999b,0x455b61,0x39464d]);
+  box(g,11,-18,11,36,25,30,[0x6d8287,0x475f68,0x354751]);
+  box(g,-19,-17,40,9,47,10,[0x8c9795,0x596c73,0x394a54]);
+  post(g,-15,-10,28,19,3.8,0xc0a086);post(g,1,-10,28,19,3.8,0xa48a78);
+  box(g,-20,11,16,10,28,8,[0xbe876d,0x835b50,0x4c3b42]);
+  for(const z of [29,32,35])panel(g,-17,21.5,10,z,2,0xdcab82,false);
+  panel(g,9,23.5,11,9,9,0x435762);
+}
 function beacon(g,w,h){
   chassis(g,w,h);box(g,-10,-10,20,20,5,12,[0x808781,0x54666a,0x354550]);
   post(g,0,0,17,40,3.4,0x9b9790);for(const [x,y] of [[-8,-8],[8,-8],[8,8],[-8,8]]){path(g,C.ink,3.2,[point(x,y,9),point(0,0,30)]);path(g,0x837b79,1.6,[point(x,y,9),point(0,0,30)]);}
@@ -475,8 +490,13 @@ function beltTrack(g,p,t){
   const cargo=Object.keys(materialColors).find(k=>p[k]>0);
   if(cargo){
     const a=sample(Math.min(1,p.elapsed/900),0,8);
-    poly(g,0x302932,[xy(a.x-4,a.y),xy(a.x-2,a.y-4),xy(a.x+3,a.y-3),xy(a.x+5,a.y),xy(a.x+1,a.y+2)]);
-    poly(g,materialColors[cargo],[xy(a.x-2,a.y-3),xy(a.x+2,a.y-4),xy(a.x+4,a.y-1),xy(a.x-2,a.y+1)]);
+    const c=materialColors[cargo];
+    if(cargo==='wire'){ellipse(g,a.x,a.y-1,8,5,0x302932,true);ellipse(g,a.x,a.y-2,6,3,c,true);ellipse(g,a.x,a.y-2,2.4,1.5,0x483e43,false);}
+    else if(cargo==='cell'){g.fillStyle(0x302932).fillRect(a.x-3,a.y-6,6,8);g.fillStyle(c).fillRect(a.x-2,a.y-5,4,5);g.fillStyle(0xe4d2a4).fillRect(a.x-1,a.y-6,2,1);}
+    else if(['circuit','contact','mechanism'].includes(cargo)){poly(g,0x302932,[xy(a.x-5,a.y-1),xy(a.x+1,a.y-5),xy(a.x+5,a.y-2),xy(a.x-1,a.y+3)]);poly(g,c,[xy(a.x-4,a.y-1),xy(a.x+1,a.y-4),xy(a.x+4,a.y-2),xy(a.x-1,a.y+1)]);g.fillStyle(0xe0c598).fillRect(a.x-1,a.y-2,2,1);}
+    else {poly(g,0x302932,[xy(a.x-4,a.y),xy(a.x-2,a.y-4),xy(a.x+3,a.y-3),xy(a.x+5,a.y),xy(a.x+1,a.y+2)]);
+    poly(g,c,[xy(a.x-2,a.y-3),xy(a.x+2,a.y-4),xy(a.x+4,a.y-1),xy(a.x-2,a.y+1)]);}
+
   }
 }
 function transport(g,p,t){
@@ -715,7 +735,7 @@ function tree(g,w,h,r) {
     poly(g,0x64364e,[xy(0,2),xy(x-4,-3),xy(x+j*5,-10),xy(x+5,-3)],true);
   }
 }
-const heights = {relay:100,machine:52,crate:36,belt:5,furnace:70,drill:63,turret:34,ruin:99,rock:24,tree:54,crystal:35,deposit:0,lamp:43,synth:62,medbay:47,repairbay:52,battery:54,dampener:74,feeder:34,workbench:64,fabricator:66,beacon:84};
+const heights = {relay:100,machine:52,crate:36,belt:5,furnace:70,drill:63,turret:34,ruin:99,rock:24,tree:54,crystal:35,deposit:0,lamp:43,synth:62,medbay:47,repairbay:52,battery:54,dampener:74,feeder:34,workbench:64,fabricator:66,beacon:84,assembler:64};
 const equipment = new Set(Object.keys(items));
 export const isEquipmentProp=kind=>equipment.has(kind);
 export function artAngle({kind,x,y}){
@@ -763,7 +783,7 @@ export function createProp(scene,prop,forceSprite=false,reuse=null,textureOnly=f
       if(kind==='deposit') ore(g,w,h,r);
       else if(kind==='rock'||kind==='crystal') rock(g,w,h,r,kind==='crystal',style);
       else if(kind==='tree') style==='standard'?tree(g,w,h,r):frontierPlant(g,w,h,r,style);
-      else ({relay,machine,drill,turret,ruin,crate,belt,furnace,lamp:lantern,synth,medbay,repairbay,battery,dampener,feeder,workbench,fabricator,beacon})[kind](g,w,h);
+      else ({relay,machine,drill,turret,ruin,crate,belt,furnace,lamp:lantern,synth,medbay,repairbay,battery,dampener,feeder,workbench,fabricator,beacon,assembler})[kind](g,w,h);
     },reuse,scene.surfaceRelief&&kind!=='deposit'&&kind!=='belt',textureOnly);
   if(textureOnly)return view;
   prop.view=view;
@@ -945,6 +965,13 @@ function drawMechanism(g,prop,angle){
     for(const [x,z,c] of [[-8,57,0xa9d2f3],[14,56,0xc0daa8]]){const p=point(x,0,z);lamp(g,p,active,5,7,c,0xffefcf);}
     for(const y of [-12,9]){const p=point(0,y,53+(active?Math.sin(t*.4+y)*2:0));g.fillStyle(active?0xc6e2b2:0x72597c).fillRect(p.x-2,p.y-2,4,4);}
     faceLamp(g,-15,23.7,10,7,4,on);
+  }else if(kind==='assembler'){
+    const active=on&&prop.elapsed>0,phase=active?Math.sin(t*.38):0,head=point(-4,1,44+phase*6);
+    path(g,C.ink,6,[point(-4,-10,50),point(-4,1,50),head]);path(g,0x9baead,3,[point(-4,-10,50),point(-4,1,50),head]);
+    lamp(g,head,active,4,4,0xc6b27f,0xffe6b5);
+    const color=materialColors[prop.process]??0x92b2ad,work=point(-4,3,33);
+    if(active)g.fillStyle(color).fillRect(work.x-3,work.y-3,6,5);
+    faceLamp(g,9,23.7,7,9,4,on);
   }else if(kind==='beacon'){
     const p=point(0,0,71),a=t*.27;ellipse(g,p.x,p.y-3,18,9,0x303b43,true);for(const s of [-1,1])line(g,on?0xc4d8ac:0x707e82,2.4,p,xy(p.x+s*Math.cos(a)*11,p.y+s*Math.sin(a)*5-3));lamp(g,p,on,3.2,5,0x86bbb0,0xe3f6c0);
   }else if(kind==='workbench'){
@@ -1168,7 +1195,7 @@ function explorer(g,facing,{moving=false,time=0,moveFacing=facing,mining=0,equip
     poly(g,gear.suit>=2?0xa9a396:0x9a8f84,[xy(plate-3,py-5),xy(plate+4,py-5),xy(plate+5,py+3),xy(plate-4,py+3)],true);
     line(g,0xd1c1a6,1.6,xy(plate-3,py-4),xy(plate+3,py-4));
   }
-  if(gear?.cutter&&held&&equipment==='drill'){const tip=held.p(22,0);g.fillStyle(gear.cutter===2?0xddabf1:0x9ce1d2).fillRect(tip.x-2,tip.y-2,4,4);}
+  if(gear?.cutter&&held&&equipment==='drill'){const tip=held.p(22,0);g.fillStyle(gear.cutter>=2?0xddabf1:0x9ce1d2).fillRect(tip.x-2,tip.y-2,4,4);}
   const light=rear?xy(packX,-22-bob+leanY):xy(facing.x*4+leanX,-23-bob+leanY);
   ellipse(g,light.x,light.y,6,4,C.teal,false,.14+.08*(1+Math.sin(time/380)));
   g.fillStyle(C.teal,.9).fillRect(light.x-1,light.y-1,2,2);

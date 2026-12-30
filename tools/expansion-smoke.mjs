@@ -111,7 +111,7 @@ try{
   const unitRead=(kind,property)=>get(`s.units.find(p=>p.kind===${JSON.stringify(kind)})?.[${JSON.stringify(property)}]`);
   const exactProgress=()=>evaluate("(()=>{const fill=document.getElementById('machine-progress'),label=parseFloat(document.getElementById('machine-progress-value').textContent);return Math.abs(100*fill.getBoundingClientRect().width/fill.parentElement.clientWidth-label)<2})()");
   const status=()=>get("({health:s.health,modules:s.expedition?.rocketModules??s.snapshot?.cave?.rocketModules,stage:s.expedition?.sample?.stage??s.snapshot?.cave?.expedition?.stage})");
-  const fixtureBag=process.env.GEOLOGY_ONLY?{ore:4,metal:0,stone:0,fiber:0,crystal:0,alloy:0}:{ore:8,metal:45,stone:25,fiber:15,crystal:30,alloy:25};
+  const fixtureBag=process.env.ASSEMBLY_ONLY?{ore:0,metal:0,stone:3,fiber:0,crystal:2,alloy:3,hematite:4,cuprite:6,cassiterite:2,resonite:7,sulfur:2}:process.env.GEOLOGY_ONLY?{ore:4,metal:0,stone:0,fiber:0,crystal:0,alloy:0}:{ore:8,metal:45,stone:25,fiber:15,crystal:30,alloy:25};
   const terrain=createTerrain(seed);
   const oldTunnel=process.env.MIGRATION_ONLY?(()=>{
     const l=surveyCave(1,seed),pad=l.padding,cols=l.grid[0].length;
@@ -176,22 +176,22 @@ try{
     if(name==='solo'){
       const saved=await get("(()=>{s.saveProgress();const key=Object.keys(localStorage).find(k=>k.startsWith('ashfall.world.'));return {key,data:JSON.parse(localStorage.getItem(key))}})()");
       check(saved?.data?.seed===seed,'failed to read actual save structure');
-      const data={...saved.data,bag:{...saved.data.bag,...fixtureBag},health:70,sample:{stage:(process.env.GEOLOGY_ONLY||process.env.DEPTH_ONLY)?'open':'delivered',carrier:null},rocketModules:0};
+      const data={...saved.data,bag:{...saved.data.bag,...fixtureBag},health:70,sample:{stage:(process.env.GEOLOGY_ONLY||process.env.DEPTH_ONLY||process.env.ASSEMBLY_ONLY)?'open':'delivered',carrier:null},rocketModules:0};
       if(oldTunnel){data.depleted=oldTunnel.depleted;data.caveLevels={1:{geometryVersion:1,kills:[],visited:oldTunnel.depleted,depleted:oldTunnel.depleted,roomEvents:[],trialReady:[]}};}
       const script=await call('Page.addScriptToEvaluateOnNewDocument',{source:`if(location.origin===${JSON.stringify(base)})localStorage.setItem(${JSON.stringify(saved.key)},${JSON.stringify(JSON.stringify(data))});`});
       await call('Page.reload');
       await waitFor(async()=>await get('!!s.cameraAnchor&&s.health===70&&s.expedition?.sample?.stage==="open"')&&await bagNumber('metal')===fixtureBag.metal,'solo fixture loaded');
       await call('Page.removeScriptToEvaluateOnNewDocument',{identifier:script.identifier});
-      if(!process.env.GEOLOGY_ONLY&&!process.env.DEPTH_ONLY)await get("(s.expedition.sample={stage:'delivered',carrier:null},true)");
+      if(!process.env.GEOLOGY_ONLY&&!process.env.DEPTH_ONLY&&!process.env.ASSEMBLY_ONLY)await get("(s.expedition.sample={stage:'delivered',carrier:null},true)");
     }else if(name==='online'){
       const connected=await waitFor(()=>get("s.connectionStatus==='connected'&&s.session.roomId&&{room:s.session.roomId,id:s.session.playerId}"),'online room');
       room=matchMaker.getLocalRoomById(connected.room);playerId=connected.id;
       const player=room.match.players.get(playerId);
-      Object.assign(player.bag,fixtureBag);player.health=70;room.match.expedition={stage:(process.env.GEOLOGY_ONLY||process.env.DEPTH_ONLY)?'open':'delivered',carrier:null};room.match.rocketModules=0;
+      Object.assign(player.bag,fixtureBag);player.health=70;room.match.expedition={stage:(process.env.GEOLOGY_ONLY||process.env.DEPTH_ONLY||process.env.ASSEMBLY_ONLY)?'open':'delivered',carrier:null};room.match.rocketModules=0;
     }else{
-      await evaluate(`(()=>{const m=window.__ashTestLocalMatch;if(!m)throw Error('Local fixture instrumentation missing');const p=m.players.get('local');Object.assign(p.bag,${JSON.stringify(fixtureBag)});p.health=70;m.expedition={stage:${JSON.stringify((process.env.GEOLOGY_ONLY||process.env.DEPTH_ONLY)?'open':'delivered')},carrier:null};m.rocketModules=0;return true})()`);
+      await evaluate(`(()=>{const m=window.__ashTestLocalMatch;if(!m)throw Error('Local fixture instrumentation missing');const p=m.players.get('local');Object.assign(p.bag,${JSON.stringify(fixtureBag)});p.health=70;m.expedition={stage:${JSON.stringify((process.env.GEOLOGY_ONLY||process.env.DEPTH_ONLY||process.env.ASSEMBLY_ONLY)?'open':'delivered')},carrier:null};m.rocketModules=0;return true})()`);
     }
-    await waitFor(async()=>{const s=await status();return s.health===70&&s.stage===((process.env.GEOLOGY_ONLY||process.env.DEPTH_ONLY)?'open':'delivered')&&await bagNumber('metal')===fixtureBag.metal;},name+' fixture applied');
+    await waitFor(async()=>{const s=await status();return s.health===70&&s.stage===((process.env.GEOLOGY_ONLY||process.env.DEPTH_ONLY||process.env.ASSEMBLY_ONLY)?'open':'delivered')&&await bagNumber('metal')===fixtureBag.metal;},name+' fixture applied');
     check(await bagNumber('alloy')===fixtureBag.alloy&&await stock('workbench')===5&&await stock('battery')===5,'fixture preloaded new buildings');
     await wait(450);
   };
@@ -219,7 +219,7 @@ try{
   for(const [name,url] of scenarios){errors.length=0;const steps=[],screens=[];
     try{
       await prepare(name,url);console.log(name,'ready');
-      if(!process.env.WALL_ONLY&&!process.env.GEOLOGY_ONLY&&!process.env.DEPTH_ONLY){
+      if(!process.env.WALL_ONLY&&!process.env.GEOLOGY_ONLY&&!process.env.DEPTH_ONLY&&!process.env.ASSEMBLY_ONLY){
       await openTarget('relay');await click('#machine-scanner');await waitFor(async()=>(await status()).stage==='installed','actual analyzer installed');await close();
       await placeAt('machine',5,1344,960);await placeAt('turret',6,960,928);await placeAt('turret',6,1248,832);
       for(const [kind,x,y] of [['battery',1024,928],['dampener',1248,896],['workbench',1216,992],['feeder',1088,1088]]){
@@ -235,8 +235,24 @@ try{
       await inspectT('machine',1310,992);await waitFor(()=>get("s.units.find(p=>p.kind==='battery')?.elapsed>1000"),'reserve charged');await click('#machine-power');await waitFor(()=>get("s.units.find(p=>p.kind==='machine')?.enabled===false&&s.units.find(p=>p.kind==='battery')?.powered&&s.units.find(p=>p.kind==='turret')?.powered"),'battery preserves actual powered machinery');await click('#machine-power');await close();steps.push('generator off retains real powered network via reserve; generator restores recharge');
       await inspectT('dampener',1320,905);await click('[data-resource=crystal] [data-put]');await waitFor(()=>get("s.units.find(p=>p.kind==='dampener')?.crystal===1"),'dampener fuel');await close();
       await inspectT('workbench',1300,1010);await click('[data-gear=suit]');await waitFor(()=>get('s.gear?.suit===1'),'actual suit upgrade');await click('[data-gear=cutter]');await waitFor(()=>get('s.gear?.cutter===1'),'actual cutter upgrade');await shot(name+'-workbench');await close();steps.push('powered workbench actually spends resources and installs both personal gear upgrades');
-      await press('i','KeyI',73);await waitFor(modal,'journal inventory');await click('[data-tab=journal]');check(await evaluate("document.querySelector('#journal-goals').textContent.includes('Надёжная энергосеть')&&document.querySelector('#journal-summary').textContent.includes('Костюм 1/2')"),'actual journal progress');await shot(name+'-journal');await close();
+      await press('i','KeyI',73);await waitFor(modal,'journal inventory');await click('[data-tab=journal]');check(await evaluate("document.querySelector('#journal-goals').textContent.includes('Надёжная энергосеть')&&document.querySelector('#journal-summary').textContent.includes('Костюм 1/3')"),'actual journal progress');await shot(name+'-journal');await close();
       await setPosition(1120,1010);await shot(name+'-base');for(let i=0;i<4;i++){const yaw=await get('s.viewAngle');await press('e','KeyE',69);await waitFor(()=>get(`Math.abs(s.viewAngle-(${yaw+90}))<.2`),'base camera turn');await shot(name+'-base-'+i);}steps.push('journal and new building art visible in four camera angles');
+      }
+      if(process.env.ASSEMBLY_ONLY){
+        await setPosition(1120,1010);await placeAt('machine',5,1344,960);await placeAt('furnace',3,1088,1088);await placeAt('turret',6,960,928);
+        await setPosition(1120,1010);await openTarget('furnace');await shot(name+'-all-recipes');
+        for(const [key,n] of [['hematite',4],['cuprite',6],['cassiterite',2],['crystal',2],['resonite',7]])for(let i=0;i<n;i++)await click('[data-resource='+key+'] [data-put]');
+        await waitFor(async()=>await unitRead('crate','iron')===2&&await unitRead('crate','copper')===3&&await unitRead('crate','tin')===1&&await unitRead('crate','silicon')===1,'all four refined metals in physical warehouse',400);
+        await close();await setPosition(1056,1051);await openTarget('crate');for(const [key,n] of [['iron',2],['copper',3],['tin',1],['silicon',1]])for(let i=0;i<n;i++)await click('[data-resource='+key+'] [data-take]');
+        await waitFor(async()=>await bagNumber('iron')===2&&await bagNumber('copper')===3&&await bagNumber('tin')===1&&await bagNumber('silicon')===1,'all refined materials carried');await close();
+        await setPosition(1120,1010);await placeAt('assembler',null,1216,992);await setPosition(1300,1010);await openTarget('assembler');await shot(name+'-assembler-idle');
+        const choose=async(id,index)=>{await click('#assembly-process');await press('Home','Home',36);for(let n=0;n<index;n++)await press('ArrowDown','ArrowDown',40);await press('Enter','Enter',13);await waitFor(async()=>await unitRead('assembler','process')===id,'selected '+id);};
+        const make=async(id,index,cost,qty)=>{await choose(id,index);for(const [key,n] of Object.entries(cost))for(let i=0;i<n;i++)await click('[data-resource='+key+'] [data-put]');await waitFor(async()=>await unitRead('assembler',id)===qty,'assembled '+id);await shot(name+'-output-'+id);for(let i=0;i<qty;i++)await click('[data-resource='+id+'] [data-take]');await waitFor(async()=>await unitRead('assembler',id)===0,'withdrew '+id);};
+        await make('wire',0,{copper:1},2);await make('contact',1,{copper:1,tin:1},2);await make('mechanism',2,{iron:2,alloy:1},1);await make('circuit',3,{silicon:1,wire:1,contact:1},1);
+        await close();await setPosition(1120,1010);await shot(name+'-industrial-base');check(await bagNumber('mechanism')===1&&await bagNumber('circuit')===1,'actual parts in backpack');
+        steps.push('powered furnace made iron, copper, tin, silicon; selected four actual assembly operations and withdrew conductor, contact, mechanism, circuit');
+        const gl=await get('s.game.renderer.gl?.getError()??0');result.push({name,steps,errors:[...errors],gl});console.log(JSON.stringify(result.at(-1)));
+        if(name!=='solo')await get("(async()=>{await s.session.close();return true})()");continue;
       }
       if(process.env.GEOLOGY_ONLY&&process.env.RELIEF_SHOTS){
         for(const [i,p] of [[0,{x:2450,y:1690}],[1,{x:3950,y:3040}],[2,{x:1150,y:2600}]]){

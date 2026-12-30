@@ -1,6 +1,7 @@
-import {MATERIALS,SMELTING,smeltingPlan} from '../shared/simulation/materials.js';
+import {MAX_CAVE_SECTOR} from '../shared/simulation/cave-sector.js';
+import {MATERIALS,SMELTING,smeltingPlan,ASSEMBLY,setAssemblyProcess} from '../shared/simulation/materials.js';
 import {journalState} from './expedition-journal.js';
-import {GEAR_UPGRADES,gearRecipe,createGear} from '../shared/simulation/expedition-gear.js';
+import {GEAR_UPGRADES,gearRecipe,createGear,MAX_GEAR_LEVEL} from '../shared/simulation/expedition-gear.js';
 import {outputArrow} from './projection.js';
 import {items,slots,unit,createStock,outputs,rotateOutput,outputLanes} from './factory.js';
 import {CELL,gameState as soloBag} from './world.js';
@@ -8,7 +9,7 @@ import {equipmentIcon} from './primitives.js';
 import {resources,resourceKeys,recipes,craftLimit,craft,machineResources,capacity,freeCapacity,acceptsDeposit,
   depositResource,withdrawResource,withdrawAll,FIELD_MEDGEL_LIMIT,conveyorResources} from './inventory.js';
 import {canUpgradeScanner} from '../shared/simulation/actions.js';
-import {rocketModuleRecipe} from '../shared/simulation/base-services.js';
+import {rocketModuleRecipe,ROCKET_MODULES} from '../shared/simulation/base-services.js';
 import {buildingProfile,buildingStatus,isInspectableBuilding,recipeState,expeditionUIProgress} from './ui-model.js';
 
 const el=id=>document.getElementById(id);
@@ -49,6 +50,28 @@ function resourceIcon(key){
     ctx.fillStyle='#6b8586';ctx.fillRect(8,5,8,15);ctx.fillStyle='#a5d9bb';ctx.fillRect(9,8,6,10);
     ctx.fillStyle='#d5f3b2';ctx.fillRect(10,9,2,7);ctx.fillStyle='#465664';ctx.fillRect(8,18,8,3);
     ctx.fillStyle='#ddac7a';ctx.fillRect(9,3,6,2);
+  }else if(key==='wire'){
+    ctx.fillStyle='#322d36';ctx.fillRect(4,4,16,16);ctx.fillRect(7,2,10,20);
+    for(let i=0;i<5;i++){ctx.fillStyle=i%2?'#b87756':'#e5a078';ctx.fillRect(6+i*2,5,2,14);}
+    ctx.fillStyle='#edc7a0';ctx.fillRect(4,4,16,2);ctx.fillRect(7,20,10,2);
+  }else if(key==='contact'){
+    poly('#2f313b',[[3,12],[12,5],[21,10],[21,16],[12,22],[3,17]]);
+    poly('#c0a184',[[4,11],[12,6],[20,10],[12,15]]);
+    for(let i=0;i<3;i++){ctx.fillStyle='#e6d3ac';ctx.fillRect(7+i*4,11-i,3,2);}
+    poly('#72646c',[[12,15],[20,11],[20,15],[12,20]]);
+  }else if(key==='mechanism'){
+    ctx.fillStyle='#313742';ctx.fillRect(4,5,16,15);ctx.fillRect(8,2,8,21);ctx.fillRect(2,9,20,7);
+    ctx.fillStyle='#a1b5b9';ctx.fillRect(5,7,14,12);ctx.fillRect(9,4,6,18);ctx.fillRect(3,10,18,5);
+    ctx.fillStyle='#46535c';ctx.fillRect(8,9,8,7);ctx.fillStyle='#ddd0b6';ctx.fillRect(9,8,4,2);
+  }else if(key==='circuit'){
+    poly('#26363b',[[2,9],[13,3],[22,9],[22,16],[11,22],[2,16]]);
+    poly('#6b9989',[[3,9],[13,4],[21,9],[11,17],[3,13]]);
+    ctx.fillStyle='#344753';ctx.fillRect(9,9,7,6);ctx.fillStyle='#d3b78c';
+    for(const [x,y] of [[4,10],[7,7],[15,7],[18,10],[7,14],[16,14]])ctx.fillRect(x,y,2,2);
+  }else if(key==='cell'){
+    ctx.fillStyle='#32313c';ctx.fillRect(5,4,14,18);ctx.fillRect(9,2,6,2);
+    ctx.fillStyle='#a9a092';ctx.fillRect(6,5,12,16);ctx.fillStyle='#d7bd77';ctx.fillRect(7,8,10,9);
+    ctx.fillStyle='#eee3ae';ctx.fillRect(8,8,3,6);ctx.fillStyle='#756f6b';ctx.fillRect(7,18,10,2);
   }else if(key==='fiber'){
     ctx.strokeStyle='#493646';ctx.lineWidth=5;ctx.beginPath();ctx.moveTo(6,19);ctx.lineTo(15,4);ctx.moveTo(10,20);ctx.lineTo(20,8);ctx.stroke();
     ctx.strokeStyle='#b78475';ctx.lineWidth=2;ctx.stroke();
@@ -215,7 +238,7 @@ export function setupUI(scene,{bag=soloBag,dispatch}={}){
   let lastJournalKey='';
   function refreshJournal(){
     const data=journalState(scene),key=JSON.stringify(data);if(lastJournalKey===key)return;lastJournalKey=key;
-    el('journal-summary').innerHTML='<div class="journal-brief"><span>КАРТА ЭКСПЕДИЦИИ</span><strong>Глубина '+data.depth+'/3</strong><small>Находки камер '+data.roomClaims+'</small></div><div class="journal-brief"><span>ПОВЕРХНОСТЬ</span><strong>'+data.finds+'/'+data.sites+' находок</strong><small>Большая карта • M</small></div><div class="journal-brief"><span>СНАРЯЖЕНИЕ</span><strong>Костюм '+data.gear.suit+'/2</strong><small>Резак '+data.gear.cutter+'/2</small></div>';
+    el('journal-summary').innerHTML='<div class="journal-brief"><span>КАРТА ЭКСПЕДИЦИИ</span><strong>Глубина '+data.depth+'/'+MAX_CAVE_SECTOR+'</strong><small>Находки камер '+data.roomClaims+'</small></div><div class="journal-brief"><span>ПОВЕРХНОСТЬ</span><strong>'+data.finds+'/'+data.sites+' находок</strong><small>Большая карта • M</small></div><div class="journal-brief"><span>СНАРЯЖЕНИЕ</span><strong>Костюм '+data.gear.suit+'/'+MAX_GEAR_LEVEL+'</strong><small>Резак '+data.gear.cutter+'/'+MAX_GEAR_LEVEL+'</small></div>';
     el('journal-goals').innerHTML=data.goals.map((goal,i)=>'<div class="journal-goal '+(goal.done?'done':'')+'"><b>'+String(i+1).padStart(2,'0')+'</b><div><strong>'+goal.title+'</strong><small>'+goal.description+'</small></div><span>'+ (goal.done?'Выполнено':'В работе')+'</span></div>').join('');
   }
   function showTab(next,{focus=false}={}){
@@ -282,15 +305,19 @@ export function setupUI(scene,{bag=soloBag,dispatch}={}){
       +(p.kind==='furnace'?'<section class="smelting-plan"><span class="eyebrow">РЕЦЕПТЫ ПЕЧИ</span>'+SMELTING.map(r=>'<div class="smelting-row" data-smelting="'+r.id+'"><span></span><small></small></div>').join('')+'</section>':'')+'</div>'
       +'<div class="machine-actions"><span class="eyebrow">УПРАВЛЕНИЕ</span><button id="machine-power"></button>'
       +(outputs.includes(p.kind)?'<button id="machine-output"></button>':'')
+      +(p.kind==='assembler'?'<label class="machine-filter">Операция<select id="assembly-process">'+ASSEMBLY.map(r=>'<option value="'+r.id+'">'+r.name+'</option>').join('')+'</select></label><small class="muted">Выход и входы зависят от выбранной операции. Смена сбрасывает незавершённый цикл, но не материалы.</small>':'')
       +(p.kind==='feeder'?'<label class="machine-filter">Фильтр загрузки<select id="machine-filter">'+conveyorResources.map(k=>'<option value="'+k+'">'+resources[k]+'</option>').join('')+'</select></label>':'')
       +(p.kind==='relay'&&(dispatch||scene.upgradeScanner)?'<button id="machine-scanner" class="scanner-action">Сканер / находка · J</button>':'')
-      +(p.kind==='relay'&&Number.isFinite(rocketModules())&&(dispatch||scene.assembleRocketCore)?'<button id="machine-rocket" class="scanner-action">Собрать модуль ракеты</button><small id="rocket-hint" class="muted"></small>':'')
+      +(p.kind==='relay'&&Number.isFinite(rocketModules())&&(dispatch||scene.assembleRocketCore)?'<button id="machine-rocket" class="scanner-action">Подготовка будущей экспедиции</button><small id="rocket-hint" class="muted"></small>':'')
       +(p.kind==='medbay'&&(dispatch||scene.healAt)?'<button id="machine-heal" class="primary">Лечиться · +40 HP</button>':'')
       +(p.kind==='medbay'&&(dispatch||scene.packFieldMedgel)?'<button id="machine-pack">Упаковать биогель · K</button>':'')
       +(p.kind==='workbench'?Object.keys(GEAR_UPGRADES).map(k=>'<div class="gear-upgrade"><button class="primary" data-gear="'+k+'"></button><small class="muted" data-gear-detail="'+k+'"></small></div>').join(''):'')
       +'<small class="muted" id="machine-action-hint"></small></div>';
     el('machine-power').onclick=()=>action('power',{unitId:p.id},()=>{p.enabled=!p.enabled;scene.refreshPower();return true},()=> 'Команда питания выполнена');
     if(el('machine-output'))el('machine-output').onclick=()=>action('rotate',{unitId:p.id},()=>{rotateOutput(p);scene.refreshPower();return true},()=> 'Выход повёрнут');
+    if(el('assembly-process'))el('assembly-process').onchange=event=>{
+      const process=event.target.value;action('assembly-process',{unitId:p.id,process},()=>{const ok=setAssemblyProcess(p,process);scene.saveProgress?.();return ok},()=> 'Операция изменена');
+    };
     if(el('machine-filter'))el('machine-filter').onchange=event=>{const key=event.target.value;action('filter',{unitId:p.id,resource:key},()=>{p.filter=key;scene.saveProgress?.();return true},()=> 'Фильтр: '+resources[key]);};
     if(el('machine-scanner'))el('machine-scanner').onclick=()=>{
       if(dispatch)dispatch('scanner',{});
@@ -362,6 +389,7 @@ export function setupUI(scene,{bag=soloBag,dispatch}={}){
     el('machine-power').classList.toggle('enabled',Boolean(p.enabled&&p.powered));
     el('machine-power').classList.toggle('awaiting-power',Boolean(p.enabled&&!p.powered));
     if(el('machine-output'))setText(el('machine-output'),'Выход '+outputArrow(p.dir)+' '+((p.portLane??0)+1)+'/'+outputLanes(p)+' · Z');
+    if(el('assembly-process')&&document.activeElement!==el('assembly-process'))el('assembly-process').value=p.process||'wire';
     if(el('machine-filter')&&document.activeElement!==el('machine-filter'))el('machine-filter').value=p.filter??'ore';
     const onCore=p.kind==='relay'&&canUpgradeScanner(scene.position,scene.units??[]);
     const delivered=sampleStage()==='delivered',scannerComplete=scanner()>=3;
@@ -371,11 +399,11 @@ export function setupUI(scene,{bag=soloBag,dispatch}={}){
       setText(el('machine-scanner'),delivered?'Установить анализатор · J':scannerComplete?'Сканер полностью настроен':'Улучшить сканер · J');
     }
     if(el('machine-rocket')){
-      const modules=rocketModules(),complete=modules>=3,hasSample=['installed','open'].includes(sampleStage());
+      const modules=rocketModules(),complete=modules>=ROCKET_MODULES,hasSample=['installed','open'].includes(sampleStage());
       const recipe=rocketModuleRecipe(modules),hasMaterials=Boolean(recipe)&&Object.entries(recipe.cost).every(([k,n])=>(bag[k]??0)>=n);
       el('machine-rocket').disabled=!onCore||complete||!hasSample||!hasMaterials;
-      setText(el('machine-rocket'),complete?'Экспериментальный узел готов':'Собрать '+(modules+1)+'/3 · '+(recipe?.name??'Модуль'));
-      setText(el('rocket-hint'),complete?'Первая техническая ступень завершена · ракета ещё не построена':!hasSample?(delivered?'Установи доставленный анализатор':'Сначала доставь и установи образец'):
+      setText(el('machine-rocket'),complete?'Наземный комплекс подтверждён':'Ступень '+(modules+1)+'/'+ROCKET_MODULES+' · '+(recipe?.name??'Модуль'));
+      setText(el('rocket-hint'),complete?'Наземная подготовка завершена · ракета ещё не построена':!hasSample?(delivered?'Установи доставленный анализатор':'Сначала доставь и установи образец'):
         Object.entries(recipe?.cost??{}).map(([k,n])=>MATERIALS[k].short+' '+(bag[k]??0)+'/'+n).join(' · '));
     }
     if(el('machine-heal')){
@@ -391,7 +419,7 @@ export function setupUI(scene,{bag=soloBag,dispatch}={}){
       for(const button of el('machine-summary').querySelectorAll('[data-gear]')){
         const kind=button.dataset.gear,recipe=gearRecipe(kind,gear),title=kind==='suit'?'Костюм':'Резак',detail=el('machine-summary').querySelector(`[data-gear-detail="${kind}"]`);
         button.disabled=!recipe||!s.connected||!['installed','open'].includes(sampleStage())||!Object.entries(recipe.cost).every(([k,n])=>(bag[k]??0)>=n);
-        setText(button,`${title} ${gear[kind]}/2 · ${recipe?.name??'Максимум'}`);
+        setText(button,`${title} ${gear[kind]}/${MAX_GEAR_LEVEL} · ${recipe?.name??'Максимум'}`);
         setText(detail,recipe?recipe.effect+' · '+Object.entries(recipe.cost).map(([k,n])=>resources[k]+' '+(bag[k]??0)+'/'+n).join(' · '):'Все модификации установлены');
       }
     }
@@ -402,7 +430,7 @@ export function setupUI(scene,{bag=soloBag,dispatch}={}){
       const k=row.dataset.resource,accepts=acceptsDeposit(p,k);
       setText(row.querySelector('[data-player]'),bag[k]??0);
       setText(row.querySelector('[data-machine]'),(p[k]??0)+(s.sharedCargo?'':' / '+capacity(p,k)));
-      setText(row.querySelector('[data-role]'),p.kind==='crate'?'Хранение':p.kind==='belt'?'Перенос':accepts?'Вход':'Выход');
+      setText(row.querySelector('[data-role]'),p.kind==='crate'?'Хранение':p.kind==='belt'?'Перенос':accepts?'Вход':p.kind==='assembler'?'Буфер / выход':'Выход');
       row.querySelector('[data-take]').disabled=!(p[k]>0)||(k==='medgel'&&(bag.medgel??0)>=FIELD_MEDGEL_LIMIT);
       row.querySelector('[data-put]').hidden=!accepts;
       row.querySelector('[data-put]').disabled=!(bag[k]>0&&freeCapacity(p,k)>0);

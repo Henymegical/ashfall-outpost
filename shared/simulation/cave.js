@@ -78,7 +78,7 @@ export function stepCaveMining(match,player,dt) {
   if(target.excavation){
     if(wallMineCandidate(cave.layout,player,target.id)){
       cave.layout.dug.add(target.id);cave.veins=cave.veins.filter(v=>v.id!==target.id);
-      rewardExcavation(player.bag,cave.sector,target.id,cave.layout);
+      rewardExcavation(player.bag,cave.sector,target.id,cave.layout,player.gear);
     }
   }else{
     const index=cave.veins.findIndex(v=>v.id===target.id);

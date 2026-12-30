@@ -1,8 +1,9 @@
+import {assemblyRecipe} from '../simulation/materials.js';
 import {MAX_CAVE_SECTOR} from '../simulation/cave-sector.js';
 import { slots } from '../simulation/factory.js';
 import { resourceKeys,conveyorResources } from '../simulation/inventory.js';
 
-export const PROTOCOL_VERSION = 19;
+export const PROTOCOL_VERSION = 20;
 export const ROOM_NAME = 'outpost';
 export const COMMAND_MESSAGE = 'command';
 export const RESULT_MESSAGE = 'command-result';
@@ -45,6 +46,7 @@ export function parseCommand(value) {
       return slots.includes(kind) && integer(x, 0, 8192) && integer(y, 0, 8192) &&
         integer(dir, 0, 3) && integer(portLane, 0, 3) ? { type, id, kind, x, y, dir, portLane } : null;
     case 'gear-upgrade': return entityId(unitId)&&['suit','cutter'].includes(kind)?{type,id,unitId,kind}:null;
+    case 'assembly-process': return entityId(unitId)&&assemblyRecipe(value.process)?{type,id,unitId,process:value.process}:null;
     case 'filter': return entityId(unitId)&&conveyorResources.includes(resource)?{type,id,unitId,resource}:null;
     case 'rotate':
     case 'demolish':

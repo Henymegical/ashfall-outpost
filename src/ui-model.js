@@ -1,6 +1,6 @@
-import {smeltingPlan,smeltingDescription} from '../shared/simulation/materials.js';
+import {smeltingPlan,smeltingDescription,assemblyState,assemblyDescription} from '../shared/simulation/materials.js';
 import {RESERVE_CAPACITY,DAMPENER_RANGE,DAMPENER_INTERVAL,hasGenerator,reserveTime} from '../shared/simulation/base-energy.js';
-import {REPAIR_AMOUNT,REPAIR_TIME,REPAIR_RANGE,repairStationTarget} from '../shared/simulation/base-services.js';
+import {REPAIR_AMOUNT,REPAIR_TIME,REPAIR_RANGE,repairStationTarget,ROCKET_MODULES} from '../shared/simulation/base-services.js';
 import {items,footprints,outputs} from '../shared/simulation/factory.js';
 import {resources,capacity,craftLimit,machineResources,recipes,resourceKeys,STORAGE_CAPACITY,BUFFER_CAPACITY,totalCargo} from '../shared/simulation/inventory.js';
 import {INTERACT_RANGE} from '../shared/simulation/actions.js';
@@ -10,13 +10,13 @@ import {CORE_HEALTH,distanceToProp} from '../shared/simulation/world.js';
 const categoryNames={
   drill:'Добыча',belt:'Логистика',furnace:'Производство',crate:'Хранение',
   machine:'Энергия',turret:'Оборона',relay:'Штаб',lamp:'Освещение',
-  synth:'Производство',medbay:'Снабжение',repairbay:'Обслуживание',battery:'Энергия',dampener:'Оборона',feeder:'Логистика',workbench:'Исследования',fabricator:'Производство',beacon:'Разведка',
+  synth:'Производство',medbay:'Снабжение',repairbay:'Обслуживание',battery:'Энергия',dampener:'Оборона',feeder:'Логистика',workbench:'Исследования',fabricator:'Производство',beacon:'Разведка',assembler:'Производство',
 };
 const roles={
   drill:'Автоматическая добыча',belt:'Транспорт',furnace:'Переработка руды',
   crate:'Общее хранилище',machine:'Источник энергии',turret:'Автономная защита',
   relay:'Центр аванпоста',lamp:'Локальный свет',
-  synth:'Резонансный сплав',medbay:'Восстановление здоровья',repairbay:'Автономный ремонт базы',battery:'Резервное энергоснабжение',dampener:'Подавление фауны',feeder:'Автоматическая загрузка из склада',workbench:'Персональные модернизации',fabricator:'Биорезонансный композит',beacon:'Удалённая картография',
+  synth:'Резонансный сплав',medbay:'Восстановление здоровья',repairbay:'Автономный ремонт базы',battery:'Резервное энергоснабжение',dampener:'Подавление фауны',feeder:'Автоматическая загрузка из склада',workbench:'Персональные модернизации',fabricator:'Углеродный композит',beacon:'Удалённая картография',assembler:'Сборка компонентов',
 };
 export const isInspectableBuilding=p=>Boolean(p&&Object.hasOwn(items,p.kind));
 export function buildingProfile(kind){
@@ -88,11 +88,17 @@ export function buildingStatus(p,{coreHealth,scanner,health=100,rocketModules,sa
       detail='1 графит + 2 биополимера + 1 композит → 1 углеродный композит · 8 с';
       if(connected)title=p.matrix>=BUFFER_CAPACITY?'Выход заполнен':p.resonite>=1&&p.membrane>=2&&p.alloy>=1?'Формирование биоматрицы':'Ожидает материалы';
       progress=clamp(p.elapsed/8000);progressLabel='Цикл формования';break;
+    case 'assembler': {
+      const state=assemblyState(p),recipe=state.recipe;
+      detail=recipe?assemblyDescription(recipe):'Выберите операцию';
+      if(connected)title=state.full?'Выход заполнен':state.missing.length?'Нужны материалы: '+state.missing.map(m=>resources[m.key]+' ×'+m.count).join(', '):recipe?.name??'Выберите операцию';
+      progress=recipe?clamp((p.elapsed??0)/recipe.ms):null;progressLabel='Цикл сборки';break;
+    }
     case 'beacon':
       detail='Разведка вокруг мачты · радиус 9 клеток карты · питание сети';
       if(connected)title='Район отображается на карте';break;
     case 'workbench':
-      detail='Два уровня костюма и резака · модернизации остаются с исследователем';
+      detail='Три уровня костюма и резака · модернизации остаются с исследователем';
       if(connected)title=['installed','open'].includes(sampleStage)?'Мастерская готова':'Нужен установленный анализатор';break;
     case 'battery': {
       const charge=Math.max(0,Math.min(RESERVE_CAPACITY,p.elapsed??0));
@@ -137,7 +143,7 @@ export function buildingStatus(p,{coreHealth,scanner,health=100,rocketModules,sa
       title='Управление аванпостом';detail='Сканер: '+(scanner??0)+' / 3';
       if(Number.isFinite(rocketModules)){
         detail+=' · '+(sampleStage==='open'?'Свободная геологоразведка':sampleStage==='installed'?'Образец установлен':sampleStage==='delivered'?'Образец доставлен · установи анализатор':sampleStage==='carried'?'Образец ещё в экспедиции':'Нужен образец из пещеры');
-        progress=clamp(rocketModules/3);progressLabel='Экспериментальный узел '+rocketModules+' / 3';
+        progress=clamp(rocketModules/ROCKET_MODULES);progressLabel='Наземная подготовка '+rocketModules+' / '+ROCKET_MODULES;
       }else{progress=clamp((scanner??0)/3);progressLabel='Сканер';}
       break;
     case 'lamp':
@@ -156,7 +162,7 @@ export function buildingStatus(p,{coreHealth,scanner,health=100,rocketModules,sa
 // Only fields visible on the inspection panel invalidate it. Include dynamic
 // resources so a future resource or building recipe doesn't require a UI fork.
 export function inspectionUIKey(p){
-  return p?[p.id,p.kind,p.enabled,p.powered,p.dir,p.portLane,p.hp,p.maxHp,p.filter,
+  return p?[p.id,p.kind,p.enabled,p.powered,p.dir,p.portLane,p.hp,p.maxHp,p.filter,p.process,
     ...resourceKeys.map(k=>p[k]??0),Math.floor((p.elapsed??0)/100),p.deposit?.reserve]:[];
 }
 
@@ -164,7 +170,7 @@ export function inspectionUIKey(p){
 // actions, including restored health and assembled modules. Only transfers
 // should be presented as moved cargo.
 export function baseServiceFeedback(type,result){
-  if(result.error==='full')return {heal:'Здоровье полное','medgel-use':'Здоровье полное','rocket-module':'Все три модуля первой ступени собраны',scanner:'Сканер полностью настроен'}[type]??null;
+  if(result.error==='full')return {heal:'Здоровье полное','medgel-use':'Здоровье полное','rocket-module':'Все ступени наземной подготовки завершены',scanner:'Сканер полностью настроен'}[type]??null;
   if(result.error)return null;
   if(type==='heal')return Number.isFinite(result.moved)?'Медстанция: +'+result.moved+' здоровья':'Здоровье восстановлено';
   if(type==='medgel-pack')return 'Биогель упакован: K — использовать в походе';

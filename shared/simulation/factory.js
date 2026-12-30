@@ -1,4 +1,4 @@
-import {emptyMaterials,smeltingJob,smeltingOutputs} from './materials.js';
+import {emptyMaterials,smeltingJob,smeltingOutputs,assemblyState,assemblyOutputs} from './materials.js';
 import {advanceReserve,advanceDampener,hasPoweredCore,hasGenerator,hasReserve} from './base-energy.js';
 import { CELL, oreAt } from './world.js';
 import {SYNTH_TIME,MED_READY,synthesisReady,advanceRepairStation} from './base-services.js';
@@ -23,10 +23,11 @@ items.dampener=['Резонансный глушитель',9,'Кристалл 
 items.workbench=['Экспедиционный верстак',8,'Персональные модернизации костюма и резака. Нужны питание, установленный анализатор и материалы из экспедиций.'];
 items.fabricator=['Композитный реактор',10,'Перерабатывает графит, две единицы биополимерного сырья и силикатный композит в углеродный композит за 8 секунд. Материалы можно подать через конвейеры, готовая матрица нужна для высших модернизаций.'];
 items.beacon=['Мачта разведки',8,'Питаемый полевой ретранслятор наносит на карту территорию в радиусе 9 клеток карты (576 ед.), даже когда исследователь далеко. Привлекает фауну как часть базы.'];
+items.assembler=['Сборочная мастерская',10,'Выбери технологическую операцию. Из металлов, кремния и других материалов производит проводники, контакты, механические узлы, платы и ячейки.'];
 export const slots=Object.keys(items);
 export const directions=[[1,0],[0,1],[-1,0],[0,-1]];
-export const outputs=['drill','belt','furnace','synth','feeder','fabricator'];
-export const footprints={belt:[1,1],crate:[2,1],drill:[2,2],furnace:[2,2],machine:[2,2],turret:[2,2],relay:[4,4],lamp:[1,1],synth:[2,2],medbay:[2,2],repairbay:[2,2],battery:[2,2],dampener:[2,2],feeder:[1,1],workbench:[2,2],fabricator:[2,2],beacon:[1,1]};
+export const outputs=['drill','belt','furnace','synth','feeder','fabricator','assembler'];
+export const footprints={belt:[1,1],crate:[2,1],drill:[2,2],furnace:[2,2],machine:[2,2],turret:[2,2],relay:[4,4],lamp:[1,1],synth:[2,2],medbay:[2,2],repairbay:[2,2],battery:[2,2],dampener:[2,2],feeder:[1,1],workbench:[2,2],fabricator:[2,2],beacon:[1,1],assembler:[2,2]};
 export function outputLanes(p){return (p.dir%2===0?p.h:p.w)/CELL;}
 function laneOf(p){return Math.max(0,Math.min(outputLanes(p)-1,p.portLane??0));}
 export function outputCell(p){
@@ -96,7 +97,7 @@ export function drillOre(p,cells){
 export function unit(kind,x,y,dir=2,portLane=0) {
   const [cols,rows]=footprints[kind];
   const rotated=kind==='crate' && dir%2===1;
-  const p={kind,x,y,w:(rotated?rows:cols)*CELL,h:(rotated?cols:rows)*CELL,dir,portLane,hp:100,maxHp:100,enabled:true,...emptyMaterials(),elapsed:0,filter:'ore',process:''};
+  const p={kind,x,y,w:(rotated?rows:cols)*CELL,h:(rotated?cols:rows)*CELL,dir,portLane,hp:100,maxHp:100,enabled:true,...emptyMaterials(),elapsed:0,filter:'ore',process:kind==='assembler'?'wire':''};
   p.portLane=laneOf(p);
   return p;
 }
@@ -133,6 +134,17 @@ export function tick(units,dt,oreCells=[],baseState=null,enemies=baseState?.enem
         }
       }
     }
+    if(p.kind==='assembler'){
+      const state=assemblyState(p),job=state.recipe;
+      if(!state.ready)p.elapsed=0;
+      else{
+        p.elapsed+=dt;
+        if(p.elapsed>=job.ms){
+          for(const [key,n] of Object.entries(job.input))p[key]-=n;
+          p[job.output]+=job.qty;p.elapsed-=job.ms;p.pulse=6;
+        }
+      }
+    }
     if(p.kind==='synth'&&synthesisReady(p)){p.elapsed+=dt;if(p.elapsed>=SYNTH_TIME){p.metal-=2;p.crystal--;p.alloy++;p.elapsed-=SYNTH_TIME;p.pulse=6;}}
     if(p.kind==='fabricator'&&p.resonite>=1&&p.membrane>=2&&p.alloy>=1&&p.matrix<BUFFER_CAPACITY){p.elapsed+=dt;if(p.elapsed>=8000){p.resonite--;p.membrane-=2;p.alloy--;p.matrix++;p.elapsed-=8000;p.pulse=6;}}
     if(p.kind==='medbay'&&p.fiber>0)p.elapsed=Math.min(MED_READY,p.elapsed+dt);
@@ -146,11 +158,11 @@ export function tick(units,dt,oreCells=[],baseState=null,enemies=baseState?.enem
   }
   for(const p of units) {
     if(!p.powered || !outputs.includes(p.kind) || (['belt','feeder'].includes(p.kind) && p.elapsed<900)) continue;
-    const cargo=p.kind==='fabricator'?'matrix':p.kind==='synth'?'alloy':p.kind==='furnace'?smeltingOutputs.find(k=>p[k]>0):p.kind==='drill'?'ore':conveyorResources.find(k=>p[k]>0);
-    if(!p[cargo]) continue;
+    const candidates=p.kind==='fabricator'?['matrix']:p.kind==='synth'?['alloy']:p.kind==='furnace'?smeltingOutputs:p.kind==='assembler'?assemblyOutputs.filter(k=>!assemblyState(p).recipe?.input[k]):p.kind==='drill'?['ore']:conveyorResources;
     const dest=network.destinations.get(p);
     if(!dest?.powered) continue;
-    if((dest.kind==='belt'&&dest.inDir===p.dir&&freeCapacity(dest,cargo)>0)||(dest.kind!=='belt'&&acceptsDeposit(dest,cargo)&&freeCapacity(dest,cargo)>0)) {
+    const cargo=candidates.find(key=>p[key]>0&&freeCapacity(dest,key)>0&&(dest.kind==='belt'?dest.inDir===p.dir:acceptsDeposit(dest,key)));
+    if(cargo) {
       p[cargo]--;
       dest[cargo]++;
       if(['belt','feeder'].includes(p.kind)) p.elapsed=0;

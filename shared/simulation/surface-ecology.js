@@ -1,3 +1,4 @@
+import {assemblyState,smeltingJob} from './materials.js';
 import {dampenerFactor} from './base-energy.js';
 import {surfaceDetour} from './surface-nav.js';
 import {mixSeed,randomSource} from './geography.js';
@@ -53,9 +54,10 @@ export function baseThreat(units,noise=0){
   const working=powered.reduce((n,u)=>n+(
     u.kind==='machine'?.75:
     u.kind==='drill'&&u.deposit?.reserve>0&&u.ore<8?.95:
-    u.kind==='furnace'&&u.ore>0&&u.metal<8?.9:
+    u.kind==='furnace'&&smeltingJob(u)?.9:
     u.kind==='synth'&&u.crystal>0&&u.metal>=2&&u.alloy<8?1.15:
     u.kind==='fabricator'&&u.resonite>0&&u.membrane>=2&&u.alloy>0?.95:
+    u.kind==='assembler'&&assemblyState(u).ready?1.05:
     u.kind==='medbay'&&u.fiber>0?.3:
     u.kind==='repairbay'&&u.ore>0&&u.elapsed>0?.45:
     u.kind==='dampener'&&u.elapsed>0?.7:u.kind==='battery'&&u.elapsed<45000?.25:.12),0);

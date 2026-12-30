@@ -26,7 +26,7 @@ test('medbay charges on power, heals at cost of one fiber and is never usable fr
 test('three assembly modules require installed analyzer, exact materials and cannot duplicate',()=>{
  const bag={metal:8,alloy:6,crystal:6};assert.equal(assembleRocketModule(0,{stage:'delivered'},bag).error,'analyzer-required');
  for(let stage=0;stage<3;stage++)assert.equal(assembleRocketModule(stage,{stage:'installed'},bag).moved,1);
- assert.deepEqual(bag,{metal:2,alloy:0,crystal:1});assert.equal(assembleRocketModule(3,{stage:'installed'},bag).error,'full');
+ assert.deepEqual(bag,{metal:2,alloy:0,crystal:1});assert.equal(assembleRocketModule(3,{stage:'installed'},bag).error,'materials');
 });
 test('shared base actions respect range, installed sample and ownership of personal ingredients',()=>{
  const m=createMatch(),a=addPlayer(m,'a'),b=addPlayer(m,'b'),core=m.units.find(p=>p.kind==='relay');
@@ -34,7 +34,7 @@ test('shared base actions respect range, installed sample and ownership of perso
  Object.assign(a,{x:core.x+core.w/2,y:core.y+core.h+10});assert.equal(applyCommand(m,a,cmd).error,'analyzer-required');m.expedition.stage='installed';
  Object.assign(b,{x:200,y:200});assert.equal(applyCommand(m,b,cmd).error,'out-of-range');
  for(let i=0;i<3;i++)assert.equal(applyCommand(m,a,cmd).error,null);
- assert.equal(m.rocketModules,3);assert.equal(applyCommand(m,a,cmd).error,'full');assert.equal(b.bag.alloy,0);
+ assert.equal(m.rocketModules,3);assert.equal(applyCommand(m,a,cmd).error,'materials');assert.equal(b.bag.alloy,0);
 });
 import {REPAIR_TIME,repairStationTarget} from './base-services.js';
 test('repair station consumes ore only to repair a damaged powered base and prioritizes the core',()=>{
@@ -79,4 +79,12 @@ test('three rocket stages have distinct requirements and a shortage cannot consu
  assert.deepEqual(rocketModuleRecipe(1).cost,{alloy:1,crystal:2,metal:3});
  assert.deepEqual(rocketModuleRecipe(2).cost,{alloy:3,crystal:2,metal:1});
  const bag={alloy:3,crystal:1,metal:4};assert.equal(assembleRocketModule(2,{stage:'installed'},bag).error,'materials');assert.deepEqual(bag,{alloy:3,crystal:1,metal:4});
+});
+test('nine ground preparation stages require real industrial parts and never imply launch',async()=>{
+ const {ROCKET_MODULES,ROCKET_STAGES}=await import('./base-services.js');
+ assert.equal(ROCKET_MODULES,9);
+ const needed={};for(const r of ROCKET_STAGES)for(const [k,n] of Object.entries(r.cost))needed[k]=(needed[k]??0)+n;
+ const bag={...needed};for(let n=0;n<ROCKET_MODULES;n++)assert.equal(assembleRocketModule(n,{stage:'open'},bag).moved,1);
+ assert.ok(Object.values(bag).every(n=>n===0));assert.equal(assembleRocketModule(ROCKET_MODULES,{stage:'open'},bag).error,'full');
+ assert.ok(ROCKET_STAGES.slice(3).every(r=>['wire','contact','mechanism','circuit','cell'].some(k=>r.cost[k])));
 });

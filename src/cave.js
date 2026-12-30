@@ -441,7 +441,7 @@ export class Cave extends Phaser.Scene {
         mined.view?.destroy();
         mined.glow?.destroy();
         this.lastMapKey='';this.lastExcavationReward=null;
-        if(mined.excavation){this.layout.dug.add(mined.id);refreshExcavatedWalls(this);const r=rewardExcavation(gameState,this.layout.sector,mined.id,this.layout);this.lastExcavationReward='Проход расширен · '+Object.entries(r).map(([k,n])=>'+'+n+' '+(materialNames[k]??k)).join(' · ');}else if(mined.sealed)gameState.stone+=3;else {gameState.crystal += gearCrystalYield(this.base.gear,this.layout.sector,crystalYield(this.layout.sector));if(this.layout.sector>1)gameState.resonite+=Math.min(5,this.layout.sector-1);}this.lastMinedSealed=Boolean(mined.sealed);this.base.saveProgress?.();
+        if(mined.excavation){this.layout.dug.add(mined.id);refreshExcavatedWalls(this);const r=rewardExcavation(gameState,this.layout.sector,mined.id,this.layout,this.base.gear);this.lastExcavationReward='Проход расширен · '+Object.entries(r).map(([k,n])=>'+'+n+' '+(materialNames[k]??k)).join(' · ');}else if(mined.sealed)gameState.stone+=3;else {gameState.crystal += gearCrystalYield(this.base.gear,this.layout.sector,crystalYield(this.layout.sector));if(this.layout.sector>1)gameState.resonite+=Math.min(5,this.layout.sector-1);}this.lastMinedSealed=Boolean(mined.sealed);this.base.saveProgress?.();
         this.lastMinedAt = time;
         this.mining = null;
         hint = this.lastExcavationReward??(this.lastMinedSealed?'Скрытый проход открыт · +3 камня':'Добыто '+gearCrystalYield(this.base.gear,this.layout.sector,crystalYield(this.layout.sector))+' кристалла');

@@ -1,5 +1,6 @@
+import {ROCKET_MODULES} from '../shared/simulation/base-services.js';
 import {MAX_CAVE_SECTOR} from '../shared/simulation/cave-sector.js';
-import {createGear,gearRecipe} from '../shared/simulation/expedition-gear.js';
+import {createGear,gearRecipe,MAX_GEAR_LEVEL} from '../shared/simulation/expedition-gear.js';
 
 // Derive a journal from actual shared/solo state. No counters of completed
 // tasks are stored separately and no gameplay event can falsely mark a goal.
@@ -19,9 +20,10 @@ export function journalState(scene){
    {title:'Надёжная энергосеть',description:'Установи резервный накопитель и подай на него питание',done:has('battery')},
    {title:'Автоматизировать снабжение',description:'Перегрузочный узел подаёт выбранный ресурс со склада на конвейер',done:has('feeder')},
    {title:'Усилить защиту',description:'Резонансный глушитель и ремонтный узел работают на материалах экспедиций',done:has('dampener')&&has('repairbay')},
-   {title:'Собрать походное снаряжение',description:`Костюм ${gear.suit}/2 · резак ${gear.cutter}/2 · модернизации на верстаке`,done:gear.suit===2&&gear.cutter===2},
+   {title:'Собрать походное снаряжение',description:`Костюм ${gear.suit}/${MAX_GEAR_LEVEL} · резак ${gear.cutter}/${MAX_GEAR_LEVEL} · модернизации на верстаке`,done:gear.suit===MAX_GEAR_LEVEL&&gear.cutter===MAX_GEAR_LEVEL},
    {title:'Углеродные композиты',description:'Добывай графит и биополимер; реактор производит углеродный композит',done:has('fabricator')},
+   {title:'Промышленная сборка',description:'Собирай проводники, механизмы и платы из переработанных руд',done:has('assembler')},
    {title:'Разведывательный аванпост',description:'Установи мачту разведки в дальнем районе, чтобы открыть карту вокруг неё',done:has('beacon',p=>p.powered)},
-   {title:'Начальная техническая ступень',description:`Экспериментальные компоненты ${modules}/3. Ракета — далёкая цель`,done:modules>=3},
+   {title:'Начальная техническая ступень',description:`Наземные технологии ${modules}/${ROCKET_MODULES}. Ракета — далёкая цель`,done:modules>=ROCKET_MODULES},
   ],nextGear:['suit','cutter'].map(kind=>({kind,...gearRecipe(kind,gear)}))};
 }

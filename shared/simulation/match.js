@@ -1,3 +1,4 @@
+import {setAssemblyProcess} from './materials.js';
 import {surfaceHazardSites,surfaceHazardHit} from './surface-hazards.js';
 import {createGear,upgradeGear,gearDamage,gearMiningTime} from './expedition-gear.js';
 import {claimRoomEvent} from './cave-events.js';
@@ -336,6 +337,7 @@ function apply(match,player,command){
   }
   switch (command.type) {
     case 'gear-upgrade': return upgradeGear(match.unitsById.get(command.unitId),player,command.kind,match.expedition);
+    case 'assembly-process': {const station=match.unitsById.get(command.unitId);if(station?.kind!=='assembler')return {error:'no-target'};if(distanceToProp(player,station)>STORAGE_RANGE)return {error:'out-of-range'};return {error:setAssemblyProcess(station,command.process)?null:'unavailable'};}
     case 'filter': {const station=match.unitsById.get(command.unitId);if(station?.kind!=='feeder')return {error:'no-target'};if(distanceToProp(player,station)>STORAGE_RANGE)return {error:'out-of-range'};if(!conveyorResources.includes(command.resource))return {error:'unavailable'};station.filter=command.resource;return {error:null};}
     case 'field-collect': return collectFieldFind(match.surfaceFinds,player,command.targetId);
     case 'medgel-pack': return packMedgel(match.unitsById.get(command.unitId),player);

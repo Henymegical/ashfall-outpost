@@ -20,6 +20,12 @@ export const MATERIALS=Object.freeze({
  copper:{name:'Медь',short:'Медь',color:0xdfa082,source:'Электропечь',description:'Металл для проводников и электротехники.'},
  tin:{name:'Олово',short:'Олово',color:0xc2c4cd,source:'Электропечь',description:'Металл для сплавов и электронных соединений.'},
  silicon:{name:'Кремний',short:'Кремний',color:0x98a6bf,source:'Электропечь',description:'Материал электротехники; получение представлено упрощённой игровой плавкой.'},
+ wire:{name:'Медный проводник',short:'Проводник',color:0xe9a17c,source:'Сборочная мастерская',description:'Обработанная медь для передачи энергии и сигналов.'},
+ contact:{name:'Контактный сплав',short:'Контакт',color:0xc2b39e,source:'Сборочная мастерская',description:'Медно-оловянная заготовка для соединителей и контактов.'},
+ mechanism:{name:'Механический узел',short:'Механизм',color:0x9caebd,source:'Сборочная мастерская',description:'Комплект металлических деталей и композитных опор.'},
+ circuit:{name:'Управляющая плата',short:'Плата',color:0x8db8aa,source:'Сборочная мастерская',description:'Собранный узел управления для сложной инфраструктуры.'},
+ cell:{name:'Энергетическая ячейка',short:'Ячейка',color:0xd9c38b,source:'Сборочная мастерская',description:'Абстрактный игровой компонент накопления энергии, не готовый источник питания.'},
+
 });
 export const materialNames=Object.fromEntries(Object.entries(MATERIALS).map(([k,p])=>[k,p.name]));
 export const materialColors=Object.fromEntries(Object.entries(MATERIALS).map(([k,p])=>[k,p.color]));
@@ -55,4 +61,33 @@ export function smeltingPlan(p){
   return {id:recipe.id,description:smeltingDescription(recipe),state,status};
  });
  return {running,rows,blocked:rows.some(r=>r.state==='full')};
+}
+
+// Recipes are game abstractions. A station is locked to one explicit process,
+// making parallel processing and conveyor routing meaningful rather than
+// silently consuming the wrong product when a different reactant arrives.
+export const ASSEMBLY=Object.freeze([
+ {id:'wire',name:'Медные проводники',input:{copper:1},output:'wire',qty:2,ms:4200},
+ {id:'contact',name:'Контактные заготовки',input:{copper:1,tin:1},output:'contact',qty:2,ms:5000},
+ {id:'mechanism',name:'Механические узлы',input:{iron:2,alloy:1},output:'mechanism',qty:1,ms:7000},
+ {id:'circuit',name:'Управляющая плата',input:{silicon:1,wire:1,contact:1},output:'circuit',qty:1,ms:8500},
+ {id:'cell',name:'Энергетическая ячейка',input:{sulfur:1,resonite:1,contact:1},output:'cell',qty:1,ms:8000},
+]);
+export const assemblyRecipe=id=>ASSEMBLY.find(r=>r.id===id)??null;
+export const assemblyInputs=[...new Set(ASSEMBLY.flatMap(r=>Object.keys(r.input)))];
+export const assemblyOutputs=ASSEMBLY.map(r=>r.output);
+export const assemblyMaterials=[...new Set([...assemblyInputs,...assemblyOutputs])];
+export const assemblyAccepts=(station,key)=>Boolean(assemblyRecipe(station.process||'wire')?.input[key]);
+export const assemblyState=(station)=>{
+ const recipe=assemblyRecipe(station.process||'wire');
+ if(!recipe)return {recipe:null,missing:[],full:false,ready:false};
+ const missing=Object.entries(recipe.input).filter(([k,n])=>(station[k]??0)<n).map(([k,n])=>({key:k,count:n-(station[k]??0)})),full=(station[recipe.output]??0)+recipe.qty>8;
+ return {recipe,missing,full,ready:!missing.length&&!full};
+};
+export function setAssemblyProcess(station,id){
+ if(station?.kind!=='assembler'||!assemblyRecipe(id))return false;
+ if(station.process!==id){station.process=id;station.elapsed=0;}return true;
+}
+export function assemblyDescription(recipe){
+ return Object.entries(recipe.input).map(([k,n])=>n+' '+MATERIALS[k].short.toLowerCase()).join(' + ')+' → '+recipe.qty+' '+MATERIALS[recipe.output].short.toLowerCase()+' · '+(recipe.ms/1000).toLocaleString('ru-RU')+' с';
 }

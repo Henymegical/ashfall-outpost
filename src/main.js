@@ -7,7 +7,7 @@ import {stepEnemy,damagePlayer,damageBuilding,damageCreature,advanceRounds,fireT
 import {renderSurfaceCreature,drawSurfaceTell} from './surface-ecology-visual.js';
 import {activeTerrain} from '../shared/simulation/terrain.js';
 import {summarizeFrames} from './frame-metrics.js';
-import {healAtStation,assembleRocketModule,packMedgel,useMedgel} from '../shared/simulation/base-services.js';
+import {healAtStation,assembleRocketModule,ROCKET_MODULES,packMedgel,useMedgel} from '../shared/simulation/base-services.js';
 import {selectCaveProgress} from './expedition-progress.js';
 import {fieldFinds,nearbyFieldFind,collectFieldFind} from '../shared/simulation/frontier-find.js';
 import {paintFieldFinds} from './frontier-find-visual.js';
@@ -285,7 +285,7 @@ class Planet extends Phaser.Scene {
   assembleRocketCore(){
     if(!this.atSurveyCore()){this.message('Подойди к ядру');return {error:'out-of-range'};}
     const result=assembleRocketModule(this.expedition.rocketModules??0,this.expedition.sample,gameState);
-    if(!result.error){this.expedition.rocketModules=(this.expedition.rocketModules??0)+result.moved;this.message('Собран экспериментальный модуль '+this.expedition.rocketModules+'/3');this.saveProgress?.();}
+    if(!result.error){this.expedition.rocketModules=(this.expedition.rocketModules??0)+result.moved;this.message('Выполнена ступень подготовки '+this.expedition.rocketModules+'/'+ROCKET_MODULES);this.saveProgress?.();}
     else this.message(result.error==='analyzer-required'?'Сначала установи анализатор':result.error==='full'?'Все три модуля собраны':'Нужны 2 сплава, 1 кристалл и 2 слитка');
     this.updateStatus();return result;
   }

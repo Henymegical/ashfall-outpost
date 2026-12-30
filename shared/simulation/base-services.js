@@ -8,12 +8,19 @@ export const MED_READY=4500;
 export const REPAIR_TIME=5000;
 export const REPAIR_RANGE=224;
 export const REPAIR_AMOUNT=15;
-export const ROCKET_MODULES=3;
 export const ROCKET_STAGES=Object.freeze([
  Object.freeze({name:'Каркас',cost:Object.freeze({alloy:2,crystal:1,metal:2})}),
  Object.freeze({name:'Резонансный контур',cost:Object.freeze({alloy:1,crystal:2,metal:3})}),
  Object.freeze({name:'Теплозащитный сердечник',cost:Object.freeze({alloy:3,crystal:2,metal:1})}),
+ Object.freeze({name:'Опытная механическая линия',cost:Object.freeze({mechanism:2,wire:4,iron:3})}),
+ Object.freeze({name:'Энергетическая лаборатория',cost:Object.freeze({cell:2,contact:4,copper:2})}),
+ Object.freeze({name:'Испытательный контур автоматики',cost:Object.freeze({circuit:2,mechanism:2,silicon:2})}),
+ Object.freeze({name:'Стенд композитных испытаний',cost:Object.freeze({matrix:4,wire:3,mechanism:2})}),
+ Object.freeze({name:'Интеграционный наземный стенд',cost:Object.freeze({circuit:4,cell:4,matrix:3})}),
+ Object.freeze({name:'Комплекс квалификации материалов',cost:Object.freeze({mechanism:4,circuit:4,contact:6,cell:4,matrix:5})}),
+
 ]);
+export const ROCKET_MODULES=ROCKET_STAGES.length;
 export const rocketModuleRecipe=stage=>ROCKET_STAGES[stage]??null;
 export const synthesisReady=p=>p.powered&&p.metal>=2&&p.crystal>=1&&p.alloy<8;
 export function healAtStation(station,player){
