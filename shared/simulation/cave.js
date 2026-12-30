@@ -4,9 +4,9 @@ import {worldShot} from './shot.js';
 import { surveyCave, centerOf, TILE } from './cave-layout.js';
 import { project, unproject } from './projection.js';
 import { SPAWN, distanceToProp } from './world.js';
-import {caveCreatureSpawns,caveCreatureReward} from './cave-creatures.js';
-import {createCaveCreature,stepCaveCreature,caveCanStand,caveBurstHits} from './cave-creature-ai.js';
-export {createCaveCreature,stepCaveCreature,caveCanStand,caveBurstHits};
+import {caveCreatureSpawns,caveCreatureReward,caveCreatureShotDamage} from './cave-creatures.js';
+import {createCaveCreature,stepCaveCreature,caveCanStand,caveBurstHits,caveContactHits} from './cave-creature-ai.js';
+export {createCaveCreature,stepCaveCreature,caveCanStand,caveBurstHits,caveContactHits};
 import { launchRound, carbine } from './combat.js';
 
 import {CAVE_ENTRY,CAVE_MOUTH} from './terrain.js';
@@ -107,7 +107,7 @@ export function caveFire(match,player,command) {
   Object.assign(player,{aimUntil:match.time+carbine.cooldown,aimX:facing.x,aimY:facing.y});
   const enemy=round.enemy;
   if(enemy){
-    enemy.hp--;
+    enemy.hp-=caveCreatureShotDamage(enemy,match.time);
     enemy.flash=match.time+180;
     if(enemy.hp<=0){
       player.bag.crystal+=caveCreatureReward(enemy);
@@ -140,7 +140,7 @@ export function stepCave(match,dt) {
     // empty floor. HP, defeated creatures, geometry and mined veins remain.
     if(cave.occupied){
       cave.spores.length=0;cave.shots.length=0;
-      for(const enemy of cave.enemies)Object.assign(enemy,{charge:0,windup:0,pulseAt:0,pulseFlashAt:0,coastUntil:0,recover:0,patrolWait:0});
+      for(const enemy of cave.enemies)Object.assign(enemy,{charge:0,windup:0,pulseAt:0,pulseFlashAt:0,coastUntil:0,recover:0,patrolWait:0,...(enemy.species==='crusher'?{chargeLength:0,chargeTravelled:0,chargeImpactAt:0,exposedUntil:0}:null)});
     }
     cave.occupied=false;return;
   }
@@ -154,7 +154,7 @@ export function stepCave(match,dt) {
     if(!target)continue;
     const event=stepCaveCreature(cave.layout,cave.veins,enemy,target,match.time,dt);
     if(event.spore)cave.spores.push(event.spore,...event.spores);
-    if(event.contact)for(const player of players)if(player.zone==='cave'&&distance(player,event.contact)<event.contact.radius)hurt(match,player,event.contact.damage);
+    if(event.contact)for(const player of players)if(player.zone==='cave'&&caveContactHits(cave.layout,event.contact,player))hurt(match,player,event.contact.damage);
     if(event.burst)for(const player of players)if(player.zone==='cave'&&caveBurstHits(cave.layout,event.burst,player))hurt(match,player,event.burst.damage);
   }
   cave.spores=cave.spores.filter(spore=>{

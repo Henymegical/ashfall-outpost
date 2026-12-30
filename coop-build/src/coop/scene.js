@@ -12,7 +12,7 @@ import {GENERATOR_VERSION} from '../../../shared/simulation/geography.js';
 import {worldAim,projectShot} from '../../../shared/simulation/shot.js';
 import {bindOrbit,updateOrbit,coversPlayer} from '../../../src/orbit-view.js';
 import {caveCreaturePose,creatureImpact} from '../../../src/creature-motion.js';
-import {caveCreatureStatus,caveCreatureSpawns} from '../../../shared/simulation/cave-creatures.js';
+import {caveCreatureStatus,caveCreatureSpawns,isCaveBoss,caveCreatureProfile} from '../../../shared/simulation/cave-creatures.js';
 import {createCaveLair} from '../../../src/cave-lair.js';
 import {enableHeightLens,disableHeightLens,cameraRenderZoom} from '../../../src/height-lens.js';
 import {SurfaceCameraRig,applyCameraFrame} from '../../../src/surface-camera.js';
@@ -372,7 +372,7 @@ export class Coop extends SurfaceView {
         if(cell==='c' && !active.has(row*line.length+col))this.depleted.add(row*line.length+col);
       this.veins=[]; this.vents=[]; this.enemies=[];
       Cave.prototype.drawTerrain.call(this);
-      this.wardenSite=caveCreatureSpawns(this.layout,this.caveSector).find(spawn=>spawn.species==='warden')??null;
+      this.wardenSite=caveCreatureSpawns(this.layout,this.caveSector).find(isCaveBoss)??null;
       createCaveLair(this,this.wardenSite);
       this.caveCreatures=new Map();
       this.caveText=this.add.text(16,16,'',{
@@ -637,9 +637,9 @@ export class Coop extends SurfaceView {
       const p=this.caveLayout.relief.project(sample.x,sample.y);
       const view=this.caveCreatures.get(enemy.id);view.caveSpecies=sample.species;
       const pose=caveCreaturePose(view,sample,time,clock);
-      if(caveActorVisible(this,view,p,sample.species==='warden'?160:120)){
+      if(caveActorVisible(this,view,p,isCaveBoss(sample)?220:120)){
         renderActor(view,p,null,sample.flash>clock,pose);
-        if(sample.charge)drawCaveAttack(this.effects,this.caveLayout,sample,clock,'charge');
+        if(sample.charge||sample.chargeImpactAt>clock)drawCaveAttack(this.effects,this.caveLayout,sample,clock,'charge');
         if(sample.windup)drawCaveAttack(this.effects,this.caveLayout,sample,clock,'spore');
         if(sample.pulseAt||sample.pulseFlashAt>clock)drawCaveAttack(this.effects,this.caveLayout,sample,clock,'pulse');
       }
@@ -661,13 +661,13 @@ export class Coop extends SurfaceView {
     if(passage==='locked')hint='Разлом заперт: нужен анализатор на базе';
     if(cave.expedition?.stage==='available'&&sampleSite(this.layout)&&near(sampleSite(this.layout),visiblePosition)<SAMPLE_RANGE)hint='T — забрать глубинный образец';
     if(this.mining)hint=`Добыча · ${Math.min(100,Math.floor(this.mining.elapsed/11))}%`;
-    const aliveWarden=cave.enemies.some(e=>e.species==='warden'),wardenKey=this.snapshot.epoch+':'+cave.sector;
+    const aliveWarden=cave.enemies.some(isCaveBoss),wardenKey=this.snapshot.epoch+':'+cave.sector;
     if(this.wardenEncounter?.key!==wardenKey)this.wardenEncounter={key:wardenKey,alive:aliveWarden,defeatedAt:-Infinity};
     if(this.wardenEncounter.alive&&!aliveWarden)this.wardenEncounter.defeatedAt=clock;
     this.wardenEncounter.alive=aliveWarden;
-    if(clock-this.wardenEncounter.defeatedAt<2600)hint='Хранитель повержен';
+    if(clock-this.wardenEncounter.defeatedAt<2600)hint=(this.wardenSite?caveCreatureProfile(this.wardenSite).name:'Страж')+' повержен';
     if(performance.now()-(this.medgelNoticeAt??-Infinity)<1800)hint=this.medgelNotice;
-    const encounter=caveCreatureStatus(cave.enemies,this.position);
+    const encounter=caveCreatureStatus(cave.enemies,this.position,clock);
     const radio=baseRadio({phase:this.snapshot.phase,coreHealth:this.snapshot.coreHealth,nextWaveIn:this.snapshot.nextWaveAt-this.snapshot.time,hasCore:this.snapshot.hasCore,defenses:this.defenses});
     const caveHint=sectorTitle(cave.sector)+" · уровень "+cave.sector+" · Здоровье "+this.health+radio+"\nКристаллы "+this.bag.crystal+" · Биогель K: "+(this.bag.medgel??0)+"\n"+sampleHint(cave.expedition,this.session.playerId,cave.sector,aliveWarden)+"\n"+hint+(encounter?"\n"+encounter:"");
     if(this.caveText.text!==caveHint)this.caveText.setText(caveHint);

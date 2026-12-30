@@ -1,5 +1,5 @@
 import {RADIUS} from './world.js';
-import {caveCreatureProfile,caveCreatureSpecies,caveCreatureFury} from './cave-creatures.js';
+import {caveCreatureProfile,caveCreatureSpecies,caveCreatureFury,isCaveBoss} from './cave-creatures.js';
 
 const distance=(a,b)=>Math.hypot(a.x-b.x,a.y-b.y);
 export function caveCanStand(layout,veins,x,y,r=RADIUS){
@@ -13,11 +13,11 @@ export function caveCanStand(layout,veins,x,y,r=RADIUS){
 export function createCaveCreature(home,id,species=caveCreatureSpecies(id),sector=1){
   const profile=caveCreatureProfile({species,id});
   const depth=Math.min(4,Math.max(0,sector-1));
-  const hp=profile.hp+(species==='warden'?depth*2:Math.min(2,depth));
+  const hp=profile.hp+(profile.boss?depth*2:Math.min(2,depth));
   const reward=profile.reward?profile.reward+depth*2:0;
   return {...home,homeX:home.x,homeY:home.y,id,species,hp,maxHp:hp,hitRadius:profile.hitRadius,reward,
     flash:0,charge:0,recover:0,headingX:1,headingY:0,windup:0,aimX:0,aimY:0,patrolStep:0,patrolWait:0,
-    pulseAt:0,pulseFlashAt:0,attackCount:0};
+    pulseAt:0,pulseFlashAt:0,attackCount:0,...(species==='crusher'?{chargeLength:0,chargeTravelled:0,chargeImpactAt:0,exposedUntil:0}:null)};
 }
 const direction=(a,b)=>{
   const d=distance(a,b)||1;return {x:(b.x-a.x)/d,y:(b.y-a.y)/d};
@@ -30,6 +30,51 @@ function clearWalk(layout,veins,a,b,r=10){
 export function caveBurstHits(layout,burst,player){
   // The damage area is the same terrain-clipped radius shown to the player.
   return distance(burst,player)<burst.radius&&clearWalk(layout,[],burst,player,3);
+}
+export function caveContactHits(layout,contact,player){
+  return distance(contact,player)<contact.radius&&(!contact.clip||clearWalk(layout,[],contact,player,3));
+}
+// Compute the body-clear path once at lock. The Crusher never axis-slides
+// around a corner during its committed charge; new obstacles can stop it but
+// never lengthen or redirect the advertised charge.
+export function caveCrusherChargeLength(layout,veins,enemy,heading){
+  const profile=caveCreatureProfile(enemy),max=profile.chargeSpeed*profile.chargeTime/1000;
+  let length=0;
+  for(let d=Math.min(6,max);d<=max+.001;d=Math.min(max,d+6)){
+    if(!caveCanStand(layout,veins,enemy.x+heading.x*d,enemy.y+heading.y*d,profile.radius))break;
+    length=d;if(d===max)break;
+  }
+  return length;
+}
+function startCrusherCharge(layout,veins,e,profile,d,time){
+  e.charge=time+profile.chargeWindup;e.exposedUntil=0;e.chargeOriginX=e.x;e.chargeOriginY=e.y;
+  e.chargeLength=caveCrusherChargeLength(layout,veins,e,d);e.chargeTravelled=0;
+}
+function finishCrusherCharge(e,profile,time,wall){
+  const fury=caveCreatureFury(e);
+  e.charge=0;e.chargeImpactAt=wall?time+380:0;
+  e.recover=time+(wall?profile.wallRecover:profile.recover)*(fury?.76:1);
+  // An exposed plate rewards players who dodge and bait a collision. Even
+  // in fury the anticipation and vulnerability remain readable.
+  e.exposedUntil=time+(wall?profile.wallExpose:profile.expose)*(fury?.85:1);
+  e.coastUntil=0;e.patrolGoal=null;
+}
+function stepCrusherCharge(layout,veins,e,profile,time,ms,event,target){
+  if(time<e.charge)return event;
+  if(time>=e.charge+profile.chargeTime){finishCrusherCharge(e,profile,time,false);return event;}
+  const max=profile.chargeSpeed*profile.chargeTime/1000,limit=e.chargeLength??max;
+  const remaining=Math.max(0,limit-(e.chargeTravelled??0)),movement=Math.min(remaining,profile.chargeSpeed*ms/1000),steps=Math.max(1,Math.ceil(movement/6));
+  let blocked=false;
+  for(let i=0;i<steps;i++){
+    const amount=movement/steps,nx=e.x+e.headingX*amount,ny=e.y+e.headingY*amount;
+    if(!caveCanStand(layout,veins,nx,ny,profile.radius)){blocked=true;break;}
+    e.x=nx;e.y=ny;e.chargeTravelled=(e.chargeTravelled??0)+amount;
+  }
+  event.contact={x:e.x,y:e.y,radius:profile.contactRadius,damage:profile.chargeDamage,clip:true};
+  event.hit=Boolean(target&&caveContactHits(layout,event.contact,target));
+  if(blocked||((e.chargeTravelled??0)>=limit-.01&&limit<max-.01))finishCrusherCharge(e,profile,time,true);
+  else if((e.chargeTravelled??0)>=max-.01)finishCrusherCharge(e,profile,time,false);
+  return event;
 }
 function patrolGoal(layout,veins,e,profile){
   const home={x:e.homeX,y:e.homeY};
@@ -72,6 +117,11 @@ function armPulse(e,profile,time){
   e.pulseRadius=profile.pulseRadius;e.pulseX=e.x;e.pulseY=e.y;
 }
 function attackDecision(e,profile,range){
+  if(e.species==='crusher'){
+    if(range<profile.pulseRadius*.92&&(e.attackCount%2===0||range<36))return 'pulse';
+    if(range<profile.range)return 'charge';
+    return null;
+  }
   if(e.species==='warden'){
     // Alternate the two threats at close range. At distance the boss launches
     // a readable fan; the middle remains dodgeable and terrain blocks it.
@@ -86,7 +136,7 @@ function attackDecision(e,profile,range){
 export function stepCaveCreature(layout,veins,e,target,time,ms){
   const profile=caveCreatureProfile(e),species=e.species??caveCreatureSpecies(e.id);
   const range=target?distance(e,target):Infinity;
-  const visible=range<(species==='warden'?370:300)&&clearWalk(layout,[],e,target,3);
+  const visible=range<(isCaveBoss(e)?370:300)&&clearWalk(layout,[],e,target,3);
   const event={spore:null,spores:[],hit:false,contact:null,burst:null};
   const face=p=>{const d=direction(e,p);if(Math.hypot(d.x,d.y)>.01){e.headingX=d.x;e.headingY=d.y;}return d;};
   if(e.pulseAt){
@@ -109,6 +159,7 @@ export function stepCaveCreature(layout,veins,e,target,time,ms){
     return event;
   }
   if(e.charge){
+    if(species==='crusher')return stepCrusherCharge(layout,veins,e,profile,time,ms,event,target);
     if(time<e.charge)return event;
     if(time>=e.charge+profile.chargeTime){
       e.charge=0;e.recover=time+profile.recover;e.coastUntil=time+profile.coast;
@@ -119,6 +170,9 @@ export function stepCaveCreature(layout,veins,e,target,time,ms){
       return event;
     }
   }
+  // The Crusher is heavy and must lower/reseal its split armor while in
+  // recovery. Unlike a runner it cannot pursue during this counter window.
+  if(species==='crusher'&&time<e.recover)return event;
   if(time<(e.coastUntil??0)){
     const fraction=(e.coastUntil-time)/Math.max(1,profile.coast);
     if(walkCreature(layout,veins,e,{x:e.headingX,y:e.headingY},profile.chase+129*fraction,ms)>.01)return event;
@@ -129,6 +183,7 @@ export function stepCaveCreature(layout,veins,e,target,time,ms){
     const d=face(target);e.attackCount=(e.attackCount??0)+1;
     if(attack==='spore')aimSpore(e,profile,d,target,range,layout,time);
     else if(attack==='pulse')armPulse(e,profile,time);
+    else if(species==='crusher')startCrusherCharge(layout,veins,e,profile,d,time);
     else e.charge=time+profile.chargeWindup;
     e.patrolGoal=null;e.patrolWait=0;
     return event;
@@ -143,7 +198,7 @@ export function stepCaveCreature(layout,veins,e,target,time,ms){
       if(walkCreature(layout,veins,e,flee,106,ms)>.01){e.patrolGoal=null;return event;}
     }else if(profile.chase){
       const d=direction(e,target);let heading=d;
-      const keep=species==='warden'?88:species==='bell'?48:35;
+      const keep=species==='warden'?88:species==='crusher'?90:species==='bell'?48:35;
       if(species==='skitter'&&range>140){
         const sign=e.id%2?1:-1;
         heading={x:d.x*.91-d.y*.414*sign,y:d.y*.91+d.x*.414*sign};

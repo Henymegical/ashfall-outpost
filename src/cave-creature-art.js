@@ -177,12 +177,51 @@ function warden(ctx,pose){
   gem(g,p(15,0,z+6),4+attack*1.8,0x6a626e,vivid,.85);
 }
 
+// The colony crusher is a low, excavating ram: overlapping mineral armour,
+// blunt shovel mandibles and a vulnerable mantle between its hinge plates.
+function crusher(ctx,pose){
+  const {g,p,tone,n,attack,brace,dash,bob}=ctx;
+  const expose=pose.exposed??0,fury=pose.fury?1:0,z=8+bob-brace*2-dash*2;
+  const dark=tone(0x302b38),underside=tone(0x483a42),shell=tone(0x795b59),ridge=tone(0xa17b69),edge=tone(0xc29d80),hot=tone(mix(fury?0xf9a66c:0xbe805b,0xffe1ad,Math.max(attack*.9,expose)));
+  const legs=[];for(const side of [-1,1])for(let i=0;i<3;i++)legs.push([-19+i*15,side*(21+(i===1?3:0)),9,z+2,(i+(side===1?1:0))*Math.PI]);
+  ellipse(g,P(2,3),67,23,0x15141c,false,.57);
+  articulatedLegs(ctx,legs,{shell:0x86675c,edge:0xbb987a,thickness:6.7,width:4.1},true);
+  shape(g,dark,[p(-29,0,z),p(-22,-15,z+1),p(-2,-18,z+3),p(20,-15,z),p(29,0,z-2),p(20,15,z),p(-2,18,z+3),p(-22,15,z+1)]);
+  shape(g,underside,[p(-22,0,z+7),p(-9,-12,z+8),p(14,-12,z+7),p(22,0,z+4),p(14,12,z+7),p(-9,12,z+8)]);
+  // The mantle appears through the longitudinal split, not merely a colour swap.
+  if(expose>.07){
+    const center=[p(-10,0,z+7),p(0,-7*expose,z+9),p(12,0,z+10),p(0,7*expose,z+9)];
+    shape(g,tone(0x9d6455),center);path(g,hot,2.4,[center[0],center[1],center[2],center[3]],expose);
+    gem(g,p(2,0,z+10),4+expose*2,tone(0xb67354),hot,expose);
+  }
+  for(const side of [-1,1].sort((a,b)=>n.y*(a-b))){
+    for(let i=0;i<2;i++){
+      const u=-19+i*14,sv=side*(3+expose*(i?8:4)),r=side*(17+(i?1:0)+expose*3);
+      const a=p(u-10,sv,z+8),b=p(u-7,r*.82,z+5),c=p(u+6,r,z+6),d=p(u+11,r*.55,z+7),e=p(u+8,sv,z+9),top=p(u-1,side*(7+expose*6),z+14+(i?1:0));
+      shape(g,shell,[a,b,c,d,e]);shape(g,ridge,[a,b,top,e],false);shape(g,underside,[top,c,d,e],false);
+      path(g,edge,1.8,[b,top,e]);line(g,dark,1.6,top,c);
+      line(g,hot,1.6,p(u+5,side*(8+expose*6),z+11),e,.65+attack*.32);
+      for(let j=0;j<2;j++)pixel(g,p(u-6+j*4,side*(10+expose*4),z+10),tone(0x493e43),2.1,1.6,.8);
+    }
+  }
+  articulatedLegs(ctx,legs,{shell:0x86675c,edge:0xbb987a,thickness:6.7,width:4.1},false);
+  const brow=[p(3,-11,z+5),p(17,-13,z+5),p(22,-6,z+3),p(27,0,z+1),p(22,6,z+3),p(17,13,z+5),p(3,11,z+5)];
+  shape(g,underside,brow);shape(g,shell,[brow[0],brow[1],p(16,0,z+10),brow[5],brow[6]],false);path(g,edge,1.6,[brow[1],p(16,0,z+10),brow[5]]);
+  for(const side of [-1,1].sort((a,b)=>n.y*(a-b))){
+    const v=side*(10+brace*3-expose*2),tip=26+dash*4+brace*2;
+    const jaw=[p(12,side*8,z+5),p(19,v,z+7),p(tip,v+side*2,z+2),p(tip+3,v-side*6,z),p(20,side*4,z+1)];
+    shape(g,dark,jaw);shape(g,ridge,[jaw[0],jaw[1],jaw[2],p(tip-4,v-side*3,z+3),jaw[4]],false);
+    path(g,edge,2,[jaw[1],jaw[2],jaw[3]]);
+    if(n.y*side>-.5){pixel(g,p(19,side*6,z+4),hot,3.2,1.6,.95);pixel(g,p(17,side*5,z+4),tone(0x503c46),1.6,2.4);}
+  }
+}
 export function drawSpecialCaveCreature(g,hit,pose){
-  if(!['spitter','skitter','bell','warden'].includes(pose.species))return false;
+  if(!['spitter','skitter','bell','warden','crusher'].includes(pose.species))return false;
   const ctx=context(g,hit,pose);
   if(pose.species==='spitter')spitter(ctx);
   else if(pose.species==='skitter')skitter(ctx);
   else if(pose.species==='bell')bell(ctx);
+  else if(pose.species==='crusher')crusher(ctx,pose);
   else warden(ctx,pose);
   return true;
 }

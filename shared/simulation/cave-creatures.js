@@ -7,7 +7,8 @@ const kinds={
   spitter:{name:'Нектарник',hp:3,radius:10,hitRadius:15,patrol:36,chase:0,range:290,sporeWindup:850,sporeRecover:2100,sporeDamage:13,shotHeight:10},
   skitter:{name:'Скользень',hp:2,radius:9,hitRadius:12,patrol:45,chase:115,range:90,chargeWindup:690,chargeTime:200,chargeSpeed:390,chargeDamage:13,recover:1450,coast:120},
   bell:{name:'Гулун',hp:4,radius:12,hitRadius:17,patrol:34,chase:64,pulseRadius:76,pulseWindup:1060,pulseDamage:16,pulseRecover:1550},
-  warden:{name:'Хранитель жил',hp:14,radius:18,hitRadius:22,patrol:31,chase:63,pulseRadius:112,pulseWindup:1320,pulseDamage:24,pulseRecover:1480,range:300,sporeWindup:1200,sporeRecover:1900,sporeDamage:15,shotHeight:22,reward:4},
+  warden:{name:'Хранитель жил',boss:true,hp:14,radius:18,hitRadius:22,patrol:31,chase:63,pulseRadius:112,pulseWindup:1320,pulseDamage:24,pulseRecover:1480,range:300,sporeWindup:1200,sporeRecover:1900,sporeDamage:15,shotHeight:22,reward:4},
+  crusher:{name:'Крушитель колонии',boss:true,hp:20,radius:22,hitRadius:28,patrol:29,chase:72,range:216,chargeWindup:1080,chargeTime:520,chargeSpeed:365,chargeDamage:25,contactRadius:34,recover:1900,wallRecover:2350,expose:1380,wallExpose:1840,pulseRadius:78,pulseWindup:940,pulseDamage:19,pulseRecover:1430,reward:6},
 };
 export const CAVE_CREATURES=Object.freeze(Object.fromEntries(Object.entries(kinds).map(([id,p])=>[id,Object.freeze(p)])));
 export function caveCreatureSpecies(id){
@@ -18,7 +19,11 @@ export function caveCreatureSpecies(id){
 }
 export function caveCreatureProfile(creature){return CAVE_CREATURES[creature?.species??caveCreatureSpecies(creature?.id??2)]??CAVE_CREATURES.runner;}
 export const caveCreatureReward=creature=>creature?.reward??caveCreatureProfile(creature).reward??0;
-export const caveCreatureFury=creature=>creature?.species==='warden'&&creature.hp<=(creature.maxHp??CAVE_CREATURES.warden.hp)/2;
+export const isCaveBoss=creature=>Boolean(caveCreatureProfile(creature).boss);
+export const caveCreatureFury=creature=>isCaveBoss(creature)&&creature.hp<=(creature.maxHp??caveCreatureProfile(creature).hp)/2;
+export const caveCreatureExposed=(creature,clock)=>creature?.species==='crusher'&&Number.isFinite(clock)&&(creature.exposedUntil??0)>clock;
+// Resolve the timing at the shot release in both solo and authoritative coop.
+export const caveCreatureShotDamage=(creature,clock)=>caveCreatureExposed(creature,clock)?2:1;
 
 // The boss always lives in one of the late rooms, chosen by shortest walking
 // path distance, not just Euclidean proximity; the first four encounters stay
@@ -65,14 +70,19 @@ function site(layout,room,profile,occupied,arena=false){
   return candidates.length?{x:candidates[0].x,y:candidates[0].y}:null;
 }
 const chamberSpecies=Object.freeze({gallery:'runner',rift:'spitter',vault:'bell',nest:'skitter'});
-export function caveCreatureSpawns(layout,sector=1){
+export function caveCreatureSpawns(layout,sector=layout.sector??1){
   const path=distances(layout),eligible=layout.rooms.map((room,id)=>({room,id,path:path(room.x,room.y)})).filter(r=>r.id>=6&&r.path>=0);
   eligible.sort((a,b)=>b.path-a.path||b.room.rx*b.room.ry-a.room.rx*a.room.ry||a.id-b.id);
-  const boss=eligible.map(r=>({...r,home:site(layout,r.room,CAVE_CREATURES.warden,[],true)})).find(r=>r.home);
-  const result=[],occupied=boss?[{...boss.home,radius:CAVE_CREATURES.warden.radius}]:[];
+  // Preserve the historic Warden room index at every depth. The last floor's
+  // new boss gets a legal larger emplacement within precisely that chamber,
+  // keeping old room-index kill saves and all layout/vein IDs intact.
+  const oldBoss=eligible.map(r=>({...r,home:site(layout,r.room,CAVE_CREATURES.warden,[],true)})).find(r=>r.home);
+  const bossSpecies=sector>=3?'crusher':'warden',bossProfile=CAVE_CREATURES[bossSpecies];
+  const boss=oldBoss&&{...oldBoss,home:bossSpecies==='warden'?oldBoss.home:site(layout,oldBoss.room,bossProfile,[],true)};
+  const result=[],occupied=boss?.home?[{...boss.home,radius:bossProfile.radius}]:[];
   for(const [id,room] of layout.rooms.entries()){
     if(id<2)continue;
-    const species=id===boss?.id?'warden':sector>1&&id>=6&&chamberSpecies[room.kind]?chamberSpecies[room.kind]:caveCreatureSpecies(id),profile=CAVE_CREATURES[species];
+    const species=id===boss?.id?bossSpecies:sector>1&&id>=6&&chamberSpecies[room.kind]?chamberSpecies[room.kind]:caveCreatureSpecies(id),profile=CAVE_CREATURES[species];
     const home=id===boss?.id?boss.home:site(layout,room,profile,occupied);
     // Never spawn an inaccessible hostile or overwrite a natural obstacle.
     if(!home)continue;
@@ -81,9 +91,11 @@ export function caveCreatureSpawns(layout,sector=1){
   }
   return result;
 }
-export function caveCreatureStatus(enemies,position){
-  const boss=enemies.find(e=>e.species==='warden'&&Math.hypot(e.x-position.x,e.y-position.y)<350);
-  if(boss)return `${CAVE_CREATURES.warden.name} · ${Math.max(0,boss.hp)} / ${boss.maxHp??14}${caveCreatureFury(boss)?' · ЯРОСТЬ':''}`;
+export function caveCreatureStatus(enemies,position,clock){
+  const boss=enemies.find(e=>isCaveBoss(e)&&Math.hypot(e.x-position.x,e.y-position.y)<350);
+  if(boss){const profile=caveCreatureProfile(boss),state=caveCreatureExposed(boss,clock)?' · ПАНЦИРЬ ОТКРЫТ':caveCreatureFury(boss)?' · ЯРОСТЬ':'';
+    return `${profile.name} · ${Math.max(0,boss.hp)} / ${boss.maxHp??profile.hp}${state}`;
+  }
   let nearest=null,range=145;
   for(const enemy of enemies){const d=Math.hypot(enemy.x-position.x,enemy.y-position.y);if(d<range){nearest=enemy;range=d;}}
   if(!nearest)return '';

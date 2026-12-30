@@ -1,5 +1,5 @@
 import {project} from './projection.js';
-import {caveCreatureProfile,caveCreatureSpecies,caveCreatureFury} from '../shared/simulation/cave-creatures.js';
+import {caveCreatureProfile,caveCreatureSpecies,caveCreatureFury,caveCreatureExposed} from '../shared/simulation/cave-creatures.js';
 
 // Advance the gait only on actual displayed travel, preserving phase on stops.
 export function caveCreaturePose(view,sample,time,clock){
@@ -26,8 +26,9 @@ export function caveCreaturePose(view,sample,time,clock){
   const attack=(previous?.attack??0)+(attackTarget-(previous?.attack??0))*(1-Math.exp(-dt/65));
   // Damage feedback decays instead of switching the carapace palette for 180 ms.
   const impact=creatureImpact(sample.flash,clock,180);
-  view.caveMotion={x:sample.x,y:sample.y,time,gait,phase,dash,brace,attack};
-  return {time,direction:heading,moving:traveled>.001||gait>.03,gait,walkPhase:phase,attack,dash,brace,impact,
+  const exposed=(previous?.exposed??0)+((caveCreatureExposed(sample,clock)?Math.min(1,(sample.exposedUntil-clock)/220):0)-(previous?.exposed??0))*(1-Math.exp(-dt/65));
+  view.caveMotion={x:sample.x,y:sample.y,time,gait,phase,dash,brace,attack,exposed};
+  return {time,direction:heading,moving:traveled>.001||gait>.03,gait,walkPhase:phase,attack,dash,brace,impact,exposed,
     species:sample.species??caveCreatureSpecies(sample.id),fury:caveCreatureFury(sample)};
 }
 

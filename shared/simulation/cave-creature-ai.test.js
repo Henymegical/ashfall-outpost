@@ -1,28 +1,29 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {surveyCave} from './cave-layout.js';
-import {CAVE_CREATURES,caveCreatureSpawns,caveCreatureProfile,caveCreatureReward,caveCreatureFury} from './cave-creatures.js';
-import {createCaveCreature,stepCaveCreature,caveBurstHits,caveCanStand,stepCave,caveFire} from './cave.js';
+import {CAVE_CREATURES,caveCreatureSpawns,caveCreatureProfile,caveCreatureReward,caveCreatureFury,isCaveBoss,caveCreatureShotDamage,caveCreatureExposed} from './cave-creatures.js';
+import {createCaveCreature,stepCaveCreature,caveBurstHits,caveContactHits,caveCanStand,stepCave,caveFire,createCave} from './cave.js';
 import {createMatch,addPlayer} from './match.js';
 import {projectMatch} from '../protocol/match-state.js';
 import {readSnapshot} from '../protocol/index.js';
 
 const open={open:()=>true};
-test('seeded excavation has four ordinary roles and one distant reachable Warden without changing room ids or geology',()=>{
+test('seeded excavation has four ordinary roles and one distant reachable sector boss without changing room ids or geology',()=>{
   const seeds=[null,54,8237,...Array.from({length:64},(_,i)=>i)];
   for(const seed of seeds)for(const sector of [1,2,3]){
     const layout=surveyCave(sector,seed),before=JSON.stringify(layout.grid),spawns=caveCreatureSpawns(layout,sector);
     assert.deepEqual(spawns,caveCreatureSpawns(layout,sector));
     assert.equal(JSON.stringify(layout.grid),before);
     const unique=new Set(spawns.map(s=>s.id));assert.equal(unique.size,spawns.length);
-    assert.equal(spawns.filter(s=>s.species==='warden').length,1,`${seed}/${sector}`);
+    assert.equal(spawns.filter(isCaveBoss).length,1,`${seed}/${sector}`);
     assert.deepEqual(spawns.slice(0,4).map(s=>s.species),['runner','spitter','skitter','bell']);
     const crystals=layout.grid.flatMap((row,y)=>row.flatMap((c,x)=>c==='c'?[{x:(x+.5)*64,y:(y+.5)*64}]:[]));
     for(const spawn of spawns){
       assert.equal(spawn.room,spawn.id);assert.ok(spawn.id>=2);
       assert.ok(caveCanStand(layout,crystals,spawn.home.x,spawn.home.y,caveCreatureProfile(spawn).radius));
     }
-    const boss=spawns.find(s=>s.species==='warden');assert.ok(boss.id>=6);
+    const boss=spawns.find(isCaveBoss);assert.ok(boss.id>=6);assert.equal(boss.species,sector===3?'crusher':'warden');
+    if(sector===3)assert.equal(caveCreatureSpawns(layout,2).find(isCaveBoss).id,boss.id);
     // Existing room paths connect; verify the lair itself can be reached from
     // the same entry using legal player positions and mineable crystal cells.
     const cols=layout.grid[0].length,rows=layout.grid.length,startX=Math.floor(layout.exit.x/64),startY=Math.floor(layout.exit.y/64),goal=Math.floor(boss.home.y/64)*cols+Math.floor(boss.home.x/64);
@@ -33,9 +34,9 @@ test('seeded excavation has four ordinary roles and one distant reachable Warden
       seen.add(k);queue.push([x,y]);
     }
     assert.ok(seen.has(goal),`unreachable ${seed}/${sector}`);
-    const enemy=createCaveCreature(boss.home,boss.id,'warden',sector);
-    assert.equal(enemy.maxHp,CAVE_CREATURES.warden.hp+(sector-1)*2);
-    assert.equal(caveCreatureReward(enemy),4+(sector-1)*2);
+    const enemy=createCaveCreature(boss.home,boss.id,boss.species,sector);
+    assert.equal(enemy.maxHp,caveCreatureProfile(boss).hp+(sector-1)*2);
+    assert.equal(caveCreatureReward(enemy),caveCreatureProfile(boss).reward+(sector-1)*2);
     assert.equal(createCaveCreature({x:0,y:0},2,'runner',sector).hp,CAVE_CREATURES.runner.hp+sector-1);
   }
 });
@@ -112,7 +113,7 @@ test('Warden reward is awarded exactly once to the shooter and replicated as ord
 test('deep chamber shapes naturally host matching enemy roles while the first expedition stays unchanged',()=>{
  const types={gallery:'runner',rift:'spitter',vault:'bell',nest:'skitter'};
  for(const seed of [0,54,123,8237])for(const sector of [2,3]){
-  const layout=surveyCave(sector,seed),late=caveCreatureSpawns(layout,sector).filter(s=>s.id>=6&&s.species!=='warden');
+  const layout=surveyCave(sector,seed),late=caveCreatureSpawns(layout,sector).filter(s=>s.id>=6&&!isCaveBoss(s));
   for(const spawn of late)assert.equal(spawn.species,types[layout.rooms[spawn.room].kind]);
  }
 });
@@ -124,4 +125,39 @@ test('vacant cave clears invisible windups and projectiles but preserves encount
  const match={time:1200,cave,players:new Map([[player.id,player]])};stepCave(match,50);
  assert.equal(enemy.hp,7);assert.equal(enemy.windup,0);assert.equal(enemy.pulseAt,0);assert.equal(cave.spores.length,0);
  player.zone='cave';player.caveSector=3;stepCave(match,50);assert.equal(player.health,100);assert.ok(enemy.pulseAt>match.time||enemy.windup>match.time);
+});
+
+
+test('Crusher locks its straight body-clear charge, recoils at rock and opens an armoured weakpoint',()=>{
+ const wall={open:(x,y,r)=>r<=3||x+r<100},e=createCaveCreature({x:0,y:0},8,'crusher',3),profile=caveCreatureProfile(e);
+ stepCaveCreature(wall,[],e,{x:160,y:0},100,50);
+ assert.equal(e.charge,1180);assert.equal(e.chargeLength,72);assert.equal(e.headingX,1);assert.equal(e.headingY,0);
+ for(let t=150;t<1180;t+=50)stepCaveCreature(wall,[],e,{x:0,y:150},t,50);
+ assert.equal(e.x,0);assert.equal(e.y,0);assert.equal(caveCreatureShotDamage(e,1179),1);
+ let hit=false;for(let t=1180;e.charge;t+=50){const event=stepCaveCreature(wall,[],e,{x:62,y:0},t,50);hit||=event.hit;assert.equal(event.spore,null);}
+ assert.ok(hit);assert.equal(e.y,0);assert.equal(e.x,72);assert.ok(e.chargeImpactAt>1180);assert.ok(caveCreatureExposed(e,e.chargeImpactAt));
+ assert.equal(caveCreatureShotDamage(e,e.chargeImpactAt),2);assert.equal(caveCreatureShotDamage(e,e.exposedUntil),1);
+ assert.equal(caveContactHits({open:(x)=>x<20||x>30},{x:0,y:0,radius:34,clip:true},{x:32,y:0}),false);
+ assert.equal(caveCreatureReward(e),10);assert.equal(e.maxHp,24);
+ const recovery=e.recover;const fury=createCaveCreature({x:0,y:0},8,'crusher',3);fury.hp=fury.maxHp/2;
+ stepCaveCreature(wall,[],fury,{x:160,y:0},100,50);assert.equal(fury.charge,1180);
+ for(let t=1180;fury.charge;t+=50)stepCaveCreature(wall,[],fury,{x:62,y:0},t,50);
+ assert.ok(fury.recover<recovery);assert.ok(fury.exposedUntil<fury.recover);
+});
+test('Crusher close pulse has its own windup and no spores, same sector hit geometry',()=>{
+ const e=createCaveCreature({x:0,y:0},8,'crusher',3),target={x:50,y:0};stepCaveCreature(open,[],e,target,100,50);
+ assert.equal(e.pulseAt,1040);const event=stepCaveCreature(open,[],e,target,1040,50);assert.equal(event.burst.radius,78);assert.equal(event.burst.damage,19);assert.equal(event.spore,null);assert.ok(caveBurstHits(open,event.burst,target));assert.ok(!caveBurstHits(open,event.burst,{x:79,y:0}));
+});
+
+
+test('Crusher weakpoint and reward are authoritative, independent of client supplied damage and other sectors',()=>{
+ const match=createMatch(0,8237),player=addPlayer(match,'first'),peer=addPlayer(match,'second'),deep=createCave(3);
+ match.caves.set(3,deep);player.zone='cave';player.caveSector=3;peer.zone='cave';peer.caveSector=1;
+ const boss=deep.enemies.find(isCaveBoss);assert.equal(boss.species,'crusher');boss.hp=3;deep.enemies=[boss];
+ const start=[[0,1],[1,0],[0,-1],[-1,0]].map(([x,y])=>({x:boss.x+x*38,y:boss.y+y*38})).find(p=>caveCanStand(deep.layout,deep.veins,p.x,p.y,10));assert.ok(start);Object.assign(player,start);
+ const previous=player.bag.crystal,other=peer.bag.crystal,command={world:true,x:boss.x,y:boss.y,damage:10000};
+ assert.equal(caveFire(match,player,command),null);assert.equal(boss.hp,2);
+ match.time=1000;boss.exposedUntil=1200;assert.equal(caveFire(match,player,command),null);assert.equal(deep.enemies.length,0);assert.equal(player.bag.crystal,previous+10);assert.equal(peer.bag.crystal,other);
+ match.time=2000;assert.equal(caveFire(match,player,command),null);assert.equal(player.bag.crystal,previous+10);
+ const a=readSnapshot(projectMatch(match),'first'),b=readSnapshot(projectMatch(match),'second');assert.equal(a.cave.sector,3);assert.equal(a.cave.enemies.length,0);assert.equal(b.cave.sector,1);assert.ok(b.cave.enemies.some(isCaveBoss));
 });

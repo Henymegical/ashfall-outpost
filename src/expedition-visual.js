@@ -44,7 +44,7 @@ export function sampleHint(state,id,sector=1,wardenAlive=true){
   switch(state?.stage){
     case 'carried':return state.carrier===id?'Образец у тебя • вернись живым к выходу':'Образец несёт союзник • прикрой его';
     case 'delivered':return 'Образец доставлен • J рядом с ядром: установить анализатор';
-    case 'installed':return sector===MAX_CAVE_SECTOR?(wardenAlive?'Нижняя глубина • Хранитель и богатые жилы':'Нижняя глубина • добери ресурсы и возвращайся к подъёму'):'Анализатор активен • ищи бирюзовый разлом на карте';
+    case 'installed':return sector===MAX_CAVE_SECTOR?(wardenAlive?'Нижняя глубина • Крушитель колонии и богатые жилы':'Нижняя глубина • добери ресурсы и возвращайся к подъёму'):'Анализатор активен • ищи бирюзовый разлом на карте';
     default:return 'Найди янтарный глубинный образец за второй камерой';
   }
 }

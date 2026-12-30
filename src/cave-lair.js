@@ -6,7 +6,7 @@ import {PixelBrush} from './pixel-brush.js';
 const rand=n=>{const x=Math.sin(n*127.1+311.7)*43758.5453;return x-Math.floor(x);};
 export function caveLairMarks(layout,site){
   if(!site)return [];
-  const {home,id}=site,marks=[];
+  const {home,id}=site,marks=[],crusher=site.species==='crusher';
   const seed=id*137+home.x*.031+home.y*.017;
   const allowed=(x,y,r=5)=>layout.open(x,y,r)&&layout.grid?.[Math.floor(y/64)]?.[Math.floor(x/64)]==='.';
   // Clumps on two flanks of the chamber, not a perfect circle. Every fragment
@@ -15,18 +15,18 @@ export function caveLairMarks(layout,site){
     const side=i%2,angle=(side?2.45:-.45)+(rand(seed+i*6)-.5)*1.5;
     const reach=45+rand(seed+i*6+1)*88;
     const x=home.x+Math.cos(angle)*reach,y=home.y+Math.sin(angle)*reach;
-    const orientation=angle+(rand(seed+i*6+2)-.5)*2;
-    const size=4+rand(seed+i*6+3)*11,dx=Math.cos(orientation)*size,dy=Math.sin(orientation)*size;
+    const orientation=crusher?(side?2.45:-.45)+(rand(seed+i*6+2)-.5)*.8:angle+(rand(seed+i*6+2)-.5)*2;
+    const size=(crusher?8:4)+rand(seed+i*6+3)*(crusher?16:11),dx=Math.cos(orientation)*size,dy=Math.sin(orientation)*size;
     const nx=-dy*.28,ny=dx*.28;
     const points=[{x:x-dx*.55,y:y-dy*.55},{x:x-nx,y:y-ny},{x:x+dx*.6,y:y+dy*.6},{x:x+nx,y:y+ny}];
     if(!points.every(p=>allowed(p.x,p.y)))continue;
-    marks.push({points,tint:i%3===0?0x8c827e:i%3===1?0x6b697b:0x5d7971,edge:i%3===2?0xa2c2ad:0xa99a8d});
+    marks.push({points,tint:crusher?[0x806058,0x584850,0x805f56][i%3]:[0x8c827e,0x6b697b,0x5d7971][i%3],edge:crusher?0xc08c6b:i%3===2?0xa2c2ad:0xa99a8d});
   }
   return marks;
 }
 export function createCaveLair(scene,site){
   if(!site)return null;
-  const marks=caveLairMarks(scene.layout,site),view=scene.add.graphics().setDepth(-10.7).setName('warden-lair');
+  const marks=caveLairMarks(scene.layout,site),view=scene.add.graphics().setDepth(-10.7).setName(site.species==='crusher'?'crusher-lair':'warden-lair');
   const redraw=()=>{
     const g=new PixelBrush(view.clear()),ground=scene.layout.relief.project;
     for(const {points,tint,edge} of marks){

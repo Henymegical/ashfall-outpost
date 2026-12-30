@@ -14,8 +14,8 @@ import {projectShot,worldAim,worldShot} from '../shared/simulation/shot.js';
 import {bindOrbit,updateOrbit} from './orbit-view.js';
 import {SurfaceCameraRig,applyCameraFrame} from './surface-camera.js';
 import {caveDirection,caveWorldGrade} from '../shared/simulation/cave-relief.js';
-import {caveCanStand,createCaveCreature,stepCaveCreature,caveBurstHits,canEnterSurfaceCave,caveMouthDistance} from '../shared/simulation/cave.js';
-import {caveCreatureSpawns,caveCreatureReward,caveCreatureStatus} from '../shared/simulation/cave-creatures.js';
+import {caveCanStand,createCaveCreature,stepCaveCreature,caveBurstHits,caveContactHits,canEnterSurfaceCave,caveMouthDistance} from '../shared/simulation/cave.js';
+import {caveCreatureSpawns,caveCreatureReward,caveCreatureStatus,isCaveBoss,caveCreatureProfile,caveCreatureShotDamage} from '../shared/simulation/cave-creatures.js';
 import Phaser from 'phaser';
 import { PixelBrush } from './pixel-brush.js';
 import {terrainMaterialColor} from './terrain-visual.js';
@@ -196,7 +196,7 @@ export class Cave extends Phaser.Scene {
     }
     const sector=this.layout.sector??this.expedition.sector??this.caveSector??1;
     const spawns=caveCreatureSpawns(this.layout,sector);
-    this.wardenSite=spawns.find(spawn=>spawn.species==='warden')??null;
+    this.wardenSite=spawns.find(isCaveBoss)??null;
     createCaveLair(this,this.wardenSite);
     for(const {home,id,species} of spawns){
       if(this.expedition.kills.has(id))continue;
@@ -230,6 +230,7 @@ export class Cave extends Phaser.Scene {
     this.facing=facing;
     this.shotFacing=facing;
     this.playerShotAt=time;
+    round.caveDamage=round.enemy?caveCreatureShotDamage(round.enemy,time):1;
     this.rounds.push(round);
   }
 
@@ -245,14 +246,14 @@ export class Cave extends Phaser.Scene {
 
   wildlife(time,dt) {
     drawCaveCreatureDeaths(this.effects,this,this.layout,time);
-    drawRounds(this.effects,this.rounds,time,enemy=>{
+    drawRounds(this.effects,this.rounds,time,(enemy,hitTime,round)=>{
       if(!this.enemies.includes(enemy))return;
       enemy.flash=time+180;
-      if(--enemy.hp>0)return;
+      enemy.hp-=round?.caveDamage??1;if(enemy.hp>0)return;
       this.expedition.kills.add(enemy.id);
       addCaveCreatureDeath(this,enemy,time);
       const reward=caveCreatureReward(enemy);
-      if(reward){gameState.crystal+=reward;this.lastEncounterReward=reward;this.lastEncounterRewardAt=time;this.base.saveProgress?.();}
+      if(reward){gameState.crystal+=reward;this.lastEncounterName=caveCreatureProfile(enemy).name;this.lastEncounterReward=reward;this.lastEncounterRewardAt=time;this.base.saveProgress?.();}
       enemy.view.destroy();
       this.enemies=this.enemies.filter(e=>e!==enemy);
     });
@@ -265,14 +266,14 @@ export class Cave extends Phaser.Scene {
     for(const e of this.enemies){
       const event=stepCaveCreature(this.layout,this.veins,e,this.position,time,dt*1000);
       if(event.spore)this.spores.push(event.spore,...event.spores);
-      if(event.contact&&dist(event.contact,this.position)<event.contact.radius)this.hurt(time,event.contact.damage);
+      if(event.contact&&caveContactHits(this.layout,event.contact,this.position))this.hurt(time,event.contact.damage);
       if(event.burst&&caveBurstHits(this.layout,event.burst,this.position))this.hurt(time,event.burst.damage);
       if(this.returning)return;
       const p=this.layout.relief.project(e.x,e.y);
       const pose=caveCreaturePose(e.view,e,time,time);
-      if(caveActorVisible(this,e.view,p,e.species==='warden'?160:120)){
+      if(caveActorVisible(this,e.view,p,isCaveBoss(e)?220:120)){
         placeActor(e.view,p,null,time<e.flash,pose);
-        if(e.charge)drawCaveAttack(this.effects,this.layout,e,time,'charge');
+        if(e.charge||e.chargeImpactAt>time)drawCaveAttack(this.effects,this.layout,e,time,'charge');
         if(e.windup)drawCaveAttack(this.effects,this.layout,e,time,'spore');
         if(e.pulseAt||e.pulseFlashAt>time)drawCaveAttack(this.effects,this.layout,e,time,'pulse');
       }
@@ -289,7 +290,7 @@ export class Cave extends Phaser.Scene {
 
   drawMap() {
     const col=Math.floor(this.position.x/tile),row=Math.floor(this.position.y/tile);
-    const wardenAlive=(this.snapshot?.cave?.enemies??this.enemies).some(enemy=>enemy.species==='warden');
+    const wardenAlive=(this.snapshot?.cave?.enemies??this.enemies).some(isCaveBoss);
     const key=[col,row,this.scale.width,this.expedition.scanner,this.expedition.sample?.stage,cameraSettings?.yaw,wardenAlive].join(':');
     if(key===this.lastMapKey)return;
     this.lastMapKey=key;
@@ -310,7 +311,7 @@ export class Cave extends Phaser.Scene {
       let color=0x465059;
       if(cell==='e')color=0xffbc78;
       const den=this.wardenSite?.home;
-      if(den&&Math.floor(den.x/tile)===x&&Math.floor(den.y/tile)===y)color=wardenAlive?0xe9a47e:0x56766c;
+      if(den&&Math.floor(den.x/tile)===x&&Math.floor(den.y/tile)===y)color=wardenAlive?(this.wardenSite.species==='crusher'?0xe38b69:0xe9a47e):0x56766c;
       if(site?.id===id&&this.expedition.sample?.stage==='available')color=0xffd18c;
       if(shaft?.id===id)color=this.expedition.sample?.stage==='installed'?0x8de4da:0x9f846f;
       const p=project(x*3,y*3);
@@ -407,16 +408,16 @@ export class Cave extends Phaser.Scene {
         hint = 'Добыто '+crystalYield(this.layout.sector)+' кристалла';
       }
     }
-    if(time-this.lastEncounterRewardAt<2600)hint='Хранитель повержен · +'+this.lastEncounterReward+' кристаллов';
+    if(time-this.lastEncounterRewardAt<2600)hint=this.lastEncounterName+' повержен · +'+this.lastEncounterReward+' кристаллов';
     if(nearSample&&this.expedition.sample.stage==='available')hint='T — забрать глубинный образец';
     if(passage==='locked')hint='Разлом заперт: нужен глубинный анализатор на базе';
     if(passage==='descend')hint='T — спуститься глубже';
     if(passage==='ascend')hint='T — подняться на предыдущий уровень';
     if(passage==='surface')hint='T — вернуться к базе';
     const radio=baseRadio({phase:this.base.phase,coreHealth:gameState.coreHealth,nextWaveIn:this.base.nextWaveIn,hasCore:this.base.hasCore(),defenses:defenseTelemetry(this.base.units)});
-    const encounter=caveCreatureStatus(this.enemies,this.position);
+    const encounter=caveCreatureStatus(this.enemies,this.position,time);
     if(time-(this.medgelNoticeAt??-Infinity)<1800)hint=this.medgelNotice;
-    this.prompt.setText(sectorTitle(this.layout.sector)+" · уровень "+this.layout.sector+" · Здоровье "+this.health+radio+"\nКристаллы "+gameState.crystal+" · Биогель K: "+(gameState.medgel??0)+"\n"+sampleHint(this.expedition.sample,'solo',this.layout.sector,this.enemies.some(e=>e.species==='warden'))+"\n"+hint+(encounter?"\n"+encounter:""));
+    this.prompt.setText(sectorTitle(this.layout.sector)+" · уровень "+this.layout.sector+" · Здоровье "+this.health+radio+"\nКристаллы "+gameState.crystal+" · Биогель K: "+(gameState.medgel??0)+"\n"+sampleHint(this.expedition.sample,'solo',this.layout.sector,this.enemies.some(isCaveBoss))+"\n"+hint+(encounter?"\n"+encounter:""));
     const pose=shotPose(this.facing,this.shotFacing,time,this.playerShotAt,carbine.cooldown,Boolean(this.mining));
     placeActor(this.player, this.layout.relief.project(this.position.x, this.position.y), pose.facing, false, {
       occlusion:true,recoil:pose.recoil,equipment: this.mining ? 'drill' : 'carbine', aiming:pose.aiming,

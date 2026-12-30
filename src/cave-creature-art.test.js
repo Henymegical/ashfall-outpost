@@ -3,13 +3,13 @@ import assert from 'node:assert/strict';
 import {drawSpecialCaveCreature} from './cave-creature-art.js';
 import {PixelBrush} from './pixel-brush.js';
 import {project,withYaw} from './projection.js';
-import {cavePulseBoundary,drawCavePulse,addCaveCreatureDeath,drawCaveCreatureDeaths} from './cave-effects.js';
+import {cavePulseBoundary,drawCavePulse,crusherChargeSegments,drawCaveAttack,addCaveCreatureDeath,drawCaveCreatureDeaths} from './cave-effects.js';
 import {surveyCave} from '../shared/simulation/cave-layout.js';
 import {caveCreatureSpawns} from '../shared/simulation/cave-creatures.js';
 import {caveLairMarks} from './cave-lair.js';
 
-const species=['spitter','skitter','bell','warden'];
-test('four original silhouettes paint finite, distinct masks in every camera angle, attack and impact',()=>{
+const species=['spitter','skitter','bell','warden','crusher'];
+test('five original silhouettes paint finite, distinct masks in every camera angle, attack and impact',()=>{
   const hashes=new Set();
   for(const yaw of [-30,60,150,240])withYaw(yaw,()=>{
     for(const kind of species){
@@ -19,7 +19,7 @@ test('four original silhouettes paint finite, distinct masks in every camera ang
         assert.ok(Math.abs(x)<100&&Math.abs(y)<100);
         for(let j=0;j<h/1.6-.01;j++)for(let i=0;i<w/1.6-.01;i++)pixels.set(`${Math.round(x/1.6)+i},${Math.round(y/1.6)+j}`,color);
       }};
-      const brush=new PixelBrush(target),pose={species:kind,time:1200,direction:project(1,0),gait:.65,walkPhase:1.9,attack:.9,brace:.6,dash:.25,impact:.35,fury:kind==='warden'};
+      const brush=new PixelBrush(target),pose={species:kind,time:1200,direction:project(1,0),gait:.65,walkPhase:1.9,attack:.9,brace:.6,dash:.25,impact:.35,fury:kind==='warden'||kind==='crusher',exposed:kind==='crusher'?.8:0};
       assert.equal(drawSpecialCaveCreature(brush,true,pose),true);assert.ok(pixels.size>90);
       const hash=JSON.stringify([...pixels].sort());assert.ok(!hashes.has(hash));hashes.add(hash);
     }
@@ -58,4 +58,12 @@ test('death cue list is bounded, deterministic and clears itself after the final
  let calls=0;const g=new Proxy({}, {get(_target,name){return (...args)=>{if(name==='fillRect')calls++;return g;};}});
  drawCaveCreatureDeaths(g,s,{open:()=>true},300);assert.ok(calls>0&&calls<180);
  drawCaveCreatureDeaths(g,s,{open:()=>true},900);assert.equal(s.caveDeaths.length,0);
+});
+
+
+test('Crusher warning tracks its exact locked capsule, clips walls and projects all four camera angles',()=>{
+ const e={id:8,species:'crusher',x:0,y:0,charge:1180,headingX:1,headingY:0,chargeLength:72,chargeOriginX:0,chargeOriginY:0};
+ const floor={open:(x)=>x<100,relief:{project:(x,y,z=0)=>{const p=project(x,y);p.y-=5*Math.sin(x/12)+z;return p;}}};
+ const lines=crusherChargeSegments(floor,e);assert.ok(lines.length>18);assert.ok(lines.flat().every(p=>p.x<100&&p.x>=-34&&Math.abs(p.y)<=34));
+ for(const yaw of [-30,60,150,240])withYaw(yaw,()=>{const calls=[];const g=new Proxy({}, {get(_target,name){return (...args)=>{if(name==='lineBetween')calls.push(args);return g;};}});drawCaveAttack(g,floor,e,950,'charge');assert.ok(calls.length>20&&calls.flat().every(Number.isFinite));});
 });

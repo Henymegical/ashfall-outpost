@@ -2,7 +2,7 @@ import {project} from './projection.js';
 import {lightPool,fitTerrainLight} from './atmosphere.js';
 import {graphicsSettings} from './graphics-settings.js';
 import {ventFissure} from './cave-floor-material.js';
-import {caveCreatureProfile,caveCreatureFury} from '../shared/simulation/cave-creatures.js';
+import {caveCreatureProfile,caveCreatureFury,isCaveBoss} from '../shared/simulation/cave-creatures.js';
 
 const clamp=(v,a=0,b=1)=>Math.max(a,Math.min(b,v));
 const lerp=(a,b,t)=>a+(b-a)*t;
@@ -156,8 +156,50 @@ export function drawCaveVent(g,vent,time,layout,useParticleSetting=false){
   return state;
 }
 
+// Show the locked swept contact capsule (including the end caps), not a
+// screen-space arrow that can point beyond the actual collision path.
+export function crusherChargeSegments(layout,enemy){
+  const profile=caveCreatureProfile(enemy),x=enemy.chargeOriginX??enemy.x,y=enemy.chargeOriginY??enemy.y;
+  const d=norm(enemy.headingX??1,enemy.headingY??0),length=enemy.chargeLength??profile.chargeSpeed*profile.chargeTime/1000,r=profile.contactRadius,lines=[];
+  const at=(u,v)=>({x:x+d.x*u-d.y*v,y:y+d.y*u+d.x*v});
+  const add=(a,b)=>{if(!layout?.open||[a,b,{x:(a.x+b.x)/2,y:(a.y+b.y)/2}].every(p=>layout.open(p.x,p.y,3)))lines.push([a,b]);};
+  for(const side of [-1,1])for(let u=0;u<length;u+=12)add(at(u,side*r),at(Math.min(length,u+9),side*r));
+  for(const endpoint of [0,length])for(let j=0;j<8;j++){
+    const a=-Math.PI/2+j*Math.PI/8,b=a+Math.PI/8;
+    const arc=t=>at(endpoint+(endpoint===0?-1:1)*Math.cos(t)*r,Math.sin(t)*r);
+    add(arc(a),arc(b));
+  }
+  return lines;
+}
+function drawCrusherCharge(g,layout,enemy,time){
+  const profile=caveCreatureProfile(enemy),ground=layout?.relief?.project??project;
+  const deadline=enemy.charge,casting=deadline&&time<deadline;
+  if(casting){
+    const phase=caveAttackProgress(time,deadline,profile.chargeWindup);
+    const key=[enemy.id,enemy.charge,enemy.chargeLength,enemy.chargeOriginX,enemy.chargeOriginY,enemy.headingX,enemy.headingY].join(':');
+    let cache=crusherChargeEdges.get(layout);if(!cache){cache=new Map();crusherChargeEdges.set(layout,cache);}
+    let lines=cache.get(key);if(!lines){if(cache.size>=8)cache.clear();lines=crusherChargeSegments(layout,enemy);cache.set(key,lines);}
+    for(const [a,b] of lines){const p=ground(a.x,a.y),q=ground(b.x,b.y);g.lineStyle(3.2,0xd18d65,.13+.14*phase).lineBetween(p.x,p.y,q.x,q.y);g.lineStyle(1.6,0xffd69e,.34+.53*phase).lineBetween(p.x,p.y,q.x,q.y);}
+  }else if(deadline&&time<deadline+profile.chargeTime){
+    const d=norm(enemy.headingX??1,enemy.headingY??0);
+    for(let i=0;i<8;i++){const age=fract(time*.0031+i*.167),side=i%2?1:-1;
+      const x=enemy.x-d.x*(9+age*35)-d.y*side*(13+age*8),y=enemy.y-d.y*(9+age*35)+d.x*side*(13+age*8);
+      if(layout?.open&&!layout.open(x,y,3))continue;
+      const p=layout?.relief?layout.relief.project(x,y,4+Math.sin(age*Math.PI)*8):ground(x,y);mote(g,p.x,p.y,i%3===0?3.2:1.6,0xb98c70,(1-age)*.55);
+    }
+  }
+  if(enemy.chargeImpactAt>time){const fade=clamp((enemy.chargeImpactAt-time)/380),d=norm(enemy.headingX??1,enemy.headingY??0);
+    for(let i=0;i<11;i++){const a=i*Math.PI*2/11,x=enemy.x+Math.cos(a)*(14+(1-fade)*18),y=enemy.y+Math.sin(a)*(14+(1-fade)*18);
+      if(layout?.open&&!layout.open(x,y,3))continue;
+      const p=layout?.relief?layout.relief.project(x,y,2+Math.sin(fade*Math.PI)*17):ground(x,y);
+      mote(g,p.x,p.y,2.4,i%3?0xb58a72:0xffd394,fade*.9);
+    }
+  }
+}
+const crusherChargeEdges=new WeakMap();
 export function drawCaveAttack(g,layout,enemy,time,kind){
   if(kind==='pulse'){drawCavePulse(g,layout,enemy,time);return;}
+  if(kind==='charge'&&enemy.species==='crusher'){drawCrusherCharge(g,layout,enemy,time);return;}
   const profile=caveCreatureProfile(enemy),spore=kind==='spore',deadline=spore?enemy.windup:enemy.charge;
   if(!deadline)return;
   const x=enemy.x,y=enemy.y,dx=spore?(enemy.aimX??enemy.aim?.x??0):(enemy.headingX??enemy.heading?.x??0),
@@ -269,8 +311,8 @@ export function drawCavePulse(g,layout,enemy,time){
   if(!casting&&!flashing)return;
   const phase=casting?caveAttackProgress(time,enemy.pulseAt,enemy.pulseDuration??profile.pulseWindup??1060):1;
   const fade=casting?1:clamp((enemy.pulseFlashAt-time)/340);
-  const tint=enemy.species==='warden'?(caveCreatureFury(enemy)?0xeaac78:0x9de0c2):0xf0af87;
-  const bright=enemy.species==='warden'&&!caveCreatureFury(enemy)?0xe5ffdd:0xffe6af;
+  const tint=enemy.species==='crusher'?0xe29569:enemy.species==='warden'?(caveCreatureFury(enemy)?0xeaac78:0x9de0c2):0xf0af87;
+  const bright=enemy.species==='crusher'?0xffd8a2:enemy.species==='warden'&&!caveCreatureFury(enemy)?0xe5ffdd:0xffe6af;
   const center={x:enemy.pulseX??enemy.x,y:enemy.pulseY??enemy.y},ground=layout?.relief?.project??project;
   const edge=cavePulseBoundary(layout,enemy);
   const at=(p,ratio,z=0)=>{
@@ -390,13 +432,13 @@ export function addCaveCreatureDeath(scene,creature,time){
 export function drawCaveCreatureDeaths(g,scene,layout,time){
   const list=scene.caveDeaths;if(!list)return;
   for(let i=list.length-1;i>=0;i--){
-    const death=list[i],boss=death.species==='warden',life=boss?720:420,age=(time-death.time)/life;
+    const death=list[i],boss=isCaveBoss(death),life=boss?720:420,age=(time-death.time)/life;
     if(age>=1){list.splice(i,1);continue;}
     if(age<0||!graphicsSettings.enabled('particles'))continue;
     const ground=layout?.relief?.project??project;
     const p=ground(death.x,death.y),focus=scene.cameraAnchor,cam=scene.cameras?.main;
     if(focus&&cam&&(Math.abs(p.x-focus.x)>cam.width/(cam.zoom*2)+130||Math.abs(p.y-focus.y)>cam.height/(cam.zoom*2)+130))continue;
-    const palette=death.species==='spitter'?[0x6a9372,0xb4e4a6]:death.species==='bell'?[0x936b70,0xf5c591]:death.species==='skitter'?[0x79688c,0xaed0cd]:boss?[0x75627b,0xace6c8]:[0x88666e,0xc3a093];
+    const palette=death.species==='crusher'?[0x90695d,0xf5c38b]:death.species==='spitter'?[0x6a9372,0xb4e4a6]:death.species==='bell'?[0x936b70,0xf5c591]:death.species==='skitter'?[0x79688c,0xaed0cd]:boss?[0x75627b,0xace6c8]:[0x88666e,0xc3a093];
     const count=boss?16:7,opacity=(1-age)**1.5;
     for(let n=0;n<count;n++){
       const a=rand(death.id*11+n*7)*Math.PI*2,spread=(8+rand(n+death.id*31)*16)*(boss?1.7:1);
