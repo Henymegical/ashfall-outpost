@@ -29,7 +29,8 @@ const server=createServer(async(req,res)=>{
     let data=await readFile(f);
     // Test-only instrumentation in HTTP response; no change to project or built file.
     if(/[/\\]assets[/\\]index-[^/\\]+\.js$/.test(f)){
-      data=Buffer.from(data.toString('utf8').replaceAll(':2567',':'+gamePort).replace(/new ([\w$]+)\.Game\(\{type:\1\.AUTO,parent:"game"/,'window.__ashTestGame=new $1.Game({type:$1.AUTO,parent:"game"'));
+      const clean='if(new URLSearchParams(location.search).has("qaFresh")){localStorage.clear();const u=new URL(location.href);u.searchParams.delete("qaFresh");history.replaceState(null,"",u)}\n';
+      data=Buffer.from(clean+data.toString('utf8').replaceAll(':2567',':'+gamePort).replace(/new ([\w$]+)\.Game\(\{type:\1\.AUTO,parent:"game"/,'window.__ashTestGame=new $1.Game({type:$1.AUTO,parent:"game"'));
     }
     if(/[/\\]assets[/\\]local-session-[^/\\]+\.js$/.test(f)){
       const source=data.toString('utf8');
@@ -154,9 +155,9 @@ try{
   };
   const prepare=async(name,url)=>{
     room=null;playerId=null;mode=name;
-    await call('Page.navigate',{url:'about:blank'});
+    await call('Page.navigate',{url:'about:blank'});await waitFor(()=>evaluate("location.href==='about:blank'"),'blank document');
     await call('Storage.clearDataForOrigin',{origin:base,storageTypes:'local_storage'});
-    await call('Page.navigate',{url:base+url});
+    await call('Page.navigate',{url:base+url+'&qaFresh=1'});
     await waitFor(()=>get('!!s.position&&!!s.cameraAnchor&&!!s.stock&&!!s.refreshUI'),name+' ready');
     if(name==='solo'){
       const saved=await get("(()=>{s.saveProgress();const key=Object.keys(localStorage).find(k=>k.startsWith('ashfall.world.'));return {key,data:JSON.parse(localStorage.getItem(key))}})()");
