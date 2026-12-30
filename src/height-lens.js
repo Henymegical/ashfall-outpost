@@ -1,4 +1,6 @@
 import Phaser from 'phaser';
+import {graphicsSettings} from './graphics-settings.js';
+import {finishUniforms,finishFunctions,bindFinishUniforms} from './graphics-finish-shader.js';
 import {projectSurface} from '../shared/simulation/terrain.js';
 import {HEIGHT_LENS_OVERSCAN,HEIGHT_LENS_MIN,HEIGHT_LENS_MAX,HEIGHT_LENS_STRENGTH,RADIAL_SMOOTH_RADIUS,makeHeightField,unprojectHeightLens,projectHeightLens} from './height-perspective.js';
 
@@ -18,6 +20,7 @@ const frag=[
   'uniform float uReference;',
   'uniform float uRawZoom;',
   'varying vec2 outTexCoord;',
+  finishUniforms,finishFunctions,
   'float groundHeight(vec2 p){',
   '  vec2 tex=(clamp((p-uFieldOrigin)/uFieldStep,vec2(0.0),uFieldDims-1.0)+0.5)/uFieldDims;',
   '  return uMinHeight+texture2D(uHeight,tex).r*uHeightRange;',
@@ -41,16 +44,20 @@ const frag=[
   '  float m=mix(lo,hi,clamp((r-a)/max(0.00001,b-a),0.0,1.0));',
   '  vec2 source=0.5+ray*(m/max(r,0.00001))*uRawZoom/uScreenSize;',
   '  vec2 uv=vec2(source.x,1.0-source.y);',
-  '  gl_FragColor=texture2D(uMainSampler,clamp(uv,vec2(0.0),vec2(1.0)));',
+  '  uv=clamp(uv,vec2(0.0),vec2(1.0));',
+  '  vec4 base=texture2D(uMainSampler,uv);',
+  '  gl_FragColor=(uBloom+uGrade+uGrain)>0.5?vec4(finishPixel(base.rgb,uv),base.a):base;',
   '}'
 ].join('\n');
 class HeightLens extends Phaser.Renderer.WebGL.Pipelines.PostFXPipeline{
-  constructor(game){super({game,renderTarget:true,fragShader:frag});}
+  constructor(game){super({game,renderTarget:true,fragShader:frag});this.ashfallInlineFinish=true;}
   onDraw(target){
     const lens=this.gameObject?.heightLens,c=this.gameObject;
     if(!lens?.field||!c){this.bindAndDraw(target);return;}
     const f=lens.field;
     this.bind();
+    this.ashfallFinishEnabled=graphicsSettings.shaderActive;
+    bindFinishUniforms(this,target,graphicsSettings.state);
     this.set2f('uWorldCenter',c.midPoint.x,c.midPoint.y);
     this.set2f('uScreenSize',c.width,c.height);
     this.set2f('uFieldOrigin',f.x,f.y);
@@ -74,9 +81,9 @@ export function enableHeightLens(scene,camera,position,relief=null){
   let f=make();
   const texture=scene.textures.exists(key)?scene.textures.get(key):scene.textures.createCanvas(key,f.w,f.h);
   const ctx=texture.context,img=ctx.createImageData(f.w,f.h);
-  for(let i=3;i<img.data.length;i+=4)img.data[i]=255;
+  const rgba=new Uint32Array(img.data.buffer);
   function upload(){
-    for(let i=0;i<f.data.length;i++)img.data[i*4]=f.data[i];
+    for(let i=0;i<f.data.length;i++)rgba[i]=0xff000000|f.data[i];
     ctx.putImageData(img,0,0);texture.refresh();texture.setFilter(0);
   }
   upload();

@@ -24,6 +24,27 @@ export function unprojectHeightLens(point,focus,reference,heightAt){
   const a=f(lo),b=f(hi),m=lo+(hi-lo)*clamp((r-a)/Math.max(.00001,b-a),0,1);
   return {x:focus.x+dx*m/r,y:focus.y+dy*m/r};
 }
+// Exactly the previous 5-tap separable kernel. Horizontal sums fit in
+// 12 bits; keep them integral and unroll the interior, avoiding clamps
+// and floating-point normalization for every single projected texel.
+export function blurHeightSamples(data,w,h,workspace={}){
+  const size=w*h,tmp=workspace.blur instanceof Uint16Array&&workspace.blur.length===size?workspace.blur:(workspace.blur=new Uint16Array(size));
+  for(let j=0;j<h;j++){
+    const row=j*w;
+    if(w<5){for(let i=0;i<w;i++)tmp[row+i]=data[row+Math.max(0,i-2)]+4*data[row+Math.max(0,i-1)]+6*data[row+i]+4*data[row+Math.min(w-1,i+1)]+data[row+Math.min(w-1,i+2)];continue;}
+    tmp[row]=11*data[row]+4*data[row+1]+data[row+2];
+    tmp[row+1]=5*data[row]+6*data[row+1]+4*data[row+2]+data[row+3];
+    for(let i=2,n=row+2;i<w-2;i++,n++)tmp[n]=data[n-2]+4*data[n-1]+6*data[n]+4*data[n+1]+data[n+2];
+    const n=row+w-2,tail=n+1;
+    tmp[n]=data[n-2]+4*data[n-1]+6*data[n]+5*data[tail];
+    tmp[tail]=data[tail-2]+4*data[tail-1]+11*data[tail];
+  }
+  for(let j=0;j<h;j++){
+    const a=Math.max(0,j-2)*w,b=Math.max(0,j-1)*w,c=j*w,d=Math.min(h-1,j+1)*w,e=Math.min(h-1,j+2)*w;
+    for(let i=0;i<w;i++)data[c+i]=(tmp[a+i]+4*tmp[b+i]+6*tmp[c+i]+4*tmp[d+i]+tmp[e+i]+128)>>8;
+  }
+  return data;
+}
 // A continuous encoded height raster in the original projected plane. The CPU
 // picker and the GPU lens use the identical bilinear height samples.
 export function makeHeightField(width=2240,height=1920,step=12,rotating=false,workspace={},relief=null){
@@ -84,19 +105,7 @@ export function makeHeightField(width=2240,height=1920,step=12,rotating=false,wo
     const p=unprojectSurface(x+i*step,y+j*step),z=terrainHeight(p.x,p.y);
     data[j*w+i]=Math.round(clamp((z-minimum)/range,0,1)*255);
   }
-  // Reuse the separable blur buffers and use the exact same five-tap kernel.
-  const blur=workspace.blur?.length===size?workspace.blur:(workspace.blur=new Float32Array(size));
-  for(let j=0;j<h;j++){
-    const row=j*w;
-    for(let i=0;i<w;i++){
-      const n=row+i;
-      blur[n]=(data[row+Math.max(0,i-2)]+4*data[row+Math.max(0,i-1)]+6*data[n]+4*data[row+Math.min(w-1,i+1)]+data[row+Math.min(w-1,i+2)])/16;
-    }
-  }
-  for(let j=0;j<h;j++){
-    const a=Math.max(0,j-2)*w,b=Math.max(0,j-1)*w,c=j*w,d=Math.min(h-1,j+1)*w,e=Math.min(h-1,j+2)*w;
-    for(let i=0;i<w;i++)data[c+i]=Math.round((blur[a+i]+4*blur[b+i]+6*blur[c+i]+4*blur[d+i]+blur[e+i])/16);
-  }
+  blurHeightSamples(data,w,h,workspace);
   const heightAt=(px,py)=>{
     const u=clamp((px-x)/step,0,w-1),v=clamp((py-y)/step,0,h-1);
     const i=Math.floor(u),j=Math.floor(v),a=u-i,b=v-j;

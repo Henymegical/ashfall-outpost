@@ -1,5 +1,6 @@
-import {project} from '../shared/simulation/projection.js';
+import {project,cameraSettings} from '../shared/simulation/projection.js';
 import {terrainHeight} from '../shared/simulation/terrain.js';
+import {graphicsSettings} from './graphics-settings.js';
 
 const damp=(a,b,dt,tau)=>a+(b-a)*(-Math.expm1(-dt/tau));
 export const CAMERA_HEIGHT_FRAMING=.22;
@@ -11,17 +12,17 @@ const sample=(p,relief)=>({...project(p.x,p.y),z:relief?(relief.height??terrainH
 // Only a render-camera target. The actor, network prediction, cursor
 // projection, collision and simulation never use these filtered coordinates.
 export class SurfaceCameraRig {
-  constructor(relief=true){this.relief=relief;}
+  constructor(relief=true,locked=()=>graphicsSettings.enabled('cameraLock')){this.relief=relief;this.locked=locked;}
   reset(position){
     const p=sample(position,this.relief);
     this.last={x:position.x,y:position.y};
     this.stable=p;this.elevation=p.z;this.lead={x:0,y:0};this.heightVelocity=0;
-    this.anchor={x:p.x,y:p.y-p.z-p.z*CAMERA_HEIGHT_FRAMING};
-    return {...this.anchor,reset:true};
+    this.anchor={x:p.x,y:p.y-p.z*(this.locked()?1:1+CAMERA_HEIGHT_FRAMING)};
+    return {...this.anchor,reset:true,locked:this.locked()};
   }
   get zoomFactor(){return 1;}
   update(position,delta,moving){
-    if(!this.anchor)return this.reset(position);
+    if(!this.anchor||this.locked())return this.reset(position);
     if(Math.hypot(position.x-this.last.x,position.y-this.last.y)>120)return this.reset(position);
     const dt=Math.max(1,Math.min(100,delta||16.667)),p=sample(position,this.relief);
     const diffX=p.x-this.stable.x,diffY=p.y-this.stable.y,diffZ=p.z-this.stable.z;
@@ -53,6 +54,21 @@ export class SurfaceCameraRig {
     this.anchor={x:foot.x+offset.x,y:foot.y+offset.y};
     const error=Math.hypot(this.anchor.x-tx,this.anchor.y-ty);
     if(error<.10&&!moving&&this.lead.x===0&&this.lead.y===0&&this.heightVelocity===0)this.anchor={x:tx,y:ty};
-    return {...this.anchor,reset:false};
+    return {...this.anchor,reset:false,locked:false};
   }
+}
+
+// Phaser's world bounds otherwise clamp the scroll even with an exact follow
+// anchor. Preserve original bounds for an unlocked view, unless orbit has
+// changed the coordinate frame (the normal orbit mode discards old bounds).
+export function applyCameraFrame(rig,camera,anchor,frame){
+  if(frame.locked&&camera.useBounds){
+    const {x,y,width,height}=camera.getBounds();
+    rig.suspendedBounds={x,y,width,height,yaw:cameraSettings.yaw};camera.removeBounds();
+  }else if(!frame.locked&&rig.suspendedBounds){
+    const b=rig.suspendedBounds;rig.suspendedBounds=null;
+    if(!camera.useBounds&&b.yaw===cameraSettings.yaw)camera.setBounds(b.x,b.y,b.width,b.height);
+  }
+  anchor.setPosition(frame.x,frame.y);
+  if(frame.reset)camera.centerOn(frame.x,frame.y);
 }

@@ -63,3 +63,18 @@ test('two SDK clients share a server seed and move right under opposing views', 
     assert.ok(Math.hypot(p.x-expected[i].x,p.y-expected[i].y)<.002);
   }
 });
+
+
+test('two real clients see the same forced power and normal-network restoration', {timeout:10000},async t=>{
+ const {server,transport}=createServer({gracefullyShutdown:false});await server.listen(0,'127.0.0.1');
+ const endpoint='http://127.0.0.1:'+transport.server.address().port,opts={version:PROTOCOL_VERSION};
+ const host=await new Client(endpoint).create(ROOM_NAME,opts),guest=await new Client(endpoint).joinById(host.roomId,opts);
+ t.after(async()=>{await Promise.allSettled([host.leave(),guest.leave()]);await server.gracefullyShutdown(false);});
+ host.onMessage('command-result',()=>{});guest.onMessage('command-result',()=>{});
+ await until(()=>host.state?.players?.size===2&&guest.state?.players?.size===2);
+ assert.equal(host.state.powerOverride,false);assert.equal(guest.state.online,false);
+ host.send(COMMAND_MESSAGE,{type:'power-override',id:1,enabled:true});
+ await until(()=>[host,guest].every(c=>c.state.powerOverride&&c.state.online&&[...c.state.units.values()].every(u=>u.powered)));
+ guest.send(COMMAND_MESSAGE,{type:'power-override',id:1,enabled:false});
+ await until(()=>[host,guest].every(c=>!c.state.powerOverride&&!c.state.online&&[...c.state.units.values()].every(u=>!u.powered)));
+});

@@ -1,3 +1,5 @@
+import {graphicsSettings} from './graphics-settings.js';
+import {terrainLightEllipse} from './lighting-profiles.js';
 import {fogPreference} from './fog-settings.js';
 import {stemContactShadow} from './contact-shadow.js';
 import { randomSource } from './world.js';
@@ -9,36 +11,45 @@ import { AtmosphereCameraMotion, atmosphereTransform, wrapPhase } from './atmosp
 import {placeMistBanks,splitMistBank,mistBankAt,mistBankQuad} from './fog-world.js';
 
 // A single reusable radial texture per color, no per-frame re-painting.
-export function lightPool(scene,x,y,w,h,color,alpha=.72,depth=-1.9){
+export function lightPool(scene,x,y,w,h,color,alpha=.72,depth=-1.9,profile='legacy'){
   const hex='#'+color.toString(16).padStart(6,'0');
-  const key='ashfall-pool-'+hex.slice(1);
+  const key='ashfall-pool-'+hex.slice(1)+(profile==='legacy'?'':'-'+profile);
   if(!scene.textures.exists(key)){
     const tex=scene.textures.createCanvas(key,64,64),ctx=tex.context;
     const radial=ctx.createRadialGradient(32,32,1,32,32,31);
-    radial.addColorStop(0,hex+'bd');
-    radial.addColorStop(.13,hex+'a1');
-    radial.addColorStop(.32,hex+'61');
-    radial.addColorStop(.58,hex+'29');
-    radial.addColorStop(.81,hex+'09');
-    radial.addColorStop(1,hex+'00');
+    const stops=profile==='source'?[[0,'e8'],[.16,'bc'],[.36,'62'],[.64,'19'],[1,'00']]
+      :profile==='field'?[[0,'ad'],[.12,'91'],[.30,'60'],[.50,'31'],[.74,'0b'],[1,'00']]
+      :[[0,'bd'],[.13,'a1'],[.32,'61'],[.58,'29'],[.81,'09'],[1,'00']];
+    for(const [offset,a] of stops)radial.addColorStop(offset,hex+a);
     ctx.fillStyle=radial;ctx.fillRect(0,0,64,64);tex.refresh();tex.setFilter(0);
   }
-  return scene.add.image(x,y,key).setDisplaySize(w,h).setDepth(depth).setAlpha(alpha);
+  const view=scene.add.image(x,y,key).setDisplaySize(w,h).setDepth(depth).setAlpha(alpha);
+  if(profile!=='legacy')view.setBlendMode(1); // additive, not a colored opaque film
+  // Even the original facility entrance pools obey the global light toggle.
+  view.lightActive=true;
+  const visibility=enabled=>{
+    const visible=view.lightActive&&enabled,changed=view.visible!==visible;
+    if(changed)view.setVisible(visible);
+    if(changed&&visible)view.lightRefresh?.();
+  };
+  view.setLightActive=active=>{view.lightActive=Boolean(active);visibility(graphicsSettings.enabled('lights'));return view;};
+  const stop=graphicsSettings.subscribe(state=>visibility(state.lights));view.once('destroy',stop);
+  return view;
 }
 
 // Project a circular pool onto the local tangent plane. The eigenvectors
 // of J J^T give the ellipse axes even on a cross-slope.
-export function fitGroundLight(pool,x,y,diameter,height){
-  if(pool.lightYaw===cameraSettings.yaw&&pool.lightX===x&&pool.lightY===y)return;
-  pool.lightYaw=cameraSettings.yaw;pool.lightX=x;pool.lightY=y;
-  const {c,s,tilt}=basis(),r=diameter*.27;
-  const dx=tilt*s-(height(x+r,y)-height(x-r,y))/(2*r);
-  const dy=tilt*c-(height(x,y+r)-height(x,y-r))/(2*r);
-  const off=c*dx-s*dy,b=dx*dx+dy*dy,d=Math.hypot(1-b,2*off);
-  const major=Math.sqrt((1+b+d)/2),minor=Math.sqrt(Math.max(.12,(1+b-d)/2));
-  pool.setDisplaySize(major*diameter,minor*diameter).setRotation(Math.atan2(2*off,1-b)/2);
+export function fitTerrainLight(pool,x,y,width,depth,height,angle=0){
+  if(pool.lightYaw===cameraSettings.yaw&&pool.lightX===x&&pool.lightY===y&&pool.lightW===width&&pool.lightH===depth&&pool.lightAngle===angle&&pool.lightHeight===height)return;
+  const r=Math.max(8,Math.min(width,depth)*.27);
+  if(pool.lightX!==x||pool.lightY!==y||pool.lightW!==width||pool.lightH!==depth||pool.lightHeight!==height){
+    pool.lightGx=(height(x+r,y)-height(x-r,y))/(2*r);pool.lightGy=(height(x,y+r)-height(x,y-r))/(2*r);
+  }
+  pool.lightYaw=cameraSettings.yaw;pool.lightX=x;pool.lightY=y;pool.lightW=width;pool.lightH=depth;pool.lightAngle=angle;pool.lightHeight=height;
+  const {c,s,tilt}=basis(),ellipse=terrainLightEllipse(c,s,tilt,pool.lightGx,pool.lightGy,width,depth,angle);
+  pool.setDisplaySize(ellipse.width,ellipse.height).setRotation(ellipse.rotation);
 }
-
+export function fitGroundLight(pool,x,y,diameter,height){fitTerrainLight(pool,x,y,diameter,diameter,height);}
 // Periodic, smooth value noise: the texture repeats without seams or visible blobs.
 // Generated once per environment/depth; sampling is continuous through zoom.
 function fogTexture(scene,underground,variant){
@@ -175,10 +186,11 @@ export function driftingDust(scene, underground) {
   ].map((p,i)=>({...p,view:scene.add.tileSprite(0,0,camera.width,camera.height,fogTexture(scene,underground,i))
     .setOrigin(0).setName(p.name).setScrollFactor(0).setDepth(p.depth).setAlpha(p.alpha)}));
   const fogState={enabled:true,updates:0,banks:mist.banks,layers};scene.fogState=fogState;
+  let refreshMask=null;
   const unsubscribeFog=fogPreference.subscribe(enabled=>{
     fogState.enabled=enabled;for(const {view} of layers)view.setVisible(enabled);
     mist.group?.setVisible(enabled);
-    if(!enabled)for(const bank of mist.banks)bank.view.setVisible(false);
+    if(!enabled)for(const bank of mist.banks)bank.view.setVisible(false);else refreshMask?.();
   });
   const ink=scene.add.graphics().setName('ash-motes').setScrollFactor(0).setDepth(19000);
   // In the cave, there is no air outside the represented interior. Keep the
@@ -187,6 +199,7 @@ export function driftingDust(scene, underground) {
   if(underground&&(scene.zone==='cave'||scene.sys.settings.key==='Cave')&&scene.layout?.grid){
     maskShape=scene.make.graphics({add:false});
     ink.orbitAnchor=()=>{
+    if(!fogState.enabled&&!graphicsSettings.enabled('particles'))return;
     maskShape.clear().fillStyle(0xffffff);
     for(const [row,line] of scene.layout.grid.entries())for(let col=0;col<line.length;col++){
       if(line[col]==='#')continue;
@@ -203,6 +216,9 @@ export function driftingDust(scene, underground) {
     // room. Let regular world depth occlude them without another stencil pass.
     ink.setMask(mistMask);
   }
+  refreshMask=()=>ink.orbitAnchor?.();
+  let particlesVisible=graphicsSettings.enabled('particles');
+  const unsubscribeParticles=graphicsSettings.subscribe(state=>{const changed=particlesVisible!==state.particles;particlesVisible=state.particles;ink.setVisible(particlesVisible);if(changed&&particlesVisible)refreshMask();});
   const motes=Array.from({length:underground?16:68},()=>[random(),random(),random()]);
   const moteLayer={parallax:.91,zoomPower:.8,vx:underground?.008:.017,vy:underground?-.002:.003,scale:[1,1]};
   const color=underground?0x99b9b1:0xd9b7ac;
@@ -213,7 +229,7 @@ export function driftingDust(scene, underground) {
   // Phaser updates camera follow just before rendering; use that exact centre,
   // not last frame's scroll or the player's unsmoothed position.
   const render=()=>{
-    if(!ink.scene)return;
+    if(!ink.scene||(!fogState.enabled&&!graphicsSettings.enabled('particles')))return;
     const w=camera.width,h=camera.height,zoom=camera.zoom,z=1/zoom;
     const {x:cx,y:cy}=motion.sample(camera.midPoint.x,camera.midPoint.y,
       scene.viewAngle??cameraSettings.yaw,scene.motion?.position??scene.position,
@@ -252,6 +268,7 @@ export function driftingDust(scene, underground) {
       view.setAlpha(layer.alpha*(.92+gust*.29+.08*Math.sin(elapsed*.00047+layer.parallax*9)));
     }
     }
+    if(!graphicsSettings.enabled('particles'))return;
     ink.setPosition(left,top).setScale(z).clear();
     const t=atmosphereTransform(cx,cy,w,h,zoom,elapsed,moteLayer);
     const pw=periodX*t.k,ph=periodY*t.k;
@@ -274,42 +291,41 @@ export function driftingDust(scene, underground) {
     }
   };
   camera.on('prerender',render);
-  ink.once('destroy',()=>{unsubscribeFog();camera.off('prerender',render);if(mist.group?.scene)mist.group.clearMask();mistMask?.destroy();maskShape?.destroy();});
+  ink.once('destroy',()=>{unsubscribeFog();unsubscribeParticles();camera.off('prerender',render);if(mist.group?.scene)mist.group.clearMask();mistMask?.destroy();maskShape?.destroy();});
   return time=>{
     if(started===null)started=time;
     elapsed=time-started;
   };
 }
 export function surveyCamp(scene) {
-  const ground=scene.add.graphics().setDepth(-2.8).setName('survey-mushrooms');
-  ground.orbitAnchor=()=>{ground.clear();
-  const random=randomSource(819);
-  // A worn trace through the ash, using the local terrain material rather
-  // than overlapping colored ovals that read as painted-on puddles.
-  const trace=new PixelBrush(ground);
+  const ground=scene.add.graphics().setDepth(-2.8).setName('survey-trace');
+  const random=randomSource(819),trace=new PixelBrush(ground),specks=[];
+  // World/material samples never change with camera yaw. Preserve the seed
+  // sequence and art, but only reproject these precomputed flecks on a turn.
   for(let i=0;i<320;i++){
     const t=random(),spread=(random()-.5)*(28+24*random());
     const x=1110+(CAVE_ENTRY.x-1110)*t+spread,y=1000+(CAVE_ENTRY.y-1000)*t+(random()-.5)*27;
-    const p=projectSurface(x,y);
-    trace.fillStyle(terrainMaterialColor(x,y,i%4?8:-6),.48).fillRect(p.x,p.y,1.6+random()*4,1.6);
+    specks.push({x,y,z:terrainHeight(x,y),color:terrainMaterialColor(x,y,i%4?8:-6),w:1.6+random()*4});
   }
-  // Sparse, asymmetrical colonies of alien shelf-fungi. Soft earth tones, dark rooted
-  // silhouettes and a small broken cap highlight rather than glowing white dots.
-  const flora=new PixelBrush(ground);
+  ground.orbitAnchor=()=>{
+    ground.clear();const {c,s,tilt}=basis();
+    for(const a of specks)trace.fillStyle(a.color,.48).fillRect(a.x*c-a.y*s,(a.x*s+a.y*c)*tilt-a.z,a.w,1.6);
+  };
+  ground.orbitAnchor();
+  // Shelf-fungi are screen-facing decorations. Each colony is painted once
+  // in local coordinates; only its true ground contact moves on orbit.
   for(let i=0;i<27;i++){
     const t=random(),side=i%2?1:-1;
-    const p=projectSurface(1100+(CAVE_ENTRY.x-1100)*t-side*(44+random()*16),990+(CAVE_ENTRY.y-990)*t+side*(42+random()*44));
+    const wx=1100+(CAVE_ENTRY.x-1100)*t-side*(44+random()*16),wy=990+(CAVE_ENTRY.y-990)*t+side*(42+random()*44),z=terrainHeight(wx,wy);
     const family=i%3,cap=[0x8c6878,0x6d867d,0x9a775e][family];
     const edge=[0xb48b92,0xa0b7a0,0xc0a086][family];
-    const stems=[];
-    const count=2+Math.floor(random()*4);
+    const stems=[],count=2+Math.floor(random()*4);
     for(let n=0;n<count;n++){
       const angle=random()*Math.PI*2,r=3+random()*10;
-      stems.push({x:p.x+Math.cos(angle)*r,y:p.y+Math.sin(angle)*r*.45,
-        h:5+random()*12,w:4+random()*7,lean:(random()-.5)*8});
+      stems.push({x:Math.cos(angle)*r,y:Math.sin(angle)*r*.45,h:5+random()*12,w:4+random()*7,lean:(random()-.5)*8});
     }
     stems.sort((a,b)=>a.y-b.y);
-    // Every visible stem owns its shadow, even at the edge of a colony.
+    const view=scene.add.graphics().setDepth(-2.8).setName('survey-mushroom-colony'),flora=new PixelBrush(view);
     for(const {x,y,w} of stems)for(const sh of stemContactShadow(x,y,w))
       flora.fillStyle(0x1e1b28,sh.alpha).fillEllipse(sh.x,sh.y,sh.w,sh.h);
     for(const {x,y,h,w,lean} of stems){
@@ -322,7 +338,7 @@ export function surveyCamp(scene) {
       if(family===1)flora.fillStyle(0x444b49).fillRect(tx+1,ty-1,1.6,1.6);
       flora.lineStyle(1.6,0x49404c,.7).lineBetween(x,y,x+Math.sign(lean||1)*4,y+1);
     }
+    view.orbitAnchor=()=>{const p=project(wx,wy);view.setPosition(p.x,p.y-z);};
+    view.orbitAnchor();
   }
-  };
-  ground.orbitAnchor();
 }

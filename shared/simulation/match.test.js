@@ -188,3 +188,17 @@ test('destroying the core ends and freezes the room for all players', () => {
   stepMatch(match);
   assert.equal(match.time, time);
 });
+
+
+test('room power override is explicit, persistent across construction, and isolated from other rooms',()=>{
+ const m=createMatch(),p=addPlayer(m,'tester'),other=createMatch();
+ const action=enabled=>parseCommand({type:'power-override',id:1,enabled});
+ assert.equal(parseCommand({type:'power-override',id:1,enabled:'yes'}),null);
+ assert.equal(m.powerOverride,false);assert.equal(m.online,false);
+ assert.equal(applyCommand(m,p,action(true)).error,null);assert.equal(m.powerOverride,true);assert.equal(m.online,true);
+ assert.ok(m.units.every(u=>u.powered));assert.equal(other.powerOverride,false);
+ assert.equal(applyCommand(m,p,{type:'build',kind:'belt',x:1152,y:992,dir:2,portLane:0}).error,null);
+ const belt=m.units.find(u=>u.kind==='belt');assert.equal(belt.powered,true);
+ assert.equal(applyCommand(m,p,action(false)).error,null);assert.equal(m.powerOverride,false);assert.equal(m.online,false);
+ assert.equal(belt.powered,false);assert.equal(belt.enabled,true);
+});

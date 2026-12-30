@@ -1,4 +1,5 @@
-import { activeTerrain,TERRAIN_STEP, terrainHeight, projectSurface } from '../shared/simulation/terrain.js';
+import {project as projectMaterial} from './projection.js';
+import { activeTerrain,TERRAIN_STEP, terrainHeight } from '../shared/simulation/terrain.js';
 const rgb=(r,g,b)=>(Math.max(0,Math.min(255,Math.round(r)))<<16)|(Math.max(0,Math.min(255,Math.round(g)))<<8)|Math.max(0,Math.min(255,Math.round(b)));
 const clamp=(v,a,b)=>Math.max(a,Math.min(b,v));
 const mix=(a,b,t)=>a+(b-a)*t;
@@ -69,7 +70,7 @@ function scree(g,t,slope,seed){
     let u=rand(),v=rand();if(u+v>1){u=1-u;v=1-v;}
     const wx=t[0].x+(t[1].x-t[0].x)*u+(t[2].x-t[0].x)*v;
     const wy=t[0].y+(t[1].y-t[0].y)*u+(t[2].y-t[0].y)*v;
-    const p=projectSurface(wx,wy),w=2+rand()*4;
+    const p=projectMaterial(wx,wy),w=2+rand()*4;
     g.fillStyle(terrainMaterialColor(wx,wy,-12),.55).fillPoints([{x:p.x-w,y:p.y},{x:p.x-w*.25,y:p.y-2},{x:p.x+w*.8,y:p.y-1},{x:p.x+w,y:p.y+1}],true);
     if(i===0)g.lineStyle(1.6,terrainMaterialColor(wx,wy,13),.37).lineBetween(p.x-w*.25,p.y-2,p.x+w*.8,p.y-1);
   }
@@ -89,7 +90,7 @@ function details(g,width,height){
       for(let k=0;k<length;k+=3+rand()*3){
         if(rand()<.3)continue;
         const u=x+k+offset,v=y+j*5+k*slope+Math.sin(k/16)*3;
-        const p=projectSurface(u,v),q=projectSurface(u+3,v+slope*3);
+        const p=projectMaterial(u,v),q=projectMaterial(u+3,v+slope*3);
         g.lineStyle(1.6,terrainMaterialColor(x,y,-14),.52).lineBetween(p.x,p.y+1.6,q.x,q.y+1.6);
         g.lineStyle(1.6,hue,.095).lineBetween(p.x,p.y,q.x,q.y);
       }
@@ -100,7 +101,7 @@ function details(g,width,height){
     const x=36+rand()*(width-72),y=36+rand()*(height-72);
     const tone=terrainHeight(x,y)<10&&rand()<.52?0x729688:0x966677;
     for(let j=0;j<9;j++){
-      const p=projectSurface(x+(rand()-.5)*53,y+(rand()-.5)*32);
+      const p=projectMaterial(x+(rand()-.5)*53,y+(rand()-.5)*32);
       const h=2+rand()*5,w=1+rand()*3;
       g.fillStyle(0x211c29,.62).fillEllipse(p.x+1,p.y,3*w,3);
       g.fillStyle(tone,.53).fillPoints([{x:p.x-w,y:p.y},{x:p.x+w*.36,y:p.y-h},{x:p.x+w,y:p.y-1}],true);
@@ -110,16 +111,16 @@ function details(g,width,height){
   // Mineral grains inherit the local shade.
   for(let i=0;i<6200;i++){
     const x=8+rand()*(width-16),y=8+rand()*(height-16),tone=(i%3?5:-9)+rand()*3;
-    const p=projectSurface(x,y);
+    const p=projectMaterial(x,y);
     g.fillStyle(terrainMaterialColor(x,y,tone),.57).fillRect(p.x,p.y,1.6+rand()*1.8,1.6);
     if(i%5===0){
-      const q=projectSurface(x+2+rand()*4,y+2);
+      const q=projectMaterial(x+2+rand()*4,y+2);
       g.fillStyle(terrainMaterialColor(x,y,-7),.45).fillRect(q.x,q.y,1.6,1.6);
     }
   }
   // Tiny scoria fragments with local lighting and contact shadows.
   for(let i=0;i<330;i++){
-    const x=12+rand()*(width-24),y=12+rand()*(height-24),p=projectSurface(x,y);
+    const x=12+rand()*(width-24),y=12+rand()*(height-24),p=projectMaterial(x,y);
     const w=2+rand()*4,h=1+rand()*2.5;
     g.fillStyle(terrainMaterialColor(x,y,-13),.55).fillPoints([{x:p.x-w,y:p.y+1},{x:p.x-w*.4,y:p.y-h},{x:p.x+w*.6,y:p.y-h},{x:p.x+w,y:p.y+1},{x:p.x+w*.1,y:p.y+h*.75}],true);
     g.fillStyle(terrainMaterialColor(x,y,+10),.60).fillPoints([{x:p.x-w*.65,y:p.y},{x:p.x-w*.4,y:p.y-h},{x:p.x+w*.6,y:p.y-h},{x:p.x+w*.35,y:p.y}],true);
@@ -129,13 +130,15 @@ function details(g,width,height){
   for(let i=0;i<130;i++){
     const x=30+rand()*(width-60),y=30+rand()*(height-60),angle=rand()*Math.PI*2;
     const len=6+rand()*13,dx=Math.cos(angle)*len,dy=Math.sin(angle)*len;
-    const p=projectSurface(x,y),q=projectSurface(x+dx*.5+2,y+dy*.5-2),r=projectSurface(x+dx,y+dy);
+    const p=projectMaterial(x,y),q=projectMaterial(x+dx*.5+2,y+dy*.5-2),r=projectMaterial(x+dx,y+dy);
     g.lineStyle(1.6,terrainMaterialColor(x,y,-11),.40).strokePoints([p,q,r],false);
     g.lineStyle(1.6,terrainMaterialColor(x,y,+10),.24).lineBetween(q.x,q.y-1,r.x,r.y-1);
   }
 }
+// Bake attributes in the original flat material plane. Heights affect
+// colour/strata, never the UV location; the render mesh applies relief once.
 export function paintSurfaceRelief(g,width,height){
-  const node=(x,y)=>({x,y,z:terrainHeight(x,y),p:projectSurface(x,y)});
+  const node=(x,y)=>({x,y,z:terrainHeight(x,y),p:projectMaterial(x,y)});
   const triangles=[];
   for(let y=0;y<height;y+=TERRAIN_STEP)for(let x=0;x<width;x+=TERRAIN_STEP){
     const x2=Math.min(width,x+TERRAIN_STEP),y2=Math.min(height,y+TERRAIN_STEP);

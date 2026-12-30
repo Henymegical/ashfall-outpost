@@ -14,7 +14,8 @@
     "test:solo": "node --test src/*.test.js",
     "test:shared": "node --test shared/simulation/*.test.js",
     "test:client": "node --test coop-build/src/coop/*.test.js",
-    "test:server": "node --test server/*.test.js"
+    "test:server": "node --test server/*.test.js",
+    "perf:render": "node tools/render-profile.mjs"
   },
   "dependencies": {
     "@colyseus/core": "^0.17.57",

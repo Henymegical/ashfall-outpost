@@ -1,10 +1,12 @@
+import {spriteCoverage} from './occlusion-mask.js';
+import {nearCamera} from './render-culling.js';
 import {updateBuildingMeshView,meshCoversActor} from './building-mesh-renderer.js';
 import {isSurfaceBillboard} from './surface-billboard.js';
 import {projectShot} from '../shared/simulation/shot.js';
 import {Orbit,cameraSettings,withYaw,basis,reproject} from './projection.js';
 import {projectSurface,surfaceLine} from '../shared/simulation/terrain.js';
-import {propArtAngle,createProp,paintEquipment,updatePropHitArea} from './primitives.js';
-import {rotateWalls} from './cave-visual.js';
+import {propArtAngle,createProp,paintEquipment,updatePropHitArea,isEquipmentProp} from './primitives.js';
+import {rotateWalls,ensureCaveWallVisibility} from './cave-visual.js';
 
 const orbit=new Orbit();
 export function bindOrbit(scene){
@@ -23,11 +25,10 @@ function refreshProp(scene,p,{s,c,tilt}){
   const yaw=p.view.gpuMesh?cameraSettings.yaw:propArtAngle(p,true);
   if(p.view.gpuMesh){
     updateBuildingMeshView(p.view,yaw);p.viewYaw=yaw;updatePropHitArea(p);
-  }else if(p.viewYaw!==yaw){
-    const old=p.view;
-    withYaw(yaw,()=>createProp(scene,p));
-    p.view.setAlpha(old.alpha).setVisible(old.visible);
-    old.destroy();
+  }else if(p.viewYaw!==yaw&&(scene.ghost===p||!isEquipmentProp(p.kind)||nearCamera(scene,center.x,center.y,220))){
+    // Texture frames are cached. Swap the texture on the existing Image
+    // instead of destroying it (and its light, input and display-list record).
+    withYaw(yaw,()=>createProp(scene,p,false,p.view));
   }
   p.front=center.y+(s*p.w+c*p.h)*tilt*.5;
   if(!isSurfaceBillboard(p.kind))p.halfWidth=(c*p.w+s*p.h)*.5;
@@ -60,7 +61,7 @@ export function updateOrbit(scene,delta){
   cameraSettings.yaw=orbit.yaw;
   scene.viewAngle=orbit.yaw;
   if(old===orbit.yaw){
-    if(!scene.surfaceRelief&&scene.wallPages?.next().done)scene.wallPages=null;
+    if(!scene.surfaceRelief&&scene.wallPages){ensureCaveWallVisibility(scene);if(scene.wallPages.next().done)scene.wallPages=null;}
     return;
   }
   for(const key of ['facing','shotFacing']){
@@ -96,23 +97,18 @@ export function updateOrbit(scene,delta){
 
 // Match occupied actor pixels against the prop atlas, including transparent
 // gaps between branches. Reading a texture once keeps the hot path CPU-only.
-const masks=new WeakMap();
 export function coversPlayer(prop,actor){
   const v=prop.view;
   if(!v.texture||actor.y>=prop.front||actor.y+5<prop.top||Math.abs(actor.x-v.x)>prop.halfWidth+15)return false;
   if(v.gpuMesh)return meshCoversActor(v,actor);
   const source=v.texture.getSourceImage();
   if(!source.getContext)return false;
-  let mask=masks.get(source);
-  if(!mask){
-    mask=source.getContext('2d').getImageData(0,0,source.width,source.height).data;
-    masks.set(source,mask);
-  }
+  const mask=spriteCoverage(source);if(!mask)return false;
   for(const [l,t,r,b] of actor.occlusionSpans??[[-8,-31,8,0]]){
     for(let y=t;y<b;y+=1.5)for(let x=l;x<r;x+=1.5){
       const u=Math.floor((actor.x+x-v.x)/v.scaleX+v.displayOriginX);
       const w=Math.floor((actor.y+y-v.y)/v.scaleY+v.displayOriginY);
-      if(u>=0&&u<source.width&&w>=0&&w<source.height&&mask[(w*source.width+u)*4+3]>175)return true;
+      if(u>=0&&u<source.width&&w>=0&&w<source.height&&mask[w*source.width+u])return true;
     }
   }
   return false;

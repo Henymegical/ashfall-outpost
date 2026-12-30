@@ -1,5 +1,6 @@
+import {stemContactShadow} from './contact-shadow.js';
 import {PixelBrush} from './pixel-brush.js';
-import {lightPool} from './atmosphere.js';
+import {lightPool,fitTerrainLight} from './atmosphere.js';
 
 // One small stand at the edge of a cell. It stays a billboard throughout orbit.
 export function caveGarden(scene,x,y,random){
@@ -12,8 +13,7 @@ export function caveGarden(scene,x,y,random){
   g.opaqueRows=new Map();
   const form=random();
   let glow;
-  g.fillStyle(0x0d111b,.28).fillEllipse(0,0,33,12);
-  g.fillStyle(0x0e1219,.44).fillEllipse(0,0,21,6);
+  if(dry||form<.48){g.fillStyle(0x0d111b,.28).fillEllipse(0,0,33,12);g.fillStyle(0x0e1219,.44).fillEllipse(0,0,21,6);}
   if(dry||form<.22){
     // Split shale with a narrow lit bevel.
     for(let i=0;i<4;i++){
@@ -31,10 +31,12 @@ export function caveGarden(scene,x,y,random){
       g.fillStyle(0x92b398,.8).fillRect(u,-h,2,3);
     }
   }else{
-    glow=lightPool(scene,0,0,55,28,wet?0x6ab49f:0xba7990,.15,-9.5);
+    glow=lightPool(scene,0,0,55,28,wet?0x6ab49f:0xba7990,.15,-9.5,'field');
+    glow.lightRefresh=()=>{const p=project(x,y);glow.setPosition(p.x,p.y);fitTerrainLight(glow,x,y,55,42,height);};
     scene.caveVfx.fungi.push({glow,phase:random()*6.28});
-    for(const i of [0,-1,1]){
-      const u=i*9,v=i===0?-2:1,h=6+random()*5+(i===0?6:0),w=7+random()*5;
+    const stems=[0,-1,1].map(i=>({u:i*9,v:i===0?-2:1,h:6+random()*5+(i===0?6:0),w:7+random()*5}));
+    for(const {u,v,w} of stems)for(const sh of stemContactShadow(u,v,w))g.fillStyle(0x0e1219,sh.alpha).fillEllipse(sh.x,sh.y,sh.w,sh.h);
+    for(const {u,v,h,w} of stems){
       g.fillStyle(0x25212b).fillRect(u-2,v-h,5,h+1);
       g.fillStyle(wet?0x93aa94:0xb38d96).fillRect(u-1,v-h,2,h);
       g.fillStyle(wet?0x28484a:0x553749).fillEllipse(u,v-h,w+3,7);
@@ -47,7 +49,7 @@ export function caveGarden(scene,x,y,random){
   view.orbitAnchor=()=>{
     const p=project(x,y);
     view.setPosition(p.x,p.y).setDepth(10000+p.y);
-    glow?.setPosition(p.x,p.y);
+    if(glow?.visible)glow.lightRefresh();
   };
   view.orbitAnchor();
 }

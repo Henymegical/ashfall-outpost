@@ -1,9 +1,12 @@
+import {actorVfx,updateWorldVfx,resetWorldVfx} from '../../../src/world-vfx.js';
+import {releaseCaveWallCache} from '../../../src/cave-visual.js';
 import {GENERATOR_VERSION} from '../../../shared/simulation/geography.js';
 import {worldAim,projectShot} from '../../../shared/simulation/shot.js';
 import {bindOrbit,updateOrbit,coversPlayer} from '../../../src/orbit-view.js';
 import {caveCreaturePose,creatureImpact} from '../../../src/creature-motion.js';
 import {enableHeightLens,disableHeightLens,cameraRenderZoom} from '../../../src/height-lens.js';
-import {SurfaceCameraRig} from '../../../src/surface-camera.js';
+import {SurfaceCameraRig,applyCameraFrame} from '../../../src/surface-camera.js';
+import {caveWorldGrade,caveDirection} from '../../../shared/simulation/cave-relief.js';
 import {caveCanStand} from '../../../shared/simulation/cave.js';
 import {caveActorVisible,updateCaveEnvironment,drawCaveVent,drawCaveAttack,drawCaveSpore} from '../../../src/cave-effects.js';
 import { updateCaveOcclusion } from '../../../src/cave-visual.js';
@@ -18,7 +21,7 @@ import { STEP_MS } from '../../../shared/simulation/match.js';
 import { BASE_YAW,unproject,reproject,withYaw,footprint,project } from '../../../shared/simulation/projection.js';
 import {activeTerrain,useTerrain,createTerrain,unprojectSurface,projectSurface,surfaceBounds,surfaceGrade,terrainHeight} from '../../../shared/simulation/terrain.js';
 import { CORE_HEALTH, canStand, createBag, createProps, HEIGHT, naturalResources, propId, WIDTH } from '../../../shared/simulation/world.js';
-import { LocalMotion, SnapshotTimeline, interpolatedEntity } from './net-motion.js';
+import { LocalMotion, SnapshotTimeline, interpolatedEntity, interpolatedSpore } from './net-motion.js';
 import { drawFacility, drawFacilityCreature } from '../facility.js';
 import { drawBuildGrid, SurfaceView } from '../surface-view.js';
 import { createProp, ground, paintEquipment, placeActor } from '../primitives.js';
@@ -212,6 +215,9 @@ export class Coop extends SurfaceView {
     return this.connectionStatus === 'connected' && this.position && !this.finished;
   }
 
+  get powerOverride(){return Boolean(this.snapshot?.powerOverride);}
+  setPowerOverride(enabled){if(this.zone==='surface')this.sendAction('power-override',{enabled:Boolean(enabled)});}
+
   sendAction(type, fields = {}, label) {
     if (type !== 'restart' && !this.canPlay()) return;
     if (this.connectionStatus !== 'connected') return;
@@ -273,8 +279,11 @@ export class Coop extends SurfaceView {
     this.cameras.main.stopFollow();
     disableHeightLens(this.cameras.main);this.heightLens=null;
     this.cameraAnchor=null;this.surfaceCamera=null;
-    this.wallPages=null;
+    this.wallPages?.return?.();
     this.children.removeAll(true);
+    resetWorldVfx(this);
+    releaseCaveWallCache(this);
+    this.caveDecor=[];this.caveVfx=null;this.layout=null;this.caveLayout=null;this.motion.relief=null;
     this.epoch = epoch;
     this.zone = zone;
     this.lastInput = '';
@@ -288,6 +297,7 @@ export class Coop extends SurfaceView {
     this.staticProps = new Map();
     this.units = [];
     this.props = [];
+    this.surfacePropsDirty = true;
     this.oreCells = [];
     this.cellPreview = this.add.graphics().setDepth(20000);
     this.effects = this.add.graphics().setDepth(20002);
@@ -320,7 +330,7 @@ export class Coop extends SurfaceView {
       this.grid = this.add.graphics().setVisible(false);
       this.caveSector=this.snapshot.cave.sector;
       this.caveLayout=surveyCave(this.snapshot.cave.sector);
-      this.layout=this.caveLayout;
+      this.layout=this.caveLayout;this.motion.relief=this.caveLayout.relief;
       if(this.mapSector!==this.caveSector){this.mapSector=this.caveSector;this.visitedCave=new Set();}
       this.expedition={kills:new Set(this.layout.rooms.keys()),visited:this.visitedCave,scanner:0};
       const active=new Set(this.snapshot.cave.veins.map(v=>v.id));
@@ -371,7 +381,7 @@ export class Coop extends SurfaceView {
       }
       for(const vein of this.veins){
         const visible=veins.some(v=>v.id===vein.id);
-        if(vein.view.visible!==visible){vein.view.setVisible(visible);vein.glow.setVisible(visible);}
+        if(vein.view.visible!==visible){vein.view.setVisible(visible);vein.glow.setLightActive(visible);vein.source?.setLightActive(visible);}
       }
     }
     if (this.building && !this.stock[this.building]) this.select(false);
@@ -385,36 +395,43 @@ export class Coop extends SurfaceView {
   }
 
   applySurfaceSnapshot() {
-    const { snapshot } = this;
-    for (const [id, prop] of this.staticProps) {
-      const state = snapshot.natural[id];
-      if (state) Object.assign(prop, state);
-      prop.view.setVisible(!state || state.hp > 0);
-      prop.crystalLight?.setVisible(prop.view.visible);
-      if (prop.kind === 'deposit') {
-        prop.reserve = snapshot.reserves[id];
-        prop.view.setAlpha(prop.reserve ? 0.38 + prop.reserve / 48 * 0.62 : 0);
+    const {snapshot}=this;
+    let propsDirty=this.surfacePropsDirty,unitsDirty=this.surfacePropsDirty,reservesDirty=this.surfacePropsDirty;
+    for(const [id,prop] of this.staticProps){
+      const state=snapshot.natural[id];
+      if(state)Object.assign(prop,state);
+      const visible=!state||state.hp>0;
+      if(prop.view.visible!==visible){
+        prop.view.setVisible(visible);prop.crystalLight?.setLightActive(visible);propsDirty=true;
+      }
+      if(prop.kind==='deposit'){
+        const reserve=snapshot.reserves[id];
+        if(prop.reserve!==reserve||prop.lastReserveVisual!==reserve){
+          prop.reserve=reserve;prop.lastReserveVisual=reserve;reservesDirty=true;
+          prop.view.setAlpha(reserve?0.38+reserve/48*0.62:0);
+        }
       }
     }
-    for (const [id, building] of this.unitViews) {
-      if (snapshot.units[id]) continue;
-      if (building === this.openUnit) this.toggleBag(false);
-      destroyProp(building);
-      this.unitViews.delete(id);
+    for(const [id,building] of this.unitViews){
+      if(snapshot.units[id])continue;
+      if(building===this.openUnit)this.toggleBag(false);
+      destroyProp(building);this.unitViews.delete(id);unitsDirty=propsDirty=true;
     }
-    for (const [id, state] of Object.entries(snapshot.units)) {
-      let building = this.unitViews.get(id);
-      if (!building) {
-        building = { id, ...state };
-        createProp(this, building);
-        this.unitViews.set(id, building);
+    for(const [id,state] of Object.entries(snapshot.units)){
+      let building=this.unitViews.get(id),newBuilding=!building;
+      if(newBuilding){
+        building={id,...state};createProp(this,building);this.unitViews.set(id,building);unitsDirty=propsDirty=true;
       }
-      Object.assign(building, state);
-      if (building.kind === 'drill') building.deposit = drillOre(building, this.oreCells);
+      const moved=building.x!==state.x||building.y!==state.y||building.w!==state.w||building.h!==state.h;
+      Object.assign(building,state);
+      // The contacted ore cell is a stable object. Its reserve changes in
+      // place, so drilling need not scan all deposits on every network tick.
+      if(building.kind==='drill'&&(newBuilding||moved||building.deposit===undefined||reservesDirty&&!(building.deposit?.reserve>0)))building.deposit=drillOre(building,this.oreCells)??null;
     }
-    this.units = [...this.unitViews.values()];
-    this.props = [...this.staticProps.values()].filter(prop => prop.view.visible).concat(this.units,this.caveMouth?[this.caveMouth]:[]);
-    if (this.openUnit && !this.near(this.openUnit, INTERACT_RANGE)) this.toggleBag(false);
+    if(unitsDirty)this.units=[...this.unitViews.values()];
+    if(propsDirty)this.props=[...this.staticProps.values()].filter(p=>p.view.visible).concat(this.units,this.caveMouth?[this.caveMouth]:[]);
+    this.surfacePropsDirty=false;
+    if(this.openUnit&&!this.near(this.openUnit,INTERACT_RANGE))this.toggleBag(false);
   }
 
   updateStatus() {
@@ -463,19 +480,22 @@ export class Coop extends SurfaceView {
       if(own&&this.cameraAnchor){
         const frame=this.surfaceCamera.update(sample,delta,this.motion.moving);
         this.heightLens?.setPosition(sample,delta,frame.reset);
-        this.cameraAnchor.setPosition(frame.x,frame.y);
-        if(frame.reset)this.cameras.main.centerOn(frame.x,frame.y);
+        applyCameraFrame(this.surfaceCamera,this.cameras.main,this.cameraAnchor,frame);
       }
       const localAim=own&&this.localAim?.until>performance.now()?this.localAim.facing:null;
       const aiming = Boolean(localAim)||(!player.miningKind && player.aimUntil > this.snapshot.time);
       const facing = own&&this.motion.moving?this.motion.facing:reproject({x:sample.facingX,y:sample.facingY},BASE_YAW);
+      const walkVector=this.zone==='cave'?(own?caveDirection(this.caveLayout.relief,sample.x,sample.y,facing.x,facing.y):unproject(facing.x,facing.y)):null;
       renderActor(view, foot, aiming ? localAim??reproject({x:player.aimX,y:player.aimY},BASE_YAW) : facing, false, {
-        occlusion:this.zone==="cave",moving: own ? this.motion.moving : sample.moving, moveFacing: facing, time, aiming,slope:this.surfaceRelief?surfaceGrade(sample.x,sample.y,facing.x,facing.y):0,
+        occlusion:this.zone==="cave",moving: own ? this.motion.moving : sample.moving, moveFacing: facing, time, aiming,terrainPose:this.zone==='cave',slope:this.surfaceRelief?surfaceGrade(sample.x,sample.y,facing.x,facing.y):walkVector?caveWorldGrade(this.caveLayout.relief,sample.x,sample.y,walkVector.x,walkVector.y):0,
         recoil:aiming?Math.max(0,1-(own?performance.now()-this.lastVisualShot:this.snapshot.time-player.aimUntil+carbine.cooldown)/125):0,
         mining: player.miningElapsed / MINE_DURATION,
         equipment: this.zone === 'facility' ? null : localAim&&player.equipped ? 'carbine' : player.miningKind ? 'drill' : player.equipped ? 'carbine' : null,
       });
       view.setAlpha(!player.connected || player.flashUntil > this.snapshot.time ? 0.45 : 1);
+      if(player.connected&&this.zone!=='facility'){
+        actorVfx(this,id,sample.x,sample.y,own?this.motion.moving:sample.moving,time,player.miningKind||null);
+      }
     }
   }
 
@@ -562,6 +582,7 @@ export class Coop extends SurfaceView {
     const camera = this.cameras.main;
     camera.setZoom(Phaser.Math.Linear(camera.zoom, cameraRenderZoom(camera,this.zoom), 1 - Math.exp(-delta / 165)));
     this.dust?.(time);
+    updateWorldVfx(this,time,delta);
   }
 
   drawCave(time) {
@@ -577,10 +598,10 @@ export class Coop extends SurfaceView {
       if(sample.charge)drawCaveAttack(this.effects,this.caveLayout,sample,clock,'charge');
       if(sample.windup)drawCaveAttack(this.effects,this.caveLayout,sample,clock,'spore');
     }
-    for(const vent of cave.vents)drawCaveVent(this.effects,vent,clock,this.caveLayout);
+    for(const vent of cave.vents)drawCaveVent(this.effects,vent,clock,this.caveLayout,true);
     for(const spore of cave.spores){
-      const sample=spore.id?interpolatedEntity(this.renderPair,spore,s=>s.cave.spores.find(p=>p.id===spore.id)):spore;
-      drawCaveSpore(this.effects,sample,clock,this.caveLayout);
+      const sample=spore.id?interpolatedSpore(this.renderPair,spore,this.snapshot.time):spore;
+      if(sample)drawCaveSpore(this.effects,sample,clock,this.caveLayout);
     }
     this.paintShots(cave.shots);
     const near=(a,b)=>Math.hypot(a.x-b.x,a.y-b.y);
@@ -592,7 +613,7 @@ export class Coop extends SurfaceView {
     if(this.caveText.text!==caveHint)this.caveText.setText(caveHint);
     const camera=this.cameras.main, z=cameraRenderZoom(camera,1)/camera.zoom;
     this.caveText.setScale(z).setPosition(camera.width/2+(16-camera.width/2)*z,camera.height/2+(16-camera.height/2)*z);
-    updateCaveEnvironment(this,time);
+    updateCaveEnvironment(this,time,clock);
     this.expedition.scanner=cave.scanner;
     Cave.prototype.drawMap.call(this);
     this.radar.setScale(z).setPosition(camera.width/2*(1-z),camera.height/2*(1-z));

@@ -1,4 +1,5 @@
-import {applyCaveStoneMaterial,bakeCaveStoneChips} from './cave-floor-material.js';
+import {packWallFrames,wallAngleKey} from './cave-wall-atlas.js';
+import {applyCaveStoneMaterial,bakeCaveStoneChips,bakeCaveVentFissures,sampleCaveRough} from './cave-floor-material.js';
 import {groundMesh} from './ground-mesh.js';
 import {basis,cameraSettings,footprint,project} from './projection.js';
 import {PixelBrush,PIXEL_SIZE} from './pixel-brush.js';
@@ -82,7 +83,8 @@ export function caveSlopeFacets(relief,step=32){
     values[k]=shade((b-a)/step,(c-b)/step);
     values[k+1]=shade((c-d)/step,(d-a)/step);
   }
-  return (x,y)=>{const u=x/step,v=y/step,i=Math.floor(u),j=Math.floor(v);if(i<0||j<0||i>=cols||j>=rows)return 0;return values[(j*cols+i)*2+Number(u-i<=v-j)];};
+  const averaged=new Float32Array(cols*rows);for(let i=0;i<averaged.length;i++)averaged[i]=(values[i*2]+values[i*2+1])*.5;
+  return (x,y)=>x<0||y<0||x>=relief.width||y>=relief.heightUnits?0:sampleCaveRough(averaged,cols,rows,x,y,step);
 }
 
 export function paintCaveMaterial(scene,map,tile){
@@ -96,7 +98,7 @@ export function paintCaveMaterial(scene,map,tile){
   const step=PIXEL_SIZE,sampleStep=3.2,w=Math.ceil((x1-x0)/step),h=Math.ceil((y1-y0)/step);
   const bw=Math.ceil((x1-x0)/sampleStep),bh=Math.ceil((y1-y0)/sampleStep);
   let seed=0;for(const row of map)for(const ch of row)seed=(Math.imul(seed,31)+ch.charCodeAt(0))|0;
-  const key='ash-cave-material-v15-'+scene.sys.settings.key+'-'+seed+'-'+cameraSettings.yaw;
+  const key='ash-cave-material-v20-'+scene.sys.settings.key+'-'+seed+'-'+cameraSettings.yaw;
   if(!scene.textures.exists(key)){
     const tex=scene.textures.createCanvas(key,w,h),ctx=tex.context;
     const low=document.createElement('canvas');low.width=bw;low.height=bh;
@@ -118,18 +120,23 @@ export function paintCaveMaterial(scene,map,tile){
           const wallShadow=1-smooth(d/29);
           const dx=height(x+20,y)-height(x-20,y),dy=height(x,y+20)-height(x,y-20);
           const around=(height(x+32,y)+height(x-32,y)+height(x,y+32)+height(x,y-32))*.25;
-          const light=clamp(dx*1.35+dy*1.8,-23,24)*.82+facet(x,y)*.8+clamp((z-around)*2,-8,8)+z*.43;
+          const light=clamp(dx*2.7+dy*3.1,-34,36)+facet(x,y)*.84+clamp((z-around)*3,-11,11)+z*.68;
           const grit=stone>.13&&macro>-.08?(grain>.45?9:grain<-.46?-5:0):0;
           // Small broken outcrops following actual elevation, visible only
           // on slopes: not a grid or a repeating contour-map overlay.
           const slope=Math.hypot(dx,dy)/40;
           const level=(z+macro*2.7)/13,step=level-Math.floor(level);
-          const chips=smooth((slope-.085)/.17)*smooth((stone+.14)/.21);
-          const stratum=chips*(step<.075?-6:step<.16?3:0);
+          const chips=smooth((slope-.07)/.16)*smooth((stone+.14)/.21);
+          const stratum=chips*(step<.064?-10:step<.145?5:0);
           const texture=macro*7+stone*6+grain*5+grit+stratum;
-          const tone=texture+light-wallShadow*14;
+          const rawTone=texture+light-wallShadow*14;
+          // Compress extremes instead of crushing the rock texture to black.
+          const tone=rawTone<0?27*Math.tanh(rawTone/43):42*Math.tanh(rawTone/44);
           const seams=(Math.abs(Math.sin((x+y*.52)/27+macro*4))<.042&&stone>.06)?-5:0;
-          r=67-cool*10+tone+seams;g=59+cool*8+tone+seams;b=69+cool*5+tone+seams;
+          // Cool shaded basins contrast with warmer, visibly raised shelves.
+          // Elevation tint is independent of camera yaw, slope lighting uses
+          // the real world gradient, and striation vanishes on level ground.
+          r=72-cool*13+tone+seams;g=63+cool*3+tone+seams;b=71+cool*6+tone+seams;
         }else{
           // Outside is the solid, unwalkable shell, not a second floor.
           // Only the fractured shoulders nearest the cliff rim catch light.
@@ -153,9 +160,10 @@ export function paintCaveMaterial(scene,map,tile){
     ctx.drawImage(low,0,0,bw*sampleStep/step,bh*sampleStep/step);
     ctx.imageSmoothingEnabled=false;
     const fine=ctx.getImageData(0,0,w,h);
-    const material={layout:scene.layout,seed,x0,y0,step,...basis()};
+    const material={layout:scene.layout,seed,x0,y0,step,basePixels:pixels,baseWidth:bw,baseHeight:bh,sampleStep,...basis()};
     applyCaveStoneMaterial(fine.data,w,h,material);
     bakeCaveStoneChips(fine.data,w,h,material);
+    bakeCaveVentFissures(fine.data,w,h,material);
     ctx.putImageData(fine,0,0);
     tex.refresh();tex.setFilter(1);
   }
@@ -258,23 +266,37 @@ function caveWallPolygons(samples){
   }
   return out;
 }
+// These colors and material marks are defined in world space. Only the
+// coordinates move with the camera; their noise/hash/palette need not be
+// generated again for every intermediary projection.
+const wallStyles=new WeakMap();
+function wallStyle(edge){
+  let style=wallStyles.get(edge.samples);if(style)return style;
+  const vs=edge.samples,cold=vs.reduce((sum,v)=>sum+v.cold,0)/vs.length,light=edge.n[0]*3+edge.n[1]*5;
+  const wx=edge.a[0]*64,wy=edge.a[1]*64,baseTone=noise(wx/95,wy/82)*7+vs[3].foot.z*.1;
+  const palette=shade=>rgb(53-cold*5+baseTone+light+shade,49+cold*7+baseTone+light+shade,62+cold*5+baseTone+light+shade);
+  const planes=new Map(),details=[];
+  for(const [shade,variance] of [[3,10],[-23,9],[-7,13],[8,17]])planes.set(shade,vs.slice(1).map((_,i)=>palette(shade+(hash(wx+i*13,wy+edge.d*71)-.5)*variance)));
+  for(let i=0;i<vs.length-1;i++){
+    const t=noise((wx+i*5)/31+3,wy/26-9)*11;
+    const stone=shade=>palette(t+shade);
+    details.push({v:hash(wx+i,wy+edge.d),dark:stone(-16),light:stone(17),edge:stone(24),trace:stone(10),foot:stone(-22),seam:stone(-18),seamLight:stone(15),
+      chips:[0,1].map(k=>({u:hash(wx+i+k*17,wy-7),v:hash(wy+k*19,wx+i+51),color:stone(k%3?-9:9)}))});
+  }
+  style={palette,planes,details};wallStyles.set(edge.samples,style);return style;
+}
 function paintConnectedWall(brush,edge,offset){
   const vs=edge.samples,origin=offset??{x:0,y:0};
   const local=p=>({x:p.x-origin.x,y:p.y-origin.y});
   const poly=(...ps)=>brush.fillPoints(ps.map(local),true);
   const line=(a,b)=>{a=local(a);b=local(b);brush.lineBetween(a.x,a.y,b.x,b.y);};
-  const cold=vs.reduce((sum,v)=>sum+v.cold,0)/vs.length;
-  const light=edge.n[0]*3+edge.n[1]*5;
-  const wx=edge.a[0]*64,wy=edge.a[1]*64;
-  const baseTone=noise(wx/95,wy/82)*7+vs[3].foot.z*.1;
-  const palette=shade=>rgb(53-cold*5+baseTone+light+shade,49+cold*7+baseTone+light+shade,62+cold*5+baseTone+light+shade);
+  const {palette,planes,details}=wallStyle(edge);
   // Rock is made of broad angular planes. Draw every plane of a given
   // elevation together, so no face overlaps a neighbour's cap at a joint.
   const band=(lower,upper,shade,variance=8)=>{
     for(let i=0;i<vs.length-1;i++){
       const a=vs[i],b=vs[i+1];
-      const v=hash(wx+i*13,wy+edge.d*71)-.5;
-      brush.fillStyle(palette(shade+v*variance));
+      brush.fillStyle(planes.get(shade)[i]);
       poly(a[lower],b[lower],b[upper],a[upper]);
     }
   };
@@ -283,35 +305,33 @@ function paintConnectedWall(brush,edge,offset){
   if(edge.front)band('ledge','cap',3,10);
   for(let i=0;i<vs.length-1;i++){
     const a=vs[i],b=vs[i+1];
-    const t=noise((wx+i*5)/31+3,wy/26-9)*11;
-    const stone=shade=>palette(t+shade);
+    const detail=details[i],v=detail.v;
     // Fractured ledges and shadowed channels, subdued and varied in size.
-    brush.fillStyle(stone(-16),.42);poly(a.lower,b.lower,b.mid);
-    brush.fillStyle(stone(17),.47);poly(a.mid,b.ledge,a.ledge);
-    brush.lineStyle(1.6,stone(24),.58);line(a.ledge,b.ledge);
-    const v=hash(wx+i,wy+edge.d);
+    brush.fillStyle(detail.dark,.42);poly(a.lower,b.lower,b.mid);
+    brush.fillStyle(detail.light,.47);poly(a.mid,b.ledge,a.ledge);
+    brush.lineStyle(1.6,detail.edge,.58);line(a.ledge,b.ledge);
     const between=(p,q,t)=>({x:lerp(p.x,q.x,t),y:lerp(p.y,q.y,t)});
     // Short, oblique shale traces and small chips, deliberately discontinuous.
     if(v>.52){
       const p=between(a.mid,b.mid,.12+v*.17),q=between(a.mid,b.mid,.68);
-      brush.lineStyle(1.6,stone(10),.55);line(p,{x:q.x,y:q.y-1.6});
+      brush.lineStyle(1.6,detail.trace,.55);line(p,{x:q.x,y:q.y-1.6});
     }
     if(v>.88){
       const p=between(a.ledge,b.ledge,.35),q=between(a.lower,b.lower,.56);
       const m=between(p,q,.50);
-      brush.lineStyle(1.5,stone(-16),.65);line(p,{x:m.x+2,y:m.y});line({x:m.x+2,y:m.y},q);
+      brush.lineStyle(1.5,detail.dark,.65);line(p,{x:m.x+2,y:m.y});line({x:m.x+2,y:m.y},q);
     }
     for(let k=0;k<2;k++){
-      const u=hash(wx+i+k*17,wy-7),v=hash(wy+k*19,wx+i+51);
+      const {u,v,color}=detail.chips[k];
       const p=between(between(a.lower,b.lower,u),between(a.ledge,b.ledge,u),v);
       const f=local(p);
-      brush.fillStyle(stone(k%3?-9:9),.43).fillRect(f.x,f.y,1.6+(k%2)*1.6,1.6);
+      brush.fillStyle(color,.43).fillRect(f.x,f.y,1.6+(k%2)*1.6,1.6);
     }
-    brush.lineStyle(2.4,stone(-22),.48);line(a.foot,b.foot);
+    brush.lineStyle(2.4,detail.foot,.48);line(a.foot,b.foot);
     // Bedding follows the contour, with a broken highlight over its dark seam.
     if(v>.25){
-      brush.lineStyle(2,stone(-18),.65);line(a.mid,b.mid);
-      brush.lineStyle(1.6,stone(15),.6);
+      brush.lineStyle(2,detail.seam,.65);line(a.mid,b.mid);
+      brush.lineStyle(1.6,detail.seamLight,.6);
       line(between(a.mid,a.ledge,.12),between(b.mid,b.ledge,.12));
     }
   }
@@ -328,86 +348,157 @@ function paintConnectedWall(brush,edge,offset){
     poly(q(l.foot,m.foot,.53),q(m.foot,m.lower,.28),q(r.foot,r.lower,.17),q(m.foot,r.foot,.6));
   }
 }
-export function createCaveWalls(scene,_staticBrush,map,tile){
-  scene.caveForeground=[];
-  scene.wallPages=null;
-  for(const _ of wallPages(scene,map,caveWallContours(map,tile,scene.layout.relief),18)){ /* initial bake */ }
-}
-function* wallPages(scene,map,loops,rows){
-  const edges=loops.flatMap((loop,li)=>loop.map((edge,ei)=>({edge:{...edge,portal:edge.d===2&&map[edge.a[1]-1]?.[edge.b[0]]==="e"},li,ei,loopLength:loop.length})));
-  const step=PIXEL_SIZE,frameW=126,frameH=104,cols=16,capacity=cols*rows;
-  const serial=scene.caveAtlasSerial=(scene.caveAtlasSerial??0)+1;
-  for(let page=0;page*capacity<edges.length;page++){
-    const batch=edges.slice(page*capacity,(page+1)*capacity);
-    const key='ash-cave-walls-v9-'+scene.sys.settings.key+'-'+serial+'-'+page;
-    const texture=scene.textures.createCanvas(key,cols*frameW,Math.ceil(batch.length/cols)*frameH);
-    const ctx=texture.context;let remaining=batch.length;
-    for(const [index,{edge,li,ei,loopLength}] of batch.entries()){
-      const points=edge.samples.flatMap(s=>[s.foot,s.lower,s.mid,s.ledge,s.cap]);
-      const left=Math.min(...points.map(p=>p.x)),right=Math.max(...points.map(p=>p.x));
-      const top=Math.min(...points.map(p=>p.y)),bottom=Math.max(...points.map(p=>p.y));
-      const origin={x:Math.floor((left-4)/step)*step,y:Math.floor((top-4)/step)*step};
-      const width=Math.min(frameW,Math.ceil((right-origin.x+4)/step));
-      const height=Math.min(frameH,Math.ceil((bottom-origin.y+4)/step));
-      const sx=(index%cols)*frameW,sy=Math.floor(index/cols)*frameH;
-      ctx.save();ctx.beginPath();ctx.rect(sx,sy,width,height);ctx.clip();ctx.translate(sx,sy);
-      // Capture the exact atlas texels while painting. No texture readback.
-      const mask={x:origin.x,y:origin.y,width,height,bits:new Uint8Array(width*height)};
-      paintConnectedWall(new PixelBrush({
-        fillStyle(color,alpha=1){ctx.fillStyle='#'+color.toString(16).padStart(6,'0');ctx.globalAlpha=alpha;},
-        fillRect(a,b,w,h){
-          const x=Math.round(a/step),y=Math.round(b/step),dx=Math.round(w/step),dy=Math.round(h/step);
-          ctx.fillRect(x,y,dx,dy);
-          if(ctx.globalAlpha<.8)return;
-          const l=Math.max(0,x),r=Math.min(width,x+dx);
-          if(r>l)for(let row=Math.max(0,y);row<Math.min(height,y+dy);row++)mask.bits.fill(1,row*width+l,row*width+r);
-        },
-      },step),edge,origin);
-      ctx.restore();
-      const id='wall-'+index;texture.add(id,0,sx,sy,width,height);
-      const depthY=Math.max(...edge.samples.map(s=>s.foot.y))+2;
-      const image=scene.add.image(origin.x,origin.y,key,id).setOrigin(0).setScale(step)
-        .setDepth(10000+depthY).setName('cave-wall');
-      const slot=page*capacity+index,old=scene.caveForeground[slot]?.image;
-      if(old){image.setAlpha(old.alpha);old.destroy();}
-      scene.caveForeground[slot]={image,mask,left:left-step,right:right+step,top:top-step,bottom:bottom+step,depthY,
-        footline:edge.samples.map(s=>s.foot),loop:li,index:ei,loopLength,front:edge.front};
-      image.once('destroy',()=>{if(--remaining===0){const textures=scene.textures;queueMicrotask(()=>{if(textures?.exists(key))textures.remove(key);});}});
-    }
-    texture.refresh();texture.setFilter(1);
-    yield;
+export function releaseCaveWallCache(scene){
+  scene.wallPages?.return?.();scene.wallPages=null;
+  scene.caveForeground=[];scene.caveWallLoops=null;scene.caveWallFocus=null;scene.caveDecorSort=null;
+  const cache=scene.caveWallCache;if(!cache)return;
+  for(const angle of cache.angles.values())for(const page of [...angle.pages.values(),...(angle.pending?.values()??[])]){
+    if(scene.textures?.exists?.(page.key))scene.textures.remove(page.key);
   }
+  scene.caveWallCache=null;
+}
+export function createCaveWalls(scene,_staticBrush,map,tile){
+  releaseCaveWallCache(scene);
+  scene.caveForeground=[];
+  scene.caveWallCache={angles:new Map(),cycle:0,textureBytes:0,painted:0,reused:0,partialResumes:0};
+  if(!scene.caveCacheCleanup&&scene.events){scene.caveCacheCleanup=true;scene.events.once('shutdown',()=>{releaseCaveWallCache(scene);scene.caveCacheCleanup=false;});}
+  for(const _ of wallPages(scene,map,caveWallContours(map,tile,scene.layout.relief),true)){ /* initial bake */ }
+}
+function wallFrame(edge,li,ei,loopLength,slot){
+  const step=PIXEL_SIZE,points=edge.samples.flatMap(s=>[s.foot,s.lower,s.mid,s.ledge,s.cap]);
+  const left=Math.min(...points.map(p=>p.x)),right=Math.max(...points.map(p=>p.x));
+  const top=Math.min(...points.map(p=>p.y)),bottom=Math.max(...points.map(p=>p.y));
+  const origin={x:Math.floor((left-4)/step)*step,y:Math.floor((top-4)/step)*step};
+  // Keep the original bounds/pixel scale; compact the atlas, not the artwork.
+  const width=Math.min(126,Math.ceil((right-origin.x+4)/step)),height=Math.min(104,Math.ceil((bottom-origin.y+4)/step));
+  return {edge,li,ei,loopLength,slot,origin,width,height,left:left-step,right:right+step,top:top-step,bottom:bottom+step,
+    depthY:Math.max(...edge.samples.map(s=>s.foot.y))+2,footline:edge.samples.map(s=>({x:s.foot.x,y:s.foot.y})),front:edge.front};
+}
+function applyWallPage(scene,page){
+  let visibilityChanged=false;
+  for(const f of page.frames){
+    const old=scene.caveForeground[f.slot]?.image;if(old?.visible===false)visibilityChanged=true;
+    // The texture is immutable and shared across repeated settled yaws.
+    // Reusing an existing image avoids unnecessary display-list churn.
+    let image=old?.setTexture?old:null;
+    if(image)image.setTexture(page.key,f.id).setPosition(f.origin.x,f.origin.y).setOrigin(0).setScale(PIXEL_SIZE);
+    else{image=scene.add.image(f.origin.x,f.origin.y,page.key,f.id).setOrigin(0).setScale(PIXEL_SIZE).setName('cave-wall');if(old){image.setAlpha(old.alpha);old.destroy();}}
+    image.setDepth(10000+f.depthY);image.setVisible?.(true);
+    scene.caveForeground[f.slot]={image,mask:f.mask,left:f.left,right:f.right,top:f.top,bottom:f.bottom,depthY:f.depthY,
+      footline:f.footline,loop:f.li,index:f.ei,loopLength:f.loopLength,front:f.front};
+  }
+  if(visibilityChanged)scene.caveDecorSort=null;
+}
+function* wallPages(scene,map,loops,initial=false){
+  const cache=scene.caveWallCache,yaw=wallAngleKey(cameraSettings.yaw);
+  let angle=cache.angles.get(yaw);
+  if(!angle){angle={pages:new Map(),pending:new Map()};cache.angles.set(yaw,angle);}
+  angle.last=++cache.cycle;
+  // Cardinal views plus one initial intermediate angle. Avoid an unbounded
+  // cache if the camera implementation is ever given arbitrary targets.
+  for(const [key,entry] of [...cache.angles].sort((a,b)=>a[1].last-b[1].last)){
+    if(cache.angles.size<=5)break;if(key===yaw)continue;
+    const referenced=new Set(scene.caveForeground.map(w=>w.image?.texture?.key));
+    if([...entry.pages.values()].some(p=>referenced.has(p.key)))continue;
+    for(const page of [...entry.pages.values(),...entry.pending.values()]){if(scene.textures.exists(page.key))scene.textures.remove(page.key);cache.textureBytes-=page.bytes;}
+    cache.angles.delete(key);
+  }
+  const edges=loops.flatMap((loop,li)=>loop.map((edge,ei)=>({edge:{...edge,portal:edge.d===2&&map[edge.a[1]-1]?.[edge.b[0]]==="e"},li,ei,loopLength:loop.length})));
+  const capacity=32,serial=scene.caveAtlasSerial=(scene.caveAtlasSerial??0)+1;
+  const pageOrder=Array.from({length:Math.ceil(edges.length/capacity)},(_,i)=>i);
+  if(!initial&&scene.cameraAnchor){
+    // Visible pages become ready first; hidden walls keep their conservative
+    // dynamic preview until the texture for that exact yaw is ready.
+    const {x,y}=scene.cameraAnchor,dist=page=>{
+      let best=Infinity;for(let i=page*capacity;i<Math.min(edges.length,(page+1)*capacity);i++){
+        const p=edges[i].edge.samples[3].foot;best=Math.min(best,(p.x-x)**2+(p.y-y)**2);
+      }return best;};
+    const priorities=pageOrder.map(p=>[p,dist(p)]).sort((a,b)=>a[1]-b[1]);pageOrder.splice(0,pageOrder.length,...priorities.map(p=>p[0]));
+  }
+  for(const page of pageOrder){
+      const cached=angle.pages.get(page);
+      if(cached){applyWallPage(scene,cached);cache.reused++;if(!initial)yield;continue;}
+      let pending=angle.pending.get(page);
+      if(!pending){
+        const batch=edges.slice(page*capacity,(page+1)*capacity).map(({edge,li,ei,loopLength},i)=>wallFrame(edge,li,ei,loopLength,page*capacity+i));
+        const packed=packWallFrames(batch),key='ash-cave-walls-v10-'+scene.sys.settings.key+'-'+serial+'-'+page;
+        // Hold only projected bounds for pending frames. The mutable contour
+        // samples themselves must be supplied again when this yaw is revisited.
+        for(const f of packed.frames)delete f.edge;
+        const texture=scene.textures.createCanvas(key,packed.width,packed.height);
+        pending={key,packed,texture,index:0,bytes:packed.width*packed.height*4};
+        angle.pending.set(page,pending);cache.textureBytes+=pending.bytes;
+      }else if(pending.index>0)cache.partialResumes++;
+      const {key,packed,texture}=pending,ctx=texture.context;
+      let budgetStart=performance.now(),painted=0;
+      for(let index=pending.index;index<packed.frames.length;index++){
+        const f=packed.frames[index],edge=edges[f.slot].edge,{origin,width,height,sx,sy}=f,step=PIXEL_SIZE;
+        ctx.save();ctx.beginPath();ctx.rect(sx,sy,width,height);ctx.clip();ctx.translate(sx,sy);
+        const mask={x:origin.x,y:origin.y,width,height,bits:new Uint8Array(width*height)};
+        paintConnectedWall(new PixelBrush({
+          fillStyle(color,alpha=1){ctx.fillStyle='#'+color.toString(16).padStart(6,'0');ctx.globalAlpha=alpha;},
+          fillRect(a,b,w,h){
+            const x=Math.round(a/step),y=Math.round(b/step),dx=Math.round(w/step),dy=Math.round(h/step);
+            ctx.fillRect(x,y,dx,dy);
+            if(ctx.globalAlpha<.8)return;
+            const l=Math.max(0,x),r=Math.min(width,x+dx);
+            if(r>l)for(let row=Math.max(0,y);row<Math.min(height,y+dy);row++)mask.bits.fill(1,row*width+l,row*width+r);
+          },
+        },step),edge,origin);
+        ctx.restore();
+        f.id='wall-'+index;f.mask=mask;texture.add(f.id,0,sx,sy,width,height);cache.painted++;pending.index=index+1;
+        // Upload and swap only complete pages. Budget the CPU painting itself,
+        // not an arbitrary number of full-sized atlas rows per frame.
+        if(!initial&&index+1<packed.frames.length&&(++painted>=4||performance.now()-budgetStart>=3.0)){yield;budgetStart=performance.now();painted=0;}
+      }
+      texture.refresh();texture.setFilter(1);
+      const ready={key,frames:packed.frames,bytes:pending.bytes};
+      angle.pages.set(page,ready);angle.pending.delete(page);
+      applyWallPage(scene,ready);
+      if(!initial)yield;
+  }
+}
+function wallNearCamera(camera,focus,edge){
+ const mid=edge.samples[3].foot;
+ return Math.abs(mid.x-focus.x)<=camera.width/(2*camera.zoom)+165&&Math.abs(mid.y-focus.y)<=camera.height/(2*camera.zoom)+180;
+}
+function paintWallPreview(scene,wall,edge){
+  edge.portal=edge.d===2&&scene.layout.grid[edge.a[1]-1]?.[edge.b[0]]==='e';
+  wall.image.setVisible(true);
+  const pts=edge.samples.flatMap(s=>[s.foot,s.lower,s.mid,s.ledge,s.cap]),footline=edge.samples.map(s=>s.foot);
+  Object.assign(wall,{mask:null,left:Math.min(...pts.map(p=>p.x)),right:Math.max(...pts.map(p=>p.x)),
+    top:Math.min(...pts.map(p=>p.y)),bottom:Math.max(...pts.map(p=>p.y)),
+    depthY:Math.max(...footline.map(p=>p.y))+2,footline,front:edge.front,polygons:caveWallPolygons(edge.samples)});
+  if(!wall.image.clear){
+    const alpha=wall.image.alpha;wall.image.destroy();wall.image=scene.add.graphics().setAlpha(alpha).setName('cave-wall');
+  }
+  paintConnectedWall(wall.image.clear().setDepth(10000+wall.depthY),edge);
 }
 // Keep wall objects alive while their shared contour vertices move.
 export function rotateWalls(scene,settled){
-  const camera=scene.cameras.main;
-  const focus=scene.cameraAnchor??project(scene.position.x,scene.position.y);
-  const loops=caveWallContours(scene.layout.grid,64,scene.layout.relief);
-  // A new turn discards any unpainted pages. Dynamic faces stay visible
-  // until each replacement texture is ready, including during rapid turns.
-  scene.wallPages=settled?wallPages(scene,scene.layout.grid,loops,2):null;
+  const camera=scene.cameras.main,focus=scene.cameraAnchor??project(scene.position.x,scene.position.y);
+  const loops=caveWallContours(scene.layout.grid,64,scene.layout.relief);scene.caveWallLoops=loops;
+  scene.wallPages?.return?.();
+  scene.wallPages=settled?wallPages(scene,scene.layout.grid,loops):null;
   for(const wall of scene.caveForeground){
     const edge=loops[wall.loop][wall.index];
-    edge.portal=edge.d===2&&scene.layout.grid[edge.a[1]-1]?.[edge.b[0]]==='e';
-    const mid=edge.samples[3].foot;
-    if(Math.abs(mid.x-focus.x)>camera.width/(2*camera.zoom)+165||Math.abs(mid.y-focus.y)>camera.height/(2*camera.zoom)+180){
-      wall.image.setVisible(false);
-      continue;
-    }
-    wall.image.setVisible(true);
-    const pts=edge.samples.flatMap(s=>[s.foot,s.lower,s.mid,s.ledge,s.cap]);
-    const footline=edge.samples.map(s=>s.foot);
-    Object.assign(wall,{mask:null,left:Math.min(...pts.map(p=>p.x)),right:Math.max(...pts.map(p=>p.x)),
-      top:Math.min(...pts.map(p=>p.y)),bottom:Math.max(...pts.map(p=>p.y)),
-      depthY:Math.max(...footline.map(p=>p.y))+2,footline,front:edge.front,polygons:caveWallPolygons(edge.samples)});
-    if(!wall.image.clear){
-      const alpha=wall.image.alpha;
-      wall.image.destroy();
-      wall.image=scene.add.graphics().setAlpha(alpha).setName('cave-wall');
-    }
-    const g=wall.image.clear().setDepth(10000+wall.depthY);
-    paintConnectedWall(g,edge);
+    if(!wallNearCamera(camera,focus,edge)){wall.image.setVisible(false);continue;}
+    paintWallPreview(scene,wall,edge);
   }
+  scene.caveWallFocus={x:focus.x,y:focus.y,zoom:camera.zoom,width:camera.width,height:camera.height};
+}
+export function ensureCaveWallVisibility(scene){
+  if(!scene.wallPages||!scene.caveWallLoops||!scene.cameraAnchor)return;
+  const focus=scene.cameraAnchor,last=scene.caveWallFocus,camera=scene.cameras.main;
+  if(last&&Math.abs(last.x-focus.x)+Math.abs(last.y-focus.y)<24&&Math.abs(last.zoom-camera.zoom)<.03&&last.width===camera.width&&last.height===camera.height)return;
+  scene.caveWallFocus={x:focus.x,y:focus.y,zoom:camera.zoom,width:camera.width,height:camera.height};
+  let changed=false;
+  for(const wall of scene.caveForeground){
+    if(wall.image.visible!==false)continue;
+    const edge=scene.caveWallLoops[wall.loop][wall.index];
+    if(wallNearCamera(camera,focus,edge)){paintWallPreview(scene,wall,edge);changed=true;}
+  }
+  if(changed)scene.caveDecorSort=null;
 }
 function polygonIntersectsRect(poly,left,top,right,bottom){
   if(poly.some(p=>p.x>=left&&p.x<=right&&p.y>=top&&p.y<=bottom))return true;

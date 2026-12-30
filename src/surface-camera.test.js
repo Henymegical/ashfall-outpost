@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {SurfaceCameraRig,CAMERA_HEIGHT_FRAMING} from './surface-camera.js';
+import {SurfaceCameraRig,CAMERA_HEIGHT_FRAMING,applyCameraFrame} from './surface-camera.js';
 import {terrainHeight,projectSurface} from '../shared/simulation/terrain.js';
 test('camera follows elevation, has bounded lead, and settles after a slope',()=>{
   const rig=new SurfaceCameraRig();
@@ -66,4 +66,30 @@ test('underground camera uses the same damping on a flat reference plane',()=>{
   assert.equal(rig.elevation,0);
   assert.equal(rig.zoomFactor,1);
   assert.deepEqual(rig.lead,{x:0,y:0});
+});
+
+test('hard camera lock holds the exact displayed character foot through slopes, movement and yaw-independent flat scenes',()=>{
+ let locked=true;
+ const terrain={height:(x,y)=>Math.sin(x*.025)*32+y*.11};
+ for(const relief of [terrain,false,true]){
+   const rig=new SurfaceCameraRig(relief,()=>locked);
+   for(let i=0;i<60;i++){
+     const p={x:780+i*2.7,y:930+i*1.1},frame=rig.update(p,16,i%2===0);
+     const h=relief===true?terrainHeight(p.x,p.y):relief?relief.height(p.x,p.y):0;
+     const flat=new SurfaceCameraRig(false,()=>true).reset(p);
+     assert.equal(frame.reset,true);assert.ok(Math.abs(frame.x-flat.x)<1e-8);assert.ok(Math.abs(frame.y-(flat.y-h))<1e-8);
+     assert.equal(rig.elevation,h);assert.deepEqual(rig.lead,{x:0,y:0});
+   }
+   locked=false;const frame=rig.update({x:944,y:995},16,true);assert.equal(frame.reset,false);
+   locked=true;
+ }
+});
+
+test('hard lock bypasses camera bounds and restores them on return to smooth mode',()=>{
+ let locked=true;const rig=new SurfaceCameraRig(false,()=>locked),b={x:0,y:0,width:20,height:20};
+ const c={useBounds:true,getBounds:()=>b,removeBounds(){this.useBounds=false},setBounds(x,y,width,height){assert.deepEqual({x,y,width,height},b);this.useBounds=true},centerOn(x,y){assert.equal(this.useBounds,false);this.x=x;this.y=y;}};
+ const anchor={setPosition(x,y){this.x=x;this.y=y}};
+ const frame=rig.update({x:100,y:100},16,true);applyCameraFrame(rig,c,anchor,frame);
+ assert.equal(c.useBounds,false);assert.equal(c.x,frame.x);assert.equal(c.y,frame.y);
+ locked=false;applyCameraFrame(rig,c,anchor,rig.update({x:100,y:100},16,false));assert.equal(c.useBounds,true);
 });

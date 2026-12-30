@@ -1,3 +1,4 @@
+import {prepareOcclusionMask} from './occlusion-mask.js';
 // Integer scanlines keep projected edges sharp at any camera zoom.
 // The same painter targets cached scenery and live Phaser graphics.
 export const PIXEL_SIZE = 1.6;
@@ -103,7 +104,7 @@ export class PixelBrush {
 
 // Bounds are in projected world coordinates. The texture origin stays at the
 // ground contact point, including for asymmetric buildings and tall antennas.
-export function pixelImage(scene,key,x,y,left,top,right,bottom,paint) {
+export function pixelImage(scene,key,x,y,left,top,right,bottom,paint,reuse=null,captureOcclusion=false) {
   const step=PIXEL_SIZE, ox=Math.ceil(-left/step), oy=Math.ceil(-top/step);
   if(!scene.textures.exists(key)){
     const tex=scene.textures.createCanvas(key,ox+Math.ceil(right/step),oy+Math.ceil(bottom/step));
@@ -116,9 +117,11 @@ export function pixelImage(scene,key,x,y,left,top,right,bottom,paint) {
       },
       fillRect(a,b,w,h) { ctx.fillRect(Math.round(a/step),Math.round(b/step),Math.round(w/step),Math.round(h/step)); },
     },step));
+    if(captureOcclusion)prepareOcclusionMask(tex.getSourceImage());
     tex.refresh();
     tex.setFilter(1);
   }
-  const image=scene.add.image(x,y,key).setScale(step);
+  if(captureOcclusion)prepareOcclusionMask(scene.textures.get(key).getSourceImage());
+  const image=reuse?reuse.setTexture(key).setPosition(x,y).setScale(step):scene.add.image(x,y,key).setScale(step);
   return image.setOrigin(ox/image.width,oy/image.height);
 }

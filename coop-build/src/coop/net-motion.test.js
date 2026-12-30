@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { LocalMotion, SnapshotTimeline, interpolatedEntity } from './net-motion.js';
+import { LocalMotion, SnapshotTimeline, interpolatedEntity, interpolatedSpore } from './net-motion.js';
 import { createMatch,addPlayer,applyCommand,stepMatch,STEP_MS,setConnected } from '../../../shared/simulation/match.js';
 import { canStand } from '../../../shared/simulation/world.js';
 import { readSnapshot,parseCommand } from '../../../shared/protocol/index.js';
@@ -184,4 +184,22 @@ test('wall collision with real reconciliation on every tick is stationary normal
     assert.ok(collision(m.position.x,m.position.y));
   }
   assert.ok(maxCorrection<.01);
+});
+
+test('jittered snapshots do not pause and restart the remote presentation clock while buffered',()=>{
+ const timeline=new SnapshotTimeline(100),jitter=[0,24,8,35,3,18];let packet=0,previous=null,slow=0,fast=0;
+ for(let now=0;now<8000;now+=16){
+  while(packet*50+jitter[packet%jitter.length]<=now){timeline.push({epoch:0,time:packet*50},packet*50+jitter[packet%jitter.length]);packet++;}
+  const sample=timeline.sample(now,16);
+  if(previous&&now>500){const rate=(sample.time-previous.time)/16;if(rate<.7)slow++;if(rate>1.3)fast++;}
+  previous=sample;
+ }
+ assert.equal(slow,0);assert.equal(fast,0);
+});
+test('new spore waits for its visual birth instead of jumping to the newest position then rewinding',()=>{
+ const spore={id:'a',x:122.5,y:80,dx:1,dy:0,until:2700};
+ const pair={time:980,a:{cave:{spores:[]}},b:{cave:{spores:[]}},amount:.5};
+ assert.equal(interpolatedSpore(pair,spore,1100),null);
+ const at=interpolatedSpore({...pair,time:1020},spore,1100);
+ assert.equal(at.x,104.5);assert.equal(at.y,80);
 });

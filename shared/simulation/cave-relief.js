@@ -1,4 +1,4 @@
-import {basis,project as flat} from './projection.js';
+import {basis,project as flat,unproject as flatUnproject} from './projection.js';
 import {mixSeed,randomSource} from './geography.js';
 
 const clamp=(v,limit)=>Math.max(0,Math.min(v,limit));
@@ -56,4 +56,23 @@ export function createCaveRelief(grid,rooms,exit,seed,sector){
     return {x:x*c+d*s,y:d*c-x*s};
   }
   return {width,heightUnits,height,project,unproject};
+}
+
+
+// Smoothed local gradient avoids abrupt changes at individual mesh triangles.
+function caveGradient(relief,x,y){const r=8;return {x:(relief.height(x+r,y)-relief.height(x-r,y))/(2*r),y:(relief.height(x,y+r)-relief.height(x,y-r))/(2*r)};}
+export function caveWorldGrade(relief,x,y,dx,dy){
+  const n=Math.hypot(dx,dy);if(!n||!relief)return 0;const g=caveGradient(relief,x,y);return (g.x*dx+g.y*dy)/n;
+}
+export function caveDirection(relief,x,y,dx,dy){
+  if(!relief)return flatUnproject(dx,dy);
+  const {c,s,tilt}=basis(),g=caveGradient(relief,x,y),a=c,b=-s,d=s*tilt-g.x,e=c*tilt-g.y,det=a*e-b*d;
+  if(Math.abs(det)<.1)return flatUnproject(dx,dy);
+  const v={x:(e*dx-b*dy)/det,y:(-d*dx+a*dy)/det},len=Math.hypot(v.x,v.y);
+  if(!len)return v;
+  const grade=(g.x*v.x+g.y*v.y)/len;
+  // Correct projection speed first, then apply a restrained physical grade
+  // modifier. Flat terrain and cross-slope travel retain their usual pace.
+  const scale=Math.min(1,1.75*Math.hypot(dx,dy)/len)*(grade>=0?1-Math.min(.22,grade*.75):1+Math.min(.08,-grade*.24));
+  return {x:v.x*scale,y:v.y*scale};
 }

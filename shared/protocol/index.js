@@ -1,7 +1,7 @@
 import { slots } from '../simulation/factory.js';
 import { resourceKeys } from '../simulation/inventory.js';
 
-export const PROTOCOL_VERSION = 10;
+export const PROTOCOL_VERSION = 11;
 export const ROOM_NAME = 'outpost';
 export const COMMAND_MESSAGE = 'command';
 export const RESULT_MESSAGE = 'command-result';
@@ -49,6 +49,8 @@ export function parseCommand(value) {
       return point(x,y)?{type,id,x,y,...(value.world===true?{world:true}:{})}:null;
     case 'mine':
       return targetId === null || entityId(targetId) ? { type, id, targetId } : null;
+    case 'power-override':
+      return typeof value.enabled==='boolean'?{type,id,enabled:value.enabled}:null;
     case 'mine-stop':
     case 'mine-cancel':
     case 'equip':
@@ -77,7 +79,7 @@ export const unitFields = [
 export const enemyFields = ['x', 'y', 'dx', 'dy', 'moving', 'health', 'attackAt', 'flashUntil'];
 export const roundFields = ['x', 'y', 'endX', 'endY', 'time', 'duration', 'source', 'ownerId', 'commandId'];
 export const naturalFields = ['hp', 'flashUntil'];
-export const matchFields = ['epoch', 'time', 'phase', 'wave', 'nextWaveAt', 'coreHealth', 'online', 'hasCore'];
+export const matchFields = ['epoch', 'time', 'phase', 'wave', 'nextWaveAt', 'coreHealth', 'online', 'powerOverride', 'hasCore'];
 
 const selectFields = (source, fields) => Object.fromEntries(fields.map(field => [field, source[field]]));
 const selectEntities = (source, fields) => Object.fromEntries(

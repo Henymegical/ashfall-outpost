@@ -1,8 +1,11 @@
 import {project} from './projection.js';
-import {lightPool} from './atmosphere.js';
+import {lightPool,fitTerrainLight} from './atmosphere.js';
+import {graphicsSettings} from './graphics-settings.js';
+import {ventFissure} from './cave-floor-material.js';
 
 const clamp=(v,a=0,b=1)=>Math.max(a,Math.min(b,v));
 const lerp=(a,b,t)=>a+(b-a)*t;
+const mixColor=(a,b,t)=>[16,8,0].reduce((c,k)=>c|(Math.round(lerp((a>>k)&255,(b>>k)&255,t))<<k),0);
 const mix=(p,q,t)=>({x:lerp(p.x,q.x,t),y:lerp(p.y,q.y,t)});
 const polygon=(g,points,color,alpha=1)=>g.fillStyle(color,alpha).fillPoints(points,true);
 const norm=(x,y)=>{const d=Math.hypot(x,y)||1;return {x:x/d,y:y/d};};
@@ -22,24 +25,6 @@ export function caveAttackPath(layout,x,y,dx,dy,length){
   for(let n=4;n<=length;n+=4){if(layout?.open&&!layout.open(x+d.x*n,y+d.y*n,3))break;range=n;}
   const ground=layout?.relief?.project??project;
   return {a:ground(x,y),b:ground(x+d.x*range,y+d.y*range),range};
-}
-
-export function paintVentMouth(brush,p){
-  const rim=[[-30,2],[-25,-8],[-14,-13],[-4,-9],[10,-15],[26,-7],[30,4],[12,11],[-8,10],[-21,7]];
-  brush.fillStyle(0x3e3540).fillPoints(rim.map(([x,y])=>({x:p.x+x,y:p.y+y})),true);
-  brush.fillStyle(0x181b24).fillPoints(rim.map(([x,y])=>({x:p.x+x*.72,y:p.y+y*.68})),true);
-  brush.fillStyle(0x13151c).fillEllipse(p.x,p.y,29,10);
-  brush.lineStyle(1.6,0x81706e,.65).lineBetween(p.x-21,p.y-7,p.x-8,p.y-10);
-  brush.lineBetween(p.x+8,p.y-12,p.x+20,p.y-6);
-  for(const [x,y,w] of [[-21,6,6],[12,8,7],[20,-3,4],[-5,9,5]]){
-    brush.fillStyle(0x544852).fillRect(p.x+x,p.y+y,w,2);
-  }
-}
-function radiusArc(g,ground,x,y,r,start,end,color,alpha,width){
-  const points=[];for(let i=0;i<=12;i++){
-    const a=lerp(start,end,i/12);points.push(ground(x+Math.cos(a)*r,y+Math.sin(a)*r));
-  }
-  g.lineStyle(width,color,alpha).strokePoints(points,false);
 }
 
 // A small stepped motes palette matches the game's 1.6-world-pixel sprites.
@@ -64,43 +49,109 @@ export function caveActorVisible(scene,view,p){
   return visible;
 }
 
-export function drawCaveVent(g,vent,time,layout){
+// A continuous visual envelope on the authoritative 4.5-second cycle.
+// Heat predicts the unsafe period, and residual steam survives the reset.
+const smooth=t=>{t=clamp(t);return t*t*(3-2*t);};
+export function ventVisualState(time,offset=0){
+  const state=caveVentState(time,offset),{phase,buildup,eruption,hot,warning}=state;
+  const heat=hot?1-.78*smooth((eruption-.58)/.42):warning?smooth(buildup):.22*(1-smooth(phase/.095));
+  const pressure=hot?lerp(.34,1,smooth(eruption/.14))*(1-.82*smooth((eruption-.63)/.37)):
+    warning?lerp(.06,.34,smooth(buildup)):.025+.035*(1-smooth(phase/.09));
+  return {...state,heat,pressure};
+}
+
+export function ventSteam(time,offset=0){
+  const particles=[],period=47,frame=Math.floor(time/period);
+  // The birth phase determines velocity and size for the entire lifetime.
+  // No particles teleport or stretch when the vent changes phase.
+  for(let i=26;i>=0;i--){
+    const index=frame-i,seed=index*19.73+offset*1.193,birth=index*period;
+    const {pressure,heat,hot,warning}=ventVisualState(birth,offset);
+    // Guarantee regular warning puffs even for unlucky deterministic seeds.
+    if(!(warning&&index%4===0)&&rand(seed+13)>.12+.88*pressure)continue;
+    const life=lerp(450,1170,pressure)*(.86+.14*rand(seed+1));
+    const age=(time-birth)/life;if(age<=0||age>=1)continue;
+    const rise=lerp(13,89,pressure)*(1-(1-age)**1.9);
+    const side=(rand(seed+2)-.5)*2;
+    const x=side*(2.5+age*(4+10*pressure))+Math.sin(age*3+seed)*age*2;
+    const y=-3-rise,opacity=Math.min(1,age*11)*(1-age)**1.4*lerp(warning?.48:.28,.92,pressure);
+    particles.push({x,y,opacity,width:lerp(4,14,pressure)+age*(4+16*pressure),
+      height:lerp(3,10,pressure)+age*(4+10*pressure),heat,hot,age,seed});
+  }
+  return particles;
+}
+
+// Four small cloud masks with turbulent, soft pixel edges. Each plume image
+// combines seamlessly with neighbours instead of exposing circular outlines.
+function ventSteamTexture(scene){
+  const key='ashfall-vent-steam-v3';if(scene.textures.exists(key))return key;
+  const size=28,variants=4,tex=scene.textures.createCanvas(key,size*variants,size),ctx=tex.context,im=ctx.createImageData(size*variants,size);
+  for(let f=0;f<variants;f++){
+    const lobes=Array.from({length:6},(_,i)=>({x:(rand(f*17+i*3)-.5)*.8,y:(rand(f*17+i*3+1)-.5)*1.0,r:.30+rand(i+f*7+27)*.26}));
+    for(let y=0;y<size;y++)for(let x=0;x<size;x++){
+      const u=(x+.5)/size*2-1,v=(y+.5)/size*2-1;
+      let density=0;
+      for(const l of lobes){const dx=u-l.x,dy=v-l.y;density+=Math.exp(-(dx*dx+dy*dy)/(l.r*l.r))*.47;}
+      const turbulence=.76+.24*Math.sin(u*11+v*7+f)*Math.cos(v*10-u*5+f*.7);
+      const fade=(1-smooth((Math.abs(u)-.62)/.38))*(1-smooth((Math.abs(v)-.65)/.35));
+      const alpha=clamp((density-.10)*.94)*turbulence*fade;
+      const i=(y*size*variants+f*size+x)*4,tone=Math.round(217+38*Math.min(1,density));
+      im.data[i]=im.data[i+1]=im.data[i+2]=tone;im.data[i+3]=Math.round(255*alpha);
+    }
+    tex.add(String(f),0,f*size,0,size,size);
+  }
+  ctx.putImageData(im,0,0);tex.refresh();tex.setFilter(1);return key;
+}
+function renderVentSteam(g,vent,p,particles){
+  const scene=g.scene,entry=scene?.caveVfx?.vents?.find(e=>e.vent.x===vent.x&&e.vent.y===vent.y);
+  if(!entry)return false;
+  const sprites=entry.steam??(entry.steam=[]),cam=scene.cameras.main;
+  const visible=Math.abs(p.x-cam.midPoint.x)<cam.width/(cam.zoom*2)+120&&Math.abs(p.y-cam.midPoint.y)<cam.height/(cam.zoom*2)+130;
+  const list=visible?particles:[];
+  for(let i=0;i<list.length;i++){
+    const v=list[i],t=v.age,warm=v.heat*(1-smooth(t/.65));
+    const color=mixColor(0xa6a5b5,0xffcf95,warm);
+    const frame=String(Math.floor(rand(v.seed+21)*4));
+    if(sprites[i].frame.name!==frame)sprites[i].setFrame(frame);
+    sprites[i].setPosition(p.x+v.x,p.y+v.y)
+      .setDisplaySize(v.width*1.65,v.height*1.90).setTint(color).setAlpha(Math.min(1,v.opacity*.94)).setVisible(true);
+    if(v.hot&&t<.29&&rand(v.seed+8)>.55)mote(g,p.x+v.x,p.y+v.y+2,1.6,0xffd49c,v.opacity*.72);
+  }
+  for(let i=list.length;i<sprites.length;i++)sprites[i].setVisible(false);
+  return true;
+}
+
+export function drawCaveVent(g,vent,time,layout,useParticleSetting=false){
   const ground=layout?.relief?.project??project;
-  const state=caveVentState(time,vent.offset),p=ground(vent.x,vent.y);
-  const {hot,warning,buildup,eruption}=state;
-  const intensity=hot?Math.min(1,.55+eruption*4):warning?.13+.28*buildup:.055;
-  const tint=hot?0xe4b48a:0x9ca9a2;
-  if(hot||warning){
-    const glow=hot?.24:.12*buildup;
-    g.fillStyle(0xff9a62,glow*.42).fillEllipse(p.x,p.y,86,42);
-    g.fillStyle(0xffbb78,glow).fillEllipse(p.x,p.y-2,48,18);
-    for(let i=0;i<8;i++){
-      const t=fract(i*.618+time*.0016),drift=Math.sin(time*.004+i)*t*9;
-      mote(g,p.x+drift+rand(i)*24-12,p.y-5-t*(hot?42:19),1.6,0xffd0a1,(1-t)*glow*3);
+  const state=ventVisualState(time,vent.offset),p=ground(vent.x,vent.y);
+  const heat=state.heat,pressure=state.pressure;
+  // Warning follows the actual fissure, not a painted targeting circle.
+  // It remains visible with optional particles or lighting disabled.
+  if(heat>.015){
+    const geometry=ventFissure(vent);
+    for(const line of [geometry.main,...geometry.branches])for(let i=1;i<line.length;i++){
+      const a=line[i-1],b=line[i],u=ground(a.x,a.y),v=ground(b.x,b.y),width=(a.w+b.w)*.5;
+      const intensity=heat*Math.min(1,width/4.5);
+      g.lineStyle(Math.max(1,width*1.52),0xd17c49,.22*intensity).lineBetween(u.x,u.y,v.x,v.y);
+      g.lineStyle(Math.max(1,width*.75),0xffbd73,.62*intensity).lineBetween(u.x,u.y,v.x,v.y);
+      if(width>3.5)g.lineStyle(1.6,0xffe6bc,(.32+pressure*.54)*intensity).lineBetween(u.x,u.y,v.x,v.y);
     }
   }
-  if(warning||hot){
-    const pulse=.72+.28*Math.sin(time*.008);
-    // Faint interrupted mineral-coloured footprint, exact damage radius.
-    for(let i=0;i<6;i++)radiusArc(g,ground,vent.x,vent.y,42,i*Math.PI/3+.16,(i+1)*Math.PI/3-.16,
-      0xc3a17a,hot?.42:.13+.2*buildup*pulse,1.35);
-    g.fillStyle(0xc3a17a,hot?.075:.025+buildup*.023).fillEllipse(p.x,p.y,67,34);
+  const particles=!useParticleSetting||graphicsSettings.enabled('particles')?ventSteam(time,vent.offset):[];
+  // The actual game uses organic masks. The graphics fallback is useful for
+  // the headless primitive tests and for layouts without mounted vent views.
+  if(!renderVentSteam(g,vent,p,particles))for(const v of particles){
+    const x=snap(p.x+v.x),y=snap(p.y+v.y),t=v.age;
+    const warm=v.heat*(1-smooth(t/.65));
+    const color=mixColor(0xa6a5b5,0xf5bd82,warm);
+    const core=mixColor(0xc3c4cf,0xffe6ae,warm);
+    // A compact bright inner jet expands into irregular, cooler vapour lobes.
+    const w=Math.max(2,snap(v.width)),h=Math.max(2,snap(v.height));
+    g.fillStyle(color,v.opacity*.26).fillEllipse(x,y,w,h);
+    g.fillStyle(color,v.opacity*.34).fillEllipse(x-w*.18,y+h*.09,w*.68,h*.76);
+    g.fillStyle(core,v.opacity*.30).fillEllipse(x+w*.14,y-h*.14,w*.57,h*.65);
+    if(v.hot&&t<.35&&rand(v.seed+8)>.55)mote(g,x,y+2,1.6,0xffd49c,v.opacity*.72);
   }
-  const count=hot?32:warning?14:5;
-  const plume=hot?56:warning?10+19*buildup:7;
-  for(let i=0;i<count;i++){
-    const seed=vent.offset+i*17.31;
-    const age=fract(time*(hot?.00145:.00086)+rand(seed)*.99);
-    const spread=(hot?4+age*18:2+age*3);
-    const drift=(rand(seed+1)-.5)*2*spread+Math.sin(age*3+seed)*2+age*age*6;
-    const x=p.x+drift,y=p.y-2-age*plume+Math.sin(seed)*2;
-    const fade=Math.sin(Math.PI*age)*intensity;
-    // Small semitransparent vapour clusters, then distinct dust grains.
-    if(i%3===0)g.fillStyle(tint,fade*.16).fillEllipse(x,y,5+age*(hot?15:5),4+age*(hot?10:4));
-    const size=hot&&i%5===0?2.8:1.6;
-    mote(g,x,y,size,i%4===0?0xe1ceb0:tint,fade*(i%4===0?.8:.52));
-  }
-  if(hot)g.fillStyle(0xe4c29a,.20*(1-eruption)).fillEllipse(p.x,p.y-4,17,7);
   return state;
 }
 
@@ -137,12 +188,26 @@ export function drawCaveAttack(g,layout,enemy,time,kind){
       }
     }
     const source=p(spore?.12:.04,0,9);
-    g.fillStyle(tint,.05+phase*.12).fillEllipse(source.x,source.y,10+phase*12,6+phase*5);
-    // The insect's mouth lights up and gathers spores as the timer completes.
-    for(let i=0;i<(spore?11:7);i++){
-      const t=fract(i*.618+time*.003);
-      const q=p((spore?.22:.12)*(1-t),Math.sin(i*2.7+t*4)*(2+phase*5),8+t*4);
-      mote(g,q.x,q.y,i%4===0?2.8:1.6,i%3===0?bright:tint,(1-t)*(.26+phase*.54));
+    // A compact charge at the mouth, not a green pool over the insect.
+    if(spore){
+      // Two broken arcs live at the mouth, closing in on the forming seed.
+      // No painted line on the floor, no light traveling with the projectile.
+      const ease=phase*phase*(3-2*phase),r=lerp(11,2.4,ease),alpha=(.25+phase*.65)*(1-clamp((phase-.82)/.18));
+      for(const side of [-1,1]){
+        const points=[];
+        for(let i=0;i<=7;i++){
+          const angle=lerp(.42,Math.PI-.42,i/7),f=Math.cos(angle)*r*.72,v=Math.sin(angle)*r*side;
+          points.push({x:snap(source.x+u.x*f+n.x*v),y:snap(source.y+u.y*f+n.y*v)});
+        }
+        if(alpha>.025)g.lineStyle(1.6,phase>.55?bright:tint,alpha).strokePoints(points,false);
+      }
+      mote(g,source.x,source.y,phase>.72?3.2:1.6,bright,.35+phase*.58);
+    }else{
+      g.fillStyle(tint,.05+phase*.12).fillEllipse(source.x,source.y,10+phase*12,6+phase*5);
+      for(let i=0;i<7;i++){
+        const t=fract(i*.618+time*.003),q=p(.12*(1-t),Math.sin(i*2.7+t*4)*(2+phase*5),8+t*4);
+        mote(g,q.x,q.y,i%4===0?2.8:1.6,i%3===0?bright:tint,(1-t)*(.26+phase*.54));
+      }
     }
   }else if(!spore&&time-deadline<280){
     // Ground dust kicks off behind the runner; no graphic arrows during dash.
@@ -159,44 +224,104 @@ export function drawCaveAttack(g,layout,enemy,time,kind){
 }
 
 export function drawCaveSpore(g,spore,time,layout){
-  const p=(layout?.relief?.project??project)(spore.x,spore.y),d=norm(spore.dx??0,spore.dy??0),u=norm(project(d.x,d.y).x,project(d.x,d.y).y),
-    n={x:-u.y,y:u.x};
+  const d=norm(spore.dx??0,spore.dy??0);
   const age=Math.max(0,1700-(spore.until??time+1700)+time);
-  // A compact luminous organic seed and separate, diminishing pollen motes.
-  for(let i=0;i<13;i++){
-    const t=fract(i*.618+time*.0028),back=3+t*30;
-    if(back>Math.max(4,age*.225))continue;
-    if(layout?.open&&!layout.open(spore.x-d.x*back,spore.y-d.y*back,2))continue;
-    const v=(rand(i+53)-.5)*(3+t*11)+Math.sin(time*.009+i)*1.5;
-    const trail=layout?.relief?.project(spore.x-d.x*back,spore.y-d.y*back);
-    const x=(trail?.x??p.x-u.x*back)+n.x*v,y=(trail?.y??p.y-u.y*back)-10+n.y*v-t*3;
-    mote(g,x,y,i%5===0?2.8:1.6,i%3===0?0xc6e8aa:0x91b486,(1-t)*.62);
+  const ox=spore.originX??spore.x-d.x*age*.225,oy=spore.originY??spore.y-d.y*age*.225;
+  const oz=spore.originZ??(layout?.relief?.height(ox,oy)??0)+10,slope=spore.slope??0;
+  const flight=(x,y)=>{
+    const p=project(x,y);p.y-=oz+((x-ox)*d.x+(y-oy)*d.y)*slope;return p;
+  };
+  const p=flight(spore.x,spore.y),ahead=flight(spore.x+d.x*8,spore.y+d.y*8),
+    u=norm(ahead.x-p.x,ahead.y-p.y),n={x:-u.y,y:u.x};
+  // A short continuous light trace, following the *same* lifted path as
+  // the seed. It fades behind it; no drifting motes or floor footprints.
+  const length=Math.min(23,age*.225);
+  const trace=[p];
+  for(let i=1;i<=5;i++){
+    const back=length*i/5;if(back<1)continue;
+    const x=spore.x-d.x*back,y=spore.y-d.y*back;
+    if(layout?.open&&!layout.open(x,y,2))break;
+    trace.push(flight(x,y));
   }
-  g.fillStyle(0x85e49e,.09).fillEllipse(p.x,p.y,31,13);
-  g.fillStyle(0x90bc8e,.13).fillEllipse(p.x,p.y-10,15,12);
-  const q=(a,b)=>({x:snap(p.x+u.x*a+n.x*b),y:snap(p.y-10+u.y*a+n.y*b)});
-  polygon(g,[q(-5,0),q(-2,-4),q(3,-3),q(5,0),q(2,4),q(-2,3)],0x5d815e,.95);
-  polygon(g,[q(-3,0),q(-1,-3),q(3,-2),q(4,0),q(1,2)],0xa5cc91);
-  mote(g,p.x+u.x*1.5,p.y-11+u.y*1.5,1.6,0xe3f4bf,.96);
+  for(let i=trace.length-1;i>0;i--){
+    const t=1-i/6,a=trace[i],b=trace[i-1];
+    g.lineStyle(2+7*t,0x83dc86,.045+.09*t).lineBetween(a.x,a.y,b.x,b.y);
+    g.lineStyle(1.2+2.2*t,0xb7f49d,.12+.38*t).lineBetween(a.x,a.y,b.x,b.y);
+  }
+  // Bloom-like falloff is centred on the flying seed itself, never the floor.
+  // Multiple small translucent bands avoid a hard ring or washed-out plate.
+  for(const [w,h,alpha] of [[30,28,.016],[27,25,.03],[24,22,.05],[20,19,.085],[17,16,.13],[14,13,.18]]){
+    g.fillStyle(0x9deea1,alpha).fillEllipse(p.x,p.y,w,h);
+  }
+  const q=(a,b)=>({x:snap(p.x+u.x*a+n.x*b),y:snap(p.y+u.y*a+n.y*b)});
+  polygon(g,[q(-7,0),q(-3,-4.8),q(3,-4.8),q(6,0),q(3,4.8),q(-3,4.8)],0x395e42,1);
+  polygon(g,[q(-5,0),q(-2,-3.3),q(3,-3.3),q(5,0),q(2,3.3),q(-2,3.3)],0x8bcf70,1);
+  polygon(g,[q(-3,0),q(-1,-2.4),q(2.5,-2.4),q(4,0),q(1,2.4)],0xdeffc6);
+  const tip=q(2,-.8);mote(g,tip.x,tip.y,1.6,0xf4ffd8,.98);
+}
+
+// A mottled thermal footprint: one reusable texture with a continuous colour
+// gradient, rather than a hard targeting ring or several stacked ovals.
+function ventHeatTexture(scene){
+  const key='ashfall-vent-soil-heat-v2';if(scene.textures.exists(key))return key;
+  const size=96,tex=scene.textures.createCanvas(key,size,size),ctx=tex.context,im=ctx.createImageData(size,size);
+  for(let y=0;y<size;y++)for(let x=0;x<size;x++){
+    const u=(x+.5-size/2)/(size/2),v=(y+.5-size/2)/(size/2),angle=Math.atan2(v,u);
+    const r=Math.hypot(u,v)/( .83+.105*Math.sin(angle*3+.4)+.065*Math.cos(angle*5-1.1));
+    const noise=.90+.10*Math.sin(x*.42+y*.24)*Math.cos(y*.33-x*.16);
+    const alpha=(1-smooth(r))**1.25*noise;
+    const c=r<.40?mixColor(0xffc48a,0xe68c58,smooth(r/.40)):mixColor(0xe68c58,0xb44e69,smooth((r-.4)/.6));
+    const i=(y*size+x)*4;im.data[i]=(c>>16)&255;im.data[i+1]=(c>>8)&255;im.data[i+2]=c&255;im.data[i+3]=Math.round(230*alpha);
+  }
+  ctx.putImageData(im,0,0);tex.refresh();tex.setFilter(0);return key;
+}
+export function ventGroundHeat(time,offset=0){
+  // Mineral soil cools more slowly than vapour: staggered samples give a
+  // deterministic thermal lag with no state resets or abrupt hue changes.
+  return .48*ventVisualState(time-180,offset).heat+.34*ventVisualState(time-410,offset).heat+.18*ventVisualState(time-660,offset).heat;
+}
+export function createVentLight(scene,vent){
+  const relief=scene.layout.relief,p=relief.project(vent.x,vent.y);
+  const soil=lightPool(scene,p.x,p.y,98,86,0xe68c58,0,-10.4,'field').setTexture(ventHeatTexture(scene)).setName('vent-light-soil');
+  soil.lightRefresh=()=>{const p=relief.project(vent.x,vent.y);soil.setPosition(p.x,p.y);fitTerrainLight(soil,vent.x,vent.y,98,86,relief.height,.31);};
+  soil.orbitAnchor=()=>{if(soil.visible)soil.lightRefresh();};soil.setLightActive(false);
+  const mouth=lightPool(scene,p.x,p.y-2,38,25,0xffb779,0,-8.7,'source').setName('vent-light-mouth');
+  mouth.lightRefresh=()=>{const p=relief.project(vent.x,vent.y);mouth.setPosition(p.x,p.y-2);};
+  mouth.orbitAnchor=()=>{if(mouth.visible)mouth.lightRefresh();};
+  mouth.setLightActive(false);
+  // Reserve bounded views and upload the one shared atlas during cave entry,
+  // not in the first eruption that happens to cross the player's camera.
+  const key=ventSteamTexture(scene),depth=scene.effects?.depth??19500;
+  const steam=Array.from({length:27},(_,i)=>scene.add.image(0,0,key,'0').setName('vent-steam-wisp').setDepth(depth-.2+i*.001).setVisible(false));
+  return {soil,mouth,vent,steam};
 }
 
 export function createCaveExit(scene,exit){
   const floor=(scene.layout?.relief?.project??project)(exit.x,exit.y-6);
-  const glow=lightPool(scene,floor.x,floor.y+5,73,28,0xc3a17a,.29,-8.6);
+  const glow=lightPool(scene,floor.x,floor.y+5,73,28,0xc3a17a,.29,-8.6,'field');
   const label=scene.add.text(floor.x,floor.y-28,'[T]  НА ПОВЕРХНОСТЬ',{fontFamily:'monospace',fontSize:'12px',color:'#f9ce94',backgroundColor:'#221b20',padding:{x:5,y:3}}).setOrigin(.5).setDepth(20001).setVisible(false);
-  glow.orbitAnchor=()=>{
-    const p=(scene.layout?.relief?.project??project)(exit.x,exit.y-6);
-    glow.setPosition(p.x,p.y+5);label.setPosition(p.x,p.y-28);
-  };
-  return {glow,label,exit};
+  glow.lightRefresh=()=>{const p=(scene.layout?.relief?.project??project)(exit.x,exit.y-6);glow.setPosition(p.x,p.y+5);if(scene.layout?.relief)fitTerrainLight(glow,exit.x,exit.y-6,73,55,scene.layout.relief.height);};
+  glow.orbitAnchor=()=>{const p=(scene.layout?.relief?.project??project)(exit.x,exit.y-6);if(glow.visible)glow.lightRefresh();label.setPosition(p.x,p.y-28);};
+  glow.orbitAnchor();return {glow,label,exit};
 }
-export function updateCaveEnvironment(scene,time){
+export function updateCaveEnvironment(scene,time,clock=time){
   const env=scene.caveVfx;if(!env)return;
   if(env.exit){
     const {glow,label,exit}=env.exit;
-    glow.setAlpha(.29);
     const near=scene.position&&Math.hypot(scene.position.x-exit.x,scene.position.y-exit.y);
     label.setVisible(typeof near==='number'&&near<120);
   }
-  for(const f of env.fungi)f.glow.setAlpha(.13+.055*Math.sin(time*.0016+f.phase));
+  if(!graphicsSettings.enabled('lights'))return;
+  for(const f of env.fungi)if(f.glow.visible)f.glow.setAlpha(.13+.04*Math.sin(time*.0016+f.phase));
+  for(const c of env.crystals??[]){
+    if(!c.view.scene||!c.view.visible)continue;
+    const pulse=.5+.5*Math.sin(time*.0015+c.phase);
+    c.glow.setAlpha(.32+.17*pulse);c.source.setAlpha(.16+.12*pulse);
+  }
+  for(const {vent,soil,mouth} of env.vents??[]){
+    const state=ventVisualState(clock,vent.offset),p=scene.layout.relief.project(vent.x,vent.y),near=scene.cameraAnchor?Math.abs(p.x-scene.cameraAnchor.x)<650&&Math.abs(p.y-scene.cameraAnchor.y)<500:true;
+    const warm=ventGroundHeat(clock,vent.offset);
+    soil.setLightActive(near&&warm>.015).setAlpha(.52*warm);
+    mouth.setLightActive(near&&state.heat>.015).setAlpha(.38*state.heat);
+  }
 }

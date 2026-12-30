@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {withYaw} from './projection.js';
+import {withYaw,project} from './projection.js';
 import {createTerrain,withTerrain,projectSurface,unprojectSurface} from '../shared/simulation/terrain.js';
 import {projectHeightLens,unprojectHeightLens,makeHeightField} from './height-perspective.js';
 import {createProps,gameState,propId} from './world.js';
@@ -84,4 +84,20 @@ test('ground renderer transforms visible chunks instead of the entire world',()=
     assert.ok(vertices>0);
     assert.ok(transforms<2*71*61,'transformed '+transforms+' coordinates');
   });
+});
+
+
+test('surface UVs remain in an undeformed flat plane while rendered triangles keep actual elevation at every yaw',()=>{
+ withTerrain(createTerrain(45),()=>withYaw(-30,()=>{
+   const image={x:0,y:0,scaleX:1,scaleY:1,displayOriginX:1000,displayOriginY:1000,displayWidth:4000,displayHeight:4000,setPosition(){return this},setOrigin(){return this},setDisplaySize(){return this}};
+   groundMesh(image,2240,1920,true);
+   for(const yaw of [-30,60,150,240])withYaw(yaw,()=>{
+     const vertices=[],pipe={setGameObject:()=>0,shouldFlush:()=>false,batchVert:(...args)=>vertices.push(args)};
+     const camera={matrix:{getX:x=>x+4000,getY:(x,y)=>y+4000},width:10000,height:10000,scrollX:0,scrollY:0};
+     image.renderWebGL({pipelines:{set:()=>pipe}},image,camera);
+     const flat=withYaw(-30,()=>project(1600,416)),actual=projectSurface(1600,416);
+     const v=vertices.find(q=>Math.hypot(q[0]-4000-actual.x,q[1]-4000-actual.y)<1e-5);
+     assert.ok(v);assert.ok(Math.abs(v[2]-(flat.x+1000)/4000)<1e-9);assert.ok(Math.abs(v[3]-(flat.y+1000)/4000)<1e-9);
+   });
+ }));
 });

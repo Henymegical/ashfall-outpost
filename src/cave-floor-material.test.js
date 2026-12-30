@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {caveStoneDetailTile,caveStoneValue,applyCaveStoneMaterial,bakeCaveStoneChips} from './cave-floor-material.js';
+import {caveStoneDetailTile,caveStoneValue,applyCaveStoneMaterial,bakeCaveStoneChips,bakeCaveVentFissures,ventFissure,caveSlopeShadowField,caveShadeCellTone,sampleCaveRough} from './cave-floor-material.js';
 
 test('fine cave stone is deterministic and tonally continuous without visible painted plates',()=>{
   const t=caveStoneDetailTile(123);assert.deepEqual(t,caveStoneDetailTile(123));assert.notDeepEqual(t,caveStoneDetailTile(17));
@@ -23,4 +23,42 @@ test('surface-like chips are sparse, deterministic and baked only into walkable 
   const {data,count}=paint();assert.deepEqual(paint(),{data,count});assert.ok(count>5&&count<55);
   let dark=0,light=0;for(let y=0;y<h;y++)for(let x=0;x<w;x++){const k=(y*w+x)*4;if(x>=256)assert.equal(data[k],60);else {dark+=data[k]<60;light+=data[k]>60;}assert.equal(data[k+3],60);}
   assert.ok(dark>0&&light>0);assert.ok(dark+light<w*h*.03);
+});
+
+test('geyser fissures bake locally into the existing ground and respect solid boundaries',()=>{
+ const w=192,h=192,layout={grid:[['#','#','#'],['.','h','.'],['.','.','.']]};
+ const opts={layout,seed:123,x0:0,y0:0,step:1,c:1,s:0,tilt:1};
+ const bake=()=>{const data=new Uint8ClampedArray(w*h*4).fill(60);assert.equal(bakeCaveVentFissures(data,w,h,opts),1);return data;};
+ const data=bake();assert.deepEqual(data,bake());
+ let changed=0,dark=0;for(let y=0;y<h;y++)for(let x=0;x<w;x++){
+   const k=(y*w+x)*4;if(y<64||Math.hypot(x+.5-96,y+.5-96)>49)assert.equal(data[k],60);
+   else {changed+=data[k]!==60;dark+=data[k]<32;}assert.equal(data[k+3],60);
+ }
+ assert.ok(changed>600&&dark>50&&changed<w*h*.2);
+ const fissure=ventFissure({x:96,y:96});for(const a of fissure.main.slice(2,6))assert.ok(data[(Math.floor(a.y)*w+Math.floor(a.x))*4]<40);
+});
+
+test('terrain-cast shadows are absent on flats and stronger on the lee side of a real crest',()=>{
+ const grid=Array.from({length:6},()=>Array(6).fill('.'));
+ const flat=caveSlopeShadowField({grid,relief:{width:384,heightUnits:384,height:()=>12}});
+ for(let x=32;x<352;x+=16)assert.equal(flat(x,192),0);
+ const grad=(x,y)=>Math.max(0,40-Math.abs(x-160)*.5);
+ const field=caveSlopeShadowField({grid,relief:{width:384,heightUnits:384,height:grad}});
+ assert.ok(field(210,192)>.2);assert.equal(field(110,192),0);
+ assert.ok(field(210,192)>field(320,192));
+});
+
+test('ordered terrain cells interpolate neighbouring shades by coverage instead of random dark speckles',()=>{
+ for(const val of [40,42,44,46,48]){
+   const tones=[];for(let j=0;j<4;j++)for(let i=0;i<4;i++)tones.push(caveShadeCellTone(val,i,j));
+   assert.ok(tones.every(v=>v===Math.floor(val/8)*8||v===Math.ceil(val/8)*8));
+   assert.equal(tones.reduce((a,b)=>a+b)/16,val);
+ }
+ assert.equal(caveShadeCellTone(45,1,2),caveShadeCellTone(45,5,6));
+});
+
+test('material strength has no abrupt jump along a 32-unit terrain square boundary',()=>{
+ const f=new Float32Array([.88,1.41,.88,1.41]);
+ for(const y of [16,32,48])assert.ok(Math.abs(sampleCaveRough(f,2,2,31.99,y)-sampleCaveRough(f,2,2,32.01,y))<.001);
+ assert.ok(sampleCaveRough(f,2,2,48,32)>sampleCaveRough(f,2,2,16,32));
 });

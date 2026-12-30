@@ -206,6 +206,26 @@ button.primary{background:linear-gradient(145deg,#b67851,#8a503d);border-color:#
 @media(prefers-reduced-motion:reduce){button,.coop-link{transition:none}}
 
 /* Independent from HUD: accessible in solo caves and network zones. */
-#fog-toggle{position:fixed;right:12px;bottom:40px;z-index:2;padding:6px 10px;font-size:12px;line-height:1.35}
+#fog-toggle{font-size:11px;line-height:1.3}
 #fog-toggle[aria-pressed=true]{color:var(--mint);border-color:#62877d}
+#fog-toggle[aria-pressed=true]:before{background:#75c5b7}
 #fog-toggle[aria-pressed=false]{color:#a7a5af;border-color:#57535f}
+
+/* Graphics effects stay accessible in caves without hiding the FPS meter. */
+#render-controls{position:fixed;right:12px;bottom:40px;z-index:2;display:flex;align-items:flex-end;gap:6px;max-width:calc(100vw - 24px)}
+#camera-lock-toggle,#power-override-toggle{flex:0 0 auto;padding:6px 9px;border-radius:5px;font-size:12px;line-height:1.35;color:#b1b8bf;white-space:nowrap}
+#camera-lock-toggle[aria-pressed=true]{color:var(--mint);border-color:#62877d}
+#power-override-toggle[aria-pressed=true]{color:#ffb66e;border-color:#96704f}
+#graphics-controls{min-width:100px;max-width:min(270px,90vw);border-radius:5px;font-size:12px}
+#graphics-controls summary{cursor:pointer;padding:6px 10px;text-align:right;color:#cce0d9}
+#graphics-controls[open] summary{border-bottom:1px solid #495360;text-align:left}
+.graphics-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:5px;padding:8px}
+.graphics-grid button{padding:7px 8px;line-height:1.3;font-size:11px;text-align:left;white-space:nowrap}
+.graphics-grid button:before{content:"";display:inline-block;width:6px;height:6px;border-radius:50%;background:#615d69;margin-right:6px}
+.graphics-grid .effect-on{color:var(--mint);border-color:#62877d}
+.graphics-grid .effect-on:before{background:#75c5b7}
+.graphics-grid .graphics-reset{grid-column:1/-1;text-align:center;color:#b1b8bf}
+.graphics-grid .graphics-reset:before{display:none}
+.no-vignette #game::after{display:none}
+
+.graphics-measure-output{grid-column:1/-1;color:var(--mint);font:11px/1.5 Consolas,monospace;white-space:normal;padding:4px 2px}

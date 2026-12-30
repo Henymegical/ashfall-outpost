@@ -114,3 +114,13 @@ test('drill extracts only the physical cell beneath its bit and stops when empty
   tick([drill],4000,[wrong,right]);assert.equal(drill.ore,1);assert.equal(right.reserve,0);
   tick([drill],8000,[wrong,right]);assert.equal(drill.ore,1);assert.equal(wrong.reserve,10);
 });
+
+
+test('test power bypasses the generator and core, runs actual production, and preserves local switches',()=>{
+ const nodes=setup().filter(p=>!['relay','machine'].includes(p.kind));
+ assert.equal(supply(nodes),false);assert.ok(nodes.every(p=>!p.powered));
+ assert.equal(supply(nodes,true),true);assert.ok(nodes.every(p=>p.powered));
+ run(nodes,8000);assert.equal(nodes.find(p=>p.kind==='crate').metal,1);
+ const drill=nodes.find(p=>p.kind==='drill');drill.enabled=false;supply(nodes,true);assert.equal(drill.powered,false);
+ supply(nodes,false);assert.ok(nodes.every(p=>!p.powered));assert.equal(drill.enabled,false);
+});

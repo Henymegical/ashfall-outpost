@@ -52,7 +52,7 @@ export class RoomState extends Schema {
 
 defineTypes(RoomState, {
   version: 'uint16', epoch: 'number', time: 'number', phase: 'string', wave: 'uint8', nextWaveAt: 'number', cave:'string',
-  coreHealth: 'uint8', online: 'boolean', hasCore: 'boolean', players: { map: PlayerState },
+  coreHealth: 'uint8', online: 'boolean', powerOverride: 'boolean', hasCore: 'boolean', players: { map: PlayerState },
   units: { map: UnitState }, enemies: { map: EnemyState }, rounds: { map: RoundState },
   natural: { map: NaturalState }, reserves: { map: 'uint8' }, bags: { map: BagState },
 });

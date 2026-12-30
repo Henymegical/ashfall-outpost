@@ -1,3 +1,6 @@
+import {summarizeFrames} from './frame-metrics.js';
+import {actorVfx,updateWorldVfx} from './world-vfx.js';
+import {setupGraphicsFinish} from './graphics-postfx.js';
 import {setupFogToggle} from './fog-settings.js';
 import {canEnterSurfaceCave} from '../shared/simulation/cave.js';
 import {canUpgradeScanner} from '../shared/simulation/actions.js';
@@ -9,7 +12,7 @@ import {createTerrain,useTerrain} from '../shared/simulation/terrain.js';
 import {bindOrbit,updateOrbit,coversPlayer} from './orbit-view.js';
 import {creatureImpact} from './creature-motion.js';
 import {enableHeightLens,cameraRenderZoom} from './height-lens.js';
-import {SurfaceCameraRig} from './surface-camera.js';
+import {SurfaceCameraRig,applyCameraFrame} from './surface-camera.js';
 import { unit, items, slots, outputs, supply, tick, take, beltInput, drillOre, outputCell, rotateOutput, outputLanes } from './factory.js';
 import { setupUI } from './ui.js';
 import { machineKinds, depositResource, totalCargo } from './inventory.js';
@@ -59,6 +62,7 @@ class Planet extends Phaser.Scene {
     this.notice = '';
     this.dir=2;
     this.portLane=0;
+    this.powerOverride=false;
     this.units=[unit('relay',1088,832),unit('crate',1024,1088)];
     if(save)restoreWorld(this,save,cavePreview);
     this.props.push(...this.units);
@@ -85,7 +89,7 @@ class Planet extends Phaser.Scene {
     const power=document.getElementById('power');
     this.input.mouse.disableContextMenu();
     this.refreshPower=()=>{
-      this.online=supply(this.units);
+      this.online=supply(this.units,this.powerOverride);
       for(const p of this.units)if(p.kind==='drill')p.deposit=drillOre(p,this.oreCells);
       const all=this.units.every(p=>p.enabled);
       power.textContent=(this.online?'● Сеть':'○ Нет питания')+'  '+this.units.filter(p=>p.powered).length+'/'+this.units.length;
@@ -231,6 +235,7 @@ class Planet extends Phaser.Scene {
   }
 
   hasCore(){ return this.units.some(p=>p.kind==='relay') }
+  setPowerOverride(enabled){this.powerOverride=Boolean(enabled);this.refreshPower?.();}
 
   atSurveyCore(){ return canUpgradeScanner(this.position,this.units); }
 
@@ -396,8 +401,7 @@ class Planet extends Phaser.Scene {
     if(!this.surfaceCamera||!this.cameraAnchor)return;
     const frame=this.surfaceCamera.update(this.position,delta,moving);
     this.heightLens?.setPosition(this.position,delta,frame.reset);
-    this.cameraAnchor.setPosition(frame.x,frame.y);
-    if(frame.reset)this.cameras.main.centerOn(frame.x,frame.y);
+    applyCameraFrame(this.surfaceCamera,this.cameras.main,this.cameraAnchor,frame);
   }
   update(time, delta) {
     updateOrbit(this,delta);
@@ -443,6 +447,9 @@ class Planet extends Phaser.Scene {
       }
     }
     this.drawPlayer();
+    const mineTarget=this.mining?.target;
+    actorVfx(this,'player',this.position.x,this.position.y,walked,time,mineTarget?{x:mineTarget.x+(mineTarget.w??0)/2,y:mineTarget.y+(mineTarget.h??0)/2,kind:mineTarget.kind}:null);
+    updateWorldVfx(this,time,delta);
     this.updateSurfaceCamera(delta,walked);
     this.updateCombat(time, delta);
     if(this.openUnit&&Math.floor(time/150)!==this.lastMachineUI){
@@ -726,6 +733,7 @@ const game=new Phaser.Game({
   scale: { mode: Phaser.Scale.RESIZE, width: '100%', height: '100%' },
   scene: new URLSearchParams(location.search).has('coop') ? [Coop] : [Planet, Facility, Cave],
 });
+setupGraphicsFinish(game);
 
 if(new URLSearchParams(location.search).get('perf')!=='off'){
   const meter=document.createElement('output');
@@ -733,13 +741,16 @@ if(new URLSearchParams(location.search).get('perf')!=='off'){
   meter.style.cssText='position:fixed;bottom:8px;right:10px;background:#171421df;color:#abe0d5;font:12px monospace;padding:6px;pointer-events:none;z-index:50';
   document.body.append(meter);
   const frames=[];
-  let previous=performance.now();
+  let previous=null;
   game.events.on('postrender',()=>{
     const now=performance.now();
-    frames.push(now-previous);previous=now;
+    if(document.hidden){previous=null;frames.length=0;return;}
+    if(previous!==null)frames.push(now-previous);
+    previous=now;
     if(frames.length===60){
-      frames.sort((a,b)=>a-b);
-      meter.textContent=Math.round(60000/frames.reduce((a,b)=>a+b))+' FPS · median '+((frames[29]+frames[30])/2).toFixed(1)+' ms · p95 '+frames[56].toFixed(1)+' ms';
+      const f=summarizeFrames(frames);
+      meter.textContent=Math.round(f.fps)+' FPS · median '+f.median.toFixed(1)+' ms · p95 '+f.p95.toFixed(1)+' ms';
+      meter.title='p99 '+f.p99.toFixed(1)+' ms · '+f.slow+' / '+f.frames+' frames >25 ms';
       frames.length=0;
     }
   });

@@ -12,6 +12,7 @@ export function projectMatch(match) {
     nextWaveAt: match.nextWaveAt,
     coreHealth: match.coreHealth,
     online: match.online,
+    powerOverride: Boolean(match.powerOverride),
     hasCore: match.hasCore,
     cave: JSON.stringify({
       seed:match.terrain.seed,generator:GENERATOR_VERSION,sector:match.cave.sector, scanner:match.scanner, veins:match.cave.veins,

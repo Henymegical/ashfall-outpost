@@ -95,9 +95,14 @@ test('authoritative movement stops at the crystal and crosses after mining',()=>
   const dir=[1,-1].find(sign=>caveCanStand(layout,match.cave.veins,vein.x-sign*45,vein.y)&&layout.open(vein.x+sign*45,vein.y));
   assert.ok(dir);
   Object.assign(player,{x:vein.x-dir*45,y:vein.y});
-  const aim=project(dir,0);
-  applyCommand(match,player,{type:'move',x:aim.x,y:aim.y});
-  for(let i=0;i<20;i++)stepMatch(match);
+  // Screen input now follows the relief; send the screen projection of the
+  // intended world ray at each step to keep this a direct collision test.
+  const walk=steps=>{for(let i=0;i<steps;i++){
+    const a=layout.relief.project(player.x,player.y),b=layout.relief.project(player.x+dir,player.y);
+    const dx=b.x-a.x,dy=b.y-a.y,n=Math.hypot(dx,dy);
+    applyCommand(match,player,{type:'move',x:dx/n,y:dy/n});stepMatch(match);
+  }};
+  walk(20);
   assert.ok((vein.x-player.x)*dir>=25.9);
   assert.ok((vein.x-player.x)*dir<45);
   applyCommand(match,player,{type:'move',x:0,y:0});
@@ -105,8 +110,7 @@ test('authoritative movement stops at the crystal and crosses after mining',()=>
   assert.equal(applyCommand(match,player,{type:'mine'}).error,null);
   for(let i=0;i<25;i++)stepMatch(match);
   assert.equal(match.cave.veins.some(v=>v.id===vein.id),false);
-  applyCommand(match,player,{type:'move',x:aim.x,y:aim.y});
-  for(let i=0;i<8;i++)stepMatch(match);
+  walk(8);
   assert.ok((player.x-vein.x)*dir>8);
 });
 test('all cave creatures patrol independently with pauses and legal positions',()=>{
@@ -184,4 +188,13 @@ test('cave entrance can be reached from every side, with identical range in all 
     assert.equal(applyCommand(match,p,{type:'cave-door'}).error,null);assert.equal(p.zone,'cave');
     Object.assign(p,match.cave.layout.exit);assert.equal(applyCommand(match,p,{type:'cave-door'}).error,null);
   }
+});
+
+test('ranged spore locks target elevation at windup and does not chase terrain or moving target',()=>{
+ const layout={open:()=>true,relief:{height:x=>x===100?20:x===0?0:50}};
+ const e=createCaveCreature({x:0,y:0},3);
+ stepCaveCreature(layout,[],e,{x:100,y:0},100,50);
+ const shot=stepCaveCreature(layout,[],e,{x:0,y:100},950,50).spore;
+ assert.equal(shot.originX,0);assert.equal(shot.originY,0);assert.equal(shot.originZ,10);
+ assert.equal(shot.slope,.2);assert.equal(shot.dx,1);assert.equal(shot.dy,0);
 });

@@ -11,6 +11,7 @@ import { canMoveInFacility, FACILITY } from './facility.js';
 import { createCave, enterCave, caveCanStand, startCaveMining, stepCaveMining, caveFire, stepCave } from './cave.js';
 import { createStartingUnits, createStock, outputs, rotateOutput, supply, tick, unit } from './factory.js';
 import { craft, depositResource, machineResources, withdrawAll, withdrawResource } from './inventory.js';
+import {caveDirection} from './cave-relief.js';
 import { project, unproject } from './projection.js';
 import { createTerrain,withTerrain,activeTerrain,CAVE_MOUTH,projectSurface,surfaceDirection } from './terrain.js';
 import {
@@ -39,7 +40,7 @@ function initialize(epoch){
     oreCells: props.filter(prop => prop.kind === 'deposit'),
     players: new Map(), enemies: [], rounds: [], visibleRounds: [], cave:createCave(),
     epoch, nextId: 0, time: 0, phase: 'prepare', wave: 0, nextWaveAt: FIRST_WAVE_DELAY, scanner:0,
-    coreHealth: CORE_HEALTH, online: supply(units), hasCore: true,
+    coreHealth: CORE_HEALTH, online: supply(units), powerOverride:false, hasCore: true,
   };
 }
 
@@ -74,7 +75,7 @@ export function setConnected(player, connected) {
 
 function refreshPower(match) {
   match.hasCore = match.units.some(building => building.kind === 'relay');
-  match.online = supply(match.units);
+  match.online = supply(match.units,match.powerOverride);
 }
 
 function addBuilding(match, building) {
@@ -302,6 +303,10 @@ function apply(match,player,command){
     case 'power':
     case 'rotate':
     case 'demolish': return { error: interact(match, player, command) };
+    case 'power-override': {
+      if(typeof command.enabled!=='boolean')return {error:'invalid-power-mode'};
+      match.powerOverride=command.enabled;refreshPower(match);return {error:null};
+    }
     case 'power-all': {
       const enabled = !match.units.every(building => building.enabled);
       for (const building of match.units) building.enabled = enabled;
@@ -416,7 +421,7 @@ function advance(match,dt){
       if(!player.connected||!length)continue;
       player.facingX=x/length;player.facingY=y/length;
       const lastX=player.x,lastY=player.y;
-      const direction=world??(player.zone==='surface'?surfaceDirection(player.x,player.y,player.facingX,player.facingY):unproject(player.facingX,player.facingY));
+      const direction=world??(player.zone==='surface'?surfaceDirection(player.x,player.y,player.facingX,player.facingY):player.zone==='cave'?caveDirection(match.cave.layout.relief,player.x,player.y,player.facingX,player.facingY):unproject(player.facingX,player.facingY));
       if(world){
         const p=project(world.x,world.y),n=Math.hypot(p.x,p.y)||1;
         player.facingX=p.x/n;player.facingY=p.y/n;
@@ -428,8 +433,8 @@ function advance(match,dt){
     if (player.zone === 'surface') updateMining(match, player, dt);
     if (player.zone === 'cave') stepCaveMining(match, player, dt);
   }
-  if (match.hasCore) tick(match.units, dt, match.oreCells);
-  else match.nextWaveAt += dt;
+  if (match.hasCore||match.powerOverride) tick(match.units, dt, match.oreCells);
+  if(!match.hasCore)match.nextWaveAt += dt;
   updateCombat(match, dt);
   stepCave(match,dt);
   for(const [player,zone] of zones)if(player.zone!==zone)clearMovement(player);

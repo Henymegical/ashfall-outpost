@@ -1,5 +1,6 @@
 import { moveActor } from '../../../shared/simulation/world.js';
 import { unproject } from '../../../shared/simulation/projection.js';
+import {caveDirection} from '../../../shared/simulation/cave-relief.js';
 import { surfaceDirection } from '../../../shared/simulation/terrain.js';
 import { STEP_MS } from '../../../shared/simulation/match.js';
 
@@ -10,12 +11,12 @@ const distance=(a,b)=>Math.hypot(a.x-b.x,a.y-b.y);
 const direction=(x,y)=>{const length=Math.hypot(x,y);return length?{x:x/length,y:y/length}:{x:0,y:0};};
 const zero=()=>({x:0,y:0});
 const active=p=>Boolean(p.x||p.y);
-function step(position,input,ms,canMove,zone){
-  if(active(input)){const d=direction(input.x,input.y);const velocity=input.world??(zone==='surface'?surfaceDirection(position.x,position.y,d.x,d.y):unproject(d.x,d.y));moveActor(position,velocity,ms,canMove);}
+function step(position,input,ms,canMove,zone,relief){
+  if(active(input)){const d=direction(input.x,input.y);const velocity=input.world??(zone==='surface'?surfaceDirection(position.x,position.y,d.x,d.y):zone==='cave'?caveDirection(relief,position.x,position.y,d.x,d.y):unproject(d.x,d.y));moveActor(position,velocity,ms,canMove);}
   return position;
 }
-function applySegments(position,segments,canMove,zone){
-  for(const segment of segments)step(position,segment,segment.ms,canMove,zone);
+function applySegments(position,segments,canMove,zone,relief){
+  for(const segment of segments)step(position,segment,segment.ms,canMove,zone,relief);
   return position;
 }
 // Each transmitted packet covers exactly one 50 ms server tick, but may
@@ -57,7 +58,7 @@ export class LocalMotion{
       const last=segments.at(-1);
       const frame={x:last.x,y:last.y,seq:++this.seq,segments};
       this.pending.push(frame);
-      applySegments(this.base,segments,canMove,this.server.zone);
+      applySegments(this.base,segments,canMove,this.server.zone,this.relief);
       send(frame);
     }
     this.partial=[];this.accumulator=0;
@@ -81,11 +82,11 @@ export class LocalMotion{
     const input={x,y};
     if(this.worldInput&&active(input)){
       const d=direction(x,y),p=this.position;
-      input.world=this.server.zone==='surface'?surfaceDirection(p.x,p.y,d.x,d.y):unproject(d.x,d.y);
+      input.world=this.server.zone==='surface'?surfaceDirection(p.x,p.y,d.x,d.y):this.server.zone==='cave'?caveDirection(this.relief,p.x,p.y,d.x,d.y):unproject(d.x,d.y);
     }
     if(this.dirty){
       const rebuilt={x:this.server.x,y:this.server.y};
-      for(const frame of this.pending)applySegments(rebuilt,frame.segments,canMove,this.server.zone);
+      for(const frame of this.pending)applySegments(rebuilt,frame.segments,canMove,this.server.zone,this.relief);
       const error={x:this.base.x-rebuilt.x,y:this.base.y-rebuilt.y};
       this.reconciliationError=Math.hypot(error.x,error.y);
       if(this.reconciliationError<64){
@@ -109,7 +110,7 @@ export class LocalMotion{
       this.partial=[];this.accumulator=0;
     }
     this.input=input;
-    const preview=applySegments({...this.base},available&&this.pending.length<MAX_PENDING?this.partial:[],canMove,this.server.zone);
+    const preview=applySegments({...this.base},available&&this.pending.length<MAX_PENDING?this.partial:[],canMove,this.server.zone,this.relief);
     const previous=this.position;
     const decay=Math.exp(-elapsed/90);
     this.offset.x*=decay;this.offset.y*=decay;
@@ -147,7 +148,15 @@ export class SnapshotTimeline{
     this.sampledAt=now;
     if(this.renderTime===null)this.renderTime=desired;
     else if(desired-this.renderTime>180||elapsed>200)this.renderTime=clamp(Math.max(this.renderTime,desired),first.time,last.time);
-    else this.renderTime=clamp(this.renderTime+clamp(desired-this.renderTime,0,Math.max(1,elapsed*1.35)),first.time,last.time);
+    else if(last.time-first.time<this.delay)this.renderTime=clamp(Math.max(this.renderTime,desired),first.time,last.time);
+    else{
+      // Let the presentation clock advance continuously. Packet-arrival
+      // jitter moves the target slightly, but must not stop a remote actor
+      // for one frame and then accelerate it to catch up on the next.
+      const expected=this.renderTime+elapsed;
+      const rate=clamp(1+(desired-expected)/280,.82,1.18);
+      this.renderTime=clamp(this.renderTime+elapsed*rate,first.time,last.time);
+    }
     let a=first,b=first;
     for(const frame of this.frames){b=frame;if(frame.time>=this.renderTime)break;a=frame;}
     const amount=b.time===a.time?0:clamp((this.renderTime-a.time)/(b.time-a.time),0,1);
@@ -161,4 +170,17 @@ export function interpolatedEntity(pair,latest,read){
      a.connected!==b.connected||distance(a,b)>120)return latest;
   const t=pair.amount,discrete=t<.5?a:b;
   return {...latest,...discrete,x:a.x+(b.x-a.x)*t,y:a.y+(b.y-a.y)*t};
+}
+
+// A newly spawned constant-velocity cave spore is not allowed to jump to
+// the latest snapshot and then rewind when the interpolation pair catches up.
+// This affects presentation only: the server still owns lifetime and hits.
+export function interpolatedSpore(pair,spore,latestTime){
+ if(!pair)return spore;
+ const start=(spore.until??latestTime+1700)-1700;
+ if(pair.time<start)return null;
+ const a=pair.a?.cave?.spores?.find(p=>p.id===spore.id),b=pair.b?.cave?.spores?.find(p=>p.id===spore.id);
+ if(a&&b)return {...spore,x:a.x+(b.x-a.x)*pair.amount,y:a.y+(b.y-a.y)*pair.amount};
+ const elapsed=clamp(latestTime-pair.time,0,1700)/1000;
+ return {...spore,x:spore.x-(spore.dx??0)*225*elapsed,y:spore.y-(spore.dy??0)*225*elapsed};
 }

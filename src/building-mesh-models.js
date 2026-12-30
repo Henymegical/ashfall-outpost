@@ -80,7 +80,13 @@ class Model {
     for(const u of [-28,32]){this.panels(u,y+b+.8,8,7,31,0xa27b7b);this.cylinder(u+4,y+b+2,32,1,.6,C.light,C.ink,6);}
     for(let i=0;i<4;i++){this.panels(x+.8,y+b+.8,10,12+i*5,2,0x2a2530);this.box(x-.8,y+8,.9,19,15+i*5,2,[C.ink,C.ink,C.ink]);this.box(x+a+.1,y+8,.9,19,15+i*5,2,[C.ink,C.ink,C.ink]);}
     for(const u of [-31,24])this.box(u,-24,7,48,52,2,[0xb58078,0x624456,C.dark]);
-    this.cylinder(-w*.23,h*.05,52,3.5,30,0x9e7976,0x755a56,8);this.cylinder(-w*.23,h*.05,82,1.7,12,C.steel,C.side,8);
+    this.cylinder(-w*.23,h*.05,52,3.5,30,0x9e7976,0x755a56,8);
+    // The warning lamp is a real mounted lens housing, not a floating icon.
+    const bx=-w*.23,by=h*.05;
+    this.cylinder(bx,by,82,1.7,7,C.steel,C.side,8);
+    this.cylinder(bx,by,89,2.7,2,0x62545b,C.ink,8);
+    this.box(bx-3.6,by-3.6,7.2,7.2,91,6,[0x51404a,0x302a35,0x242530]);
+    this.box(bx-3.8,by-3.8,7.6,7.6,97,1.4,[0x76565b,0x302a35,C.ink]);
     this.cylinder(w*.1,-h*.08,52,16,2,C.dark,C.ink);this.cylinder(w*.1,-h*.08,54,4,19,C.steel,C.side,8);
     this.dish(w*.1,-h*.08,73);
   }

@@ -10,7 +10,14 @@ export function safeDirection(value,fallback={x:1,y:0}){
 export function explorerVisualState(view,facing,options={}){
   const direction=safeDirection(facing,view.lastFacing);
   view.lastFacing=direction;
-  return {direction,options:{...options,time:finite(options.time),moving:Boolean(options.moving),
+  const time=finite(options.time),target=clamp(options.slope,-1,1);
+  let slope=target;
+  if(options.terrainPose){
+    const dt=Math.max(1,Math.min(100,time-(view.terrainPoseAt??time-16)));
+    slope=(view.terrainSlope??0)+((options.moving?target:0)-(view.terrainSlope??0))*(1-Math.exp(-dt/75));
+    view.terrainSlope=slope;view.terrainPoseAt=time;
+  }
+  return {direction,options:{...options,time,moving:Boolean(options.moving),
     moveFacing:safeDirection(options.moveFacing,direction),mining:clamp(options.mining,0,1),
-    recoil:clamp(options.recoil,0,1),slope:clamp(options.slope,-1,1)}};
+    recoil:clamp(options.recoil,0,1),slope}};
 }

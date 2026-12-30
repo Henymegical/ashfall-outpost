@@ -39,9 +39,16 @@ function context(scene){
  const renderer=scene.game.renderer,gl=renderer.gl;let c=cache.get(renderer);
  if(!c){
    c={renderer,gl,models:new Map(),shader:program(gl),draws:0};cache.set(renderer,c);
+   // Phaser tells us when the context is restored. Polling isProgram /
+   // isFramebuffer every camera step forces a GPU synchronization on ANGLE.
+   const restore=()=>{
+     c.shader=null;for(const m of c.models.values()){const yaw=m.yaw;m.fbo=null;m.yaw=NaN;draw(c,m,Number.isFinite(yaw)?yaw:cameraSettings.yaw);}
+   };
+   renderer.on('restorewebgl',restore);
    scene.game.events.once('destroy',()=>{
+     renderer.off('restorewebgl',restore);
      for(const m of c.models.values()){gl.deleteBuffer(m.buffer);gl.deleteBuffer(m.shadowBuffer);gl.deleteBuffer(m.lineBuffer);gl.deleteFramebuffer(m.fbo);gl.deleteRenderbuffer(m.depth);}
-     gl.deleteProgram(c.shader.p);
+     if(c.shader)gl.deleteProgram(c.shader.p);
    });
  }
  return c;
@@ -55,15 +62,17 @@ function allocate(c,m){
  if(gl.checkFramebufferStatus(gl.FRAMEBUFFER)!==gl.FRAMEBUFFER_COMPLETE)throw Error('Building mesh framebuffer incomplete');
 }
 function draw(c,m,yaw){
- if(m.yaw===yaw&&c.gl.isFramebuffer(m.fbo))return;
- const {gl,renderer}=c;if(gl.isContextLost())return;
+ if(m.yaw===yaw&&m.fbo)return;
+ const {gl,renderer}=c;if(renderer.contextLost)return;
  // Called exclusively from scene create/update, never from an active draw.
  // Flush Phaser first, restore its state and never touch its camera target.
  renderer.pipelines.clear();
- const previous=gl.getParameter(gl.FRAMEBUFFER_BINDING),vp=gl.getParameter(gl.VIEWPORT),scissor=gl.isEnabled(gl.SCISSOR_TEST),depthMask=gl.getParameter(gl.DEPTH_WRITEMASK);
+ // Scene updates happen outside camera rendering; use Phaser's tracked
+ // target and viewport rather than synchronously querying the GPU.
+ const previous=renderer.currentFramebuffer,vw=previous?.renderTexture?.width??renderer.width,vh=previous?.renderTexture?.height??renderer.height;
  try{
-  if(!gl.isProgram(c.shader.p))c.shader=program(gl);
-  if(!gl.isFramebuffer(m.fbo))allocate(c,m);
+  if(!c.shader)c.shader=program(gl);
+  if(!m.fbo)allocate(c,m);
   const a=basis(yaw),shader=c.shader;
   gl.bindFramebuffer(gl.FRAMEBUFFER,m.fbo);gl.viewport(0,0,m.width,m.height);
   gl.disable(gl.SCISSOR_TEST);gl.disable(gl.STENCIL_TEST);gl.disable(gl.CULL_FACE);gl.colorMask(true,true,true,true);
@@ -78,8 +87,8 @@ function draw(c,m,yaw){
   gl.disableVertexAttribArray(0);gl.disableVertexAttribArray(1);
   m.yaw=yaw;m.projected=null;m.draws++;c.draws++;
  }finally{
-  gl.bindFramebuffer(gl.FRAMEBUFFER,previous);gl.depthMask(depthMask);gl.disable(gl.DEPTH_TEST);gl.enable(gl.BLEND);
-  renderer.pipelines.rebind();gl.viewport(...vp);if(scissor)gl.enable(gl.SCISSOR_TEST);else gl.disable(gl.SCISSOR_TEST);
+  gl.bindFramebuffer(gl.FRAMEBUFFER,previous?.webGLFramebuffer??null);gl.depthMask(true);gl.disable(gl.DEPTH_TEST);gl.enable(gl.BLEND);
+  renderer.pipelines.rebind();gl.viewport(0,0,vw,vh);renderer.resetScissor();
  }
 }
 export function createBuildingMeshView(scene,kind,w,h,x,y,artHeight){

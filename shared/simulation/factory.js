@@ -72,10 +72,10 @@ export function unit(kind,x,y,dir=2,portLane=0) {
   p.portLane=laneOf(p);
   return p;
 }
-export function supply(units) {
+export function supply(units,powerOverride=false) {
   connectBelts(units);
-  const online=units.some(p=>p.kind==='machine' && p.enabled) &&
-    units.some(p=>p.kind==='relay' && p.enabled);
+  const online=Boolean(powerOverride)||(units.some(p=>p.kind==='machine' && p.enabled) &&
+    units.some(p=>p.kind==='relay' && p.enabled));
   for(const p of units) p.powered=p.enabled && (online || p.kind==='machine' || p.kind==='lamp');
   return online;
 }

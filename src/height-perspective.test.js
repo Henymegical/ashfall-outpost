@@ -31,3 +31,15 @@ test('rotating field reuses buffers without leaking geometry from another seed o
     });
   });
 });
+
+test('integer height blur is byte-identical to the former separable calculation',async()=>{
+ const {blurHeightSamples}=await import('./height-perspective.js');
+ for(const [w,h] of [[1,1],[2,4],[4,2],[5,5],[19,27],[256,190]]){
+   const data=Uint8Array.from({length:w*h},(_,i)=>(i*31+((i*i)>>>2)+17)%256),expected=data.slice(),tmp=new Float32Array(data.length);
+   for(let j=0;j<h;j++)for(let i=0;i<w;i++){
+     const n=j*w+i;tmp[n]=(data[j*w+Math.max(0,i-2)]+4*data[j*w+Math.max(0,i-1)]+6*data[n]+4*data[j*w+Math.min(w-1,i+1)]+data[j*w+Math.min(w-1,i+2)])/16;
+   }
+   for(let j=0;j<h;j++)for(let i=0;i<w;i++)expected[j*w+i]=Math.round((tmp[Math.max(0,j-2)*w+i]+4*tmp[Math.max(0,j-1)*w+i]+6*tmp[j*w+i]+4*tmp[Math.min(h-1,j+1)*w+i]+tmp[Math.min(h-1,j+2)*w+i])/16);
+   assert.deepEqual(blurHeightSamples(data,w,h,{}),expected);
+ }
+});

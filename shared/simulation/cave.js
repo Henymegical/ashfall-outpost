@@ -71,7 +71,9 @@ export function stepCaveCreature(layout,veins,e,target,time,ms){
   const face=p=>{const d=direction(e,p);if(Math.hypot(d.x,d.y)>.01){e.headingX=d.x;e.headingY=d.y;}return d;};
   if(e.windup){
     if(time>=e.windup){
-      event.spore={id:e.id+':'+e.windup,x:e.x,y:e.y,dx:e.aimX,dy:e.aimY,until:time+1700};
+      event.spore={id:e.id+':'+e.windup,x:e.x,y:e.y,dx:e.aimX,dy:e.aimY,until:time+1700,
+        originX:e.x,originY:e.y,originZ:e.aimZ??(layout.relief?.height(e.x,e.y)??0)+10,
+        slope:e.aimSlope??0};
       e.windup=0;e.recover=time+2100;
     }
     return event;
@@ -95,7 +97,12 @@ export function stepCaveCreature(layout,veins,e,target,time,ms){
   }
   if(visible&&time>=e.recover&&range<(ranged?290:104)){
     const d=face(target);
-    if(ranged){e.windup=time+850;e.aimX=d.x;e.aimY=d.y;}
+    if(ranged){
+      e.windup=time+850;e.aimX=d.x;e.aimY=d.y;
+      // Freeze altitude and vertical direction together with horizontal aim.
+      e.aimZ=(layout.relief?.height(e.x,e.y)??0)+10;
+      e.aimSlope=((layout.relief?.height(target.x,target.y)??0)+10-e.aimZ)/Math.max(1,range);
+    }
     else e.charge=time+520;
     e.patrolGoal=null;e.patrolWait=0;
     return event;

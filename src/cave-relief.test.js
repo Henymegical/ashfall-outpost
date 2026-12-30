@@ -3,7 +3,8 @@ import assert from 'node:assert/strict';
 import {surveyCave,centerOf} from '../shared/simulation/cave-layout.js';
 import {caveCanStand} from '../shared/simulation/cave.js';
 import {worldAim,worldShot,projectShot} from '../shared/simulation/shot.js';
-import {withYaw} from './projection.js';
+import {withYaw,project} from './projection.js';
+import {caveDirection,caveWorldGrade} from '../shared/simulation/cave-relief.js';
 import {moveActor,RADIUS} from '../shared/simulation/world.js';
 import {caveWallContours,caveWallObscures,createCaveWalls,caveCoverage,updateCaveOcclusion,sortCaveDecor,caveSlopeFacets} from './cave-visual.js';
 import {makeHeightField} from './height-perspective.js';
@@ -204,4 +205,23 @@ test('cave slope facets shade real inclined triangles but not flat ground',()=>{
   for(const [x,y] of [[16,8],[8,16],[48,40],[40,48]]){
     assert.equal(flat(x,y),0);assert.ok(tilt(x,y)>4);assert.ok(reverse(x,y)<-4);near(tilt(x,y),-reverse(x,y));
   }
+});
+
+test('cave movement cancels slope projection distortion, slows uphill and remains aligned at all yaws',()=>{
+ for(const angle of angles)withYaw(angle,()=>{
+   const {relief}=surveyCave(1,123);
+   for(const room of surveyCave(1,123).rooms){const {x,y}=centerOf(room.x,room.y);
+     for(const [dx,dy] of [[1,0],[0,1],[-1,0],[0,-1]]){
+       const v=caveDirection(relief,x,y,dx,dy);assert.ok(Math.hypot(v.x,v.y)<=1.95);
+       const grade=caveWorldGrade(relief,x,y,v.x,v.y);assert.ok(Math.abs(grade)<=.36);
+       const a=relief.project(x,y),b=relief.project(x+v.x*.1,y+v.y*.1);
+       assert.ok((b.x-a.x)*dx+(b.y-a.y)*dy>0);
+     }
+   }
+   const slope={height:(x,y)=>x*.13+y*.12};
+   const a=project(.13,.12),n=Math.hypot(a.x,a.y),dx=a.x/n,dy=a.y/n;
+   const v1=caveDirection(slope,0,0,dx,dy),v2=caveDirection(slope,0,0,-dx,-dy);
+   const apparent=v=>{const p=project(v.x,v.y);return Math.hypot(p.x,p.y-slope.height(v.x,v.y));};
+   assert.ok(caveWorldGrade(slope,0,0,v1.x,v1.y)>0);assert.ok(apparent(v1)<apparent(v2));
+ });
 });
