@@ -36,3 +36,15 @@ test('prepared patch applies only for the exact opened cell and map version',()=
  const exact=setup(0);assert.equal(exact.scene.lastExcavationMaterialProfile.prepared,true);assert.deepEqual(exact.written,r.data);assert.deepEqual(exact.g.pixels,worker.pixels);
  const stale=setup(1);assert.equal(stale.scene.lastExcavationMaterialProfile.prepared,false);assert.deepEqual(stale.written,r.data);
 });
+
+import {caveMaterialSampler} from './cave-visual.js';
+test('the unworked background remains exactly one dark tone beyond the wall contact rim',()=>{
+ const l=surveyCave(1,10000),map=caveExcavationMap(l),distance=caveDistanceField(map,64),params={x0:0,y0:0,sampleStep:3.2,c:1,s:0,tilt:Math.SQRT1_2};
+ const sample=caveMaterialSampler(l,map,64,params,distance),pixel=new Uint8ClampedArray(4);let checked=0;
+ for(let j=0;j<400;j+=7)for(let i=0;i<800;i+=7){
+  const x=(i+.5)*3.2,y=(j+.5)*3.2*Math.SQRT2;
+  if(distance(x,y)>-40)continue;
+  sample(i,j,pixel,0);assert.deepEqual([...pixel],[16,15,24,255]);checked++;
+ }
+ assert.ok(checked>1000);
+});
