@@ -1,3 +1,4 @@
+import {annexProfile} from './cave-annexes.js';
 import {TILE as cellSize,centerOf as center} from './cave-layout.js';
 
 // Cave fauna use one deterministic catalogue in the simulation and the painter.
@@ -108,6 +109,14 @@ export function caveCreatureSpawns(layout,sector=layout.sector??1){
         occupied.push({...home,radius:profile.radius});result.push({id:100+id,species,home,room:id,sector});break;
       }
     }
+  }
+  // Optional deep envelope habitats have separate stable IDs. Their native
+  // inhabitants stay behind the solid gate until excavation; original room
+  // encounters and boss/shaft selection are untouched.
+  for(const [index,annex] of (layout.annexes??[]).entries()){
+    const species=annexProfile(annex.kind).creature,profile=CAVE_CREATURES[species],home=site(layout,annex.room,profile,occupied);
+    if(!home)continue;
+    occupied.push({...home,radius:profile.radius});result.push({id:200+index,species,home,room:layout.rooms.length+index,sector});
   }
   return result;
 }

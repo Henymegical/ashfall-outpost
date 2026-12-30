@@ -1,3 +1,4 @@
+import {annexVisible} from './cave-annexes.js';
 import {createCaveIndustry,stepCaveIndustry} from './cave-industry.js';
 import {freightStation} from './freight.js';
 import {surveyPassage,passageArrival,passageExitSide,PASSAGE_UPPER,PASSAGE_LOWER,PASSAGE_COOLDOWN,validPassageDepth} from './passage.js';
@@ -195,6 +196,7 @@ export function stepCave(match,dt) {
     if(hot)for(const player of players)if(distance(vent,player)<42)hurt(match,player,12);
   }
   for(const enemy of cave.enemies) {
+    if(!annexVisible(cave.layout,enemy))continue;
     const target=players.filter(p=>p.zone==='cave').sort((a,b)=>distance(a,enemy)-distance(b,enemy))[0];
     if(!target)continue;
     const event=stepCaveCreature(cave.layout,cave.veins,enemy,target,match.time,dt);

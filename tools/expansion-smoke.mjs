@@ -176,22 +176,22 @@ try{
     if(name==='solo'){
       const saved=await get("(()=>{s.saveProgress();const key=Object.keys(localStorage).find(k=>k.startsWith('ashfall.world.'));return {key,data:JSON.parse(localStorage.getItem(key))}})()");
       check(saved?.data?.seed===seed,'failed to read actual save structure');
-      const data={...saved.data,bag:{...saved.data.bag,...fixtureBag},health:70,sample:{stage:(process.env.GEOLOGY_ONLY||process.env.DEPTH_ONLY||process.env.ASSEMBLY_ONLY||process.env.FAR_ONLY||process.env.FREIGHT_ONLY||process.env.INDUSTRY_ONLY||process.env.DEEP_FAUNA_ONLY||process.env.MAP_ONLY||process.env.PASSAGE_ONLY)?'open':'delivered',carrier:null},rocketModules:0};
+      const data={...saved.data,bag:{...saved.data.bag,...fixtureBag},health:70,sample:{stage:(process.env.GEOLOGY_ONLY||process.env.DEPTH_ONLY||process.env.ASSEMBLY_ONLY||process.env.FAR_ONLY||process.env.FREIGHT_ONLY||process.env.INDUSTRY_ONLY||process.env.DEEP_FAUNA_ONLY||process.env.MAP_ONLY||process.env.ANNEX_ONLY||process.env.PASSAGE_ONLY)?'open':'delivered',carrier:null},rocketModules:0};
       if(oldTunnel){data.depleted=oldTunnel.depleted;data.caveLevels={1:{geometryVersion:1,kills:[],visited:oldTunnel.depleted,depleted:oldTunnel.depleted,roomEvents:[],trialReady:[]}};}
       const script=await call('Page.addScriptToEvaluateOnNewDocument',{source:`if(location.origin===${JSON.stringify(base)})localStorage.setItem(${JSON.stringify(saved.key)},${JSON.stringify(JSON.stringify(data))});`});
       await call('Page.reload');
       await waitFor(async()=>await get('!!s.cameraAnchor&&s.health===70&&s.expedition?.sample?.stage==="open"')&&await bagNumber('metal')===fixtureBag.metal,'solo fixture loaded');
       await call('Page.removeScriptToEvaluateOnNewDocument',{identifier:script.identifier});
-      if(!process.env.GEOLOGY_ONLY&&!process.env.DEPTH_ONLY&&!process.env.ASSEMBLY_ONLY&&!process.env.FAR_ONLY&&!process.env.FREIGHT_ONLY&&!process.env.INDUSTRY_ONLY&&!process.env.DEEP_FAUNA_ONLY&&!process.env.MAP_ONLY&&!process.env.PASSAGE_ONLY)await get("(s.expedition.sample={stage:'delivered',carrier:null},true)");
+      if(!process.env.GEOLOGY_ONLY&&!process.env.DEPTH_ONLY&&!process.env.ASSEMBLY_ONLY&&!process.env.FAR_ONLY&&!process.env.FREIGHT_ONLY&&!process.env.INDUSTRY_ONLY&&!process.env.DEEP_FAUNA_ONLY&&!process.env.MAP_ONLY&&!process.env.ANNEX_ONLY&&!process.env.PASSAGE_ONLY)await get("(s.expedition.sample={stage:'delivered',carrier:null},true)");
     }else if(name==='online'){
       const connected=await waitFor(()=>get("s.connectionStatus==='connected'&&s.session.roomId&&{room:s.session.roomId,id:s.session.playerId}"),'online room');
       room=matchMaker.getLocalRoomById(connected.room);playerId=connected.id;
       const player=room.match.players.get(playerId);
-      Object.assign(player.bag,fixtureBag);player.health=70;room.match.expedition={stage:(process.env.GEOLOGY_ONLY||process.env.DEPTH_ONLY||process.env.ASSEMBLY_ONLY||process.env.FAR_ONLY||process.env.FREIGHT_ONLY||process.env.INDUSTRY_ONLY||process.env.DEEP_FAUNA_ONLY||process.env.MAP_ONLY||process.env.PASSAGE_ONLY)?'open':'delivered',carrier:null};room.match.rocketModules=0;
+      Object.assign(player.bag,fixtureBag);player.health=70;room.match.expedition={stage:(process.env.GEOLOGY_ONLY||process.env.DEPTH_ONLY||process.env.ASSEMBLY_ONLY||process.env.FAR_ONLY||process.env.FREIGHT_ONLY||process.env.INDUSTRY_ONLY||process.env.DEEP_FAUNA_ONLY||process.env.MAP_ONLY||process.env.ANNEX_ONLY||process.env.PASSAGE_ONLY)?'open':'delivered',carrier:null};room.match.rocketModules=0;
     }else{
-      await evaluate(`(()=>{const m=window.__ashTestLocalMatch;if(!m)throw Error('Local fixture instrumentation missing');const p=m.players.get('local');Object.assign(p.bag,${JSON.stringify(fixtureBag)});p.health=70;m.expedition={stage:${JSON.stringify((process.env.GEOLOGY_ONLY||process.env.DEPTH_ONLY||process.env.ASSEMBLY_ONLY||process.env.FAR_ONLY||process.env.FREIGHT_ONLY||process.env.INDUSTRY_ONLY||process.env.DEEP_FAUNA_ONLY||process.env.MAP_ONLY||process.env.PASSAGE_ONLY)?'open':'delivered')},carrier:null};m.rocketModules=0;return true})()`);
+      await evaluate(`(()=>{const m=window.__ashTestLocalMatch;if(!m)throw Error('Local fixture instrumentation missing');const p=m.players.get('local');Object.assign(p.bag,${JSON.stringify(fixtureBag)});p.health=70;m.expedition={stage:${JSON.stringify((process.env.GEOLOGY_ONLY||process.env.DEPTH_ONLY||process.env.ASSEMBLY_ONLY||process.env.FAR_ONLY||process.env.FREIGHT_ONLY||process.env.INDUSTRY_ONLY||process.env.DEEP_FAUNA_ONLY||process.env.MAP_ONLY||process.env.ANNEX_ONLY||process.env.PASSAGE_ONLY)?'open':'delivered')},carrier:null};m.rocketModules=0;return true})()`);
     }
-    await waitFor(async()=>{const s=await status();return s.health===70&&s.stage===((process.env.GEOLOGY_ONLY||process.env.DEPTH_ONLY||process.env.ASSEMBLY_ONLY||process.env.FAR_ONLY||process.env.FREIGHT_ONLY||process.env.INDUSTRY_ONLY||process.env.DEEP_FAUNA_ONLY||process.env.MAP_ONLY||process.env.PASSAGE_ONLY)?'open':'delivered')&&await bagNumber('metal')===fixtureBag.metal;},name+' fixture applied');
+    await waitFor(async()=>{const s=await status();return s.health===70&&s.stage===((process.env.GEOLOGY_ONLY||process.env.DEPTH_ONLY||process.env.ASSEMBLY_ONLY||process.env.FAR_ONLY||process.env.FREIGHT_ONLY||process.env.INDUSTRY_ONLY||process.env.DEEP_FAUNA_ONLY||process.env.MAP_ONLY||process.env.ANNEX_ONLY||process.env.PASSAGE_ONLY)?'open':'delivered')&&await bagNumber('metal')===fixtureBag.metal;},name+' fixture applied');
     check(await bagNumber('alloy')===fixtureBag.alloy&&await stock('workbench')===5&&await stock('battery')===5,'fixture preloaded new buildings');
     await wait(450);
   };
@@ -219,7 +219,7 @@ try{
   for(const [name,url] of scenarios){errors.length=0;const steps=[],screens=[];
     try{
       await prepare(name,url);console.log(name,'ready');
-      if(!process.env.WALL_ONLY&&!process.env.GEOLOGY_ONLY&&!process.env.DEPTH_ONLY&&!process.env.ASSEMBLY_ONLY&&!process.env.FAR_ONLY&&!process.env.FREIGHT_ONLY&&!process.env.INDUSTRY_ONLY&&!process.env.DEEP_FAUNA_ONLY&&!process.env.MAP_ONLY&&!process.env.PASSAGE_ONLY){
+      if(!process.env.WALL_ONLY&&!process.env.GEOLOGY_ONLY&&!process.env.DEPTH_ONLY&&!process.env.ASSEMBLY_ONLY&&!process.env.FAR_ONLY&&!process.env.FREIGHT_ONLY&&!process.env.INDUSTRY_ONLY&&!process.env.DEEP_FAUNA_ONLY&&!process.env.MAP_ONLY&&!process.env.ANNEX_ONLY&&!process.env.PASSAGE_ONLY){
       await openTarget('relay');await click('#machine-scanner');await waitFor(async()=>(await status()).stage==='installed','actual analyzer installed');await close();
       await placeAt('machine',5,1344,960);await placeAt('turret',6,960,928);await placeAt('turret',6,1248,832);
       for(const [kind,x,y] of [['battery',1024,928],['dampener',1248,896],['workbench',1216,992],['feeder',1088,1088]]){
@@ -276,6 +276,47 @@ try{
         await walk(second.lower,async()=>await zone()==='cave');await waitFor(async()=>await floor()===2,'second grotto via actual ramp');await clearRoomDanger(2);await shot(name+'-second-grotto');
         steps.push('ordinary keyboard movement into natural aperture, walked halfway down and reversed, walked full surface-to-cave descent and another physical descent to level 2; no teleport within either connector');
         const gl=await get('s.game.renderer.gl?.getError()??0');result.push({name,steps,errors:[...errors],gl});console.log(JSON.stringify(result.at(-1)));
+        if(name!=='solo')await get("(async()=>{await s.session.close();return true})()");continue;
+      }
+      if(process.env.ANNEX_ONLY){
+        const {caveOreAt}=await import('../shared/simulation/ore-geology.js'),{annexProfile}=await import('../shared/simulation/cave-annexes.js'),{caveRoute}=await import('../shared/simulation/cave-nav.js');
+        await setPosition(terrain.entry.x,terrain.entry.y);await press('t','KeyT',84);await waitFor(activeCave,'cave entrance');
+        for(let n=1;n<4;n++){await clearRoomDanger(n);const l=surveyCave(n,seed),shaft=shaftSite(l);await setPosition(shaft.x,shaft.y);await press('t','KeyT',84);await waitFor(async()=>await floor()===n+1,'depth '+(n+1));}
+        await clearRoomDanger(4);const l=surveyCave(4,seed),a=l.annexes[0],cols=l.grid[0].length,material=annexProfile(a.kind).family;
+        check(a&&a.mineralIds.length>=4,'generated physical annex');
+        const approach={x:a.gate.x+(a.anchor.x-a.gate.x)*.75,y:a.gate.y+(a.anchor.y-a.gate.y)*.75};
+        await setPosition(approach.x,approach.y);check(await get(`!s.layout.open(${a.gate.x},${a.gate.y})&&s.caveWallMap[${Math.floor(a.center.y/64)}][${Math.floor(a.center.x/64)}]==='#'`),'intact gate blocks physical movement and sealed chamber is not rendered as open');
+        const aim=async(id,prompt)=>{
+          const gx=(id%cols+.5)*64,gy=(Math.floor(id/cols)+.5)*64;let aimed=false;
+          for(let angle=0;angle<4&&!aimed;angle++){
+            const points=await get(`(()=>{const q=s.position,dx=${gx}-q.x,dy=${gy}-q.y,ax=Math.abs(dx)>=Math.abs(dy)?Math.sign(dx):0,ay=ax?0:Math.sign(dy),cam=s.cameras.main,p=cam.getWorldPoint(0,0),b=cam.getWorldPoint(1,1),points=[];for(const z of [20,30,12,38])for(const offset of [0,10,-10,20,-20]){const a=s.layout.relief.project(${gx}-ax*29-ay*offset,${gy}-ay*29+ax*offset,z);points.push({x:(a.x-p.x)/(b.x-p.x),y:(a.y-p.y)/(b.y-p.y)});}return points;})()`);
+            for(const q of points){await mouse('mouseMoved',q.x,q.y);await wait(100);if(await get(`(s.caveText?.text??s.prompt?.text??'').includes(${JSON.stringify(prompt)})`)){aimed=true;break;}}
+            if(!aimed){const angle=await get('s.viewAngle');await press('e','KeyE',69);await waitFor(()=>get(`Math.abs(s.viewAngle-(${angle}+90))<.2`),'rotate for wall aim');}
+          }check(aimed,'actual face '+prompt);
+        };
+        await aim(a.gateId,'F — вскрыть боковую полость');await shot(name+'-sealed-annex');await press('f','KeyF',70);await waitFor(()=>get(`s.layout.dug.has(${a.gateId})&&s.caveWallMap[${Math.floor(a.center.y/64)}][${Math.floor(a.center.x/64)}]!== '#'`),'real gate excavation and visible chamber reveal');await shot(name+'-annex-open');
+        l.dug.add(a.gateId);const realVeins=l.grid.flatMap((row,y)=>row.flatMap((ch,x)=>ch==='c'?[{x:(x+.5)*64,y:(y+.5)*64,id:y*cols+x}]:[]));
+        const walk=async(target)=>{
+          for(let i=0;i<80;i++){
+            const p=await get('s.position');if(Math.hypot(p.x-target.x,p.y-target.y)<19)return;
+            const delta=await get(`(()=>{const p=s.layout.relief.project(s.position.x,s.position.y),q=s.layout.relief.project(${target.x},${target.y});return {x:q.x-p.x,y:q.y-p.y};})()`);
+            const scale=Math.max(Math.abs(delta.x),Math.abs(delta.y)),keys=(Math.abs(delta.x)/scale>.35?(delta.x>0?'d':'a'):'')+(Math.abs(delta.y)/scale>.35?(delta.y>0?'s':'w'):'');
+            const fields=keys.split('').map(key=>({key,code:'Key'+key.toUpperCase(),windowsVirtualKeyCode:key.toUpperCase().charCodeAt(0)}));
+            for(const f of fields)await call('Input.dispatchKeyEvent',{type:'keyDown',...f});await wait(Math.max(80,Math.min(280,scale*4)));for(const f of fields)await call('Input.dispatchKeyEvent',{type:'keyUp',...f});await wait(80);
+          }throw Error('annex physical route blocked');
+        };
+        const path=caveRoute(l,realVeins,approach,a.center);check(path&&!path.blocked,'real route opens');
+        for(const q of path.points.slice(1))await walk(q);await shot(name+'-inside-annex');
+        let ore;
+        for(const id of a.mineralIds){const gx=(id%cols+.5)*64,gy=(Math.floor(id/cols)+.5)*64;for(const [dx,dy] of [[1,0],[-1,0],[0,1],[0,-1]]){
+          const p={x:gx+dx*48,y:gy+dy*48},route=caveRoute(l,realVeins,a.center,p);if(route&&!route.blocked){ore={id,p,route};break;}
+        }if(ore)break;}
+        check(ore,'physical annex mineral approach');for(const q of ore.route.points.slice(1))await walk(q);await aim(ore.id,'F — '+caveOreAt(l,ore.id).name+' · месторождение');const before=mode==='online'?room.match.players.get(playerId).bag[material]:await get('s.base?Number(s.prompt.text.match(/Гематит\s+(\d+)/u)?.[1]??0):0');
+        await press('f','KeyF',70);await waitFor(()=>get(`s.layout.dug.has(${ore.id})`),'actual rich annex mineral mined');
+        if(mode==='online')check(room.match.players.get(playerId).bag[material]>=before+caveOreAt(l,ore.id).grade,'exact rich mineral awarded');
+        await shot(name+'-annex-mined');await press('m','KeyM',77);await waitFor(()=>evaluate("!document.querySelector('#cave-survey').hidden"),'annex on map');await shot(name+'-annex-map');await press('m','KeyM',77);
+        steps.push('real descents to level4, physical wall gate removed using F, ordinary keyboard exploration of previously sealed chamber, actual rich mineral mined, opened chamber visible on map');
+        const gl=await get('s.game.renderer.gl?.getError()??0');result.push({name,steps,errors:[...errors],gl,annex:a.id,gateId:a.gateId,oreId:ore.id,grade:caveOreAt(l,ore.id).grade,patch:await get('s.lastExcavationMaterialProfile')});console.log(JSON.stringify(result.at(-1)));
         if(name!=='solo')await get("(async()=>{await s.session.close();return true})()");continue;
       }
       if(process.env.MAP_ONLY){

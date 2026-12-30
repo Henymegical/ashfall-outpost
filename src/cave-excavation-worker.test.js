@@ -50,3 +50,19 @@ test('fractured basalt returns at the wall rim while deep bedrock stays dark',()
  }
  assert.ok(checked>1000);assert.ok(tones.size>6,'rock relief should retain natural shades');
 });
+test('a sealed annex reveals many real floor cells and an exact prepared multi-cell patch remains byte-identical',()=>{
+ const f=fixture(4),l=f.layout,a=l.annexes[0],cols=l.grid[0].length,map=caveExcavationMap(l);
+ assert.ok(a.chamber.every(id=>map[Math.floor(id/cols)][id%cols]==='#'));
+ const dug=new Set(l.dug);dug.add(a.gateId);const next=caveExcavationMap({...l,dug}),changed=[];
+ for(let y=0;y<map.length;y++)for(let x=0;x<cols;x++)if(map[y][x]!==next[y][x])changed.push({x,y});
+ assert.ok(changed.length>12);
+ const g=f.make(),worker=f.make(surveyCave(4,54),next),main=computeCaveGroundPatch(l,next,g,changed),r=computeCaveGroundPatch(surveyCave(4,54),next,worker,changed);
+ assert.deepEqual(main.data,r.data);assert.deepEqual(g.pixels,worker.pixels);
+ const stride=(r.right-r.left)*4,low=new Uint8ClampedArray(stride*(r.bottom-r.top));
+ for(let j=r.top;j<r.bottom;j++)low.set(worker.pixels.subarray((j*worker.bw+r.left)*4,(j*worker.bw+r.right)*4),(j-r.top)*stride);
+ const exact=f.make(),signature=changed.map(p=>p.y*cols+p.x+':'+next[p.y][p.x]).join(',');
+ exact.ctx={createImageData(w,h){return {width:w,height:h,data:new Uint8ClampedArray(w*h*4)}},putImageData(fine){assert.deepEqual(fine.data,r.data);}};
+ exact.tex={};exact.prepared={id:a.gateId,key:signature,version:0,result:{...r,low}};
+ const scene={layout:l,caveGroundMaterial:exact,game:{renderer:{}}};patchCaveGroundMaterial(scene,next);
+ assert.equal(scene.lastExcavationMaterialProfile.prepared,true);assert.deepEqual(exact.pixels,worker.pixels);
+});

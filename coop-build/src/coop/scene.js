@@ -1,3 +1,4 @@
+import {annexVisible} from '../../../shared/simulation/cave-annexes.js';
 import {initCaveSurvey,updateCaveSurvey,hideCaveSurvey} from '../../../src/cave-survey.js';
 import {registerPropIndex} from '../../../shared/simulation/prop-index.js';
 import {updateCaveIndustryVisual,hideCaveIndustry} from '../../../src/cave-industry-visual.js';
@@ -465,7 +466,7 @@ export class Coop extends SurfaceView {
         }
       }
       for(const vein of this.veins){
-        const visible=veins.some(v=>v.id===vein.id);
+        const visible=veins.some(v=>v.id===vein.id)&&annexVisible(this.layout,vein);
         if(vein.view.visible!==visible){vein.view.setVisible(visible);vein.glow?.setLightActive(visible);vein.source?.setLightActive(visible);vein.view.excavationCover?.setVisible(visible);}
       }
       if(this.layout.dug.size!==previousDug)refreshExcavatedWalls(this);
@@ -696,6 +697,7 @@ export class Coop extends SurfaceView {
       const sample=interpolatedEntity(this.renderPair,enemy,s=>s.cave.enemies.find(e=>e.id===enemy.id));
       const p=this.caveLayout.relief.project(sample.x,sample.y);
       const view=this.caveCreatures.get(enemy.id);view.caveSpecies=sample.species;
+      if(!annexVisible(this.layout,sample)){view.setVisible(false);continue;}
       const pose=caveCreaturePose(view,sample,time,clock);
       if(caveActorVisible(this,view,p,isCaveBoss(sample)?220:120)){
         renderActor(view,p,null,sample.flash>clock,pose);
@@ -705,7 +707,7 @@ export class Coop extends SurfaceView {
       }
       if(sample.species==='spindle'&&(sample.pulseAt||sample.pulseFlashAt>clock))drawCaveAttack(this.effects,this.caveLayout,sample,clock,'pulse');
     }
-    for(const vent of cave.vents)drawCaveVent(this.effects,vent,clock,this.caveLayout,true);
+    for(const vent of cave.vents)if(annexVisible(this.layout,vent))drawCaveVent(this.effects,vent,clock,this.caveLayout,true);
     for(const spore of cave.spores){
       const sample=spore.id?interpolatedSpore(this.renderPair,spore,this.snapshot.time):spore;
       if(sample)drawCaveSpore(this.effects,sample,clock,this.caveLayout);
@@ -720,7 +722,7 @@ export class Coop extends SurfaceView {
       this.industryNotice='';this.sendAction(type,fields,moved=>{const message=type==='cave-probe-deploy'?'Модуль установлен':type==='cave-cable-place'?'Кабель подключён':'Операция выполнена';feedback(message);return message;});
     },time);
 
-    if(candidate)hint=candidate.excavation?(shaftSite(this.layout)?.gateId===candidate.id?'F — вскрыть трещину в породе':candidate.geology?'F — '+candidate.geology.name+' · месторождение':'F — копать базальт'):candidate.sealed?'F — вскрыть хрупкую породу':'F — добыть кристаллы';
+    if(candidate)hint=candidate.excavation?(shaftSite(this.layout)?.gateId===candidate.id?'F — вскрыть трещину в породе':this.layout.annexes?.some(a=>a.gateId===candidate.id)?'F — вскрыть боковую полость':candidate.geology?'F — '+candidate.geology.name+' · месторождение':'F — копать базальт'):candidate.sealed?'F — вскрыть хрупкую породу':'F — добыть кристаллы';
     const visiblePosition=this.motion.position??this.position;
     const event=nearbyRoomEvent(events,visiblePosition);if(event)hint=roomEventHint(event,cave.enemies,this.health,trial);
     const passage=chooseCavePassage(this.layout,visiblePosition,cave.expedition);

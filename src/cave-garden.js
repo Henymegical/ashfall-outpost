@@ -1,3 +1,4 @@
+import {bindAnnexArt} from './cave-annex-visual.js';
 import {stemContactShadow} from './contact-shadow.js';
 import {PixelBrush} from './pixel-brush.js';
 import {lightPool,fitTerrainLight} from './atmosphere.js';
@@ -6,7 +7,9 @@ import {lightPool,fitTerrainLight} from './atmosphere.js';
 export function caveGarden(scene,x,y,random){
   const {height,project}=scene.layout.relief;
   const z=height(x,y),wet=z< -8,dry=z>13;
-  if(random()>(wet?.27:dry?.16:.13))return;
+  const id=Math.floor(y/64)*scene.layout.grid[0].length+Math.floor(x/64),annex=scene.layout.annexes?.find(a=>a.chamber.includes(id));
+  const chance=annex?(annex.kind==='sulfur'?.31:annex.kind==='graphite'?.23:.26):wet?.27:dry?.16:.13;
+  if(random()>chance)return;
   const angle=random()*Math.PI*2;
   x+=Math.cos(angle)*17;y+=Math.sin(angle)*17;
   const view=scene.add.graphics(),g=new PixelBrush(view);
@@ -15,7 +18,27 @@ export function caveGarden(scene,x,y,random){
   let glow;
   if(dry||form<.48){g.fillStyle(0x0d111b,.28).fillEllipse(0,0,33,12);g.fillStyle(0x0e1219,.44).fillEllipse(0,0,21,6);}
   const sector=scene.layout.sector??1,room=sector>1&&scene.layout.rooms.find(r=>((x/64-.5-r.x)/r.rx)**2+((y/64-.5-r.y)/r.ry)**2<1.01);
-  if(room?.kind==='nest'&&form<.68){
+  if(annex&&form<.84){
+    // Small formations native to the enclosed deep mineral body. They are
+    // deliberately distinct from the full-size mineable crystal obstacles.
+    const palettes={iron:[0x49353b,0x76504a,0xac7864],tin:[0x344c55,0x6f929e,0xb6cbd1],sulfur:[0x55482c,0x94804b,0xd3be76],graphite:[0x2b2e3a,0x4c5265,0x828695],metamorphic:[0x453c58,0x766787,0xb99ac5]};
+    const [dark,mid,edge]=palettes[annex.kind]??palettes.iron;
+    const count=3+Math.floor(random()*3);
+    for(let i=0;i<count;i++){
+      const u=(i-(count-1)/2)*5+random()*3,v=random()*7-3,h=(annex.kind==='sulfur'?3:7)+random()*(annex.kind==='tin'?11:8),lean=(random()-.5)*8;
+      g.fillStyle(0x171724,.45).fillEllipse(u,v+1,12,5);
+      if(annex.kind==='sulfur'){
+        g.fillStyle(dark).fillPoints([{x:u-6,y:v},{x:u-4,y:v-h},{x:u+4,y:v-h*.6},{x:u+6,y:v+1}],true);
+        g.fillStyle(mid).fillPoints([{x:u-4,y:v-h},{x:u+4,y:v-h*.6},{x:u+1,y:v},{x:u-3,y:v-2}],true);
+        g.fillStyle(edge,.8).fillRect(u-3,v-h,3,1.6);
+      }else{
+        const tip={x:u+lean,y:v-h};
+        g.fillStyle(dark).fillPoints([{x:u-5,y:v+1},{x:tip.x-3,y:tip.y+2},tip,{x:tip.x+3,y:tip.y+3},{x:u+5,y:v+1}],true);
+        g.fillStyle(mid).fillPoints([{x:u-3,y:v},{x:tip.x-2,y:tip.y+2},tip,{x:u+1,y:v+1}],true);
+        g.lineStyle(1.6,edge,.76).lineBetween(tip.x,tip.y,tip.x+3,tip.y+3);
+      }
+    }
+  }else if(room?.kind==='nest'&&form<.68){
     // Abandoned shells along the colony edge; muted and clearly decorative.
     for(let i=0;i<4;i++){
       const u=(i-1.5)*7,v=i%2?2:-2,h=7+random()*5;
@@ -77,5 +100,5 @@ export function caveGarden(scene,x,y,random){
     view.setPosition(p.x,p.y).setDepth(10000+p.y);
     if(glow?.visible)glow.lightRefresh();
   };
-  view.orbitAnchor();
+  view.orbitAnchor();bindAnnexArt(scene,view,{x,y},[glow]);
 }

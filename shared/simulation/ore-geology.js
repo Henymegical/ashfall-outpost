@@ -1,3 +1,4 @@
+import {annexProfile} from './cave-annexes.js';
 import {mixSeed} from './geography.js';
 import {MATERIALS} from './materials.js';
 const smooth=x=>x*x*(3-2*x);
@@ -57,7 +58,9 @@ export function caveOreAt(layout,id){
  let type=null,grade=0;
  const early=earlyGeologyLeads(layout).get(id);
  const known=layout.digSites?.findIndex(site=>site.ids.includes(id))??-1;
+ const annex=layout.annexes?.find(a=>a.gateId===id||a.mineralIds.includes(id));
  if(early){type=early.key;grade=early.grade;}
+ else if(annex){type=annexProfile(annex.kind).family;grade=annex.gateId===id?1:3+(sector>=11?1:0)+(hash(seed,x,y)>.72?1:0);}
  else if(known>=0){type=families[known%families.length];grade=2+(hash(seed,x,y)>.68?1:0)+(sector>=4?1:0)+(sector>=11?1:0);}
  else{
   // Domain warped layers with a broad mineral threshold produce contiguous

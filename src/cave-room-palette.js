@@ -1,3 +1,4 @@
+import {annexProfile} from '../shared/simulation/cave-annexes.js';
 // A small world-space palette field, baked once alongside the existing cave
 // material. Modest chromatic shifts distinguish habitats without overpainting
 // the height shading or drawing hard square room boundaries.
@@ -7,7 +8,8 @@ export function caveRoomPalette(layout,step=12){
  const {width,heightUnits}=layout.relief,cols=Math.ceil(width/step),rows=Math.ceil(heightUnits/step),field=new Float32Array(cols*rows*3);
  if(layout.sector>1){
   const forms=[...layout.rooms.filter(r=>colors[r.kind]).map(r=>({x:(r.x+.5)*64,y:(r.y+.5)*64,rx:(r.rx+.3)*64,ry:(r.ry+.3)*64,col:colors[r.kind]})),
-   ...(layout.pockets??[]).map(p=>({x:p.x,y:p.y,rx:110,ry:110,col:colors.pocket}))];
+   ...(layout.pockets??[]).map(p=>({x:p.x,y:p.y,rx:110,ry:110,col:colors.pocket})),
+   ...(layout.annexes??[]).map(a=>({x:a.center.x,y:a.center.y,rx:(a.room.rx+.55)*64,ry:(a.room.ry+.55)*64,col:annexProfile(a.kind).tint}))];
   for(let j=0;j<rows;j++)for(let i=0;i<cols;i++){
    const x=(i+.5)*step,y=(j+.5)*step,out=[0,0,0];let total=0;
    for(const f of forms){const d=Math.hypot((x-f.x)/f.rx,(y-f.y)/f.ry),weight=1-smooth((d-.18)/.97);if(weight<=0)continue;total+=weight;for(let k=0;k<3;k++)out[k]+=f.col[k]*weight;}

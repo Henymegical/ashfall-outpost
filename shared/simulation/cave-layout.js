@@ -1,3 +1,4 @@
+import {appendCaveAnnexes} from './cave-annexes.js';
 import {appendExcavation} from './cave-excavation.js';
 import {appendSealedPockets} from './cave-pockets.js';
 import {createCaveRelief} from './cave-relief.js';
@@ -38,7 +39,7 @@ function legacyCave(sector) {
   return {grid,rooms};
 }
 
-export function surveyCave(sector,seed=activeTerrain.seed){
+export function surveyCave(sector,seed=activeTerrain.seed,{annexes:expand=true}={}){
   let {grid,rooms}=seed===null?legacyCave(sector):generateGrotto(seed,sector);
   // The return passage is the south wall of the starter grotto, not a prop
   // floating in its centre. Spawn remains one walkable tile inside the cave.
@@ -57,6 +58,7 @@ export function surveyCave(sector,seed=activeTerrain.seed){
     pockets=pockets.map(p=>({...point(p),gate:point(p.gate),gateId:remap(p.gateId),cells:p.cells.map(remap)}));
     digSites=digSites.map(p=>({...p,x:p.x+padding,y:p.y+padding,ids:p.ids.map(remap)}));
   }
+  const annexes=expand?appendCaveAnnexes(grid,padding,seed,sector,exit):[];
   function open(x,y,r=RADIUS,allowDug=true) {
     for(let j=Math.floor((y-r)/TILE);j<=Math.floor((y+r)/TILE);j++)
       for(let i=Math.floor((x-r)/TILE);i<=Math.floor((x+r)/TILE);i++){
@@ -68,5 +70,5 @@ export function surveyCave(sector,seed=activeTerrain.seed){
       }
     return true;
   }
-  return { sector, seed, padding,geometryVersion:padding?CAVE_GEOMETRY_VERSION:1,grid, rooms, exit, open,nativeOpen:(x,y,r=RADIUS)=>open(x,y,r,false), pockets,digSites,dug, relief:createCaveRelief(grid,rooms,exit,seed,sector) };
+  return { sector, seed, padding,geometryVersion:padding?CAVE_GEOMETRY_VERSION:1,grid, rooms, exit, open,nativeOpen:(x,y,r=RADIUS)=>open(x,y,r,false), pockets,digSites,annexes,dug, relief:createCaveRelief(grid,rooms,exit,seed,sector) };
 }

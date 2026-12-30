@@ -1,3 +1,4 @@
+import {annexDiscovered} from '../shared/simulation/cave-annexes.js';
 import {surveyCave,centerOf} from '../shared/simulation/cave-layout.js';
 import {MAX_CAVE_SECTOR,caveStratum,shaftSite,shaftDiscovered} from '../shared/simulation/cave-sector.js';
 import {caveOreAt} from '../shared/simulation/ore-geology.js';
@@ -127,6 +128,7 @@ function paint(scene,s,panel,live){
  const data=selectedData(scene,s,live),l=data.layout,canvas=panel.querySelector('canvas'),ctx=canvas.getContext('2d'),cols=l.grid[0].length,rows=l.grid.length,pad=14,scale=Math.min((canvas.width-pad*2)/cols,(canvas.height-pad*2)/rows),m={scale,ox:(canvas.width-cols*scale)/2,oy:(canvas.height-rows*scale)/2};
  s.mapTransform=m;ctx.drawImage(paintBackground(l,s,canvas,m),0,0);
  const routePoint=p=>[m.ox+p.x/CELL*scale,m.oy+p.y/CELL*scale];
+ for(const a of l.annexes??[])marker(ctx,m,a.gate,annexDiscovered(l,a)?'#a6c8a9':'#d99b69',3.3,'square');
  for(const p of data.veins)marker(ctx,m,p,p.sealed?'#ba9c74':'#82b8cf',2.4,'diamond');
  const up=l.passage?l.upper:l.exit,down=l.passage?l.lower:shaftSite(l);
  marker(ctx,m,up,'#efb97e',5,'diamond');if(down)marker(ctx,m,down,l.passage||shaftDiscovered(l,down)?'#95d6c3':'#d99b69',5,'diamond');
@@ -155,7 +157,7 @@ function paint(scene,s,panel,live){
  text(panel.querySelector('.survey-mode'),data.current?'ТЕКУЩЕЕ ПОЛОЖЕНИЕ':data.live?'СОХРАНЁННАЯ СХЕМА':data.cached?'ПОСЛЕДНЯЯ СХЕМА':'ПЛАН ПО ГЕНЕРАТОРУ');
  for(const b of panel.querySelectorAll('[data-depth]')){const depth=Number(b.dataset.depth);b.classList.toggle('selected',depth===s.selected);b.classList.toggle('visited',opened.has(depth));b.classList.toggle('current',depth===scene.layout.sector);}
  const station=data.station,reachable=station&&!l.passage&&freightReach(station)>=l.sector;
- text(panel.querySelector('.survey-info'),l.passage?'Физический проход: два открытых выхода.':`Добыто клеток: ${l.dug?.size??0}. ${reachable?'Грузовой узел подключён.':'Грузовая линия не достигла пласта.'} ${down&&!shaftDiscovered(l,down)?'Спуск закупорен породой.':''}`);
+ text(panel.querySelector('.survey-info'),l.passage?'Физический проход: два открытых выхода.':`Добыто клеток: ${l.dug?.size??0}. ${l.annexes?.length?'Боковые полости: '+l.annexes.filter(a=>annexDiscovered(l,a)).length+'/'+l.annexes.length+'. ':''}${reachable?'Грузовой узел подключён.':'Грузовая линия не достигла пласта.'} ${down&&!shaftDiscovered(l,down)?'Спуск закупорен породой.':''}`);
  const target=targetFor(s,data);
  let message=!data.current?'Выбран другой пласт. Маршрут доступен на текущей глубине.':!target?'Выбери цель или точку на карте.':!s.route?'Нет безопасного пути: проверь стену и залежи.':`Путь · ${Math.round(s.route.length/CELL*10)/10} клеток${s.route.obstruction?' · кристалл перекрывает проход: добудь его':s.route.blocked?' · цель в породе: маршрут до доступной грани':''}`;
  text(panel.querySelector('.survey-route-note'),message);

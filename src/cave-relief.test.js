@@ -31,20 +31,28 @@ test('seeded floors have bounded slopes, a clear landing and reachable veins',()
       near(h(exit.x+dx,exit.y-64),0);
     }
     // Flood at half-tile spacing, including the space alongside solid crystals.
-    const queue=[exit],visited=new Set();
-    for(const {x,y} of queue){
-      for(const [a,b] of [[x+32,y],[x-32,y],[x,y+32],[x,y-32]]){
-        const id=a+b*4096;
-        if(visited.has(id)||!caveCanStand(layout,veins,a,b))continue;
-        if(!caveCanStand(layout,veins,(x+a)/2,(y+b)/2))continue;
-        visited.add(id);queue.push({x:a,y:b});
+    const flood=()=>{
+      const queue=[exit],visited=new Set();
+      for(const {x,y} of queue){
+        for(const [a,b] of [[x+32,y],[x-32,y],[x,y+32],[x,y-32]]){
+          const id=a+b*4096;
+          if(visited.has(id)||!caveCanStand(layout,veins,a,b))continue;
+          if(!caveCanStand(layout,veins,(x+a)/2,(y+b)/2))continue;
+          visited.add(id);queue.push({x:a,y:b});
+        }
       }
-    }
+      return {queue,visited};
+    };
+    const {queue,visited}=flood(),annexVeins=new Set(layout.annexes.flatMap(a=>a.obstacles));
     for(const p of veins){
       assert.ok(!caveCanStand(layout,veins,p.x,p.y));
-      assert.ok(queue.some(q=>Math.hypot(p.x-q.x,p.y-q.y)<56),'unreachable vein '+seed);
+      const id=Math.floor(p.y/64)*grid[0].length+Math.floor(p.x/64);
+      if(annexVeins.has(id))assert.ok(!queue.some(q=>Math.hypot(p.x-q.x,p.y-q.y)<56),'sealed annex vein reachable before gate '+seed);
+      else assert.ok(queue.some(q=>Math.hypot(p.x-q.x,p.y-q.y)<56),'unreachable native vein '+seed);
     }
     for(const r of layout.rooms)assert.ok(visited.has((r.x+.5)*64+(r.y+.5)*64*4096));
+    for(const a of layout.annexes)layout.dug.add(a.gateId);
+    if(layout.annexes.length){const opened=flood().queue;for(const p of veins)assert.ok(opened.some(q=>Math.hypot(p.x-q.x,p.y-q.y)<56),'unreachable after gates opened '+seed);}
   }
 });
 

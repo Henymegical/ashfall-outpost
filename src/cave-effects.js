@@ -1,3 +1,4 @@
+import {annexVisible} from '../shared/simulation/cave-annexes.js';
 import {project} from './projection.js';
 import {lightPool,fitTerrainLight} from './atmosphere.js';
 import {graphicsSettings} from './graphics-settings.js';
@@ -511,6 +512,7 @@ export function updateCaveEnvironment(scene,time,clock=time){
     c.glow.setAlpha(.32+.17*pulse);c.source.setAlpha(.16+.12*pulse);
   }
   for(const {vent,soil,mouth} of env.vents??[]){
+    if(!annexVisible(scene.layout,vent)){soil.setLightActive(false);mouth.setLightActive(false);continue;}
     const state=ventVisualState(clock,vent.offset),p=scene.layout.relief.project(vent.x,vent.y),near=scene.cameraAnchor?Math.abs(p.x-scene.cameraAnchor.x)<650&&Math.abs(p.y-scene.cameraAnchor.y)<500:true;
     const warm=ventGroundHeat(clock,vent.offset);
     soil.setLightActive(near&&warm>.015).setAlpha(.52*warm);

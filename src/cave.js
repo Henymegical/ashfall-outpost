@@ -1,3 +1,5 @@
+import {bindAnnexArt} from './cave-annex-visual.js';
+import {annexProfile,annexVisible} from '../shared/simulation/cave-annexes.js';
 import {initCaveSurvey,updateCaveSurvey,hideCaveSurvey} from './cave-survey.js';
 import {placeCaveCable,removeCaveCable,deployCaveProbe,takeCaveProbe,upgradeCaveProbe,takeCaveCarrier} from '../shared/simulation/cave-industry.js';
 import {updateCaveIndustryVisual,hideCaveIndustry} from './cave-industry-visual.js';
@@ -195,7 +197,7 @@ export class Cave extends Phaser.Scene {
         const x = column * tile;
         const y = row * tile;
         const id = row * line.length + column;
-        if(line[column]==='.')caveGarden(this,x+32,y+32,pocketCells.has(id)?randomSource(id*139+this.layout.sector):random);
+        if(line[column]==='.')caveGarden(this,x+32,y+32,pocketCells.has(id)||this.layout.annexes?.some(a=>a.cells.includes(id))?randomSource(id*139+this.layout.sector):random);
         const pos = centerOf(column,row);
         if(line[column]==='h') {
           const vent={...pos,offset:id*37};this.vents.push(vent);this.caveVfx.vents.push(createVentLight(this,vent));
@@ -215,7 +217,7 @@ export class Cave extends Phaser.Scene {
           vein.view.setPosition(p.x,p.y).setDepth(10000+p.y+15);
           if(glow.visible)glow.lightRefresh();if(source.visible)source.lightRefresh();
         };
-        vein.view.orbitAnchor();
+        vein.view.orbitAnchor();bindAnnexArt(this,vein.view,center,[glow,source]);
         this.veins.push({ id, center, sealed, view: vein.view, glow,source });
         this.caveVfx.crystals.push({view:vein.view,glow,source,phase:id*.618});
       }
@@ -285,11 +287,13 @@ export class Cave extends Phaser.Scene {
     });
     updateCaveEnvironment(this,time);
     for(const vent of this.vents){
+      if(!annexVisible(this.layout,vent))continue;
       const state=drawCaveVent(this.effects,vent,time,this.layout,true);
       if(state.hot&&dist(vent,this.position)<42)this.hurt(time,12);
       if(this.returning)return;
     }
     for(const e of this.enemies){
+      if(!annexVisible(this.layout,e)){e.view.setVisible(false);continue;}
       const event=stepCaveCreature(this.layout,this.veins,e,this.position,time,dt*1000);
       if(event.spore)this.spores.push(event.spore,...event.spores);
       if(event.contact&&caveContactHits(this.layout,event.contact,this.position))this.hurt(time,event.contact.damage);
@@ -457,7 +461,7 @@ export class Cave extends Phaser.Scene {
       this.mining = { vein, elapsed: 0 };
       if(vein.excavation)prepareCaveExcavation(this,vein.id);
     }
-    let hint = atExit ? (this.layout.sector>1?'T — подняться выше':'T — на поверхность') : vein ? vein.excavation?(shaftSite(this.layout)?.gateId===vein.id?'F — вскрыть трещину в породе':vein.geology?'F — '+vein.geology.name+' · месторождение':'F — копать базальт'):vein.sealed?'F — вскрыть хрупкую породу':'F — добыть кристаллы' : 'Выход отмечен тёплым светом';
+    let hint = atExit ? (this.layout.sector>1?'T — подняться выше':'T — на поверхность') : vein ? vein.excavation?(shaftSite(this.layout)?.gateId===vein.id?'F — вскрыть трещину в породе':this.layout.annexes?.some(a=>a.gateId===vein.id)?'F — вскрыть боковую полость':vein.geology?'F — '+vein.geology.name+' · месторождение':'F — копать базальт'):vein.sealed?'F — вскрыть хрупкую породу':'F — добыть кристаллы' : 'Выход отмечен тёплым светом';
     if (time - this.lastMinedAt < 1500) hint = this.lastExcavationReward??(this.lastMinedSealed?'Скрытый проход открыт · +3 камня':'Добыто '+gearCrystalYield(this.base.gear,this.layout.sector,crystalYield(this.layout.sector))+' кристалла');
     if (this.mining) {
       this.mining.elapsed += Math.min(delta, 50);
@@ -470,7 +474,7 @@ export class Cave extends Phaser.Scene {
         mined.view?.destroy();
         mined.glow?.destroy();
         this.lastMapKey='';this.lastExcavationReward=null;
-        if(mined.excavation){this.layout.dug.add(mined.id);refreshExcavatedWalls(this);const r=rewardExcavation(gameState,this.layout.sector,mined.id,this.layout,this.base.gear);this.lastExcavationReward='Проход расширен · '+Object.entries(r).map(([k,n])=>'+'+n+' '+(materialNames[k]??k)).join(' · ');}else if(mined.sealed)gameState.stone+=3;else {gameState.crystal += gearCrystalYield(this.base.gear,this.layout.sector,crystalYield(this.layout.sector));if(this.layout.sector>1)gameState.resonite+=Math.min(5,this.layout.sector-1);}this.lastMinedSealed=Boolean(mined.sealed);this.base.saveProgress?.();
+        if(mined.excavation){this.layout.dug.add(mined.id);refreshExcavatedWalls(this);const r=rewardExcavation(gameState,this.layout.sector,mined.id,this.layout,this.base.gear);const annex=this.layout.annexes?.find(a=>a.gateId===mined.id);this.lastExcavationReward=(annex?annexProfile(annex.kind).name+' открыта':'Проход расширен')+' · '+Object.entries(r).map(([k,n])=>'+'+n+' '+(materialNames[k]??k)).join(' · ');}else if(mined.sealed)gameState.stone+=3;else {gameState.crystal += gearCrystalYield(this.base.gear,this.layout.sector,crystalYield(this.layout.sector));if(this.layout.sector>1)gameState.resonite+=Math.min(5,this.layout.sector-1);}this.lastMinedSealed=Boolean(mined.sealed);this.base.saveProgress?.();
         this.lastMinedAt = time;
         this.mining = null;
         hint = this.lastExcavationReward??(this.lastMinedSealed?'Скрытый проход открыт · +3 камня':'Добыто '+gearCrystalYield(this.base.gear,this.layout.sector,crystalYield(this.layout.sector))+' кристалла');

@@ -1,3 +1,5 @@
+import {refreshAnnexArt} from './cave-annex-visual.js';
+import {annexProfile} from '../shared/simulation/cave-annexes.js';
 import {caveStratum,shaftSite} from '../shared/simulation/cave-sector.js';
 import {caveOreAt} from '../shared/simulation/ore-geology.js';
 import {materialRegion,uploadOpaqueRegion} from './texture-region.js';
@@ -12,7 +14,8 @@ import {PixelBrush,PIXEL_SIZE} from './pixel-brush.js';
 function wallGeology(layout,id){
  if(layout.passage)return null;
  const shaft=shaftSite(layout);
- return shaft?.gateId===id?{key:'shaft-fissure',color:0x79c6be,grade:3,name:'Трещина в породе'}:caveOreAt(layout,id);
+ const annex=layout.annexes?.find(a=>a.gateId===id);
+ return shaft?.gateId===id?{key:'shaft-fissure',color:0x79c6be,grade:3,name:'Трещина в породе'}:annex?{key:'annex-fissure',color:0xd9a970,grade:3,name:annexProfile(annex.kind).name}:caveOreAt(layout,id);
 }
 const clamp=(v,a,b)=>Math.max(a,Math.min(b,v));
 const lerp=(a,b,t)=>a+(b-a)*t;
@@ -259,9 +262,9 @@ export function patchCaveGroundMaterial(scene,newMap){
  const changed=[];
  for(let y=0;y<newMap.length;y++)for(let x=0;x<newMap[y].length;x++)if(g.map[y][x]!==newMap[y][x])changed.push({x,y});
  if(!changed.length)return;
- const id=changed.length===1?changed[0].y*newMap[0].length+changed[0].x:-1;
+ const cols=newMap[0].length,id=changed.length===1?changed[0].y*cols+changed[0].x:-1,key=changed.map(p=>p.y*cols+p.x+':'+newMap[p.y][p.x]).join(',');
  let result,profile;
- if(g.prepared?.id===id&&g.prepared.version===(g.version??0)){
+ if(g.prepared&&g.prepared.version===(g.version??0)&&(g.prepared.key===key||g.prepared.key===undefined&&g.prepared.id===id)){
   result=g.prepared.result;profile={prepared:true,workerMs:result.workerMs,...result.profile};
   const distStart=performance.now();g.distance.update(newMap,changed);profile.distance=performance.now()-distStart;
   const {left,top,right,bottom,low}=result,width=(right-left)*4;
@@ -641,7 +644,7 @@ export function refreshExcavatedWalls(scene){
   scene.caveWallFocus={x:focus.x,y:focus.y,zoom:camera.zoom,width:camera.width,height:camera.height};
   scene.wallPages=wallPages(scene,map,loops);scene.lastMapKey='';
   for(const v of scene.veins??[])if(v.excavation&&v.view?.visible)v.view.orbitAnchor?.();
-  scene.fogState?.refreshMask?.();
+  refreshAnnexArt(scene);scene.fogState?.refreshMask?.();
   scene.lastExcavationRenderMs=performance.now()-started;
 }
 export function ensureCaveWallVisibility(scene){
