@@ -197,6 +197,7 @@ export class Coop extends SurfaceView {
         }
         if (message) {
           if (this.inBag) el('modal-feedback').textContent = message;
+          else if(action.type==='medgel-use'&&this.zone==='cave'){this.medgelNotice=message;this.medgelNoticeAt=performance.now();}
           else this.message(message);
         }
       },
@@ -664,6 +665,7 @@ export class Coop extends SurfaceView {
     if(this.wardenEncounter.alive&&!aliveWarden)this.wardenEncounter.defeatedAt=clock;
     this.wardenEncounter.alive=aliveWarden;
     if(clock-this.wardenEncounter.defeatedAt<2600)hint='Хранитель повержен';
+    if(performance.now()-(this.medgelNoticeAt??-Infinity)<1800)hint=this.medgelNotice;
     const encounter=caveCreatureStatus(cave.enemies,this.position);
     const radio=baseRadio({phase:this.snapshot.phase,coreHealth:this.snapshot.coreHealth,nextWaveIn:this.snapshot.nextWaveAt-this.snapshot.time,hasCore:this.snapshot.hasCore});
     const caveHint=sectorTitle(cave.sector)+" · уровень "+cave.sector+" · Здоровье "+this.health+radio+"\nКристаллы "+this.bag.crystal+" · Биогель K: "+(this.bag.medgel??0)+"\n"+sampleHint(cave.expedition,this.session.playerId,cave.sector,aliveWarden)+"\n"+hint+(encounter?"\n"+encounter:"");
