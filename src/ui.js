@@ -84,7 +84,7 @@ export function setupUI(scene,{bag=soloBag,dispatch}={}){
     +'<span class="vital vital-core"><span>Ядро</span> <strong data-vital="coreHealth">—</strong></span>'
     +'<span class="vital ore"><span>Руда</span> <strong data-vital="ore">—</strong></span>'
     +'<span class="vital vital-metal"><span>Слитки</span> <strong data-vital="metal">—</strong></span>'
-    +(resourceKeys.includes('alloy')?'<span class="vital vital-alloy"><span>Сплав</span> <strong data-vital="alloy">—</strong></span>':'');
+    +(resourceKeys.includes('alloy')?'<span class="vital vital-alloy"><span>Сплав</span> <strong data-vital="alloy">—</strong></span>':'')+'<span class="vital vital-medgel" hidden title="K — использовать биогель"><span>Биогель K</span> <strong data-vital="medgel">0</strong></span>';
   for(const [i,kind] of slots.entries()){
     for(const id of ['slots','cards']){
       const button=document.createElement('button');
@@ -363,7 +363,7 @@ export function setupUI(scene,{bag=soloBag,dispatch}={}){
       const selected=button.dataset.count===(transferAmount===Infinity?'all':String(transferAmount));
       button.classList.toggle('selected',selected);button.setAttribute('aria-pressed',String(selected));
     }
-    el('take-all').disabled=!totalCargo(p);
+    el('take-all').disabled=!machineResources(p).some(k=>p[k]>0&&(k!=='medgel'||(bag.medgel??0)<FIELD_MEDGEL_LIMIT));
   }
   scene.openMachine=p=>{
     if(!isInspectableBuilding(p))return;
@@ -393,7 +393,8 @@ export function setupUI(scene,{bag=soloBag,dispatch}={}){
   document.addEventListener('keydown',keydown,true);
   scene.events.once('shutdown',()=>{document.removeEventListener('keydown',keydown,true);if(scene.inBag)closeModal();});
   scene.refreshUI=()=>{
-    const values={health:scene.health,coreHealth:bag.coreHealth,ore:bag.ore,metal:bag.metal,alloy:bag.alloy};
+    const values={health:scene.health,coreHealth:bag.coreHealth,ore:bag.ore,metal:bag.metal,alloy:bag.alloy,medgel:bag.medgel??0};
+    const medgelHUD=el('stats').querySelector('.vital-medgel');if(medgelHUD)medgelHUD.hidden=!(values.medgel>0);
     for(const node of el('stats').querySelectorAll('[data-vital]'))setText(node,values[node.dataset.vital]??'—');
     for(const node of el('resources').querySelectorAll('[data-bag]'))setText(node,bag[node.dataset.bag]??0);
     for(const button of document.querySelectorAll('.slot')){
