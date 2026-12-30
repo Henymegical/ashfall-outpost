@@ -1,3 +1,4 @@
+import {somePropNear} from './prop-index.js';
 import {emptyMaterials} from './materials.js';
 import {populate,randomSource} from './geography.js';
 export {randomSource};
@@ -51,7 +52,7 @@ export function canStand(x, y, props, radius=RADIUS) {
   if (x < radius || y < radius || x > WIDTH - radius || y > HEIGHT - radius) {
     return false;
   }
-  return !props.some(prop => {
+  return !somePropNear(props,x-radius,y-radius,x+radius,y+radius,prop => {
     if (prop.kind === 'deposit' || prop.kind === 'belt') return false;
     // Cheap exact broad phase: the enlarged surface has many far-away props.
     // A circle whose enclosing square cannot reach the rectangle can never

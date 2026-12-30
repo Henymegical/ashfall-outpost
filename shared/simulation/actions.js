@@ -1,3 +1,4 @@
+import {somePropNear,filterPropsNear} from './prop-index.js';
 import { drillOre } from './factory.js';
 import {FREIGHT_MOUTH_RANGE,freightBlocksEntrance} from './freight.js';
 import { isLevelFootprint,CAVE_MOUTH } from './terrain.js';
@@ -22,7 +23,7 @@ export function placementError(cell, unit, position, props, oreCells) {
   if(!isLevelFootprint(x,y,w,h,kind==='freight'?8:.25))return 'uneven-ground';
   if (Math.hypot(x + w / 2 - position.x, y + h / 2 - position.y) > BUILD_RANGE) return 'too-far';
   if (kind === 'drill' && !drillOre({ x, y, w, h }, oreCells)) return 'no-ore';
-  if (props.some(p => p.kind !== 'deposit' && x < p.x + p.w && x + w > p.x && y < p.y + p.h && y + h > p.y)) return 'occupied';
+  if (somePropNear(props,x,y,x+w,y+h,p => p.kind !== 'deposit' && x < p.x + p.w && x + w > p.x && y < p.y + p.h && y + h > p.y)) return 'occupied';
   if (kind !== 'belt' && !canStand(position.x, position.y, [{ kind, x, y, w, h }])) return 'player-blocking';
   return '';
 }
@@ -38,7 +39,7 @@ export function selectMiningTarget(position, props, oreCells, units, aimed, cont
   }
   if (aimed && close(aimed)) return aimed;
   const nearest = candidates => candidates.sort((a, b) => distance(a) - distance(b))[0];
-  return nearest(available) ?? nearest(props.filter(p => naturalResources[p.kind] && close(p)));
+  return nearest(available) ?? nearest(filterPropsNear(props,position.x-MINE_RANGE,position.y-MINE_RANGE,position.x+MINE_RANGE,position.y+MINE_RANGE,p => naturalResources[p.kind] && close(p)));
 }
 
 export function mineOre(prop, bag) {

@@ -1,3 +1,4 @@
+import {registerPropIndex,invalidatePropIndex,somePropNear} from './prop-index.js';
 import {placeCaveCable,removeCaveCable,deployCaveProbe,takeCaveProbe,upgradeCaveProbe,takeCaveCarrier} from './cave-industry.js';
 import {freightStation} from './freight.js';
 import {surveyPassage,surfaceWalkPassage,caveWalkPassage} from './passage.js';
@@ -44,11 +45,11 @@ export function createMatch(epoch=0,seed=null){
 }
 function initialize(epoch){
   const props = createProps();
-  props.push({...CAVE_MOUTH});
+  props.push({...CAVE_MOUTH});registerPropIndex(props);
   const units = createStartingUnits().filter(building => ['relay','crate'].includes(building.kind));
   const cave=createCave();
   return {
-    terrain:activeTerrain,props: [...props, ...units], units,
+    terrain:activeTerrain,props: registerPropIndex([...props, ...units]), units,
     unitsById: new Map(units.map(building => [propId(building), building])),
     natureById: new Map(props.filter(prop => naturalResources[prop.kind]).map(prop => [propId(prop), prop])),
     oreCells: props.filter(prop => prop.kind === 'deposit'),
@@ -96,7 +97,7 @@ function refreshPower(match) {
 function addBuilding(match, building) {
   match.unitsById.set(`unit:${match.epoch}:${++match.nextId}`, building);
   match.units.push(building);
-  match.props.push(building);
+  match.props.push(building);invalidatePropIndex(match.props);
   refreshPower(match);
 }
 
@@ -105,7 +106,7 @@ function removeBuilding(match, building) {
     if (entry === building) match.unitsById.delete(id);
   }
   match.units.splice(match.units.indexOf(building), 1);
-  match.props.splice(match.props.indexOf(building), 1);
+  match.props.splice(match.props.indexOf(building), 1);invalidatePropIndex(match.props);
   refreshPower(match);
 }
 
@@ -121,7 +122,7 @@ export function removePlayer(match, id) {
   }
   // An empty room is normally disposed. Restore the core for a pending join.
   const core = match.lastCore ?? createStartingUnits().find(building => building.kind === 'relay');
-  const cellIsFree = (x, y) => !match.props.some(p => p.kind !== 'deposit' &&
+  const cellIsFree = (x, y) => !somePropNear(match.props,x,y,x+core.w,y+core.h,p => p.kind !== 'deposit' &&
     x < p.x + p.w && x + core.w > p.x && y < p.y + p.h && y + core.h > p.y);
   for (let y = core.y; y >= 0; y -= CELL) {
     if (!cellIsFree(core.x, y)) continue;
@@ -215,7 +216,7 @@ function startMining(match, player, aimed = null, continuing = null) {
 function damageNature(match, target, bag) {
   if (!match.props.includes(target)) return;
   target.flashUntil = match.time + 120;
-  if (damageNaturalResource(target, bag)) match.props.splice(match.props.indexOf(target), 1);
+  if (damageNaturalResource(target, bag)){match.props.splice(match.props.indexOf(target), 1);invalidatePropIndex(match.props);}
 }
 
 function updateMining(match, player, dt) {

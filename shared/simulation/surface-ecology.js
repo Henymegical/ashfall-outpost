@@ -1,3 +1,4 @@
+import {filterPropsNear} from './prop-index.js';
 import {assemblyState,smeltingJob} from './materials.js';
 import {dampenerFactor} from './base-energy.js';
 import {surfaceDetour} from './surface-nav.js';
@@ -152,7 +153,8 @@ function move(enemy,target,props,speed,dt,excluded,neighbors=[]){
   if(d<1||speed<=0)return false;
   const amount=Math.min(speed*Math.min(dt,100)/1000,d);
   const radius=surfaceProfile(enemy.kind).bodyRadius;
-  const relevant=props.filter(p=>p!==excluded&&p.x<enemy.x+amount+radius+2&&p.x+p.w>enemy.x-amount-radius-2&&p.y<enemy.y+amount+radius+2&&p.y+p.h>enemy.y-amount-radius-2);
+  const span=amount+radius+2,loX=enemy.x-span,loY=enemy.y-span,hiX=enemy.x+span,hiY=enemy.y+span;
+  const relevant=filterPropsNear(props,loX,loY,hiX,hiY,p=>p!==excluded&&p.x<hiX&&p.x+p.w>loX&&p.y<hiY&&p.y+p.h>loY);
   const nearby=neighbors.filter(o=>o!==enemy&&Math.hypot(o.x-enemy.x,o.y-enemy.y)<radius+surfaceProfile(o.kind).bodyRadius+amount+10);
   for(const angle of [0,.5,-.5,1.05,-1.05,Math.PI/2,-Math.PI/2]){
     const vx=(dx*Math.cos(angle)-dy*Math.sin(angle))/d*amount,vy=(dx*Math.sin(angle)+dy*Math.cos(angle))/d*amount;

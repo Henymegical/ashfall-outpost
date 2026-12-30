@@ -1,3 +1,4 @@
+import {registerPropIndex,invalidatePropIndex,somePropNear} from '../shared/simulation/prop-index.js';
 import {advanceSoloCaveIndustry} from './cave-industry-state.js';
 import {Passage} from './passage.js';
 import {surfaceWalkPassage,PASSAGE_COOLDOWN} from '../shared/simulation/passage.js';
@@ -69,7 +70,7 @@ class Planet extends Phaser.Scene {
     this.seed=seed;
     useTerrain(createTerrain(seed));
     this.props = createProps();
-    this.props.push({ ...caveMouth });
+    this.props.push({ ...caveMouth });registerPropIndex(this.props);
     this.surfaceFinds=fieldFinds(activeTerrain,this.props,save?.surfaceFinds);this.surfaceHazards=surfaceHazardSites(activeTerrain,this.props,this.surfaceFinds);this.hazardHits=new Map();
     this.depletedCaveVeins = new Set();
     this.gear=createGear();this.expedition = {sector:1, scanner:0, kills:new Set(), visited:new Set(), sample:makeExploration(),rocketModules:0};
@@ -87,7 +88,7 @@ class Planet extends Phaser.Scene {
     this.powerOverride=false;
     this.units=[unit('relay',1088,832),unit('crate',1024,1088)];
     if(save)restoreWorld(this,save,cavePreview);
-    this.props.push(...this.units);
+    this.props.push(...this.units);registerPropIndex(this.props);
     this.oreCells=this.props.filter(p=>p.kind==='deposit');
     this.debris=[];
     ground(this, WIDTH, HEIGHT);
@@ -238,7 +239,7 @@ class Planet extends Phaser.Scene {
       p.hp=this.savedHp?.[kind]?.pop()??100;
       this.stock[kind]--;
       this.units.push(p);
-      this.props.push(p);
+      this.props.push(p);invalidatePropIndex(this.props);
       this.drawProp(p);
       this.refreshPower();
       if(kind!=='belt'||!this.stock[kind])this.select(false);
@@ -389,7 +390,7 @@ class Planet extends Phaser.Scene {
   removeUnit(p){
     if(this.openUnit===p)this.toggleBag(false);
     this.units.splice(this.units.indexOf(p),1);
-    this.props.splice(this.props.indexOf(p),1);
+    this.props.splice(this.props.indexOf(p),1);invalidatePropIndex(this.props);
     p.view.destroy();
     p.marker.destroy();
     p.portMarker?.destroy();
@@ -420,7 +421,7 @@ class Planet extends Phaser.Scene {
     }
     if(p.hp<=0){
       p.view?.destroy();
-      this.props.splice(this.props.indexOf(p),1);
+      this.props.splice(this.props.indexOf(p),1);invalidatePropIndex(this.props);
       gameState[naturalResources[p.kind].resource]+=2;
       this.updateStatus();
     }
@@ -621,7 +622,7 @@ class Planet extends Phaser.Scene {
     if(!isLevelFootprint(x,y,w,h,kind==='freight'?8:.25))return 'Нужна ровная площадка';
     if(Math.hypot(x+w/2-this.position.x,y+h/2-this.position.y)>BUILD_RANGE)return 'Слишком далеко';
     if(kind==='drill' && !drillOre({x,y,w,h},this.oreCells))return 'Буровая головка должна быть над рудой';
-    if(this.props.some(p=>p.kind!=='deposit' && x<p.x+p.w && x+w>p.x && y<p.y+p.h && y+h>p.y))return 'Место занято';
+    if(somePropNear(this.props,x,y,x+w,y+h,p=>p.kind!=='deposit' && x<p.x+p.w && x+w>p.x && y<p.y+p.h && y+h>p.y))return 'Место занято';
     if(kind!=='belt' && !canStand(this.position.x,this.position.y,[{kind,x,y,w,h}]))return 'Отойди от клетки';
     return '';
   }

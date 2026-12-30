@@ -1,3 +1,4 @@
+import {registerPropIndex,invalidatePropIndex} from '../../shared/simulation/prop-index.js';
 import {creatureImpact} from '../../src/creature-motion.js';
 import { unit, items, slots, outputs, supply, tick, take, drillOre, rotateOutput, createStartingUnits } from '../../shared/simulation/factory.js';
 import { drawBuildGrid, SurfaceView } from './surface-view.js';
@@ -40,7 +41,7 @@ export class Planet extends SurfaceView {
     this.dir=2;
     this.portLane=0;
     this.units = createStartingUnits();
-    this.props.push(...this.units);
+    this.props.push(...this.units);registerPropIndex(this.props);
     this.oreCells=this.props.filter(p=>p.kind==='deposit');
     this.debris=[];
     ground(this, WIDTH, HEIGHT);
@@ -156,7 +157,7 @@ export class Planet extends SurfaceView {
       p.hp=this.savedHp?.[kind]?.pop()??100;
       this.stock[kind]--;
       this.units.push(p);
-      this.props.push(p);
+      this.props.push(p);invalidatePropIndex(this.props);
       this.drawProp(p);
       this.refreshPower();
       if(kind!=='belt'||!this.stock[kind])this.select(false);
@@ -224,7 +225,7 @@ export class Planet extends SurfaceView {
   removeUnit(p){
     if(this.openUnit===p)this.toggleBag(false);
     this.units.splice(this.units.indexOf(p),1);
-    this.props.splice(this.props.indexOf(p),1);
+    this.props.splice(this.props.indexOf(p),1);invalidatePropIndex(this.props);
     p.view.destroy();
     p.marker.destroy();
     p.portMarker?.destroy();
@@ -243,7 +244,7 @@ export class Planet extends SurfaceView {
     }
     if(destroyed){
       p.view.destroy();
-      this.props.splice(this.props.indexOf(p),1);
+      this.props.splice(this.props.indexOf(p),1);invalidatePropIndex(this.props);
       this.updateStatus();
     }
   }

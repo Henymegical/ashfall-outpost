@@ -1,3 +1,4 @@
+import {filterPropsNear} from './prop-index.js';
 import {canStand,distanceToProp} from './world.js';
 const STEP=24;
 const distance=(a,b)=>Math.hypot(a.x-b.x,a.y-b.y);
@@ -12,7 +13,7 @@ function segmentClear(a,b,props,radius){
 export function surfaceDetour(origin,target,props,radius=8,reach=25,maxNodes=1800){
  const goal=target.prop?point=>distanceToProp(point,target.prop):point=>distance(point,target);
  const pad=168,minX=Math.min(origin.x,target.x)-pad,maxX=Math.max(origin.x,target.x)+pad,minY=Math.min(origin.y,target.y)-pad,maxY=Math.max(origin.y,target.y)+pad;
- const relevant=props.filter(p=>p.x+p.w>=minX&&p.x<=maxX&&p.y+p.h>=minY&&p.y<=maxY);
+ const relevant=filterPropsNear(props,minX,minY,maxX,maxY,p=>p.x+p.w>=minX&&p.x<=maxX&&p.y+p.h>=minY&&p.y<=maxY);
  const root={x:origin.x,y:origin.y,i:0,j:0,g:0,f:goal(origin),prev:null};
  const open=[root],cost=new Map([['0,0',0]]);let visited=0;
  function push(node){let i=open.length;open.push(node);while(i>0){const parent=(i-1)>>1;if(open[parent].f<=node.f)break;open[i]=open[parent];i=parent;}open[i]=node;}

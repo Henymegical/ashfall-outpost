@@ -1,3 +1,4 @@
+import {registerPropIndex} from '../../../shared/simulation/prop-index.js';
 import {updateCaveIndustryVisual,hideCaveIndustry} from '../../../src/cave-industry-visual.js';
 import {updateCaveHud,hideCaveHud} from '../../../src/cave-hud.js';
 import {surveyPassage} from '../../../shared/simulation/passage.js';
@@ -513,13 +514,13 @@ export class Coop extends SurfaceView {
         building={id,...state};createProp(this,building);this.unitViews.set(id,building);unitsDirty=propsDirty=true;
       }
       const moved=building.x!==state.x||building.y!==state.y||building.w!==state.w||building.h!==state.h;
-      Object.assign(building,state);
+      Object.assign(building,state);if(moved)propsDirty=true;
       // The contacted ore cell is a stable object. Its reserve changes in
       // place, so drilling need not scan all deposits on every network tick.
       if(building.kind==='drill'&&(newBuilding||moved||building.deposit===undefined||reservesDirty&&!(building.deposit?.reserve>0)))building.deposit=drillOre(building,this.oreCells)??null;
     }
     if(unitsDirty)this.units=[...this.unitViews.values()];
-    if(propsDirty)this.props=[...this.staticProps.values()].filter(p=>p.kind==='deposit'||p.hp>0).concat(this.units,this.caveMouth?[this.caveMouth]:[]);
+    if(propsDirty)this.props=registerPropIndex([...this.staticProps.values()].filter(p=>p.kind==='deposit'||p.hp>0).concat(this.units,this.caveMouth?[this.caveMouth]:[]));
     this.surfacePropsDirty=false;
     if(this.openUnit&&!this.near(this.openUnit,INTERACT_RANGE))this.toggleBag(false);
   }

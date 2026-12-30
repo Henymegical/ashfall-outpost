@@ -1,3 +1,4 @@
+import {filterPropsNear} from './prop-index.js';
 import {dampenerFactor} from './base-energy.js';
 import {worldShot} from './shot.js';
 import { project } from './projection.js';
@@ -97,7 +98,8 @@ export function stepEnemy(enemy, position, units, props, time, delta) {
   let attack = null;
   if (distance > attackDistance) {
     const amount = Math.min(126 * dampenerFactor(enemy,units) * Math.min(delta, 50) / 1000, distance - attackDistance);
-    const obstacles = props.filter(p => p !== building?.prop);
+    const span=amount+8,loX=enemy.x-span,loY=enemy.y-span,hiX=enemy.x+span,hiY=enemy.y+span;
+    const obstacles=filterPropsNear(props,loX,loY,hiX,hiY,p=>p!==building?.prop&&p.x+p.w>=loX&&p.x<=hiX&&p.y+p.h>=loY&&p.y<=hiY);
     for (const angle of [0, Math.PI / 4, -Math.PI / 4, Math.PI / 2, -Math.PI / 2]) {
       const vx = (dx * Math.cos(angle) - dy * Math.sin(angle)) / distance * amount;
       const vy = (dx * Math.sin(angle) + dy * Math.cos(angle)) / distance * amount;
