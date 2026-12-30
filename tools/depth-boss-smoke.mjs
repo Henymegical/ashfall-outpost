@@ -7,9 +7,9 @@ import {Client} from '@colyseus/sdk';
 import {PROTOCOL_VERSION} from '../shared/protocol/index.js';
 import {createServer as createGameServer} from '../server/server.js';
 import {createServer} from 'node:http';
-import {readFile,mkdtemp,writeFile,mkdir} from 'node:fs/promises';
+import {readFile,mkdtemp,writeFile,mkdir,rm} from 'node:fs/promises';
 import {tmpdir} from 'node:os';
-import {join,resolve,extname,sep} from 'node:path';
+import {join,resolve,extname,sep,dirname,basename} from 'node:path';
 import {spawn} from 'node:child_process';
 const root=resolve('dist'), out=resolve(process.argv[2]??'.dot-reports/depth-boss-smoke');
 await mkdir(out,{recursive:true});
@@ -151,5 +151,10 @@ try{
     const r={name,boss,den,angles,dodgeReports,standingDamage:100-hit.health,weakpoint:!!weak,double,damage,reward,peerAgrees,gl,errors:[...errors],valid:new Set(angles).size===4&&dodgeReports.length===4&&hit.health===75&&double&&damage&&reward&&peerAgrees&&!gl&&!errors.length};result.push(r);console.log(JSON.stringify(r));
     if(peer)await peer.leave();if(room)await get("(async()=>{await s.session.close();return true})()");
   }
-}finally{socket?.close();browser.kill();server.close();await writeFile(join(out,'depth-boss-smoke.json'),JSON.stringify(result,null,2));console.log(JSON.stringify(result,null,2));await gameServer.gracefullyShutdown(false);}
+}finally{socket?.close();browser.kill();server.close();
+  // Only our exact mkdtemp child may be removed; never touch a regular Chrome profile.
+  if(dirname(resolve(profile))===resolve(tmpdir())&&basename(profile).startsWith('ashfall-dot-smoke-')){
+    try{if(browser.exitCode===null&&browser.signalCode===null)await Promise.race([new Promise(r=>browser.once('exit',r)),wait(2000)]);await rm(profile,{recursive:true,force:true,maxRetries:6,retryDelay:200});}catch(error){console.warn('Temporary test browser profile cleanup failed:',error.code);}
+  }
+await writeFile(join(out,'depth-boss-smoke.json'),JSON.stringify(result,null,2));console.log(JSON.stringify(result,null,2));await gameServer.gracefullyShutdown(false);}
 if(!result.length||result.some(r=>!r.valid))process.exitCode=1;
