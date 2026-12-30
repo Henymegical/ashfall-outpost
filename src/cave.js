@@ -147,6 +147,11 @@ export class Cave extends Phaser.Scene {
       backgroundColor: '#171824', padding: { x: 9, y: 7 },
     }).setScrollFactor(0).setDepth(20001);
     this.keys = this.input.keyboard.addKeys('W,A,S,D,UP,LEFT,DOWN,RIGHT,T,F,K');
+    // Remember short taps that can occur entirely between two rendered frames.
+    this.medgelPressed=false;
+    const medgelDown=(_,event)=>{if(!event.repeat&&this.sys.isActive()&&!event.target?.closest?.('input,textarea,[contenteditable=true]'))this.medgelPressed=true;};
+    this.keys.K.on('down',medgelDown);
+    this.events.once('shutdown',()=>{this.keys.K.off('down',medgelDown);this.medgelPressed=false;});
     bindOrbit(this);
     this.input.keyboard.addCapture(['UP', 'LEFT', 'DOWN', 'RIGHT']);
   }
@@ -332,7 +337,8 @@ export class Cave extends Phaser.Scene {
     this.base.advanceBase(time,delta,true);
     if(this.base.phase==='lost'){this.returning=true;this.scene.stop();return;}
     const k = this.keys;
-    if(Phaser.Input.Keyboard.JustDown(k.K)){
+    if(this.medgelPressed){
+      this.medgelPressed=false;
       const patient={zone:'cave',health:this.health,bag:gameState,medgelUntil:this.base.medgelUntil};
       const result=useMedgel(patient,this.game.loop.time);this.health=patient.health;this.base.health=this.health;this.base.medgelUntil=patient.medgelUntil;
       this.medgelNotice=result.error?({'no-medgel':'Нет биогеля','full':'Здоровье полное','medgel-cooldown':'Инъектор перезаряжается'}[result.error]??'Недоступно'):'Биогель: +'+result.moved+' здоровья';this.medgelNoticeAt=time;if(!result.error)this.base.saveProgress?.();
