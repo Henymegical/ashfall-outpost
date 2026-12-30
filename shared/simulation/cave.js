@@ -135,7 +135,16 @@ export function stepCave(match,dt) {
   const cave=match.cave;
   cave.shots=cave.shots.filter(shot=>shot.until>match.time);
   const players=[...match.players.values()].filter(p=>p.connected && p.zone==='cave' && sectorOf(p)===cave.sector);
-  if(!players.length)return;
+  if(!players.length){
+    // No ambiguous, invisible windup or airborne projectile survives an
+    // empty floor. HP, defeated creatures, geometry and mined veins remain.
+    if(cave.occupied){
+      cave.spores.length=0;cave.shots.length=0;
+      for(const enemy of cave.enemies)Object.assign(enemy,{charge:0,windup:0,pulseAt:0,pulseFlashAt:0,coastUntil:0,recover:0,patrolWait:0});
+    }
+    cave.occupied=false;return;
+  }
+  cave.occupied=true;
   for(const vent of cave.vents) {
     const hot=((match.time+vent.offset)%4500)/4500>.72;
     if(hot)for(const player of players)if(distance(vent,player)<42)hurt(match,player,12);

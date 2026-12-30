@@ -116,3 +116,12 @@ test('deep chamber shapes naturally host matching enemy roles while the first ex
   for(const spawn of late)assert.equal(spawn.species,types[layout.rooms[spawn.room].kind]);
  }
 });
+
+test('vacant cave clears invisible windups and projectiles but preserves encounter health',()=>{
+ const enemy=createCaveCreature({x:0,y:0},7,'warden',3);enemy.hp=7;enemy.windup=100;enemy.pulseAt=100;
+ const cave={sector:3,layout:open,enemies:[enemy],veins:[],vents:[],spores:[{id:'expired',x:0,y:0,until:500}],shots:[],occupied:true};
+ const player={id:'a',zone:'surface',caveSector:1,x:25,y:0,connected:true,health:100,flashUntil:0};
+ const match={time:1200,cave,players:new Map([[player.id,player]])};stepCave(match,50);
+ assert.equal(enemy.hp,7);assert.equal(enemy.windup,0);assert.equal(enemy.pulseAt,0);assert.equal(cave.spores.length,0);
+ player.zone='cave';player.caveSector=3;stepCave(match,50);assert.equal(player.health,100);assert.ok(enemy.pulseAt>match.time||enemy.windup>match.time);
+});
