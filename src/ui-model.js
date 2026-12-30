@@ -83,7 +83,7 @@ export function buildingStatus(p,{coreHealth,scanner,health=100,rocketModules,sa
       progress=clamp(p.elapsed/REPAIR_TIME);progressLabel='Цикл ремонта';break;
     }
     case 'medbay':
-      detail='1 волокно → до +40 HP · заряд 4,5 с';
+      detail='1 волокно → лечение +40 HP или биогель +25 HP · заряд 4,5 с';
       if(connected){title=!p.fiber?'Нужны волокна':p.elapsed>=4500?'Готова к лечению':'Заряд медстанции';}
       progress=clamp(p.elapsed/4500);progressLabel='Заряд';
       break;
@@ -123,7 +123,8 @@ export function buildingStatus(p,{coreHealth,scanner,health=100,rocketModules,sa
   return {connected,switched,powerText,powerTone,powerState,hp,hpMax,healthFraction:clamp(hp/hpMax),
     title,detail,progress,progressLabel,cargo,cargoCapacity,sharedCargo,resourceList,
     healAmount:Math.max(0,Math.min(40,100-health)),
-    canHeal:p.kind==='medbay'&&connected&&health<100&&p.fiber>0&&p.elapsed>=4500};
+    canHeal:p.kind==='medbay'&&connected&&health<100&&p.fiber>0&&p.elapsed>=4500,
+    canPack:p.kind==='medbay'&&connected&&p.fiber>0&&p.elapsed>=4500};
 }
 
 // Only fields visible on the inspection panel invalidate it. Include dynamic
@@ -137,9 +138,11 @@ export function inspectionUIKey(p){
 // actions, including restored health and assembled modules. Only transfers
 // should be presented as moved cargo.
 export function baseServiceFeedback(type,result){
-  if(result.error==='full')return {heal:'Здоровье полное','rocket-module':'Все три модуля ракетного ядра собраны',scanner:'Сканер полностью настроен'}[type]??null;
+  if(result.error==='full')return {heal:'Здоровье полное','medgel-use':'Здоровье полное','rocket-module':'Все три модуля ракетного ядра собраны',scanner:'Сканер полностью настроен'}[type]??null;
   if(result.error)return null;
   if(type==='heal')return Number.isFinite(result.moved)?'Медстанция: +'+result.moved+' здоровья':'Здоровье восстановлено';
+  if(type==='medgel-pack')return 'Биогель упакован: K — использовать в походе';
+  if(type==='medgel-use')return 'Биогель: +'+result.moved+' здоровья';
   if(type==='rocket-module')return 'Модуль ракетного ядра собран';
   return null;
 }

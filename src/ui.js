@@ -3,7 +3,7 @@ import {items,slots,unit,createStock,outputs,rotateOutput,outputLanes} from './f
 import {CELL,gameState as soloBag} from './world.js';
 import {equipmentIcon} from './primitives.js';
 import {resources,resourceKeys,recipes,craftLimit,craft,machineResources,capacity,freeCapacity,acceptsDeposit,
-  depositResource,withdrawResource,withdrawAll,totalCargo} from './inventory.js';
+  depositResource,withdrawResource,withdrawAll,totalCargo,FIELD_MEDGEL_LIMIT} from './inventory.js';
 import {canUpgradeScanner} from '../shared/simulation/actions.js';
 import {buildingProfile,buildingStatus,isInspectableBuilding,recipeState} from './ui-model.js';
 
@@ -34,6 +34,11 @@ function resourceIcon(key){
     poly('#446676',[[4,16],[14,15],[14,20],[5,19]]);
     poly('#bca58b',[[15,15],[21,10],[21,14],[15,19]]);
     poly('#efd0a0',[[10,7],[13,7],[9,12],[6,13]]);
+  }else if(key==='medgel'){
+    ctx.fillStyle='#25313b';ctx.fillRect(7,3,10,19);ctx.fillRect(9,1,6,3);
+    ctx.fillStyle='#6b8586';ctx.fillRect(8,5,8,15);ctx.fillStyle='#a5d9bb';ctx.fillRect(9,8,6,10);
+    ctx.fillStyle='#d5f3b2';ctx.fillRect(10,9,2,7);ctx.fillStyle='#465664';ctx.fillRect(8,18,8,3);
+    ctx.fillStyle='#ddac7a';ctx.fillRect(9,3,6,2);
   }else if(key==='fiber'){
     ctx.strokeStyle='#493646';ctx.lineWidth=5;ctx.beginPath();ctx.moveTo(6,19);ctx.lineTo(15,4);ctx.moveTo(10,20);ctx.lineTo(20,8);ctx.stroke();
     ctx.strokeStyle='#b78475';ctx.lineWidth=2;ctx.stroke();
@@ -253,6 +258,7 @@ export function setupUI(scene,{bag=soloBag,dispatch}={}){
       +(p.kind==='relay'&&(dispatch||scene.upgradeScanner)?'<button id="machine-scanner" class="scanner-action">Сканер / находка · J</button>':'')
       +(p.kind==='relay'&&Number.isFinite(rocketModules())&&(dispatch||scene.assembleRocketCore)?'<button id="machine-rocket" class="scanner-action">Собрать модуль ракеты</button><small id="rocket-hint" class="muted"></small>':'')
       +(p.kind==='medbay'&&(dispatch||scene.healAt)?'<button id="machine-heal" class="primary">Лечиться · +40 HP</button>':'')
+      +(p.kind==='medbay'&&(dispatch||scene.packFieldMedgel)?'<button id="machine-pack">Упаковать биогель · K</button>':'')
       +'<small class="muted" id="machine-action-hint"></small></div>';
     el('machine-power').onclick=()=>action('power',{unitId:p.id},()=>{p.enabled=!p.enabled;scene.refreshPower();return true},()=> 'Команда питания выполнена');
     if(el('machine-output'))el('machine-output').onclick=()=>action('rotate',{unitId:p.id},()=>{rotateOutput(p);scene.refreshPower();return true},()=> 'Выход повёрнут');
@@ -267,6 +273,10 @@ export function setupUI(scene,{bag=soloBag,dispatch}={}){
     if(el('machine-heal'))el('machine-heal').onclick=()=>{
       if(dispatch)dispatch('heal',{unitId:p.id});
       else {scene.healAt?.(p);if(scene.notice)feedback(scene.notice);scene.updateStatus();}
+    };
+    if(el('machine-pack'))el('machine-pack').onclick=()=>{
+      if(dispatch)dispatch('medgel-pack',{unitId:p.id});
+      else {scene.packFieldMedgel?.(p);if(scene.notice)feedback(scene.notice);scene.updateStatus();}
     };
     const cargo=machineResources(p);
     el('machine-cargo').hidden=!cargo.length;
@@ -332,6 +342,10 @@ export function setupUI(scene,{bag=soloBag,dispatch}={}){
       el('machine-heal').disabled=!s.canHeal;
       setText(el('machine-heal'),s.healAmount===0?'Здоровье полное':'Лечиться · +'+s.healAmount+' HP');
     }
+    if(el('machine-pack')){
+      el('machine-pack').disabled=!s.canPack||(bag.medgel??0)>=FIELD_MEDGEL_LIMIT;
+      setText(el('machine-pack'),'Биогель · K ('+(bag.medgel??0)+' / '+FIELD_MEDGEL_LIMIT+')');
+    }
     setText(el('machine-action-hint'),p.kind==='relay'?(!onCore?'Подойди ближе для обслуживания ядра':delivered?'Образец на базе · установка бесплатна':scannerComplete?'Сканер полностью настроен':
       'Сканер: кристаллы '+(bag.crystal??0)+'/4 · слитки '+(bag.metal??0)+'/2'):s.powerState);
     setText(el('cargo-capacity'),s.cargoCapacity?s.cargo+' / '+s.cargoCapacity+' ед.':'');
@@ -340,7 +354,7 @@ export function setupUI(scene,{bag=soloBag,dispatch}={}){
       setText(row.querySelector('[data-player]'),bag[k]??0);
       setText(row.querySelector('[data-machine]'),(p[k]??0)+(s.sharedCargo?'':' / '+capacity(p,k)));
       setText(row.querySelector('[data-role]'),p.kind==='crate'?'Хранение':p.kind==='belt'?'Перенос':accepts?'Вход':'Выход');
-      row.querySelector('[data-take]').disabled=!(p[k]>0);
+      row.querySelector('[data-take]').disabled=!(p[k]>0)||(k==='medgel'&&(bag.medgel??0)>=FIELD_MEDGEL_LIMIT);
       row.querySelector('[data-put]').hidden=!accepts;
       row.querySelector('[data-put]').disabled=!(bag[k]>0&&freeCapacity(p,k)>0);
     }

@@ -3,7 +3,7 @@ import {stepEnemy,damagePlayer,damageBuilding,damageCreature,advanceRounds,fireT
 import {renderSurfaceCreature,drawSurfaceTell} from './surface-ecology-visual.js';
 import {activeTerrain} from '../shared/simulation/terrain.js';
 import {summarizeFrames} from './frame-metrics.js';
-import {healAtStation,assembleRocketModule} from '../shared/simulation/base-services.js';
+import {healAtStation,assembleRocketModule,packMedgel,useMedgel} from '../shared/simulation/base-services.js';
 import {selectCaveProgress} from './expedition-progress.js';
 import {fieldFinds,nearbyFieldFind,collectFieldFind} from '../shared/simulation/frontier-find.js';
 import {paintFieldFinds} from './frontier-find-visual.js';
@@ -144,7 +144,7 @@ class Planet extends Phaser.Scene {
     this.nextShot = 0;
 
 
-    this.keys = this.input.keyboard.addKeys('W,A,S,D,UP,LEFT,DOWN,RIGHT,G,R,T,F,B,N,ESC,SPACE,I,X,Z,C,V,H,ONE,TWO,THREE,FOUR,FIVE,SIX,SEVEN,EIGHT,NINE,ZERO');
+    this.keys = this.input.keyboard.addKeys('W,A,S,D,UP,LEFT,DOWN,RIGHT,G,R,T,F,B,N,ESC,SPACE,I,X,Z,C,V,H,K,ONE,TWO,THREE,FOUR,FIVE,SIX,SEVEN,EIGHT,NINE,ZERO');
     this.input.keyboard.addCapture(['UP', 'LEFT', 'DOWN', 'RIGHT']);
     bindOrbit(this);
     this.keys.G.on('down', (_, event) => {
@@ -210,6 +210,7 @@ class Planet extends Phaser.Scene {
     bind('N',()=>this.select('drill'));
     ['ONE','TWO','THREE','FOUR','FIVE','SIX','SEVEN','EIGHT','NINE','ZERO'].forEach((key,i)=>bind(key,()=>this.select(slots[i])));
     bind('F',()=>this.mine());
+    bind('K',()=>this.useFieldMedgel());
     bind('H',()=>{this.equipped=!this.equipped;this.message(this.equipped?'Карабин экипирован':'Оружие убрано')});
     for(const key of ['X','Z','C','V']) bind(key,()=>this.interact(key));
     this.input.on('pointerdown',pointer=>{
@@ -260,6 +261,17 @@ class Planet extends Phaser.Scene {
     const result=healAtStation(p,patient);if(!result.error){this.health=patient.health;this.message('Медстанция: +'+result.moved+' здоровья');this.saveProgress?.();}
     else this.message({'no-power':'Нужно питание','not-ready':'Загрузи волокно и дождись готовности','out-of-range':'Подойди к медстанции','full':'Здоровье полное'}[result.error]??'Лечение недоступно');
     this.updateStatus();return result;
+  }
+  packFieldMedgel(p){
+    const result=packMedgel(p,{...this.position,zone:'surface',bag:gameState});
+    this.message(result.error?({'no-power':'Нужно питание','not-ready':'Заряди медстанцию волокном','medgel-full':'В рюкзаке уже три инъектора','out-of-range':'Подойди к медстанции'}[result.error]??'Упаковка недоступна'):'Биогель упакован: K — использовать в походе');
+    this.updateStatus();if(!result.error)this.saveProgress?.();return result;
+  }
+  useFieldMedgel(){
+    const patient={zone:'surface',health:this.health,bag:gameState,medgelUntil:this.medgelUntil};
+    const result=useMedgel(patient,this.game.loop.time);this.health=patient.health;this.medgelUntil=patient.medgelUntil;
+    this.message(result.error?({'no-medgel':'Нет биогеля','full':'Здоровье полное','medgel-cooldown':'Подожди немного'}[result.error]??'Невозможно использовать'):'Биогель: +'+result.moved+' здоровья');
+    this.updateStatus();if(!result.error)this.saveProgress?.();return result;
   }
   assembleRocketCore(){
     if(!this.atSurveyCore()){this.message('Подойди к ядру');return {error:'out-of-range'};}

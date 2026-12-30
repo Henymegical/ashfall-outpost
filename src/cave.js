@@ -1,3 +1,4 @@
+import {useMedgel} from '../shared/simulation/base-services.js';
 import {baseRadio} from './expedition-alert.js';
 import {caveArrival,chooseCavePassage,shaftSite,crystalYield,sectorTitle} from '../shared/simulation/cave-sector.js';
 import {selectCaveProgress} from './expedition-progress.js';
@@ -145,7 +146,7 @@ export class Cave extends Phaser.Scene {
       fontFamily: 'monospace', fontSize: '15px', color: '#d9efed',
       backgroundColor: '#171824', padding: { x: 9, y: 7 },
     }).setScrollFactor(0).setDepth(20001);
-    this.keys = this.input.keyboard.addKeys('W,A,S,D,UP,LEFT,DOWN,RIGHT,T,F');
+    this.keys = this.input.keyboard.addKeys('W,A,S,D,UP,LEFT,DOWN,RIGHT,T,F,K');
     bindOrbit(this);
     this.input.keyboard.addCapture(['UP', 'LEFT', 'DOWN', 'RIGHT']);
   }
@@ -331,6 +332,11 @@ export class Cave extends Phaser.Scene {
     this.base.advanceBase(time,delta,true);
     if(this.base.phase==='lost'){this.returning=true;this.scene.stop();return;}
     const k = this.keys;
+    if(Phaser.Input.Keyboard.JustDown(k.K)){
+      const patient={zone:'cave',health:this.health,bag:gameState,medgelUntil:this.base.medgelUntil};
+      const result=useMedgel(patient,this.game.loop.time);this.health=patient.health;this.base.health=this.health;this.base.medgelUntil=patient.medgelUntil;
+      this.medgelNotice=result.error?({'no-medgel':'Нет биогеля','full':'Здоровье полное','medgel-cooldown':'Инъектор перезаряжается'}[result.error]??'Недоступно'):'Биогель: +'+result.moved+' здоровья';this.medgelNoticeAt=time;if(!result.error)this.base.saveProgress?.();
+    }
     const direction = new Phaser.Math.Vector2(
       Number(k.D.isDown || k.RIGHT.isDown) - Number(k.A.isDown || k.LEFT.isDown),
       Number(k.S.isDown || k.DOWN.isDown) - Number(k.W.isDown || k.UP.isDown),
@@ -403,7 +409,8 @@ export class Cave extends Phaser.Scene {
     if(passage==='surface')hint='T — вернуться к базе';
     const radio=baseRadio({phase:this.base.phase,coreHealth:gameState.coreHealth,nextWaveIn:this.base.nextWaveIn,hasCore:this.base.hasCore()});
     const encounter=caveCreatureStatus(this.enemies,this.position);
-    this.prompt.setText(sectorTitle(this.layout.sector)+" · уровень "+this.layout.sector+" · Здоровье "+this.health+radio+"\nКристаллы "+gameState.crystal+"\n"+sampleHint(this.expedition.sample,'solo')+"\n"+hint+(encounter?"\n"+encounter:""));
+    if(time-(this.medgelNoticeAt??-Infinity)<1800)hint=this.medgelNotice;
+    this.prompt.setText(sectorTitle(this.layout.sector)+" · уровень "+this.layout.sector+" · Здоровье "+this.health+radio+"\nКристаллы "+gameState.crystal+" · Биогель K: "+(gameState.medgel??0)+"\n"+sampleHint(this.expedition.sample,'solo')+"\n"+hint+(encounter?"\n"+encounter:""));
     const pose=shotPose(this.facing,this.shotFacing,time,this.playerShotAt,carbine.cooldown,Boolean(this.mining));
     placeActor(this.player, this.layout.relief.project(this.position.x, this.position.y), pose.facing, false, {
       occlusion:true,recoil:pose.recoil,equipment: this.mining ? 'drill' : 'carbine', aiming:pose.aiming,

@@ -1,5 +1,5 @@
 import {fieldFinds,collectFieldFind} from './frontier-find.js';
-import {healAtStation,assembleRocketModule} from './base-services.js';
+import {healAtStation,assembleRocketModule,packMedgel,useMedgel} from './base-services.js';
 import {caveOf,sectorOf} from './cave-sector.js';
 import {makeExpedition,claimSample,finishSampleTrip,installSample,sampleSite} from './expedition.js';
 import {createSurfaceEcology,advanceSurfaceEcology,createRaid,isRaidEnemy,stepSurfaceEnemy,surfaceNoise,surfaceProfile} from './surface-ecology.js';
@@ -259,7 +259,7 @@ function changeZone(player) {
   return null;
 }
 
-const scopedNavigation=command=>['cave-door','sample-claim','field-collect'].includes(command.type)&&command.afterMoveSeq!==undefined;
+const scopedNavigation=command=>(['cave-door','sample-claim','field-collect'].includes(command.type)||(command.type==='mine'&&command.zone==='cave'))&&command.afterMoveSeq!==undefined;
 const navigationOrigin=(match,player,command)=>command.zone===player.zone&&command.epoch===match.epoch&&command.caveSector===sectorOf(player);
 // An interaction initiated at the predicted position waits for the already
 // received movement packets. Never trust a client position or a future seq.
@@ -303,6 +303,7 @@ function apply(match,player,command){
     if(!error)clearMovement(player);
     return {error};
   }
+  if(command.type==='medgel-use')return useMedgel(player,match.time);
   if (player.zone === 'cave') {
     switch(command.type) {
       case 'sample-claim': return {error:sectorOf(player)===1?claimSample(match.expedition,player,sampleSite(match.cave.layout)):'wrong-zone'};
@@ -322,6 +323,7 @@ function apply(match,player,command){
   }
   switch (command.type) {
     case 'field-collect': return collectFieldFind(match.surfaceFinds,player,command.targetId);
+    case 'medgel-pack': return packMedgel(match.unitsById.get(command.unitId),player);
     case 'heal': return healAtStation(match.unitsById.get(command.unitId),player);
     case 'rocket-module': {
       if(!canUpgradeScanner(player,match.units))return {error:'out-of-range'};

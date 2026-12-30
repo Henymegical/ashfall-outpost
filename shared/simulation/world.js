@@ -13,7 +13,7 @@ export const structures = [
 ];
 
 export const CORE_HEALTH = 150;
-export const createBag = () => ({ ore: 4, metal: 0, stone: 0, fiber: 0, crystal: 0, alloy:0 });
+export const createBag = () => ({ ore: 4, metal: 0, stone: 0, fiber: 0, crystal: 0, alloy:0,medgel:0 });
 export const deposit = { x: 1216, y: 1088, w: CELL * 4, h: CELL * 4, kind: 'deposit' };
 export const naturalResources = { tree: { hp:2, height:54, resource:'fiber' }, rock:{hp:3,height:24,resource:'stone'}, crystal:{hp:3,height:35,resource:'crystal'} };
 

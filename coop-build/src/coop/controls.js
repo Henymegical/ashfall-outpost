@@ -15,7 +15,7 @@ const shortcutKeys = ['ONE', 'TWO', 'THREE', 'FOUR', 'FIVE', 'SIX', 'SEVEN', 'EI
 export function bindControls(scene) {
   const keys = scene.input.keyboard.addKeys([
     'W', 'A', 'S', 'D', 'UP', 'LEFT', 'DOWN', 'RIGHT', 'G', 'R', 'T', 'F', 'B', 'N',
-    'ESC', 'SPACE', 'I', 'X', 'Z', 'C', 'V', 'H', 'J', ...shortcutKeys,
+    'ESC', 'SPACE', 'I', 'X', 'Z', 'C', 'V', 'H', 'J','K', ...shortcutKeys,
   ].join(','));
   scene.input.keyboard.addCapture(['UP', 'LEFT', 'DOWN', 'RIGHT']);
   scene.input.mouse.disableContextMenu();
@@ -40,6 +40,7 @@ export function bindControls(scene) {
   control('SPACE', () => send('start-wave'));
   control('J', () => send('scanner'));
   bind('H', () => send('equip'));
+  bind('K',()=>send('medgel-use'));
   bind('F', () => {
     if (scene.building) return;
     if(scene.zone==='cave')return send('mine',{targetId:null});

@@ -67,6 +67,9 @@ const errors = {
   'wave-unavailable': 'Волна ещё не доступна',
   'find-unavailable':'Находка уже собрана',
   'no-power':'Требуется питание',
+  'no-medgel':'Нет биогеля',
+  'medgel-full':'В рюкзаке уже три инъектора',
+  'medgel-cooldown':'Инъектор перезаряжается',
   'not-ready':'Загрузи волокно и дождись готовности',
   'analyzer-required':'Сначала установи анализатор',
   'shaft-locked':'Нужен глубинный анализатор на базе',
@@ -242,7 +245,7 @@ export class Coop extends SurfaceView {
     if (type !== 'restart' && !this.canPlay()) return;
     if (this.connectionStatus !== 'connected') return;
     if (this.pending.size >= 60) return;
-    if(['cave-door','sample-claim','field-collect'].includes(type)){
+    if(['cave-door','sample-claim','field-collect'].includes(type)||(type==='mine'&&this.zone==='cave')){
       if([...this.pending.values()].some(a=>['cave-door','sample-claim','field-collect'].includes(a.type)))return;
       this.motion.halt(performance.now(),this.movementCollision(),frame=>this.sendMovement(frame));
       fields={...fields,zone:this.zone,epoch:this.epoch,caveSector:this.zone==='cave'?(this.caveSector??1):1,afterMoveSeq:this.motion.seq??0};
@@ -660,7 +663,7 @@ export class Coop extends SurfaceView {
     if(clock-this.wardenEncounter.defeatedAt<2600)hint='Хранитель повержен';
     const encounter=caveCreatureStatus(cave.enemies,this.position);
     const radio=baseRadio({phase:this.snapshot.phase,coreHealth:this.snapshot.coreHealth,nextWaveIn:this.snapshot.nextWaveAt-this.snapshot.time,hasCore:this.snapshot.hasCore});
-    const caveHint=sectorTitle(cave.sector)+" · уровень "+cave.sector+" · Здоровье "+this.health+radio+"\nКристаллы "+this.bag.crystal+"\n"+sampleHint(cave.expedition,this.session.playerId)+"\n"+hint+(encounter?"\n"+encounter:"");
+    const caveHint=sectorTitle(cave.sector)+" · уровень "+cave.sector+" · Здоровье "+this.health+radio+"\nКристаллы "+this.bag.crystal+" · Биогель K: "+(this.bag.medgel??0)+"\n"+sampleHint(cave.expedition,this.session.playerId)+"\n"+hint+(encounter?"\n"+encounter:"");
     if(this.caveText.text!==caveHint)this.caveText.setText(caveHint);
     const camera=this.cameras.main, z=cameraRenderZoom(camera,1)/camera.zoom;
     this.caveText.setScale(z).setPosition(camera.width/2+(16-camera.width/2)*z,camera.height/2+(16-camera.height/2)*z);

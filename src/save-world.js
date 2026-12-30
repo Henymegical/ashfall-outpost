@@ -43,7 +43,7 @@ export function serializeWorld(s){
     sector,scanner,kills:[...kills],visited:[...visited],depleted:[...s.depletedCaveVeins],sample:s.expedition.sample,rocketModules:s.expedition.rocketModules??0,caveLevels:encodeCaveProgress(s.expedition.levels??{1:{kills,visited,depleted:s.depletedCaveVeins}})};
 }
 export function restoreWorld(s,data,preview){
-  Object.assign(gameState,data.bag);s.savedSurfaceSurvey=data.surfaceSurvey??[];
+  Object.assign(gameState,data.bag);gameState.medgel=Math.max(0,Math.min(3,Number.isInteger(data.bag?.medgel)?data.bag.medgel:0));s.savedSurfaceSurvey=data.surfaceSurvey??[];
   s.props=s.props.filter(p=>{
     const value=data.resources?.[propId(p)];
     if(value===undefined&&!data.surfaceFrontier&&isFrontier(p.x,p.y))return true; // old saves lack all frontier IDs

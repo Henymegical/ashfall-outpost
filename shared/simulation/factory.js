@@ -13,7 +13,7 @@ export const items = {
   lamp: ['Фонарь', 2, 'Автономный кристаллический светильник. Освещает местность, не расходует топливо. Включается и выключается ПКМ.'],
 };
 items.synth=['Резонансный синтезатор',7,'Перерабатывает 2 слитка и 1 кристалл в резонансный сплав за 5 секунд. Подача через буфер, выход на конвейер.'];
-items.medbay=['Медстанция',5,'Загрузи волокно и подай питание. После подготовки восстанавливает до 40 здоровья находящемуся рядом исследователю.'];
+items.medbay=['Медстанция',5,'Загрузи волокно и подай питание. После подготовки восстанавливает до 40 здоровья рядом или упаковывает биогель (+25 HP в походе, K).'];
 items.repairbay=['Ремонтный узел',8,'Автоматически расходует 1 руду за 5 секунд на восстановление до 15 HP ближайшей постройки или ядра в радиусе 224. Принимает руду с конвейера.'];
 export const slots=Object.keys(items);
 export const directions=[[1,0],[0,1],[-1,0],[0,-1]];
@@ -72,7 +72,7 @@ export function drillOre(p,cells){
 export function unit(kind,x,y,dir=2,portLane=0) {
   const [cols,rows]=footprints[kind];
   const rotated=kind==='crate' && dir%2===1;
-  const p={kind,x,y,w:(rotated?rows:cols)*CELL,h:(rotated?cols:rows)*CELL,dir,portLane,hp:100,maxHp:100,enabled:true,ore:0,metal:0,stone:0,fiber:0,crystal:0,alloy:0,elapsed:0};
+  const p={kind,x,y,w:(rotated?rows:cols)*CELL,h:(rotated?cols:rows)*CELL,dir,portLane,hp:100,maxHp:100,enabled:true,ore:0,metal:0,stone:0,fiber:0,crystal:0,alloy:0,medgel:0,elapsed:0};
   p.portLane=laneOf(p);
   return p;
 }

@@ -1,9 +1,10 @@
 // Shared production and inventory rules. The UI never mutates counts directly.
 export const resources={
-  ore:'Руда',metal:'Слитки',stone:'Камень',fiber:'Волокно',crystal:'Кристаллы',alloy:'Резонансный сплав',
+  ore:'Руда',metal:'Слитки',stone:'Камень',fiber:'Волокно',crystal:'Кристаллы',alloy:'Резонансный сплав',medgel:'Биогель',
 };
 export const resourceKeys=Object.keys(resources);
 export const STORAGE_CAPACITY=120;
+export const FIELD_MEDGEL_LIMIT=3;
 export const BUFFER_CAPACITY=8;
 export const machineKinds=['drill','furnace','crate','synth','medbay','repairbay'];
 export const conveyorResources=['ore','metal','crystal','fiber','alloy'];
@@ -62,7 +63,7 @@ export function depositResource(p,bag,key,n=Infinity){
 }
 export function withdrawResource(p,bag,key,n=Infinity){
   if(!resourceKeys.includes(key))return 0;
-  const moved=Math.min(quantity(n),p[key]??0);
+  const moved=Math.min(quantity(n),p[key]??0,key==='medgel'?Math.max(0,FIELD_MEDGEL_LIMIT-(bag.medgel??0)):Infinity);
   if(moved>0){
     p[key]-=moved;bag[key]=(bag[key]??0)+moved;
     if(p.kind==='belt'||(p.kind==='furnace'&&key==='ore'&&!p.ore)||(p.kind==='synth'&&(p.crystal<1||p.metal<2)&&key!=='alloy')||(p.kind==='medbay'&&!p.fiber))p.elapsed=0;

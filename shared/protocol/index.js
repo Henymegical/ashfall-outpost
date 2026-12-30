@@ -47,18 +47,19 @@ export function parseCommand(value) {
     case 'demolish':
     case 'power':
     case 'heal':
+    case 'medgel-pack':
       return entityId(unitId) ? { type, id, unitId } : null;
     case 'fire':
       return point(x,y)?{type,id,x,y,...(value.world===true?{world:true}:{})}:null;
-    case 'mine':
-      return targetId === null || entityId(targetId) ? { type, id, targetId } : null;
     case 'power-override':
       return typeof value.enabled==='boolean'?{type,id,enabled:value.enabled}:null;
     case 'cave-door':
     case 'sample-claim':
+    case 'mine':
     case 'field-collect': {
       if(type==='field-collect'&&!entityId(targetId))return null;
-      const target=type==='field-collect'?{targetId}:{};
+      if(type==='mine'&&targetId!==null&&!entityId(targetId))return null;
+      const target=['field-collect','mine'].includes(type)?{targetId}:{};
       const {zone,epoch,caveSector,afterMoveSeq}=value;
       if([zone,epoch,caveSector,afterMoveSeq].every(v=>v===undefined))return {type,id,...target};
       return ['surface','cave'].includes(zone)&&integer(epoch,0,Number.MAX_SAFE_INTEGER)&&integer(caveSector,1,3)&&integer(afterMoveSeq,0,Number.MAX_SAFE_INTEGER)
@@ -73,6 +74,7 @@ export function parseCommand(value) {
     case 'door':
     case 'scanner':
     case 'rocket-module':
+    case 'medgel-use':
     case 'facility-reset':
     case 'restart':
       return { type, id };

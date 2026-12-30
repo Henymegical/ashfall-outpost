@@ -1,5 +1,7 @@
 import {distanceToProp,CORE_HEALTH} from './world.js';
 import {INTERACT_RANGE} from './actions.js';
+import {FIELD_MEDGEL_LIMIT} from './inventory.js';
+export {FIELD_MEDGEL_LIMIT};
 export const SYNTH_TIME=5000;
 export const MED_READY=4500;
 export const REPAIR_TIME=5000;
@@ -40,4 +42,26 @@ export function advanceRepairStation(station,units,dt,base){
   if(target.kind==='relay')base.coreHealth=Math.min(CORE_HEALTH,base.coreHealth+REPAIR_AMOUNT);
   else target.hp=Math.min(target.maxHp,target.hp+REPAIR_AMOUNT);
   station.ore--;station.elapsed=0;station.pulse=6;return true;
+}
+
+export const FIELD_MEDGEL_HEAL=25;
+export const FIELD_MEDGEL_COOLDOWN=2500;
+// The same charge can heal at the base (+40) or be packed for a later trip
+// (+25). A kit is a real personal resource, not a free cave heal.
+export function packMedgel(station,player){
+ if(!station||station.kind!=='medbay')return {error:'no-target'};
+ if(player.zone&&player.zone!=='surface'||distanceToProp(player,station)>INTERACT_RANGE)return {error:'out-of-range'};
+ if(!station.powered)return {error:'no-power'};
+ if(!player.bag)return {error:'unavailable'};
+ if((player.bag.medgel??0)>=FIELD_MEDGEL_LIMIT)return {error:'medgel-full'};
+ if(!station.fiber||station.elapsed<MED_READY)return {error:'not-ready'};
+ station.fiber--;station.elapsed=0;station.pulse=6;player.bag.medgel=(player.bag.medgel??0)+1;return {error:null,moved:1};
+}
+export function useMedgel(player,time){
+ if(player.zone&&!['surface','cave'].includes(player.zone))return {error:'wrong-zone'};
+ if(!player.bag?.medgel)return {error:'no-medgel'};
+ if(player.health>=100)return {error:'full'};
+ if(time<(player.medgelUntil??0))return {error:'medgel-cooldown'};
+ const moved=Math.min(FIELD_MEDGEL_HEAL,100-player.health);
+ player.bag.medgel--;player.health+=moved;player.medgelUntil=time+FIELD_MEDGEL_COOLDOWN;return {error:null,moved};
 }

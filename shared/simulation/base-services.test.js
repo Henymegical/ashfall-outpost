@@ -52,3 +52,23 @@ test('repair station receives real ore via a belt and cannot restore a destroyed
  b.ore=1;supply(units,true);tick(units,900,[],base);assert.equal(station.ore,1);assert.equal(b.ore,0);
  tick(units,REPAIR_TIME,[],base);assert.equal(base.coreHealth,0);assert.equal(station.ore,1);
 });
+
+import {packMedgel,useMedgel,FIELD_MEDGEL_COOLDOWN} from './base-services.js';
+test('field medgel spends the same medical charge, respects range and capacity, and heals only the carrier',()=>{
+ const station=unit('medbay',0,0),a={x:32,y:80,zone:'surface',health:60,bag:{medgel:0}},b={...a,health:20,bag:{medgel:0}};
+ station.fiber=5;station.elapsed=MED_READY;supply([station],false);
+ assert.equal(packMedgel(station,a).error,'no-power');supply([station],true);
+ assert.equal(packMedgel(station,{...a,zone:'cave'}).error,'out-of-range');
+ for(let i=0;i<3;i++){tick([station],MED_READY);assert.equal(packMedgel(station,a).moved,1);assert.equal(packMedgel(station,b).error,'not-ready');}
+ tick([station],MED_READY);assert.equal(packMedgel(station,a).error,'medgel-full');assert.equal(station.fiber,2);
+ const crate=unit('crate',0,0);crate.medgel=7;assert.equal(withdrawResource(crate,a.bag,'medgel'),0);
+ a.zone='cave';assert.equal(useMedgel(a,1000).moved,25);assert.equal(a.health,85);assert.equal(b.health,20);
+ assert.equal(useMedgel(a,1001).error,'medgel-cooldown');assert.equal(withdrawResource(crate,a.bag,'medgel'),1);assert.equal(a.bag.medgel,3);
+ assert.equal(useMedgel(a,1000+FIELD_MEDGEL_COOLDOWN).moved,15);assert.equal(a.health,100);
+ assert.equal(useMedgel(a,9000).error,'full');assert.equal(a.bag.medgel,2);
+});
+test('authoritative medgel action is personal across cave transitions and cannot be duplicated',()=>{
+ const m=createMatch(),a=addPlayer(m,'a'),b=addPlayer(m,'b');const station=unit('medbay',a.x,a.y+16);station.id='qa-med';station.fiber=1;station.powered=true;station.elapsed=MED_READY;m.unitsById.set(station.id,station);
+ assert.equal(applyCommand(m,a,{type:'medgel-pack',unitId:station.id}).moved,1);assert.equal(applyCommand(m,b,{type:'medgel-pack',unitId:station.id}).error,'not-ready');
+ a.zone='cave';a.health=45;assert.equal(applyCommand(m,a,{type:'medgel-use'}).moved,25);assert.equal(a.health,70);assert.equal(applyCommand(m,a,{type:'medgel-use'}).error,'no-medgel');assert.equal(b.bag.medgel,0);
+});
