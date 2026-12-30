@@ -1,5 +1,5 @@
 import {paintFieldFinds} from '../../../src/frontier-find-visual.js';
-import {baseRadio} from '../../../src/expedition-alert.js';
+import {baseRadio,defenseTelemetry} from '../../../src/expedition-alert.js';
 import {initSurfaceSurvey,updateSurfaceSurvey,hideSurfaceSurvey} from '../../../src/surface-survey.js';
 import {chooseCavePassage,sectorTitle} from '../../../shared/simulation/cave-sector.js';
 import {paintCaveShaft,paintExpeditionSample,sampleHint,surfaceExpeditionHUD,hideExpeditionHUD} from '../../../src/expedition-visual.js';
@@ -407,6 +407,7 @@ export class Coop extends SurfaceView {
     this.motion.receive(player,this.snapshotReceivedAt);
     this.timeline.push(snapshot,this.snapshotReceivedAt);
     this.health = player.health;
+    this.defenses=defenseTelemetry(snapshot.units);
     this.mining = player.miningKind ? { elapsed: player.miningElapsed, target: { kind: player.miningKind } } : null;
     if (this.zone === 'surface') this.applySurfaceSnapshot();
     if(this.zone==='cave'){
@@ -667,7 +668,7 @@ export class Coop extends SurfaceView {
     if(clock-this.wardenEncounter.defeatedAt<2600)hint='Хранитель повержен';
     if(performance.now()-(this.medgelNoticeAt??-Infinity)<1800)hint=this.medgelNotice;
     const encounter=caveCreatureStatus(cave.enemies,this.position);
-    const radio=baseRadio({phase:this.snapshot.phase,coreHealth:this.snapshot.coreHealth,nextWaveIn:this.snapshot.nextWaveAt-this.snapshot.time,hasCore:this.snapshot.hasCore});
+    const radio=baseRadio({phase:this.snapshot.phase,coreHealth:this.snapshot.coreHealth,nextWaveIn:this.snapshot.nextWaveAt-this.snapshot.time,hasCore:this.snapshot.hasCore,defenses:this.defenses});
     const caveHint=sectorTitle(cave.sector)+" · уровень "+cave.sector+" · Здоровье "+this.health+radio+"\nКристаллы "+this.bag.crystal+" · Биогель K: "+(this.bag.medgel??0)+"\n"+sampleHint(cave.expedition,this.session.playerId,cave.sector,aliveWarden)+"\n"+hint+(encounter?"\n"+encounter:"");
     if(this.caveText.text!==caveHint)this.caveText.setText(caveHint);
     const camera=this.cameras.main, z=cameraRenderZoom(camera,1)/camera.zoom;

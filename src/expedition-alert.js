@@ -2,12 +2,19 @@ export function raidCountdown(ms){
  if(!Number.isFinite(ms)||ms<0)return '';
  const seconds=Math.ceil(ms/1000);return `${Math.floor(seconds/60)}:${String(seconds%60).padStart(2,'0')}`;
 }
-export function baseRadio({phase,coreHealth=150,nextWaveIn=Infinity,hasCore=true}){
+export function defenseTelemetry(units){
+ const list=Array.isArray(units)?units:Object.values(units??{});let total=0,active=0,critical=0;
+ for(const unit of list)if(unit.kind==='turret'){total++;if(unit.powered)active++;if((unit.hp??100)/(unit.maxHp??100)<=.35)critical++;}
+ return {total,active,critical};
+}
+export function baseRadio({phase,coreHealth=150,nextWaveIn=Infinity,hasCore=true,defenses}){
  if(!hasCore)return ' · ⚠ Ядро не установлено';
  if(coreHealth<=0)return ' · ⚠ Ядро разрушено';
- if(phase==='wave')return ` · ⚠ База под атакой · Ядро ${coreHealth}/150`;
+ if(phase==='wave')return ` · ⚠ База под атакой · Ядро ${coreHealth}/150${defenses&&defenses.active===0?' · Нет активных турелей':''}`;
  if(nextWaveIn<=30000)return ` · ⚠ Сигнал роя ${raidCountdown(nextWaveIn)} · Ядро ${coreHealth}/150`;
  if(coreHealth<120)return ` · ⚠ Ядро повреждено ${coreHealth}/150`;
+ if(defenses?.total>0&&defenses.active===0)return ' · ⚠ Оборона без питания';
+ if(defenses?.critical>0)return ' · ⚠ Турели требуют ремонта';
  return '';
 }
 export function preparationHint(units){

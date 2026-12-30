@@ -1,5 +1,5 @@
 import {gameState} from './world.js';
-import {baseRadio,preparationHint} from './expedition-alert.js';
+import {baseRadio,preparationHint,defenseTelemetry} from './expedition-alert.js';
 import {shaftSite,MAX_CAVE_SECTOR} from '../shared/simulation/cave-sector.js';
 import {PixelBrush} from './pixel-brush.js';
 import {lightPool} from './atmosphere.js';
@@ -64,7 +64,7 @@ export function surfaceExpeditionHUD(scene,state,id,mouth){
   else if(state?.stage==='delivered'){head='Образец на базе';help='J у ядра — установить глубинный анализатор';}
   else if(state?.stage==='installed'){const modules=scene.snapshot?.cave?.rocketModules??scene.expedition?.rocketModules??0;head=modules>=3?'Прототип ядра ракеты собран':'Ядро ракеты · модули '+modules+'/3';help=modules>=3?'Экспедиции и развитие базы продолжаются':'Синтезируй сплав • сборка у ядра; в пещере открыты разломы';}
   if(title.textContent!==head)title.textContent=head;if(detail.textContent!==help)detail.textContent=help;
-  const note=panel.querySelector('.expedition-preparation'),radio=baseRadio({phase:scene.snapshot?.phase??scene.phase,coreHealth:scene.snapshot?.coreHealth??scene.bag?.coreHealth??gameState.coreHealth,nextWaveIn:scene.snapshot?scene.snapshot.nextWaveAt-scene.snapshot.time:scene.nextWaveIn,hasCore:scene.snapshot?.hasCore??scene.hasCore?.()??true});
+  const note=panel.querySelector('.expedition-preparation'),radio=baseRadio({phase:scene.snapshot?.phase??scene.phase,coreHealth:scene.snapshot?.coreHealth??scene.bag?.coreHealth??gameState.coreHealth,nextWaveIn:scene.snapshot?scene.snapshot.nextWaveAt-scene.snapshot.time:scene.nextWaveIn,hasCore:scene.snapshot?.hasCore??scene.hasCore?.()??true,defenses:scene.defenses??defenseTelemetry(scene.units)});
   const content=radio?radio.replace(/^ · /,''):(state?.stage==='available'?preparationHint(scene.units??[]):'');
   note.hidden=!content;if(note.textContent!==content)note.textContent=content;note.classList.toggle('danger',Boolean(radio));
   panel.dataset.complete=String(state?.stage==='installed');

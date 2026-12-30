@@ -1,5 +1,5 @@
 import {useMedgel} from '../shared/simulation/base-services.js';
-import {baseRadio} from './expedition-alert.js';
+import {baseRadio,defenseTelemetry} from './expedition-alert.js';
 import {caveArrival,chooseCavePassage,shaftSite,crystalYield,sectorTitle} from '../shared/simulation/cave-sector.js';
 import {selectCaveProgress} from './expedition-progress.js';
 import {paintCaveShaft} from './expedition-visual.js';
@@ -413,7 +413,7 @@ export class Cave extends Phaser.Scene {
     if(passage==='descend')hint='T — спуститься глубже';
     if(passage==='ascend')hint='T — подняться на предыдущий уровень';
     if(passage==='surface')hint='T — вернуться к базе';
-    const radio=baseRadio({phase:this.base.phase,coreHealth:gameState.coreHealth,nextWaveIn:this.base.nextWaveIn,hasCore:this.base.hasCore()});
+    const radio=baseRadio({phase:this.base.phase,coreHealth:gameState.coreHealth,nextWaveIn:this.base.nextWaveIn,hasCore:this.base.hasCore(),defenses:defenseTelemetry(this.base.units)});
     const encounter=caveCreatureStatus(this.enemies,this.position);
     if(time-(this.medgelNoticeAt??-Infinity)<1800)hint=this.medgelNotice;
     this.prompt.setText(sectorTitle(this.layout.sector)+" · уровень "+this.layout.sector+" · Здоровье "+this.health+radio+"\nКристаллы "+gameState.crystal+" · Биогель K: "+(gameState.medgel??0)+"\n"+sampleHint(this.expedition.sample,'solo',this.layout.sector,this.enemies.some(e=>e.species==='warden'))+"\n"+hint+(encounter?"\n"+encounter:""));
