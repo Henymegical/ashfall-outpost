@@ -6,14 +6,9 @@ import {nearCamera} from './render-culling.js';
 import {creatureImpact} from './creature-motion.js';
 import {placeActor} from './primitives.js';
 
-const INK=0x20202b,clamp=(v,l=0,h=1)=>Math.max(l,Math.min(h,v));
-function outline(g,p,color,width=1.6){g.fillStyle(color).fillPoints(p,true);g.lineStyle(width,INK).strokePoints(p,true);}
-const stroke=(g,a,b,color,width=1.6)=>g.lineStyle(width,color).lineBetween(a.x,a.y,b.x,b.y);
-function hull(g,p,u,v,z,w,h,color,light,side){
-  const shape=[p(u-w*.5,v,z),p(u-w*.25,v-h*.5,z+2),p(u+w*.32,v-h*.45,z+2),p(u+w*.5,v,z),p(u+w*.28,v+h*.45,z),p(u-w*.28,v+h*.45,z)];
-  outline(g,shape,color);g.fillStyle(side).fillPoints([shape[0],shape[5],shape[4],shape[3],p(u,v,z+3)],true);
-  g.fillStyle(light).fillPoints([shape[0],shape[1],shape[2],p(u,v,z+4)],true);
-}
+import {INK,outline,stroke,hull} from './surface-creature-brush.js';
+import {drawSurfaceMimic,mimicPose} from './surface-mimic-art.js';
+const clamp=(v,l=0,h=1)=>Math.max(l,Math.min(h,v));
 function runner(g,p,time,moving,charge,hit){
   g.fillStyle(0x171820,.48).fillEllipse(1,2,29,11);
   const walk=time*.025,bob=moving?Math.sin(walk)*.9:0;
@@ -99,7 +94,8 @@ export function renderSurfaceCreature(view,point,enemy,time,clock=time){
   view.setPosition(point.x,point.y).setDepth(10000+point.y+.01).setVisible(visible);
   if(!visible)return;
   const moving=enemy.moving,charge=surfaceCreatureCharge(enemy,clock),impact=creatureImpact(enemy.flashUntil,clock);
-  const d=project(enemy.dx??-1,enemy.dy??0),len=Math.hypot(d.x,d.y)||1;
+  const pose=enemy.kind==='mimic'?mimicPose(enemy,clock):{x:enemy.dx??-1,y:enemy.dy??0,attack:0};
+  const d=project(pose.x,pose.y),len=Math.hypot(d.x,d.y)||1;
   const angle=Math.atan2(d.y,d.x),slot=Math.round(angle*16/Math.PI),frame=Math.floor(time/33);
   const key=[frame,slot,moving,Math.floor(charge*12),Boolean(impact),enemy.kind].join(':');
   if(view.surfacePose===key)return;view.surfacePose=key;
@@ -111,13 +107,14 @@ export function renderSurfaceCreature(view,point,enemy,time,clock=time){
   const p=(u,v,z)=>({x:ax*u+nx*v*.78,y:ay*u+ny*v*.68-z});
   if(enemy.kind==='bloom')bloom(g,time,charge,impact>0);
   else if(enemy.kind==='shellback')shellback(g,p,time,moving,charge,impact>0);
+  else if(enemy.kind==='mimic')drawSurfaceMimic(g,p,time,moving,charge,pose.attack,impact>0);
   else runner(g,p,time,moving,charge,impact>0);
 }
 export function drawSurfaceTell(effects,enemy,clock){
   if(!enemy.windupUntil||clock>=enemy.windupUntil)return;
   const amount=surfaceCreatureCharge(enemy,clock),profile=surfaceProfile(enemy.kind),radial=enemy.kind==='bloom';
   const g=new PixelBrush(effects),heading=Math.atan2(enemy.aimY??enemy.dy,enemy.aimX??enemy.dx),radius=profile.reach+3;
-  const count=radial?9:3,step=radial?Math.PI*2/count:.37,center=radial?0:heading-step;
+  const count=radial?9:enemy.kind==='mimic'?5:3,step=radial?Math.PI*2/count:enemy.kind==='mimic'?Math.acos(profile.arc)*2/count:.37,center=radial?0:heading-step*Math.floor(count/2);
   for(let i=0;i<count;i++){
     const a=center+i*step,b=a+step*.46,p=projectSurface(enemy.x+Math.cos(a)*radius,enemy.y+Math.sin(a)*radius,.3),q=projectSurface(enemy.x+Math.cos(b)*radius,enemy.y+Math.sin(b)*radius,.3);
     g.lineStyle(3.2,0xc9644e,.12+.17*amount).lineBetween(p.x,p.y,q.x,q.y);

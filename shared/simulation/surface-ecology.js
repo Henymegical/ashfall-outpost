@@ -10,6 +10,7 @@ export const SURFACE_SPECIES=Object.freeze({
   skitter:{health:2,speed:162,aggro:175,territory:195,reach:24,windup:310,cooldown:920,damage:6,bodyRadius:7,loot:'fiber'},
   shellback:{health:5,speed:82,aggro:205,territory:235,reach:34,windup:650,cooldown:1650,damage:13,bodyRadius:11,loot:'stone'},
   bloom:{health:3,speed:0,aggro:92,territory:0,reach:68,windup:820,cooldown:2400,damage:12,bodyRadius:8,loot:'fiber'},
+  mimic:{health:4,speed:35,aggro:126,territory:105,reach:74,windup:900,cooldown:2100,damage:14,bodyRadius:10,loot:'stone',arc:.7},
   raider:{health:3,speed:115,aggro:160,territory:Infinity,reach:26,windup:500,cooldown:1350,damage:8,bodyRadius:8,loot:null},
 });
 export const surfaceProfile=kind=>SURFACE_SPECIES[kind]??SURFACE_SPECIES.raider;
@@ -31,7 +32,7 @@ export function createSurfaceEcology(terrain,saved){
     {id:'inner:watcher',x:720,y:1632,kinds:['shellback']},
     {id:'inner:bloom',x:416,y:448,kinds:['bloom','skitter']},
     {id:'inner:ridge',x:1376,y:288,kinds:['shellback']},
-    ...(terrain.frontier?.sites??[]).map(site=>({...site,kinds:site.kind==='grove'?['bloom','skitter','skitter']:site.kind==='shard'?['shellback','skitter']:site.kind==='basalt'?['shellback','shellback']:['bloom','bloom']})),
+    ...(terrain.frontier?.sites??[]).map(site=>({...site,kinds:site.kind==='grove'?['bloom','skitter','skitter']:site.kind==='shard'?['shellback','skitter']:site.kind==='basalt'?['shellback','mimic']:['bloom','bloom']})),
   ].map(g=>({...g,phase:r()*Math.PI*2}));
   const rest=Object.fromEntries(groups.map(g=>[g.id,clamp(Number(saved?.rest?.[g.id])||0,0,TERRITORY_RECOVERY)]));
   return {seed:terrain.seed,groups,rest,activated:new Set(saved?.activated??[]),raidClock:clamp(Number(saved?.raidClock)||0,0,180000),noise:clamp(Number(saved?.noise)||0,0,25),level:0};
@@ -197,7 +198,7 @@ export function stepSurfaceEnemy(enemy,player,units,props,time,dt,neighbors=[]){
       enemy.windupUntil=0;enemy.windupStart=0;enemy.attackAt=time+p.cooldown;enemy.lastAttackAt=time;
       if(target&&reach()){
         const d=face();
-        if((enemy.kind==='bloom'||d.x*enemy.aimX+d.y*enemy.aimY>.20)&&terrainLineClear(enemy,target,9,9))
+        if((enemy.kind==='bloom'||d.x*enemy.aimX+d.y*enemy.aimY>(p.arc??.20))&&terrainLineClear(enemy,target,9,9))
           attack=toPlayer?{player:true,damage:p.damage}:{building:buildingProp,damage:p.damage};
       }
     }
@@ -215,7 +216,7 @@ export function stepSurfaceEnemy(enemy,player,units,props,time,dt,neighbors=[]){
         moving=enemy.raid?pursueRaid(enemy,target,point,props,p,time,dt,neighbors):move(enemy,point,props,p.speed,dt,buildingProp,neighbors);
       }
     }
-  }else if(p.speed>0&&(!enemy.raid)&&player&&near<420){
+  }else if(p.speed>0&&(!enemy.raid)&&enemy.kind!=='mimic'&&player&&near<420){
     const returning=distance(enemy,home)>p.territory*.61;
     if(!enemy.patrolGoal||distance(enemy,enemy.patrolGoal)<12||time>(enemy.patrolUntil??0)){
       const k=enemy.patrolStep++,angle=(k*2.399963+home.x*.016+home.y*.011),r=48+(k%4)*19;

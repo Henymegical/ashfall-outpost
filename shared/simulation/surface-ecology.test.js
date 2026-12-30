@@ -91,3 +91,14 @@ test('native colonies recover only while all explorers leave, persist their cool
   advanceSurfaceEcology(loaded,{...args,players:[],enemies:second,dt:TERRITORY_RECOVERY*2});assert.equal(loaded.rest[g.id],0);assert.ok(loaded.activated.has(g.id));
  });
 });
+
+test('basalt mimic waits in place, opens with a directional tell, and cannot hit a sidestep',()=>{
+ const enemy=sample('mimic'),start={x:enemy.x,y:enemy.y};
+ for(let t=0;t<5000;t+=50)stepSurfaceEnemy(enemy,{x:enemy.x+250,y:enemy.y},[],[],t,50);
+ assert.deepEqual({x:enemy.x,y:enemy.y},start);
+ const front={x:enemy.x+65,y:enemy.y};assert.equal(stepSurfaceEnemy(enemy,front,[],[],5000,50).attack,null);
+ assert.equal(enemy.windupUntil,5900);assert.equal(stepSurfaceEnemy(enemy,front,[],[],5800,50).attack,null);
+ assert.equal(stepSurfaceEnemy(enemy,{x:enemy.x,y:enemy.y+65},[],[],5900,50).attack,null);
+ stepSurfaceEnemy(enemy,front,[],[],8000,50);assert.equal(stepSurfaceEnemy(enemy,front,[],[],8900,50).attack.damage,14);
+ const terrain=createTerrain(54),ecology=createSurfaceEcology(terrain);assert.ok(ecology.groups.some(g=>g.kind==='basalt'&&g.kinds.includes('mimic')));
+});
