@@ -5,3 +5,6 @@
 #expedition-objective small{font-size:11px;color:#bdc4c7}
 #expedition-objective[data-complete=true]{border-left-color:#87c5ac;border-color:#587568}
 #expedition-objective[data-complete=true] .expedition-kicker{color:#87c5ac}
+#expedition-objective .expedition-preparation{padding-top:5px;border-top:1px solid #53605a66;color:#93c3b4}
+#expedition-objective .expedition-preparation.danger{color:#edaf80}
+#expedition-objective .expedition-preparation[hidden]{display:none}

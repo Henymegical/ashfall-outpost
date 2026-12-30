@@ -5,6 +5,7 @@ import {activeTerrain} from '../shared/simulation/terrain.js';
 import {summarizeFrames} from './frame-metrics.js';
 import {healAtStation,assembleRocketModule} from '../shared/simulation/base-services.js';
 import {selectCaveProgress} from './expedition-progress.js';
+import {initSurfaceSurvey,updateSurfaceSurvey,hideSurfaceSurvey} from './surface-survey.js';
 import {surfaceExpeditionHUD,hideExpeditionHUD} from './expedition-visual.js';
 import {makeExpedition,installSample} from '../shared/simulation/expedition.js';
 import {actorVfx,updateWorldVfx} from './world-vfx.js';
@@ -112,7 +113,7 @@ class Planet extends Phaser.Scene {
       power.blur();
     };
     this.refreshPower();
-    this.events.on('pause',()=>{document.getElementById('hud').hidden=true;hideExpeditionHUD();});
+    this.events.on('pause',()=>{document.getElementById('hud').hidden=true;hideExpeditionHUD();hideSurfaceSurvey(this);});
     this.events.on('resume',()=>{
       updateOrbit(this,0);
       document.getElementById('hud').hidden=false;
@@ -159,7 +160,7 @@ class Planet extends Phaser.Scene {
     const framing=this.surfaceCamera.reset(this.position);
     this.cameraAnchor=this.add.zone(framing.x,framing.y,1,1);
     camera.setZoom(cameraRenderZoom(camera,this.zoom)).centerOn(framing.x,framing.y).startFollow(this.cameraAnchor,false,1,1);
-    setupUI(this);
+    setupUI(this);initSurfaceSurvey(this);
     if(save)Object.assign(this.stock,save.stock);
     autosave(this);
     const bind=(key,fn)=>this.keys[key].on('down',(_,event)=>{
@@ -429,7 +430,7 @@ class Planet extends Phaser.Scene {
   }
   update(time, delta) {
     updateOrbit(this,delta);
-    surfaceExpeditionHUD(this,this.expedition.sample,'solo',caveMouth);
+    surfaceExpeditionHUD(this,this.expedition.sample,'solo',caveMouth);updateSurfaceSurvey(this,time);
     if(this.inBag&&!this.openUnit){this.advanceBase(time,delta);this.updateSurfaceCamera(delta,false);this.dust(time);return;}
     if(this.openUnit&&!this.near(this.openUnit,INTERACT_RANGE))this.toggleBag(false);
     const keys = this.keys;

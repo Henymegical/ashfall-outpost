@@ -37,7 +37,7 @@ export function surfaceNoise(ecology,amount){if(ecology)ecology.noise=clamp(ecol
 export function baseThreat(units,noise=0){
   const infrastructure=units.filter(u=>u.kind!=='belt'&&u.kind!=='crate');
   const powered=infrastructure.filter(u=>u.powered&&u.kind!=='relay');
-  const working=powered.reduce((n,u)=>n+(u.kind==='machine'||u.kind==='drill'&&u.deposit?.reserve>0&&u.ore<8||u.kind==='furnace'&&u.ore>0&&u.metal<8?1.2:.4),0);
+  const working=powered.reduce((n,u)=>n+(u.kind==='machine'||u.kind==='drill'&&u.deposit?.reserve>0&&u.ore<8||u.kind==='furnace'&&u.ore>0&&u.metal<8||u.kind==='synth'&&u.crystal>0&&u.metal>=2&&u.alloy<8||u.kind==='medbay'&&u.fiber>0?1.2:.4),0);
   const passive=Math.max(0,units.filter(u=>u.kind==='crate').length-1)*.12+units.filter(u=>u.kind==='belt').length*.04;
   const pressure=Math.max(0,infrastructure.length-1)*.52+powered.length*.42+working+passive+Math.min(noise,15)*.15;
   return {pressure,level:Math.min(5,Math.floor(pressure/2)),interval:Math.max(55000,170000-pressure*6500)};

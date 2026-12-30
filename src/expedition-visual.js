@@ -1,3 +1,5 @@
+import {gameState} from './world.js';
+import {baseRadio,preparationHint} from './expedition-alert.js';
 import {shaftSite} from '../shared/simulation/cave-sector.js';
 import {PixelBrush} from './pixel-brush.js';
 import {lightPool} from './atmosphere.js';
@@ -48,7 +50,7 @@ export function sampleHint(state,id){
 export function surfaceExpeditionHUD(scene,state,id,mouth){
   let panel=document.getElementById('expedition-objective');
   if(!panel){panel=document.createElement('aside');panel.id='expedition-objective';panel.setAttribute('aria-live','polite');
-    panel.innerHTML='<span class="expedition-kicker">ЭКСПЕДИЦИЯ 01</span><strong></strong><small></small>';document.body.append(panel);}
+    panel.innerHTML='<span class="expedition-kicker">ЭКСПЕДИЦИЯ 01</span><strong></strong><small></small><small class="expedition-preparation"></small>';document.body.append(panel);}
   const surface=scene.zone===undefined||scene.zone==='surface';
   panel.hidden=!surface||Boolean(scene.inBag)||scene.phase==='lost'||scene.phase==='won'||scene.finished;
   if(panel.hidden)return;
@@ -62,6 +64,9 @@ export function surfaceExpeditionHUD(scene,state,id,mouth){
   else if(state?.stage==='delivered'){head='Образец на базе';help='J у ядра — установить глубинный анализатор';}
   else if(state?.stage==='installed'){const modules=scene.snapshot?.cave?.rocketModules??scene.expedition?.rocketModules??0;head=modules>=3?'Прототип ядра ракеты собран':'Ядро ракеты · модули '+modules+'/3';help=modules>=3?'Экспедиции и развитие базы продолжаются':'Синтезируй сплав • сборка у ядра; в пещере открыты разломы';}
   if(title.textContent!==head)title.textContent=head;if(detail.textContent!==help)detail.textContent=help;
+  const note=panel.querySelector('.expedition-preparation'),radio=baseRadio({phase:scene.snapshot?.phase??scene.phase,coreHealth:scene.snapshot?.coreHealth??scene.bag?.coreHealth??gameState.coreHealth,nextWaveIn:scene.snapshot?scene.snapshot.nextWaveAt-scene.snapshot.time:scene.nextWaveIn,hasCore:scene.snapshot?.hasCore??scene.hasCore?.()??true});
+  const content=radio?radio.replace(/^ · /,''):(state?.stage==='available'?preparationHint(scene.units??[]):'');
+  note.hidden=!content;if(note.textContent!==content)note.textContent=content;note.classList.toggle('danger',Boolean(radio));
   panel.dataset.complete=String(state?.stage==='installed');
 }
 export function hideExpeditionHUD(){const panel=document.getElementById('expedition-objective');if(panel)panel.hidden=true;}

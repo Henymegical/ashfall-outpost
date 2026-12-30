@@ -1,3 +1,4 @@
+import {baseRadio} from './expedition-alert.js';
 import {caveArrival,chooseCavePassage,shaftSite,crystalYield,sectorTitle} from '../shared/simulation/cave-sector.js';
 import {selectCaveProgress} from './expedition-progress.js';
 import {paintCaveShaft} from './expedition-visual.js';
@@ -400,8 +401,7 @@ export class Cave extends Phaser.Scene {
     if(passage==='descend')hint='T — спуститься глубже';
     if(passage==='ascend')hint='T — подняться на предыдущий уровень';
     if(passage==='surface')hint='T — вернуться к базе';
-    const radio=this.base.phase==='wave'?` · ⚠ База под атакой · Ядро ${gameState.coreHealth}/150`:
-      gameState.coreHealth<120?` · ⚠ Ядро повреждено ${gameState.coreHealth}/150`:'';
+    const radio=baseRadio({phase:this.base.phase,coreHealth:gameState.coreHealth,nextWaveIn:this.base.nextWaveIn,hasCore:this.base.hasCore()});
     const encounter=caveCreatureStatus(this.enemies,this.position);
     this.prompt.setText(sectorTitle(this.layout.sector)+" · уровень "+this.layout.sector+" · Здоровье "+this.health+radio+"\nКристаллы "+gameState.crystal+"\n"+sampleHint(this.expedition.sample,'solo')+"\n"+hint+(encounter?"\n"+encounter:""));
     const pose=shotPose(this.facing,this.shotFacing,time,this.playerShotAt,carbine.cooldown,Boolean(this.mining));

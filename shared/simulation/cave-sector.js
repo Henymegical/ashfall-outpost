@@ -1,3 +1,4 @@
+import {caveCreatureSpawns} from './cave-creatures.js';
 import {centerOf,TILE} from './cave-layout.js';
 import {sampleSite} from './expedition.js';
 export const MAX_CAVE_SECTOR=3;
@@ -15,9 +16,10 @@ export function shaftSite(layout){
  if(shafts.has(layout))return shafts.get(layout);
  const {grid,rooms,exit}=layout,ex=Math.floor(exit.x/TILE),ey=Math.floor(exit.y/TILE);
  const queue=[[ex,ey,0]],seen=new Set([ex+','+ey]),sample=sampleSite(layout),candidates=[];
+ const warden=caveCreatureSpawns(layout,layout.sector).find(e=>e.species==='warden')?.home;
  for(let i=0;i<queue.length;i++){
   const [x,y,d]=queue[i],p=centerOf(x,y);
-  if(d>=5&&grid[y][x]==='.'&&layout.open(p.x,p.y,25)&&(!sample||distance(sample,p)>TILE*2)&&rooms.slice(2).some(r=>Math.hypot((x-r.x)/r.rx,(y-r.y)/r.ry)<.85))candidates.push({...p,id:y*grid[y].length+x,d});
+  if(d>=5&&grid[y][x]==='.'&&layout.open(p.x,p.y,25)&&(!sample||distance(sample,p)>TILE*2)&&(!warden||distance(warden,p)>TILE*1.25)&&rooms.slice(2).some(r=>Math.hypot((x-r.x)/r.rx,(y-r.y)/r.ry)<.85))candidates.push({...p,id:y*grid[y].length+x,d});
   for(const [dx,dy] of [[1,0],[-1,0],[0,1],[0,-1]]){
    const a=x+dx,b=y+dy,k=a+','+b;if(seen.has(k)||!grid[b]?.[a]||grid[b][a]==='#')continue;
    seen.add(k);queue.push([a,b,d+1]);

@@ -1,3 +1,5 @@
+import {baseRadio} from '../../../src/expedition-alert.js';
+import {initSurfaceSurvey,updateSurfaceSurvey,hideSurfaceSurvey} from '../../../src/surface-survey.js';
 import {chooseCavePassage,sectorTitle} from '../../../shared/simulation/cave-sector.js';
 import {paintCaveShaft,paintExpeditionSample,sampleHint,surfaceExpeditionHUD,hideExpeditionHUD} from '../../../src/expedition-visual.js';
 import {sampleSite,SAMPLE_RANGE} from '../../../shared/simulation/expedition.js';
@@ -128,7 +130,7 @@ export class Coop extends SurfaceView {
       this.keys[name].on('down',()=>this.captureMovementInput());
       this.keys[name].on('up',()=>this.captureMovementInput());
     }
-    setupUI(this, { bag: this.bag, dispatch: (...args) => this.sendAction(...args) });
+    setupUI(this, { bag: this.bag, dispatch: (...args) => this.sendAction(...args) });initSurfaceSurvey(this);
     el('power').onclick = () => { this.sendAction('power-all'); el('power').blur(); };
     el('restart').onclick = () => this.sendAction('restart');
     this.blur = () => {
@@ -295,7 +297,7 @@ export class Coop extends SurfaceView {
     disableHeightLens(this.cameras.main);this.heightLens=null;
     this.cameraAnchor=null;this.surfaceCamera=null;
     this.wallPages?.return?.();
-    this.children.removeAll(true);this.sampleVisual=null;this.shaftVisual=null;hideExpeditionHUD();
+    this.children.removeAll(true);this.sampleVisual=null;this.shaftVisual=null;hideExpeditionHUD();hideSurfaceSurvey(this);
     resetWorldVfx(this);
     releaseCaveWallCache(this);
     this.caveDecor=[];this.caveVfx=null;this.layout=null;this.caveLayout=null;this.motion.relief=null;
@@ -593,7 +595,7 @@ export class Coop extends SurfaceView {
     this.captureMovementInput(now);
     this.renderPair=this.timeline.sample(now,delta);
     this.drawAvatars(time, delta);
-    if (this.zone === 'surface') {this.drawSurface(time, delta);surfaceExpeditionHUD(this,this.snapshot.cave.expedition,this.session.playerId,this.caveMouth);}
+    if (this.zone === 'surface') {this.drawSurface(time, delta);surfaceExpeditionHUD(this,this.snapshot.cave.expedition,this.session.playerId,this.caveMouth);updateSurfaceSurvey(this,time);}
     else if(this.zone==='facility') {
       drawFacilityCreature(this.creature, this.renderPair?.time ?? this.snapshot.time);
       const view = this.avatars.get(this.session.playerId);
@@ -648,8 +650,7 @@ export class Coop extends SurfaceView {
     this.wardenEncounter.alive=aliveWarden;
     if(clock-this.wardenEncounter.defeatedAt<2600)hint='Хранитель повержен';
     const encounter=caveCreatureStatus(cave.enemies,this.position);
-    const radio=this.snapshot.phase==='wave'?` · ⚠ База под атакой · Ядро ${this.snapshot.coreHealth}/150`:
-      this.snapshot.coreHealth<120?` · ⚠ Ядро повреждено ${this.snapshot.coreHealth}/150`:'';
+    const radio=baseRadio({phase:this.snapshot.phase,coreHealth:this.snapshot.coreHealth,nextWaveIn:this.snapshot.nextWaveAt-this.snapshot.time,hasCore:this.snapshot.hasCore});
     const caveHint=sectorTitle(cave.sector)+" · уровень "+cave.sector+" · Здоровье "+this.health+radio+"\nКристаллы "+this.bag.crystal+"\n"+sampleHint(cave.expedition,this.session.playerId)+"\n"+hint+(encounter?"\n"+encounter:"");
     if(this.caveText.text!==caveHint)this.caveText.setText(caveHint);
     const camera=this.cameras.main, z=cameraRenderZoom(camera,1)/camera.zoom;

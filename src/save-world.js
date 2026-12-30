@@ -39,11 +39,11 @@ export function serializeWorld(s){
   const {sector,scanner,kills,visited}=s.expedition;
   return {generator:GENERATOR_VERSION,surfaceFrontier:1,seed:s.seed,resources,units,bag:{...gameState},
     position:{...s.position},health:s.health,stock:s.stock,savedHp:s.savedHp,equipped:s.equipped,
-    wave:s.wave,phase:s.phase,enemies:s.enemies.map(persistedSurfaceEnemy),surfaceEcology:saveSurfaceEcology(s.ecology),
+    wave:s.wave,phase:s.phase,enemies:s.enemies.map(persistedSurfaceEnemy),surfaceEcology:saveSurfaceEcology(s.ecology),surfaceSurvey:[...(s.surfaceSurvey?.visited??s.savedSurfaceSurvey??[])],
     sector,scanner,kills:[...kills],visited:[...visited],depleted:[...s.depletedCaveVeins],sample:s.expedition.sample,rocketModules:s.expedition.rocketModules??0,caveLevels:encodeCaveProgress(s.expedition.levels??{1:{kills,visited,depleted:s.depletedCaveVeins}})};
 }
 export function restoreWorld(s,data,preview){
-  Object.assign(gameState,data.bag);
+  Object.assign(gameState,data.bag);s.savedSurfaceSurvey=data.surfaceSurvey??[];
   s.props=s.props.filter(p=>{
     const value=data.resources?.[propId(p)];
     if(value===undefined&&!data.surfaceFrontier&&isFrontier(p.x,p.y))return true; // old saves lack all frontier IDs
