@@ -8,9 +8,9 @@ import {createServer as createGameServer} from '../server/server.js';
 import {Client} from '@colyseus/sdk';
 import {PROTOCOL_VERSION} from '../shared/protocol/index.js';
 import {createServer} from 'node:http';
-import {readFile,mkdtemp,writeFile,mkdir} from 'node:fs/promises';
+import {readFile,mkdtemp,writeFile,mkdir,rm} from 'node:fs/promises';
 import {tmpdir} from 'node:os';
-import {join,resolve,extname,sep} from 'node:path';
+import {join,resolve,extname,sep,dirname,basename} from 'node:path';
 import {spawn} from 'node:child_process';
 const root=resolve(process.argv[2]??'dist'), out=resolve(process.argv[3]??'.dot-reports/mimic-smoke');
 await mkdir(out,{recursive:true});
@@ -205,5 +205,10 @@ try{
   }
   const scenarios=['solo','online'].filter(n=>!process.env.MIMIC_MODE||n===process.env.MIMIC_MODE);
   for(const name of scenarios)await runMode(name);
-}finally{socket?.close();browser.kill();server.close();await writeFile(join(out,'mimic-smoke.json'),JSON.stringify(result,null,2));await gameServer.gracefullyShutdown(false);}
+}finally{socket?.close();browser.kill();server.close();
+  // Only our exact mkdtemp child may be removed; never touch a regular Chrome profile.
+  if(dirname(resolve(profile))===resolve(tmpdir())&&basename(profile).startsWith('ashfall-dot-smoke-')){
+    try{if(browser.exitCode===null&&browser.signalCode===null)await Promise.race([new Promise(r=>browser.once('exit',r)),wait(2000)]);await rm(profile,{recursive:true,force:true,maxRetries:6,retryDelay:200});}catch(error){console.warn('Temporary test browser profile cleanup failed:',error.code);}
+  }
+await writeFile(join(out,'mimic-smoke.json'),JSON.stringify(result,null,2));await gameServer.gracefullyShutdown(false);}
 if(result.length!==(process.env.MIMIC_MODE?1:2)||result.some(r=>!r.valid))process.exitCode=1;
