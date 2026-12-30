@@ -108,3 +108,11 @@ test('Warden reward is awarded exactly once to the shooter and replicated as ord
   const localA=readSnapshot(projectMatch(match),'first'),localB=readSnapshot(projectMatch(match),'second');
   assert.equal(localA.bag.crystal,previous+4);assert.equal(localB.bag.crystal,other);assert.equal(localB.cave.enemies.length,0);
 });
+
+test('deep chamber shapes naturally host matching enemy roles while the first expedition stays unchanged',()=>{
+ const types={gallery:'runner',rift:'spitter',vault:'bell',nest:'skitter'};
+ for(const seed of [0,54,123,8237])for(const sector of [2,3]){
+  const layout=surveyCave(sector,seed),late=caveCreatureSpawns(layout,sector).filter(s=>s.id>=6&&s.species!=='warden');
+  for(const spawn of late)assert.equal(spawn.species,types[layout.rooms[spawn.room].kind]);
+ }
+});

@@ -64,6 +64,7 @@ function site(layout,room,profile,occupied,arena=false){
   candidates.sort((a,b)=>b.score-a.score);
   return candidates.length?{x:candidates[0].x,y:candidates[0].y}:null;
 }
+const chamberSpecies=Object.freeze({gallery:'runner',rift:'spitter',vault:'bell',nest:'skitter'});
 export function caveCreatureSpawns(layout,sector=1){
   const path=distances(layout),eligible=layout.rooms.map((room,id)=>({room,id,path:path(room.x,room.y)})).filter(r=>r.id>=6&&r.path>=0);
   eligible.sort((a,b)=>b.path-a.path||b.room.rx*b.room.ry-a.room.rx*a.room.ry||a.id-b.id);
@@ -71,7 +72,7 @@ export function caveCreatureSpawns(layout,sector=1){
   const result=[],occupied=boss?[{...boss.home,radius:CAVE_CREATURES.warden.radius}]:[];
   for(const [id,room] of layout.rooms.entries()){
     if(id<2)continue;
-    const species=id===boss?.id?'warden':caveCreatureSpecies(id),profile=CAVE_CREATURES[species];
+    const species=id===boss?.id?'warden':sector>1&&id>=6&&chamberSpecies[room.kind]?chamberSpecies[room.kind]:caveCreatureSpecies(id),profile=CAVE_CREATURES[species];
     const home=id===boss?.id?boss.home:site(layout,room,profile,occupied);
     // Never spawn an inaccessible hostile or overwrite a natural obstacle.
     if(!home)continue;
