@@ -74,3 +74,13 @@ test('cave fog mask never exposes buried deposits; actual excavation immediately
     assert.ok(after.has(deposit)&&after.has(solid));
   }
 });
+test('far surface fog is coordinate-addressed, bounded, and independent of total world area',async()=>{
+ const {nearbyMistBanks}=await import('./fog-world.js');
+ const opts={width:16384,height:16384,elevation:(x,y)=>Math.sin(x/500)*25+Math.cos(y/600)*18,seed:123,radius:1800,max:56};
+ const a=nearbyMistBanks({...opts,position:{x:12000,y:12000}}),b=nearbyMistBanks({...opts,position:{x:12200,y:12000}});
+ assert.ok(a.length<=56&&a.length>5);assert.deepEqual(a,nearbyMistBanks({...opts,position:{x:12000,y:12000}}));
+ const overlap=a.filter(v=>b.some(w=>w.id===v.id));assert.ok(overlap.length>=a.length*.65);
+ for(const v of overlap)assert.deepEqual(v,b.find(w=>w.id===v.id));
+ let reads=0;nearbyMistBanks({...opts,width:65536,height:65536,position:{x:32000,y:32000},elevation:(x,y)=>{reads++;return 0;}});
+ assert.ok(reads<6000,`fog sampled ${reads} distant cells`);
+});

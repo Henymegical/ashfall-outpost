@@ -91,3 +91,13 @@ export function setAssemblyProcess(station,id){
 export function assemblyDescription(recipe){
  return Object.entries(recipe.input).map(([k,n])=>n+' '+MATERIALS[k].short.toLowerCase()).join(' + ')+' → '+recipe.qty+' '+MATERIALS[recipe.output].short.toLowerCase()+' · '+(recipe.ms/1000).toLocaleString('ru-RU')+' с';
 }
+
+// Presentation categories for the geological inventory. They do not change
+// keys, capacity, recipe validation, or the user's saved material balances.
+export const MATERIAL_GROUPS=Object.freeze([
+ {id:'raw',name:'Геологическое сырьё',keys:['ore','stone','crystal','hematite','cuprite','cassiterite','resonite','sulfur']},
+ {id:'bio',name:'Биологическое сырьё',keys:['fiber','membrane']},
+ {id:'processed',name:'Переработанные материалы',keys:['metal','iron','copper','tin','silicon','alloy','matrix']},
+ {id:'parts',name:'Промышленные компоненты',keys:['wire','contact','mechanism','circuit','cell']},
+ {id:'supplies',name:'Расходные материалы',keys:['medgel']},
+]);

@@ -168,3 +168,34 @@ test('deep Seismoweaver locks a remote ground burst at cast, not the moving play
  const warning=stepCaveCreature(layout,[],e,{x:160,y:110},1200,50);assert.equal(warning.burst,null);
  const result=stepCaveCreature(layout,[],e,{x:160,y:110},1460,50);assert.ok(result.burst);assert.ok(caveBurstHits(layout,result.burst,{x:160,y:30}));assert.ok(!caveBurstHits(layout,result.burst,{x:160,y:110}));
 });
+test('deep strata introduce distinct boss and tunnelling fauna while all encounters stay on legal floor',()=>{
+ let prism=0,burrow=0;
+ for(const seed of [0,54,8237,10000,9999])for(let n=4;n<=24;n++){
+  const l=surveyCave(n,seed),spawns=caveCreatureSpawns(l,n),boss=spawns.filter(isCaveBoss);
+  assert.equal(boss.length,1,`${seed}/${n}`);assert.ok(['crusher','prism'].includes(boss[0].species));if(boss[0].species==='prism')prism++;
+  burrow+=spawns.filter(s=>s.species==='burrower').length;
+  const veins=l.grid.flatMap((row,y)=>row.flatMap((c,x)=>c==='c'?[{x:(x+.5)*64,y:(y+.5)*64}]:[]));
+  for(const s of spawns)assert.ok(caveCanStand(l,veins,s.home.x,s.home.y,caveCreatureProfile(s).radius),`${seed}/${n} ${s.species}`);
+  assert.equal(new Set(spawns.map(s=>s.id)).size,spawns.length);
+ }
+ assert.ok(prism>=50&&burrow>=100);
+});
+test('prism boss locks a radial ring, exposes a core after release, alternates a aimed pulse and changes phase',()=>{
+ const e=createCaveCreature({x:0,y:0},8,'prism',7),target={x:170,y:0};
+ stepCaveCreature(open,[],e,target,100,50);assert.equal(e.fanCount,8);const emit=e.windup;
+ const a=stepCaveCreature(open,[],e,{x:0,y:170},emit,50),shots=[a.spore,...a.spores];
+ assert.equal(shots.length,8);assert.ok(shots.every(s=>s.kind==='prism'&&s.slope===0));assert.equal(new Set(shots.map(s=>s.id)).size,8);
+ for(let i=0;i<shots.length;i++){const p=shots[i],q=shots[(i+1)%shots.length];assert.ok(Math.abs(p.dx*q.dx+p.dy*q.dy-Math.cos(Math.PI/4))<1e-8);}
+ assert.equal(caveCreatureShotDamage(e,emit),2);assert.equal(caveCreatureShotDamage(e,e.exposedUntil+1),1);
+ stepCaveCreature(open,[],e,target,e.recover+1,50);assert.ok(e.pulseAt);assert.equal(e.pulseX,target.x);assert.equal(e.pulseY,target.y);
+ const b=stepCaveCreature(open,[],e,{x:0,y:0},e.pulseAt,50);assert.equal(b.burst.x,target.x);assert.equal(caveBurstHits(open,b.burst,{x:0,y:0}),false);
+ e.hp=Math.floor(e.maxHp/2);stepCaveCreature(open,[],e,target,e.recover+1,50);assert.equal(e.fanCount,10);
+ const c=stepCaveCreature(open,[],e,target,e.windup,50);assert.equal(1+c.spores.length,10);
+});
+test('burrower telegraphs exact reachable landing, physically moves and damages only emergence, never through rock',()=>{
+ const wall={open:(x,y,r=0)=>x+r<115},e=createCaveCreature({x:0,y:0},8,'burrower',5),target={x:90,y:0};
+ stepCaveCreature(wall,[],e,target,100,50);assert.ok(e.charge>100);const end=e.pulseX;assert.ok(end<=103);assert.equal(e.x,0);
+ const start=e.charge;let burst=null;
+ for(let t=start;t<start+800;t+=50){const event=stepCaveCreature(wall,[],e,{x:target.x,y:100},t,50);assert.equal(event.contact,null);assert.ok(e.x<=103);if(event.burst){burst=event.burst;break;}}
+ assert.ok(burst);assert.ok(Math.abs(burst.x-end)<.05);assert.equal(caveBurstHits(wall,burst,{x:target.x,y:100}),false);assert.equal(caveBurstHits(wall,burst,{x:burst.x,y:0}),true);
+});

@@ -52,3 +52,18 @@ test('two miners cannot duplicate a wall mineral, and it remains personal after 
  assert.equal(a.bag[ore.key]+b.bag[ore.key],ore.grade);assert.ok(c.layout.dug.has(id));
  const miner=a.bag[ore.key]?a:b;Object.assign(miner,c.layout.exit);assert.equal(applyCommand(m,miner,{type:'cave-door'}).error,null);assert.equal(miner.zone,'surface');assert.equal(miner.bag[ore.key],ore.grade);
 });
+test('starter grotto exposes actual hematite, graphite and cuprite leads near the entrance without a boss quest',async()=>{
+ const {earlyGeologyLeads}=await import('./ore-geology.js'),{wallMineCandidate}=await import('./cave-excavation.js');
+ for(let seed=0;seed<128;seed++){
+  const l=surveyCave(1,seed),leads=earlyGeologyLeads(l);
+  for(const material of ['hematite','resonite','cuprite']){
+   const lead=[...leads].find(([,v])=>v.key===material&&v.approach);assert.ok(lead,`seed ${seed} missing ${material}`);
+   const [id,v]=lead,cols=l.grid[0].length,x=(id%cols+.5)*64,y=(Math.floor(id/cols)+.5)*64,dx=Math.sign(x-v.approach.x),dy=Math.sign(y-v.approach.y);
+   assert.ok(v.distance<=10);assert.ok(wallMineCandidate(l,{x:x-dx*48,y:y-dy*48},id));assert.equal(caveOreAt(l,id).key,material);assert.ok(caveOreAt(l,id).grade>=2);
+  }
+ }
+});
+test('the industrial material catalogue has one visible family per key, with no duplicate or hidden resources',async()=>{
+ const {MATERIAL_GROUPS}=await import('./materials.js'),keys=MATERIAL_GROUPS.flatMap(g=>g.keys);
+ assert.equal(keys.length,new Set(keys).size);assert.deepEqual([...keys].sort(),Object.keys(MATERIALS).sort());
+});

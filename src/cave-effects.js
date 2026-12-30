@@ -2,7 +2,7 @@ import {project} from './projection.js';
 import {lightPool,fitTerrainLight} from './atmosphere.js';
 import {graphicsSettings} from './graphics-settings.js';
 import {ventFissure} from './cave-floor-material.js';
-import {caveCreatureProfile,caveCreatureFury,isCaveBoss} from '../shared/simulation/cave-creatures.js';
+import {caveCreatureProfile,caveCreatureFury,isCaveBoss,prismRingAngles} from '../shared/simulation/cave-creatures.js';
 
 const clamp=(v,a=0,b=1)=>Math.max(a,Math.min(b,v));
 const lerp=(a,b,t)=>a+(b-a)*t;
@@ -197,9 +197,45 @@ function drawCrusherCharge(g,layout,enemy,time){
   }
 }
 const crusherChargeEdges=new WeakMap();
+function drawPrismRing(g,layout,enemy,time){
+ const profile=caveCreatureProfile(enemy),ground=layout?.relief?.project??project,phase=caveAttackProgress(time,enemy.windup,enemy.windupDuration??profile.sporeWindup);
+ if(time>=enemy.windup)return;
+ const direction=norm(enemy.aimX??1,enemy.aimY??0),center={x:enemy.x,y:enemy.y},angles=prismRingAngles(enemy.fanCount??8,enemy.ringOffset??0);
+ for(const a of angles){
+  const c=Math.cos(a),s=Math.sin(a),dx=direction.x*c-direction.y*s,dy=direction.x*s+direction.y*c;
+  // Each charge is a discrete crystalline seed on its locked emission
+  // direction, not a generic line or opaque disk covering the room.
+  for(let n=0;n<3;n++){
+   const r=18+n*(10+phase*6),x=center.x+dx*r,y=center.y+dy*r;
+   if(layout?.open&&!layout.open(x,y,2))break;
+   const p=layout?.relief?ground(x,y,profile.shotHeight*(1-n*.36)):ground(x,y);
+   mote(g,p.x,p.y,n===0?2.8+1.6*phase:1.6,n===0?0xd4e9ff:0x9ca8d9,(.2+phase*.6)/(1+n*.45));
+  }
+ }
+}
+function drawBurrowTell(g,layout,enemy,time){
+ const profile=caveCreatureProfile(enemy),ground=layout?.relief?.project??project;
+ if(time<enemy.charge){
+  const phase=caveAttackProgress(time,enemy.charge,profile.chargeWindup);
+  // The destination is precisely the locked end of the traversable tunnel.
+  drawCavePulse(g,layout,{...enemy,pulseAt:enemy.charge,pulseDuration:profile.chargeWindup,pulseRadius:profile.pulseRadius},time);
+  const d=norm(enemy.headingX??1,enemy.headingY??0),length=enemy.chargeLength??0,origin={x:enemy.chargeOriginX??enemy.x,y:enemy.chargeOriginY??enemy.y};
+  for(let i=1;i<Math.floor(length/10);i++){
+   const r=i*10,x=origin.x+d.x*r,y=origin.y+d.y*r;
+   if(layout?.open&&!layout.open(x,y,3))break;
+   const p=layout?.relief?ground(x,y,1):ground(x,y);mote(g,p.x,p.y,1.6,i%2?0xd7ae87:0x978477,.22+phase*.5);
+  }
+ }else{
+  const d=norm(enemy.headingX??1,enemy.headingY??0);
+  for(let n=0;n<11;n++){const age=fract(time*.003+n*.618),x=enemy.x-d.x*(4+age*32)-d.y*Math.sin(n*2.7)*7,y=enemy.y-d.y*(4+age*32)+d.x*Math.sin(n*2.7)*7;
+   if(layout?.open&&!layout.open(x,y,2))continue;const p=layout?.relief?ground(x,y,2+Math.sin(age*Math.PI)*4):ground(x,y);mote(g,p.x,p.y,n%3?1.6:2.8,0xc0a58a,(1-age)*.55);}
+ }
+}
 export function drawCaveAttack(g,layout,enemy,time,kind){
   if(kind==='pulse'){drawCavePulse(g,layout,enemy,time);return;}
   if(kind==='charge'&&enemy.species==='crusher'){drawCrusherCharge(g,layout,enemy,time);return;}
+  if(kind==='charge'&&enemy.species==='burrower'){drawBurrowTell(g,layout,enemy,time);return;}
+  if(kind==='spore'&&enemy.species==='prism'){drawPrismRing(g,layout,enemy,time);return;}
   const profile=caveCreatureProfile(enemy),spore=kind==='spore',deadline=spore?enemy.windup:enemy.charge;
   if(!deadline)return;
   const x=enemy.x,y=enemy.y,dx=spore?(enemy.aimX??enemy.aim?.x??0):(enemy.headingX??enemy.heading?.x??0),
@@ -311,8 +347,8 @@ export function drawCavePulse(g,layout,enemy,time){
   if(!casting&&!flashing)return;
   const phase=casting?caveAttackProgress(time,enemy.pulseAt,enemy.pulseDuration??profile.pulseWindup??1060):1;
   const fade=casting?1:clamp((enemy.pulseFlashAt-time)/340);
-  const tint=enemy.species==='crusher'?0xe29569:enemy.species==='warden'?(caveCreatureFury(enemy)?0xeaac78:0x9de0c2):0xf0af87;
-  const bright=enemy.species==='crusher'?0xffd8a2:enemy.species==='warden'&&!caveCreatureFury(enemy)?0xe5ffdd:0xffe6af;
+  const tint=enemy.species==='prism'?0xa4a3db:enemy.species==='burrower'?0xc59d7c:enemy.species==='crusher'?0xe29569:enemy.species==='warden'?(caveCreatureFury(enemy)?0xeaac78:0x9de0c2):0xf0af87;
+  const bright=enemy.species==='prism'?0xe1eaff:enemy.species==='burrower'?0xf5cda9:enemy.species==='crusher'?0xffd8a2:enemy.species==='warden'&&!caveCreatureFury(enemy)?0xe5ffdd:0xffe6af;
   const center={x:enemy.pulseX??enemy.x,y:enemy.pulseY??enemy.y},ground=layout?.relief?.project??project;
   const edge=cavePulseBoundary(layout,enemy);
   const at=(p,ratio,z=0)=>{
@@ -349,6 +385,7 @@ export function drawCavePulse(g,layout,enemy,time){
 }
 
 export function drawCaveSpore(g,spore,time,layout){
+  const colors=spore.kind==='prism'?{trace:0x9aa9e6,traceCore:0xc2ccff,glow:0x9daeee,dark:0x485576,body:0x8ea5d9,core:0xd9ecff,tip:0xffffff}:{trace:0x83dc86,traceCore:0xb7f49d,glow:0x9deea1,dark:0x395e42,body:0x8bcf70,core:0xdeffc6,tip:0xf4ffd8};
   const d=norm(spore.dx??0,spore.dy??0);
   const age=Math.max(0,1700-(spore.until??time+1700)+time);
   const ox=spore.originX??spore.x-d.x*age*.225,oy=spore.originY??spore.y-d.y*age*.225;
@@ -370,19 +407,19 @@ export function drawCaveSpore(g,spore,time,layout){
   }
   for(let i=trace.length-1;i>0;i--){
     const t=1-i/6,a=trace[i],b=trace[i-1];
-    g.lineStyle(2+7*t,0x83dc86,.045+.09*t).lineBetween(a.x,a.y,b.x,b.y);
-    g.lineStyle(1.2+2.2*t,0xb7f49d,.12+.38*t).lineBetween(a.x,a.y,b.x,b.y);
+    g.lineStyle(2+7*t,colors.trace,.045+.09*t).lineBetween(a.x,a.y,b.x,b.y);
+    g.lineStyle(1.2+2.2*t,colors.traceCore,.12+.38*t).lineBetween(a.x,a.y,b.x,b.y);
   }
   // Bloom-like falloff is centred on the flying seed itself, never the floor.
   // Multiple small translucent bands avoid a hard ring or washed-out plate.
   for(const [w,h,alpha] of [[30,28,.016],[27,25,.03],[24,22,.05],[20,19,.085],[17,16,.13],[14,13,.18]]){
-    g.fillStyle(0x9deea1,alpha).fillEllipse(p.x,p.y,w,h);
+    g.fillStyle(colors.glow,alpha).fillEllipse(p.x,p.y,w,h);
   }
   const q=(a,b)=>({x:snap(p.x+u.x*a+n.x*b),y:snap(p.y+u.y*a+n.y*b)});
-  polygon(g,[q(-7,0),q(-3,-4.8),q(3,-4.8),q(6,0),q(3,4.8),q(-3,4.8)],0x395e42,1);
-  polygon(g,[q(-5,0),q(-2,-3.3),q(3,-3.3),q(5,0),q(2,3.3),q(-2,3.3)],0x8bcf70,1);
-  polygon(g,[q(-3,0),q(-1,-2.4),q(2.5,-2.4),q(4,0),q(1,2.4)],0xdeffc6);
-  const tip=q(2,-.8);mote(g,tip.x,tip.y,1.6,0xf4ffd8,.98);
+  polygon(g,[q(-7,0),q(-3,-4.8),q(3,-4.8),q(6,0),q(3,4.8),q(-3,4.8)],colors.dark,1);
+  polygon(g,[q(-5,0),q(-2,-3.3),q(3,-3.3),q(5,0),q(2,3.3),q(-2,3.3)],colors.body,1);
+  polygon(g,[q(-3,0),q(-1,-2.4),q(2.5,-2.4),q(4,0),q(1,2.4)],colors.core);
+  const tip=q(2,-.8);mote(g,tip.x,tip.y,1.6,colors.tip,.98);
 }
 
 // A mottled thermal footprint: one reusable texture with a continuous colour
@@ -438,7 +475,7 @@ export function drawCaveCreatureDeaths(g,scene,layout,time){
     const ground=layout?.relief?.project??project;
     const p=ground(death.x,death.y),focus=scene.cameraAnchor,cam=scene.cameras?.main;
     if(focus&&cam&&(Math.abs(p.x-focus.x)>cam.width/(cam.zoom*2)+130||Math.abs(p.y-focus.y)>cam.height/(cam.zoom*2)+130))continue;
-    const palette=death.species==='crusher'?[0x90695d,0xf5c38b]:death.species==='spitter'?[0x6a9372,0xb4e4a6]:death.species==='bell'?[0x936b70,0xf5c591]:death.species==='skitter'?[0x79688c,0xaed0cd]:boss?[0x75627b,0xace6c8]:[0x88666e,0xc3a093];
+    const palette=death.species==='prism'?[0x7f91bd,0xd7e5ff]:death.species==='burrower'?[0xa28b78,0xe3c1a0]:death.species==='crusher'?[0x90695d,0xf5c38b]:death.species==='spitter'?[0x6a9372,0xb4e4a6]:death.species==='bell'?[0x936b70,0xf5c591]:death.species==='skitter'?[0x79688c,0xaed0cd]:boss?[0x75627b,0xace6c8]:[0x88666e,0xc3a093];
     const count=boss?16:7,opacity=(1-age)**1.5;
     for(let n=0;n<count;n++){
       const a=rand(death.id*11+n*7)*Math.PI*2,spread=(8+rand(n+death.id*31)*16)*(boss?1.7:1);

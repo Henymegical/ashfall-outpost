@@ -478,3 +478,19 @@ button.primary kbd{color:#fff3d4}
 .smelting-plan{margin:12px 0 0;padding-top:10px;border-top:1px solid #536c73;display:grid;gap:4px}
 .smelting-row{display:flex;justify-content:space-between;align-items:baseline;gap:8px;flex-wrap:wrap;background:#25323b;padding:6px 8px;border-left:2px solid #536c73;font-size:12px;color:#dce1dc}
 .smelting-row small{color:#c3a78a;font-size:11px}.smelting-row[data-state=active]{border-color:#86c5a6;background:#2c423e}.smelting-row[data-state=ready] small,.smelting-row[data-state=active] small{color:#9dd6ac}.smelting-row[data-state=full]{border-color:#dbab75}.smelting-row[data-state=full] small{color:#f1bf83}
+/* Expanded geological catalogue: carryable materials by family, keeping the
+   early inventory small while preserving a complete, discoverable ledger. */
+#resources{display:flex;flex-direction:column;gap:6px;padding:12px 0 15px}
+#resources[hidden],#resources [hidden],#hud-cargo-summary[hidden]{display:none!important}
+.resource-toolbar{display:flex;align-items:center;justify-content:space-between;gap:12px;color:#99b2b5;font:600 10px Consolas,monospace;letter-spacing:1px}
+.resource-toolbar b{color:#e2ccb3;letter-spacing:0;margin-left:5px}
+.resource-toolbar .segmented{gap:4px;display:flex}
+.resource-toolbar button{font:12px system-ui,sans-serif;letter-spacing:0;padding:5px 8px;min-height:28px}
+.resource-group h4{font:650 11px system-ui,sans-serif;color:#b1c6c6;margin:4px 0 5px}
+.resource-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(112px,1fr));gap:5px}
+.resource-grid .resource-card{padding:5px 7px;min-height:38px;gap:6px}
+.resource-grid .resource-card img{width:24px;height:24px}
+.resource-grid .resource-card span{line-height:1.15;font-size:10px}
+.resource-grid .resource-card strong{font-size:14px}
+.resource-grid .resource-card.empty{opacity:.55}
+#hud-cargo-summary{grid-column:1/-1;color:#accdc7;font:11px/1.35 Consolas,monospace;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;padding:3px 4px;background:#23333d;border-left:2px solid #78a99b}

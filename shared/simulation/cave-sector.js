@@ -25,7 +25,7 @@ const distance=(a,b)=>Math.hypot(a.x-b.x,a.y-b.y);
 // A shaft sits on natural ground within a remote chamber, never on a vein,
 // vent, entrance, or the first valuable sample. Choose by actual graph distance.
 export function shaftSite(layout){
- if(layout.sector>=MAX_CAVE_SECTOR)return null;
+ if(layout.passage||layout.sector>=MAX_CAVE_SECTOR)return null;
  if(shafts.has(layout))return shafts.get(layout);
  const {grid,rooms,exit}=layout,ex=Math.floor(exit.x/TILE),ey=Math.floor(exit.y/TILE);
  const queue=[[ex,ey,0]],seen=new Set([ex+','+ey]),sample=sampleSite(layout),candidates=[];

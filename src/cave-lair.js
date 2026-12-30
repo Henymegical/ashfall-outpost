@@ -6,7 +6,7 @@ import {PixelBrush} from './pixel-brush.js';
 const rand=n=>{const x=Math.sin(n*127.1+311.7)*43758.5453;return x-Math.floor(x);};
 export function caveLairMarks(layout,site){
   if(!site)return [];
-  const {home,id}=site,marks=[],crusher=site.species==='crusher';
+  const {home,id}=site,marks=[],crusher=site.species==='crusher',prism=site.species==='prism';
   const seed=id*137+home.x*.031+home.y*.017;
   const allowed=(x,y,r=5)=>layout.open(x,y,r)&&layout.grid?.[Math.floor(y/64)]?.[Math.floor(x/64)]==='.';
   // Clumps on two flanks of the chamber, not a perfect circle. Every fragment
@@ -20,13 +20,13 @@ export function caveLairMarks(layout,site){
     const nx=-dy*.28,ny=dx*.28;
     const points=[{x:x-dx*.55,y:y-dy*.55},{x:x-nx,y:y-ny},{x:x+dx*.6,y:y+dy*.6},{x:x+nx,y:y+ny}];
     if(!points.every(p=>allowed(p.x,p.y)))continue;
-    marks.push({points,tint:crusher?[0x806058,0x584850,0x805f56][i%3]:[0x8c827e,0x6b697b,0x5d7971][i%3],edge:crusher?0xc08c6b:i%3===2?0xa2c2ad:0xa99a8d});
+    marks.push({points,tint:prism?[0x657695,0x6d6890,0x8292ae][i%3]:crusher?[0x806058,0x584850,0x805f56][i%3]:[0x8c827e,0x6b697b,0x5d7971][i%3],edge:prism?0xb7c7e9:crusher?0xc08c6b:i%3===2?0xa2c2ad:0xa99a8d});
   }
   return marks;
 }
 export function createCaveLair(scene,site){
   if(!site)return null;
-  const marks=caveLairMarks(scene.layout,site),view=scene.add.graphics().setDepth(-10.7).setName(site.species==='crusher'?'crusher-lair':'warden-lair');
+  const marks=caveLairMarks(scene.layout,site),view=scene.add.graphics().setDepth(-10.7).setName(site.species==='crusher'?'crusher-lair':site.species==='prism'?'prism-lair':'warden-lair');
   const redraw=()=>{
     const g=new PixelBrush(view.clear()),ground=scene.layout.relief.project;
     for(const {points,tint,edge} of marks){

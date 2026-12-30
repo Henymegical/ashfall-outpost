@@ -10,6 +10,7 @@ import {basis,cameraSettings,footprint,project} from './projection.js';
 import {PixelBrush,PIXEL_SIZE} from './pixel-brush.js';
 
 function wallGeology(layout,id){
+ if(layout.passage)return null;
  const shaft=shaftSite(layout);
  return shaft?.gateId===id?{key:'shaft-fissure',color:0x79c6be,grade:3,name:'Трещина в породе'}:caveOreAt(layout,id);
 }
@@ -110,12 +111,23 @@ export function caveSlopeFacets(relief,step=32){
   return (x,y)=>x<0||y<0||x>=relief.width||y>=relief.heightUnits?0:sampleCaveRough(averaged,cols,rows,x,y,step);
 }
 
+// Very dark, world-locked variation behind the visible wall shoulder. This
+// is a solid geological mass, not textured walkable floor or a fog rectangle.
+// Sample at low resolution so even a cold cave material bake stays bounded.
+function bedrockField(width,height){
+ const step=96,pad=864,cols=Math.ceil((width+2*pad)/step)+1,rows=Math.ceil((height+2*pad)/step)+1,data=new Float32Array(cols*rows);
+ for(let j=0;j<rows;j++)for(let i=0;i<cols;i++){
+  const x=i*step-pad,y=j*step-pad;
+  data[j*cols+i]=noise(x/245+17,y/194-11)*4.8+noise(x/420-3,y/310+9)*2.6;
+ }
+ return (x,y)=>{const a=clamp((x+pad)/step,0,cols-1),b=clamp((y+pad)/step,0,rows-1),i=Math.floor(a),j=Math.floor(b),u=a-i,v=b-j,ii=Math.min(cols-1,i+1),jj=Math.min(rows-1,j+1);return lerp(lerp(data[j*cols+i],data[j*cols+ii],u),lerp(data[jj*cols+i],data[jj*cols+ii],u),v);};
+}
 const materialStatic=new WeakMap();
 export function caveMaterialSampler(layout,map,tile,params,distance=caveDistanceField(map,tile)){
  const height=layout.relief.height,sector=layout.sector??1,tint=caveStratum(sector).tint;
  let cache=materialStatic.get(layout);
- if(!cache){cache={basalt:basaltField(map[0].length*tile,map.length*tile),facet:caveSlopeFacets(layout.relief),habitat:sector>1?caveRoomPalette(layout):null};materialStatic.set(layout,cache);}
- const {basalt,facet,habitat}=cache;
+ if(!cache){cache={basalt:basaltField(map[0].length*tile,map.length*tile),facet:caveSlopeFacets(layout.relief),bedrock:bedrockField(layout.relief.width,layout.relief.heightUnits),habitat:sector>1?caveRoomPalette(layout):null};materialStatic.set(layout,cache);}
+ const {basalt,facet,bedrock,habitat}=cache;
  const {x0,y0,sampleStep,c:cos,s}=params,sin=-s,sqrt2=Math.SQRT2;
  return (i,j,pixels,k)=>{
     const sy=y0+(j+.5)*sampleStep,gy=sy*sqrt2,sx=x0+(i+.5)*sampleStep,x=sx*cos-gy*sin,y=sx*sin+gy*cos;
@@ -124,9 +136,10 @@ export function caveMaterialSampler(layout,map,tile,params,distance=caveDistance
     // ranges reach zero. The new outer bedrock envelope need not evaluate
     // detailed height/noise for millions of dark texels.
     if(!open&&d>=132){
-      pixels[k]=16+tint[0]*.42;
-      pixels[k+1]=15+tint[1]*.42;
-      pixels[k+2]=24+tint[2]*.42;
+      const shade=bedrock(x,y);
+      pixels[k]=16+tint[0]*.42+shade*.75;
+      pixels[k+1]=15+tint[1]*.42+shade*.78;
+      pixels[k+2]=24+tint[2]*.42+shade;
       pixels[k+3]=255;return;
     }
         const macro=noise(x/132,y/119),stone=noise(x/35+13,y/30-9),grain=hash(i,j)-.5;
@@ -165,9 +178,10 @@ export function caveMaterialSampler(layout,map,tile,params,distance=caveDistance
           const rock=near>0?basalt(x,y,macro,stone):0;
           const pressure=1-smooth((d-24+macro*20)/48);
           const tone=near*(macro*4+stone*3+grain*2+rock*.54);
-          r=16+fade*(near*11+pressure*3+tone);
-          g=15+fade*(near*10+pressure*3+tone);
-          b=24+fade*(near*12+pressure*3+tone);
+          const mass=bedrock(x,y)*(1-near*.6);
+          r=16+fade*(near*11+pressure*3+tone)+mass*.75;
+          g=15+fade*(near*10+pressure*3+tone)+mass*.78;
+          b=24+fade*(near*12+pressure*3+tone)+mass;
         }
         // Secondary strata have distinct mineral hues while retaining the same relief lightness.
         if(sector>1){const amount=open?1:.44;r+=tint[0]*amount;g+=tint[1]*amount;b+=tint[2]*amount;}
@@ -311,7 +325,7 @@ function buildContours(map,tile,relief,points){
       const length=Math.hypot(nx,ny)||1;nx/=length;ny/=length;
       const rough=corner?noise(x*.85+3,y*.85-2)*.4:lerp(noise(x*.85+3,y*.85-2)*.4,hash(Math.round(x*13)+10,Math.round(y*13)-7)-.5,taper),fold=noise(x*.8-11,y*.8+5);
       // A restrained, slow-changing profile, not one random peak per tile.
-      const z=41+fold*23+rough*16;
+      const z=42+fold*27+rough*14;
       // Taper both bevel and cap into a shared compact corner. A wide cap at a turn
       // can project across the neighbouring face as a dark triangular spike.
       const reach=lerp(5,clamp(13+noise(x*.95-3,y*.95+17)*12+rough*7,9,18),corner?0:taper);
@@ -365,11 +379,15 @@ function wallStyle(edge){
   const shift=caveStratum(edge.paletteSector??1).tint.map(n=>Math.round(n*.72));
   const palette=shade=>rgb(53-cold*5+baseTone+light+shade+shift[0],49+cold*7+baseTone+light+shade+shift[1],62+cold*5+baseTone+light+shade+shift[2]);
   const planes=new Map(),details=[];
-  for(const [shade,variance] of [[3,10],[-23,9],[-7,13],[8,17]])planes.set(shade,vs.slice(1).map((_,i)=>palette(shade+(hash(wx+i*13,wy+edge.d*71)-.5)*variance)));
+  for(const [shade,variance] of [[3,10],[-23,9],[-7,13],[8,17]])planes.set(shade,vs.slice(1).map((v,i)=>{
+    const a=vs[i],x=(a.foot.wx+v.foot.wx)/2,y=(a.foot.wy+v.foot.wy)/2;
+    return palette(shade+noise(x/39+shade,y/37-shade)*variance*.82+(hash(wx+i*13,wy+edge.d*71)-.5)*variance*.38);
+  }));
   for(let i=0;i<vs.length-1;i++){
     const t=noise((wx+i*5)/31+3,wy/26-9)*11;
     const stone=shade=>palette(t+shade);
-    details.push({v:hash(wx+i,wy+edge.d),dark:stone(-16),light:stone(17),edge:stone(24),trace:stone(10),foot:stone(-22),seam:stone(-18),seamLight:stone(15),
+    const bedding=vs.slice(i,i+2).map(p=>[.32+.17*noise(p.foot.wx/81,p.foot.wy/77),.69+.14*noise(p.foot.wx/64+11,p.foot.wy/58-7)]);
+    details.push({bedding,v:hash(wx+i,wy+edge.d),dark:stone(-16),light:stone(17),edge:stone(24),trace:stone(10),foot:stone(-22),seam:stone(-18),seamLight:stone(15),
       chips:[0,1].map(k=>({u:hash(wx+i+k*17,wy-7),v:hash(wy+k*19,wx+i+51),color:stone(k%3?-9:9)}))});
   }
   style={palette,planes,details};wallStyles.set(edge.samples,style);return style;
@@ -400,6 +418,17 @@ function paintConnectedWall(brush,edge,offset){
     brush.fillStyle(detail.light,.47);poly(a.mid,b.ledge,a.ledge);
     brush.lineStyle(1.6,detail.edge,.58);line(a.ledge,b.ledge);
     const between=(p,q,t)=>({x:lerp(p.x,q.x,t),y:lerp(p.y,q.y,t)});
+    // Thin irregular bedding is genuinely aligned across neighboring
+    // columns in world coordinates. Discontinuous fragments avoid a brick
+    // pattern and remain visible without redrawing geometry every frame.
+    for(let k=0;k<2;k++){
+      const u=between(a.lower,a.ledge,detail.bedding[0][k]),w=between(b.lower,b.ledge,detail.bedding[1][k]);
+      const from=.07+detail.v*.13,to=.73+detail.v*.2,p=between(u,w,from),q=between(u,w,to);
+      if(detail.v>(k===0?.12:.43)){
+        brush.lineStyle(1.6,detail.seam,.52);line(p,q);
+        brush.lineStyle(1.2,detail.seamLight,.30);line({x:p.x,y:p.y-1.6},{x:q.x,y:q.y-1.6});
+      }
+    }
     // Short, oblique shale traces and small chips, deliberately discontinuous.
     if(v>.52){
       const p=between(a.mid,b.mid,.12+v*.17),q=between(a.mid,b.mid,.68);
@@ -508,7 +537,7 @@ function* wallPages(scene,map,loops,initial=false){
     for(const page of [...entry.pages.values(),...entry.pending.values()]){if(scene.textures.exists(page.key))scene.textures.remove(page.key);cache.textureBytes-=page.bytes;}
     cache.angles.delete(key);
   }
-  const edges=loops.flatMap((loop,li)=>loop.map((edge,ei)=>({edge:{...edge,geology:map[edge.rockRow]?.[edge.rockCol]?wallGeology(scene.layout,edge.rockRow*map[0].length+edge.rockCol):null,paletteSector:scene.layout.sector??1,portal:edge.d===2&&map[edge.a[1]-1]?.[edge.b[0]]==="e"},li,ei,loopLength:loop.length})));
+  const edges=loops.flatMap((loop,li)=>loop.map((edge,ei)=>({edge:{...edge,geology:map[edge.rockRow]?.[edge.rockCol]?wallGeology(scene.layout,edge.rockRow*map[0].length+edge.rockCol):null,paletteSector:scene.layout.sector??1,portal:(edge.d===2&&map[edge.a[1]-1]?.[edge.b[0]]==="e")||(scene.layout.passage&&edge.d===0&&map[edge.a[1]]?.[edge.a[0]]==="e")},li,ei,loopLength:loop.length})));
   const capacity=32,serial=scene.caveAtlasSerial=(scene.caveAtlasSerial??0)+1;
   const pageOrder=Array.from({length:Math.ceil(edges.length/capacity)},(_,i)=>i);
   if(!initial&&scene.cameraAnchor){

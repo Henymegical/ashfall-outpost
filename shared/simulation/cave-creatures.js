@@ -9,6 +9,8 @@ const kinds={
   bell:{name:'Гулун',hp:4,radius:12,hitRadius:17,patrol:34,chase:64,pulseRadius:76,pulseWindup:1060,pulseDamage:16,pulseRecover:1550},
   spindle:{name:'Сейсмопряд',hp:4,radius:12,hitRadius:17,patrol:28,chase:0,range:225,pulseRadius:58,pulseWindup:1360,pulseDamage:18,pulseRecover:2200},
   warden:{name:'Хранитель жил',boss:true,hp:14,radius:18,hitRadius:22,patrol:31,chase:63,pulseRadius:112,pulseWindup:1320,pulseDamage:24,pulseRecover:1480,range:300,sporeWindup:1200,sporeRecover:1900,sporeDamage:15,shotHeight:22,reward:4},
+  burrower:{name:'Сланцевый ныряльщик',hp:5,radius:12,hitRadius:16,patrol:36,chase:66,range:178,chargeWindup:850,chargeTime:620,chargeSpeed:245,chargeDamage:0,pulseRadius:46,pulseDamage:17,pulseRecover:1540,recover:1650},
+  prism:{name:'Огранник глубин',boss:true,hp:22,radius:19,hitRadius:24,patrol:28,chase:42,range:310,sporeWindup:1430,sporeRecover:1920,sporeDamage:14,shotHeight:23,pulseRadius:66,pulseWindup:1120,pulseDamage:21,pulseRecover:1620,reward:7},
   crusher:{name:'Крушитель колонии',boss:true,hp:20,radius:22,hitRadius:28,patrol:29,chase:72,range:216,chargeWindup:1080,chargeTime:520,chargeSpeed:365,chargeDamage:25,contactRadius:34,recover:1900,wallRecover:2350,expose:1380,wallExpose:1840,pulseRadius:78,pulseWindup:940,pulseDamage:19,pulseRecover:1430,reward:6},
 };
 export const CAVE_CREATURES=Object.freeze(Object.fromEntries(Object.entries(kinds).map(([id,p])=>[id,Object.freeze(p)])));
@@ -19,11 +21,12 @@ export function caveCreatureSpecies(id){
   return ['runner','spitter','skitter','bell'][Math.max(0,id-2)%4];
 }
 export function caveCreatureProfile(creature){return CAVE_CREATURES[creature?.species??caveCreatureSpecies(creature?.id??2)]??CAVE_CREATURES.runner;}
-export const caveCreatureMembrane=creature=>['spitter','skitter','bell','spindle'].includes(creature.species)?1:isCaveBoss(creature)?2:0;
+export const caveCreatureMembrane=creature=>['spitter','skitter','bell','spindle','burrower'].includes(creature.species)?1:isCaveBoss(creature)?2:0;
+export const prismRingAngles=(count=8,offset=0)=>Array.from({length:count},(_,i)=>offset+i*2*Math.PI/count);
 export const caveCreatureReward=creature=>creature?.reward??caveCreatureProfile(creature).reward??0;
 export const isCaveBoss=creature=>Boolean(caveCreatureProfile(creature).boss);
 export const caveCreatureFury=creature=>isCaveBoss(creature)&&creature.hp<=(creature.maxHp??caveCreatureProfile(creature).hp)/2;
-export const caveCreatureExposed=(creature,clock)=>creature?.species==='crusher'&&Number.isFinite(clock)&&(creature.exposedUntil??0)>clock;
+export const caveCreatureExposed=(creature,clock)=>['crusher','prism'].includes(creature?.species)&&Number.isFinite(clock)&&(creature.exposedUntil??0)>clock;
 // Resolve the timing at the shot release in both solo and authoritative coop.
 export const caveCreatureShotDamage=(creature,clock)=>caveCreatureExposed(creature,clock)?2:1;
 
@@ -79,12 +82,13 @@ export function caveCreatureSpawns(layout,sector=layout.sector??1){
   // new boss gets a legal larger emplacement within precisely that chamber,
   // keeping old room-index kill saves and all layout/vein IDs intact.
   const oldBoss=eligible.map(r=>({...r,home:site(layout,r.room,CAVE_CREATURES.warden,[],true)})).find(r=>r.home);
-  const bossSpecies=sector>=3?'crusher':'warden',bossProfile=CAVE_CREATURES[bossSpecies];
-  const boss=oldBoss&&{...oldBoss,home:bossSpecies==='warden'?oldBoss.home:site(layout,oldBoss.room,bossProfile,[],true)};
+  const bossSpecies=sector<3?'warden':sector===3||sector%3===0?'crusher':'prism',bossProfile=CAVE_CREATURES[bossSpecies];
+  let boss=oldBoss&&{...oldBoss,home:bossSpecies==='warden'?oldBoss.home:site(layout,oldBoss.room,bossProfile,[],true)};
+  if(sector>=4&&!boss?.home)boss=eligible.map(r=>({...r,home:site(layout,r.room,bossProfile,[],true)})).find(r=>r.home);
   const result=[],occupied=boss?.home?[{...boss.home,radius:bossProfile.radius}]:[];
   for(const [id,room] of layout.rooms.entries()){
     if(id<2)continue;
-    const species=id===boss?.id?bossSpecies:sector>1&&id>=6&&chamberSpecies[room.kind]?chamberSpecies[room.kind]:caveCreatureSpecies(id),profile=CAVE_CREATURES[species];
+    const species=id===boss?.id?bossSpecies:sector>=4&&id>=4&&(room.kind==='rift'||room.kind==='gallery')&&id%2===0?'burrower':sector>1&&id>=6&&chamberSpecies[room.kind]?chamberSpecies[room.kind]:caveCreatureSpecies(id),profile=CAVE_CREATURES[species];
     const home=id===boss?.id?boss.home:site(layout,room,profile,occupied);
     // Never spawn an inaccessible hostile or overwrite a natural obstacle.
     if(!home)continue;
@@ -99,7 +103,7 @@ export function caveCreatureSpawns(layout,sector=layout.sector??1){
       const available=layout.rooms.map((room,id)=>({room,id,path:path(room.x,room.y)})).filter(r=>r.id>=4&&r.id!==boss?.id&&r.room.kind===kind&&result.some(s=>s.id===r.id));
       available.sort((a,b)=>a.path-b.path||a.id-b.id);
       for(const {room,id} of available){
-        const species=kind==='vault'?'spindle':'skitter',profile=CAVE_CREATURES[species],home=site(layout,room,profile,occupied);
+        const species=kind==='vault'?'spindle':sector>=4?'burrower':'skitter',profile=CAVE_CREATURES[species],home=site(layout,room,profile,occupied);
         if(!home)continue;
         occupied.push({...home,radius:profile.radius});result.push({id:100+id,species,home,room:id,sector});break;
       }
@@ -109,7 +113,7 @@ export function caveCreatureSpawns(layout,sector=layout.sector??1){
 }
 export function caveCreatureStatus(enemies,position,clock){
   const boss=enemies.find(e=>isCaveBoss(e)&&Math.hypot(e.x-position.x,e.y-position.y)<350);
-  if(boss){const profile=caveCreatureProfile(boss),state=caveCreatureExposed(boss,clock)?' · ПАНЦИРЬ ОТКРЫТ':caveCreatureFury(boss)?' · ЯРОСТЬ':'';
+  if(boss){const profile=caveCreatureProfile(boss),state=caveCreatureExposed(boss,clock)?(boss.species==='prism'?' · ЯДРО ОТКРЫТО':' · ПАНЦИРЬ ОТКРЫТ'):caveCreatureFury(boss)?' · ЯРОСТЬ':'';
     return `${profile.name} · ${Math.max(0,boss.hp)} / ${boss.maxHp??profile.hp}${state}`;
   }
   let nearest=null,range=145;

@@ -1,3 +1,5 @@
+import {Passage} from './passage.js';
+import {surfaceWalkPassage,PASSAGE_COOLDOWN} from '../shared/simulation/passage.js';
 import {FREIGHT_MOUTH_RANGE,freightBlocksEntrance,upgradeFreight} from '../shared/simulation/freight.js';
 import {initFarPropStream,isFarNatural} from './surface-prop-stream.js';
 import {refreshSurfaceGrid} from './surface-build-grid.js';
@@ -70,7 +72,7 @@ class Planet extends Phaser.Scene {
     this.surfaceFinds=fieldFinds(activeTerrain,this.props,save?.surfaceFinds);this.surfaceHazards=surfaceHazardSites(activeTerrain,this.props,this.surfaceFinds);this.hazardHits=new Map();
     this.depletedCaveVeins = new Set();
     this.gear=createGear();this.expedition = {sector:1, scanner:0, kills:new Set(), visited:new Set(), sample:makeExploration(),rocketModules:0};
-    this.caveEnteredAt = null;
+    this.caveEnteredAt = null;this.portalCooldownUntil=0;
     const cavePreview=!returning&&new URLSearchParams(location.search).get("spawn")==="cave";
     this.position = { ...(position || (cavePreview?caveEntry:returning ? surfaceReturn : SPAWN)) };
     this.facing = { x: 1, y: 0 };
@@ -471,11 +473,17 @@ class Planet extends Phaser.Scene {
     );
     const moving = !this.inBag && direction.lengthSq() > 0;
     const { x, y } = this.position;
+    let groundDirection=null;
     if (moving) {
       direction.normalize();
       this.facing = { x: direction.x, y: direction.y };
-      const groundDirection=surfaceDirection(x,y,direction.x,direction.y);
+      groundDirection=surfaceDirection(x,y,direction.x,direction.y);
       moveActor(this.position,groundDirection,Math.min(delta,50),(px,py)=>canStand(px,py,this.props));
+    }
+    if(moving&&!this.building&&!this.inBag&&!this.mining&&this.game.loop.time>=(this.portalCooldownUntil??0)){
+      const link=surfaceWalkPassage(this.position,caveMouth,groundDirection);
+      if(link){this.select(false);this.mining=null;this.caveEnteredAt=this.game.loop.time;this.portalCooldownUntil=this.game.loop.time+PASSAGE_COOLDOWN;
+        this.scene.launch('Passage',link);this.scene.pause();return;}
     }
     const walked = this.position.x !== x || this.position.y !== y;
     this.walking = walked;
@@ -782,7 +790,7 @@ const game=new Phaser.Game({
   parent: 'game',
   pixelArt: true,
   scale: { mode: Phaser.Scale.RESIZE, width: '100%', height: '100%' },
-  scene: new URLSearchParams(location.search).has('coop') ? [Coop] : [Planet, Facility, Cave],
+  scene: new URLSearchParams(location.search).has('coop') ? [Coop] : [Planet, Facility, Cave, Passage],
 });
 setupGraphicsFinish(game);
 

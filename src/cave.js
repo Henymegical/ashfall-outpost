@@ -1,3 +1,5 @@
+import {updateCaveHud,hideCaveHud} from './cave-hud.js';
+import {caveWalkPassage,PASSAGE_COOLDOWN} from '../shared/simulation/passage.js';
 import {freightStation,loadFreight} from '../shared/simulation/freight.js';
 import {updateCaveFreight,hideCaveFreight} from './cave-freight.js';
 import {materialNames,describeMaterials} from '../shared/simulation/materials.js';
@@ -103,8 +105,8 @@ export class Cave extends Phaser.Scene {
   }
 
   create({ depleted, expedition,sector=1,arrival='down' }) {
-    hideExpeditionHUD();hideCaveFreight();this.freightLanding=null;
-    this.events.once('shutdown',hideCaveFreight);
+    hideExpeditionHUD();hideCaveFreight();hideCaveHud();this.freightLanding=null;
+    this.events.once('shutdown',()=>{hideCaveFreight();hideCaveHud();});
     this.viewAngle=undefined;
     this.expedition = expedition;
     this.base = this.scene.get('Planet');
@@ -121,7 +123,7 @@ export class Cave extends Phaser.Scene {
     this.playerShotAt=-Infinity;
     this.shotFacing=null;
     this.hurtUntil = 0;
-    this.returning = false;
+    this.returning = false;this.portalCooldownUntil=this.game.loop.time+PASSAGE_COOLDOWN;
     this.health = this.base.health;
     this.time.addEvent({delay:5000,loop:true,callback:()=>this.base.saveProgress?.()});
     this.effects = this.add.graphics().setDepth(19500);
@@ -159,7 +161,7 @@ export class Cave extends Phaser.Scene {
     this.prompt = this.add.text(16, 16, '', {
       fontFamily: 'monospace', fontSize: '15px', color: '#d9efed',
       backgroundColor: '#171824', padding: { x: 9, y: 7 },
-    }).setScrollFactor(0).setDepth(20001);
+    }).setScrollFactor(0).setDepth(20001).setVisible(false);
     this.keys = this.input.keyboard.addKeys('W,A,S,D,UP,LEFT,DOWN,RIGHT,T,F,K');
     // Remember short taps that can occur entirely between two rendered frames.
     // One-shot actions must survive a complete press/release between frames.
@@ -232,7 +234,7 @@ export class Cave extends Phaser.Scene {
     const report=rescue?'Аварийный выход из пещеры':'Возвращение на поверхность';
     this.base.health=rescue?55:Math.min(100,this.health+25);
     if(rescue)this.base.position={...SPAWN};
-    this.base.zoom=this.zoom;
+    this.base.zoom=this.zoom;this.base.portalCooldownUntil=this.game.loop.time+PASSAGE_COOLDOWN;
     selectCaveProgress(this.base,1);
     const delivered=finishSampleTrip(this.expedition.sample,'solo',!rescue);
     this.base.caveReport=delivered?(rescue?'Образец потерян. Его можно забрать снова.':'Образец доставлен. J рядом с ядром — установить анализатор.'):report;
@@ -384,6 +386,10 @@ export class Cave extends Phaser.Scene {
       if(Math.hypot(this.position.x-x,this.position.y-y)>.01&&this.mining&&(!this.mining.vein.excavation||!wallMineCandidate(this.layout,this.position,this.mining.vein.id)))this.mining=null;
     }
     const actuallyMoving=Math.hypot(this.position.x-x,this.position.y-y)>.01;
+    if(actuallyMoving&&!this.mining&&this.game.loop.time>=this.portalCooldownUntil){
+      const link=caveWalkPassage(this.layout,this.position,this.expedition.sample,true);
+      if(link){this.returning=true;this.base.health=this.health;this.base.zoom=this.zoom;this.base.saveProgress?.();this.scene.start('Passage',link);return;}
+    }
 
     const distance = point => Math.hypot(point.x - this.position.x, point.y - this.position.y);
     const atExit = distance(this.layout.exit) < 55;
@@ -461,12 +467,13 @@ export class Cave extends Phaser.Scene {
     if(time-this.roomEventNoticeAt<2600)hint=this.roomEventNotice;
     if(nearSample&&this.expedition.sample.stage==='available')hint='T — забрать глубинный образец';
     if(passage==='locked')hint='Разлом заперт: нужен глубинный анализатор на базе';
-    if(passage==='descend')hint='T — спуститься глубже';
-    if(passage==='ascend')hint='T — подняться на предыдущий уровень';
-    if(passage==='surface')hint='T — вернуться к базе';
+    if(passage==='descend')hint='Войди в разлом · T — быстрый спуск';
+    if(passage==='ascend')hint='Пройди к выходу · T — быстрый подъём';
+    if(passage==='surface')hint='Пройди к выходу · T — быстрый подъём';
     const radio=baseRadio({phase:this.base.phase,coreHealth:gameState.coreHealth,nextWaveIn:this.base.nextWaveIn,hasCore:this.base.hasCore(),defenses:defenseTelemetry(this.base.units),raidSignal:this.base.ecology?.raidSignal});
     const encounter=caveCreatureStatus(this.enemies,this.position,time);
     if(time-(this.medgelNoticeAt??-Infinity)<1800)hint=this.medgelNotice;
+    updateCaveHud({title:sectorTitle(this.layout.sector),depth:this.layout.sector,health:this.health,gear:this.base.gear,bag:gameState,radio,hint,guidance:sampleHint(this.expedition.sample,'solo',this.layout.sector,this.enemies.some(isCaveBoss)),encounter});
     this.prompt.setText(sectorTitle(this.layout.sector)+" · уровень "+this.layout.sector+" · Здоровье "+this.health+gearSummary(this.base.gear)+radio+"\n"+describeMaterials(gameState,['stone','crystal','resonite','hematite','cuprite'])+"\n"+describeMaterials(gameState,['cassiterite','sulfur','membrane','medgel'])+"\n"+sampleHint(this.expedition.sample,'solo',this.layout.sector,this.enemies.some(isCaveBoss))+"\n"+hint+(encounter?"\n"+encounter:""));
     const pose=shotPose(this.facing,this.shotFacing,time,this.playerShotAt,carbine.cooldown,Boolean(this.mining));
     placeActor(this.player, this.layout.relief.project(this.position.x, this.position.y), pose.facing, false, {

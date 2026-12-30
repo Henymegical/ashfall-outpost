@@ -1,3 +1,4 @@
+import {surveyPassage,surfaceWalkPassage,caveWalkPassage} from './passage.js';
 import {loadFreight,upgradeFreight} from './freight.js';
 import {setAssemblyProcess} from './materials.js';
 import {surfaceHazardSites,surfaceHazardHit} from './surface-hazards.js';
@@ -18,7 +19,7 @@ import {
   fireTurret, FIRST_WAVE_DELAY, NEXT_WAVE_DELAY, stepEnemy, turretTarget,
 } from './combat.js';
 import { canMoveInFacility, FACILITY } from './facility.js';
-import { createCave, enterCave, caveCanStand, startCaveMining, stepCaveMining, caveFire, stepCave } from './cave.js';
+import { createCave, enterCave, beginWalkPassage,finishWalkPassage,caveCanStand, startCaveMining, stepCaveMining, caveFire, stepCave } from './cave.js';
 import { createStartingUnits, createStock, outputs, rotateOutput, supply, advanceEnergy, tick, unit } from './factory.js';
 import { craft, depositResource, machineResources, withdrawAll, withdrawResource, recoverCargoForDismantle, conveyorResources } from './inventory.js';
 import {caveDirection} from './cave-relief.js';
@@ -63,7 +64,7 @@ export function addPlayer(match, id) {
   const player = {
     ...(spawn ?? SPAWN), id, bag: createBag(), stock: createStock(), savedHp: {}, input: stopped(),
     moveQueue:[], moveAck:0, lastMoveSeq:0, sequencedMovement:false,
-    facingX: 1, facingY: 0, moving: false, connected: true, zone: 'surface', caveSector:1, health: 100,gear:createGear(),hazardHits:new Map(),
+    facingX: 1, facingY: 0, moving: false, connected: true, zone: 'surface', caveSector:1,passageDepth:0,passageSide:'',portalCooldown:0, health: 100,gear:createGear(),hazardHits:new Map(),
     equipped: true, aimUntil: 0, aimX: 1, aimY: 0, flashUntil: 0, mining: null, mineHeld: false, mineResume:false, mineAimed:null,
   };
   match.players.set(id, player);
@@ -331,6 +332,7 @@ function apply(match,player,command){
       default: return {error:'wrong-zone'};
     }
   }
+  if(player.zone==='passage')return {error:'wrong-zone'};
   if (player.zone === 'facility') {
     if (command.type !== 'facility-reset') return { error: 'wrong-zone' };
     Object.assign(player, FACILITY.start, { input: stopped() });
@@ -472,17 +474,18 @@ function advance(match,dt){
       segments=input?.segments??[{x:0,y:0,ms:STEP_MS}];
       if(input)player.moveAck=input.seq;
     }
-    const cave=caveOf(match,player);
-    const canMove=player.zone==='cave'?(x,y)=>caveCanStand(cave.layout,cave.veins,x,y):
+    const cave=caveOf(match,player),passage=player.zone==='passage'?surveyPassage(match.terrain.seed,player.passageDepth):null;
+    const canMove=passage?(x,y)=>passage.open(x,y):player.zone==='cave'?(x,y)=>caveCanStand(cave.layout,cave.veins,x,y):
       player.zone==='facility'?canMoveInFacility:(x,y)=>canStand(x,y,match.props);
-    let moved=false;
+    let moved=false,lastDirection=null;
     for(const {x,y,ms,world} of segments){
       const length=Math.hypot(x,y);
       player.input={x,y};
       if(!player.connected||!length)continue;
       player.facingX=x/length;player.facingY=y/length;
       const lastX=player.x,lastY=player.y;
-      const direction=world??(player.zone==='surface'?surfaceDirection(player.x,player.y,player.facingX,player.facingY):player.zone==='cave'?caveDirection(cave.layout.relief,player.x,player.y,player.facingX,player.facingY):unproject(player.facingX,player.facingY));
+      const direction=world??(player.zone==='surface'?surfaceDirection(player.x,player.y,player.facingX,player.facingY):player.zone==='cave'||passage?caveDirection((passage??cave.layout).relief,player.x,player.y,player.facingX,player.facingY):unproject(player.facingX,player.facingY));
+      lastDirection=direction;
       if(world){
         const p=project(world.x,world.y),n=Math.hypot(p.x,p.y)||1;
         player.facingX=p.x/n;player.facingY=p.y/n;
@@ -491,6 +494,14 @@ function advance(match,dt){
       moved ||= player.x!==lastX||player.y!==lastY;
     }
     player.moving=moved;
+    if(player.zone==='passage'){
+      if(moved&&finishWalkPassage(match,player))clearMovement(player);
+      continue;
+    }
+    if(match.time>=(player.portalCooldown??0)&&!player.mining){
+      const link=player.zone==='surface'?surfaceWalkPassage(player,match.terrain.mouth,lastDirection):player.zone==='cave'?caveWalkPassage(cave.layout,player,match.expedition,moved):null;
+      if(link&&beginWalkPassage(match,player,link)){clearMovement(player);continue;}
+    }
     if (player.zone === 'surface') {
       updateMining(match, player, dt);
       const hit=surfaceHazardHit(match.surfaceHazards??[],player,match.time,player.hazardHits??=new Map());

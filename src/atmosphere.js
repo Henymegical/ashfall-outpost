@@ -8,7 +8,7 @@ import {CAVE_ENTRY,projectSurface,terrainHeight,activeTerrain} from '../shared/s
 import {terrainMaterialColor} from './terrain-visual.js';
 import { PixelBrush } from './pixel-brush.js';
 import { AtmosphereCameraMotion, atmosphereTransform, wrapPhase } from './atmosphere-motion.js';
-import {placeMistBanks,splitMistBank,mistBankAt,mistBankQuad,caveFogPolygons} from './fog-world.js';
+import {placeMistBanks,nearbyMistBanks,splitMistBank,mistBankAt,mistBankQuad,caveFogPolygons} from './fog-world.js';
 
 // A single reusable radial texture per color, no per-frame re-painting.
 export function lightPool(scene,x,y,w,h,color,alpha=.72,depth=-1.9,profile='legacy'){
@@ -159,26 +159,35 @@ function worldMistView(view){
   };
 }
 function worldMist(scene,cave){
-  if(!cave&&!scene.surfaceRelief)return {banks:[],group:null,project:project};
-  const relief=cave?scene.layout.relief:null,elevation=relief?.height??terrainHeight;
-  const projector=relief?.project??projectSurface;
-  const descriptors=placeMistBanks({width:relief?.width??activeTerrain.width,height:relief?.heightUnits??activeTerrain.height,elevation,
-    open:cave?scene.layout.open:undefined,seed:Number(activeTerrain.seed??392)+(cave?scene.caveSector??scene.expedition?.sector??1:0)*7919,underground:cave});
-  const group=scene.add.container(0,0).setDepth(-1.73).setName('world-fog-banks');
-  const banks=descriptors.flatMap(bank=>splitMistBank(bank,cave?scene.layout.open:undefined)).map(bank=>{
+  if(!cave&&!scene.surfaceRelief)return {banks:[],group:null,project};
+  const relief=cave?scene.layout.relief:null,elevation=relief?.height??terrainHeight,projector=relief?.project??projectSurface;
+  const opts={width:relief?.width??activeTerrain.width,height:relief?.heightUnits??activeTerrain.height,elevation,
+    open:cave?scene.layout.open:undefined,seed:Number(activeTerrain.seed??392)+(cave?scene.layout?.sector??1:0)*7919,underground:cave};
+  const streamed=!cave&&opts.width>5120,group=scene.add.container(0,0).setDepth(-1.73).setName('world-fog-banks'),banks=[];
+  const attach=bank=>{
     const view=scene.add.image(0,0,fogBankTexture(scene,cave,bank.variant)).setName('world-fog-bank');
     view.setDisplaySize(bank.width,bank.height);worldMistView(view);
     if(!bank.airborne)group.add(view);else view.setDepth(10000);
     return {...bank,view};
-  });
-  // The bank positions are simulation-independent, but may be inspected by
-  // performance and visual regression tests on the live scene.
-  group.mistBanks=banks;
-  return {banks,group,project:projector};
+  };
+  if(!streamed)for(const descriptor of placeMistBanks(opts))for(const bank of splitMistBank(descriptor,opts.open))banks.push(attach(bank));
+  let lastCell='',lastRadius=0;
+  const update=streamed?(position,w,h,zoom)=>{
+    if(!position)return;
+    const r=Math.hypot(w/2,h/2)/Math.max(.65,zoom)+820,cell=Math.floor(position.x/256)+':'+Math.floor(position.y/256);
+    if(cell===lastCell&&Math.abs(lastRadius-r)<120)return;lastCell=cell;lastRadius=r;
+    const desired=nearbyMistBanks({...opts,position,radius:r,max:56}).flatMap(b=>splitMistBank(b).map((w,n)=>({...w,id:b.id+':'+n})));
+    const ids=new Set(desired.map(b=>b.id));
+    for(let i=banks.length-1;i>=0;i--)if(!ids.has(banks[i].id)){banks[i].view.destroy();banks.splice(i,1);}
+    const existing=new Set(banks.map(b=>b.id));
+    for(const b of desired)if(!existing.has(b.id))banks.push(attach(b));
+  }:null;
+  if(update){const camera=scene.cameras.main;update(scene.motion?.position??scene.position,camera.width,camera.height,camera.zoom);}
+  group.mistBanks=banks;return {banks,group,project:projector,update};
 }
 export function driftingDust(scene, underground) {
   const random=randomSource(underground?618:392),camera=scene.cameras.main;
-  const cave=Boolean(underground&&(scene.zone==='cave'||scene.sys.settings.key==='Cave')&&scene.layout?.grid&&scene.layout.relief);
+  const cave=Boolean(underground&&(scene.zone==='cave'||scene.zone==='passage'||scene.sys.settings.key==='Cave'||scene.sys.settings.key==='Passage')&&scene.layout?.grid&&scene.layout.relief);
   const mist=worldMist(scene,cave);
   const layers=[
     {name:'ash-fog-ground',depth:-1.72,alpha:underground?.09:.11,scale:[3.3,1.9],parallax:.88,zoomPower:1,vx:underground?.009:.016,vy:underground?.002:.004},
@@ -196,7 +205,7 @@ export function driftingDust(scene, underground) {
   // In the cave, there is no air outside the represented interior. Keep the
   // moving mist in the walkable silhouette rather than washing the black void.
   let mistMask=null,maskShape=null;
-  if(underground&&(scene.zone==='cave'||scene.sys.settings.key==='Cave')&&scene.layout?.grid){
+  if(underground&&(scene.zone==='cave'||scene.zone==='passage'||scene.sys.settings.key==='Cave'||scene.sys.settings.key==='Passage')&&scene.layout?.grid){
     maskShape=scene.make.graphics({add:false});
     ink.orbitAnchor=()=>{
     if(!fogState.enabled&&!graphicsSettings.enabled('particles'))return;
@@ -237,7 +246,7 @@ export function driftingDust(scene, underground) {
       width=w;height=h;
     }
     const gust=underground?0:Math.pow(Math.max(0,Math.sin(elapsed*.000052-1.6)),8);
-    if(fogState.enabled){fogState.updates++;
+    if(fogState.enabled){fogState.updates++;mist.update?.(scene.motion?.position??scene.position,w,h,zoom);
     // Positions live in map coordinates. Project the same drifting banks at
     // every camera angle, then cull them before any visible alpha/size work.
     for(const bank of mist.banks){

@@ -1,3 +1,4 @@
+import {surveyPassage,passageArrival,passageExitSide,PASSAGE_UPPER,PASSAGE_LOWER,PASSAGE_COOLDOWN,validPassageDepth} from './passage.js';
 import {mineableTime,rewardExcavation,caveMineTarget,wallMineCandidate} from './cave-excavation.js';
 import {createRoomTrial,stepRoomTrial} from './cave-events.js';
 import {gearDamage,gearMiningTime,gearCrystalYield} from './expedition-gear.js';
@@ -40,8 +41,30 @@ function ensureCave(match,sector){
   if(!match.caves.has(sector))match.caves.set(sector,createCave(sector));
   return match.caves.get(sector);
 }
+// Walkable connectors are actual intermediate spaces. The existing T shortcut
+// remains compatible with saved worlds and accessibility; ordinary walking
+// crosses the same geological link in both directions.
+export function beginWalkPassage(match,player,link){
+ if(!link||!validPassageDepth(link.depth)||match.time<(player.portalCooldown??0))return false;
+ const layout=surveyPassage(match.terrain.seed,link.depth),arrival=passageArrival(layout,link.side);
+ Object.assign(player,arrival,{zone:'passage',passageDepth:link.depth,passageSide:link.side,caveSector:link.depth,moving:false,mining:null,mineHeld:false,mineResume:false,mineAimed:null,input:{x:0,y:0}});
+ return true;
+}
+export function finishWalkPassage(match,player){
+ if(player.zone!=='passage'||!validPassageDepth(player.passageDepth))return false;
+ const depth=player.passageDepth,layout=surveyPassage(match.terrain.seed,depth),side=passageExitSide(layout,player);
+ if(!side)return false;
+ const cameFrom=player.passageSide;
+ const reset={passageDepth:0,passageSide:'',portalCooldown:match.time+PASSAGE_COOLDOWN,moving:false,mining:null,mineHeld:false,mineResume:false,mineAimed:null,input:{x:0,y:0}};
+ if(side===PASSAGE_UPPER&&depth===1){
+  if(cameFrom===PASSAGE_LOWER&&match.expedition)finishSampleTrip(match.expedition,player.id,true);
+  Object.assign(player,match.terrain.entry,reset,{zone:'surface',caveSector:1,health:cameFrom===PASSAGE_LOWER?Math.min(100,player.health+25):player.health});return true;
+ }
+ const sector=side===PASSAGE_LOWER?depth:depth-1,cave=ensureCave(match,sector),occupied=[...match.players.values()].filter(p=>p!==player&&p.zone==='cave'&&sectorOf(p)===sector);
+ Object.assign(player,caveArrival(cave.layout,side===PASSAGE_UPPER,occupied,(x,y)=>caveCanStand(cave.layout,cave.veins,x,y)),reset,{zone:'cave',caveSector:sector});return true;
+}
 export function enterCave(match,player){
-  const reset={input:{x:0,y:0},moving:false,mining:null,mineHeld:false,mineResume:false,mineAimed:null};
+  const reset={input:{x:0,y:0},moving:false,mining:null,mineHeld:false,mineResume:false,mineAimed:null,passageDepth:0,passageSide:'',portalCooldown:match.time+PASSAGE_COOLDOWN};
   if(player.zone==='surface'){
     if(!canEnterSurfaceCave(player,match.terrain?.mouth??CAVE_MOUTH))return 'out-of-range';
     const cave=ensureCave(match,1),occupied=[...match.players.values()].filter(p=>p!==player&&p.zone==='cave'&&sectorOf(p)===1);
@@ -153,7 +176,7 @@ export function stepCave(match,dt) {
     // empty floor. HP, defeated creatures, geometry and mined veins remain.
     if(cave.occupied){
       cave.spores.length=0;cave.shots.length=0;
-      for(const enemy of cave.enemies)Object.assign(enemy,{charge:0,windup:0,pulseAt:0,pulseFlashAt:0,coastUntil:0,recover:0,patrolWait:0,...(enemy.species==='crusher'?{chargeLength:0,chargeTravelled:0,chargeImpactAt:0,exposedUntil:0}:null)});
+      for(const enemy of cave.enemies)Object.assign(enemy,{charge:0,windup:0,pulseAt:0,pulseFlashAt:0,coastUntil:0,recover:0,patrolWait:0,...(['crusher','prism','burrower'].includes(enemy.species)?{chargeLength:0,chargeTravelled:0,chargeImpactAt:0,exposedUntil:0}:null)});
     }
     cave.occupied=false;return;
   }

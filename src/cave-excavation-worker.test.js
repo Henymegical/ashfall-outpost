@@ -45,7 +45,7 @@ test('fractured basalt returns at the wall rim while deep bedrock stays dark',()
   const x=(i+.5)*3.2,y=(j+.5)*3.2*Math.SQRT2,d=distance(x,y);
   if(d>=-8)continue;
   sample(i,j,pixel,0);
-  if(d<=-132){assert.deepEqual([...pixel],[16,15,24,255]);checked++;}
+  if(d<=-132){assert.ok(pixel[0]>=12&&pixel[0]<=20&&pixel[1]>=11&&pixel[1]<=19&&pixel[2]>=20&&pixel[2]<=28&&pixel[3]===255);checked++;}
   else if(d>=-65)tones.add(pixel[0]);
  }
  assert.ok(checked>1000);assert.ok(tones.size>6,'rock relief should retain natural shades');

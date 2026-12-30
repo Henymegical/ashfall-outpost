@@ -12,7 +12,7 @@ const direction=(x,y)=>{const length=Math.hypot(x,y);return length?{x:x/length,y
 const zero=()=>({x:0,y:0});
 const active=p=>Boolean(p.x||p.y);
 function step(position,input,ms,canMove,zone,relief){
-  if(active(input)){const d=direction(input.x,input.y);const velocity=input.world??(zone==='surface'?surfaceDirection(position.x,position.y,d.x,d.y):zone==='cave'?caveDirection(relief,position.x,position.y,d.x,d.y):unproject(d.x,d.y));moveActor(position,velocity,ms,canMove);}
+  if(active(input)){const d=direction(input.x,input.y);const velocity=input.world??(zone==='surface'?surfaceDirection(position.x,position.y,d.x,d.y):(zone==='cave'||zone==='passage')?caveDirection(relief,position.x,position.y,d.x,d.y):unproject(d.x,d.y));moveActor(position,velocity,ms,canMove);}
   return position;
 }
 function applySegments(position,segments,canMove,zone,relief){
@@ -82,7 +82,7 @@ export class LocalMotion{
     const input={x,y};
     if(this.worldInput&&active(input)){
       const d=direction(x,y),p=this.position;
-      input.world=this.server.zone==='surface'?surfaceDirection(p.x,p.y,d.x,d.y):this.server.zone==='cave'?caveDirection(this.relief,p.x,p.y,d.x,d.y):unproject(d.x,d.y);
+      input.world=this.server.zone==='surface'?surfaceDirection(p.x,p.y,d.x,d.y):(this.server.zone==='cave'||this.server.zone==='passage')?caveDirection(this.relief,p.x,p.y,d.x,d.y):unproject(d.x,d.y);
     }
     if(this.dirty){
       const rebuilt={x:this.server.x,y:this.server.y};

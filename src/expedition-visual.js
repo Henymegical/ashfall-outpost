@@ -1,3 +1,4 @@
+import {surfaceObjective} from './surface-objective.js';
 import {gameState} from './world.js';
 import {baseRadio,preparationHint,defenseTelemetry} from './expedition-alert.js';
 import {shaftSite,shaftDiscovered,MAX_CAVE_SECTOR} from '../shared/simulation/cave-sector.js';
@@ -53,19 +54,32 @@ export function sampleHint(state,id,sector=1,wardenAlive=true){
 export function surfaceExpeditionHUD(scene,state,id,mouth){
   let panel=document.getElementById('expedition-objective');
   if(!panel){panel=document.createElement('aside');panel.id='expedition-objective';panel.setAttribute('aria-live','polite');
-    panel.innerHTML='<span class="expedition-kicker">ЭКСПЕДИЦИЯ 01</span><strong></strong><small></small><small class="expedition-preparation"></small>';document.body.append(panel);}
+    panel.innerHTML='<span class="expedition-kicker">ЭКСПЕДИЦИЯ 01</span><strong><i class="expedition-direction" hidden></i><span class="expedition-title"></span></strong><small></small><small class="expedition-preparation"></small>';document.body.append(panel);
+    const vitals=document.getElementById('vitals');if(vitals&&typeof ResizeObserver==='function'){
+      const fit=()=>{if(vitals.hidden)return;panel.style.top=(Math.round(vitals.getBoundingClientRect().bottom)+6)+'px';};
+      panel._vitalsObserver=new ResizeObserver(fit);panel._vitalsObserver.observe(vitals);fit();
+    }}
   const surface=scene.zone===undefined||scene.zone==='surface';
   panel.hidden=!surface||Boolean(scene.inBag)||scene.phase==='lost'||scene.phase==='won'||scene.finished;
   if(panel.hidden)return;
-  const title=panel.querySelector('strong'),detail=panel.querySelector('small');
+  const title=panel.querySelector('.expedition-title'),direction=panel.querySelector('.expedition-direction'),detail=panel.querySelector('small');
   let head='Найди след глубинного образца',help='Пройди к входу в пещеру; T — спуститься';
-  if((state?.stage==='available'||state?.stage==='open')&&scene.position&&mouth){
-    const a=projectSurface(scene.position.x,scene.position.y),b=projectSurface(mouth.x+mouth.w/2,mouth.y+mouth.h/2);
-    const dir=['→','↘','↓','↙','←','↖','↑','↗'][((Math.round(Math.atan2(b.y-a.y,b.x-a.x)/(Math.PI/4))%8)+8)%8];
-    head=dir+(state.stage==='open'?' Пещера · месторождения':' Пещера · глубинный образец');help=`${Math.round(Math.hypot(mouth.x+mouth.w/2-scene.position.x,mouth.y+mouth.h/2-scene.position.y)/32)} кл. • T у входа`;
+  let target=null;
+  if(state?.stage==='open'){
+    const objective=surfaceObjective({bag:scene.bag??gameState,units:scene.units??[],position:scene.position,mouth,modules:scene.snapshot?.cave?.rocketModules??scene.expedition?.rocketModules??0});
+    head=objective.title;help=objective.detail;target=objective.target;
+  }else if(state?.stage==='available'&&scene.position&&mouth){
+    target={x:mouth.x+mouth.w/2,y:mouth.y+mouth.h/2};head='Пещера · глубинный образец';help='T у входа';
   }else if(state?.stage==='carried'){head='Экспедиция в процессе';help=sampleHint(state,id);}
   else if(state?.stage==='delivered'){head='Образец на базе';help='J у ядра — установить глубинный анализатор';}
   else if(state?.stage==='installed'){const modules=scene.snapshot?.cave?.rocketModules??scene.expedition?.rocketModules??0;head=modules>=ROCKET_MODULES?'Наземная подготовка завершена':'Подготовка будущей экспедиции · '+modules+'/'+ROCKET_MODULES;help=modules>=ROCKET_MODULES?'Экспедиции и развитие базы продолжаются':'Следующий: '+(rocketModuleRecipe(modules)?.name??'Модуль')+' · разломы открыты';}
+  if(direction){
+    if(target&&scene.position){
+      const a=projectSurface(scene.position.x,scene.position.y),b=projectSurface(target.x,target.y);
+      direction.hidden=false;direction.style.transform='rotate('+Math.atan2(b.y-a.y,b.x-a.x)+'rad)';
+      help+=' · '+Math.round(Math.hypot(target.x-scene.position.x,target.y-scene.position.y)/32)+' кл.';
+    }else direction.hidden=true;
+  }
   if(title.textContent!==head)title.textContent=head;if(detail.textContent!==help)detail.textContent=help;
   const note=panel.querySelector('.expedition-preparation'),radio=baseRadio({phase:scene.snapshot?.phase??scene.phase,coreHealth:scene.snapshot?.coreHealth??scene.bag?.coreHealth??gameState.coreHealth,nextWaveIn:scene.snapshot?scene.snapshot.nextWaveAt-scene.snapshot.time:scene.nextWaveIn,hasCore:scene.snapshot?.hasCore??scene.hasCore?.()??true,defenses:scene.defenses??defenseTelemetry(scene.units),raidSignal:scene.snapshot?.cave?.raidSignal??scene.ecology?.raidSignal});
   const content=radio?radio.replace(/^ · /,''):((state?.stage==='available'||state?.stage==='open')?preparationHint(scene.units??[]):'');

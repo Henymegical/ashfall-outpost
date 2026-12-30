@@ -8,8 +8,8 @@ import {surveyCave} from '../shared/simulation/cave-layout.js';
 import {caveCreatureSpawns} from '../shared/simulation/cave-creatures.js';
 import {caveLairMarks} from './cave-lair.js';
 
-const species=['spitter','skitter','bell','spindle','warden','crusher'];
-test('six original silhouettes paint finite, distinct masks in every camera angle, attack and impact',()=>{
+const species=['spitter','skitter','bell','spindle','warden','crusher','burrower','prism'];
+test('eight original silhouettes paint finite, distinct masks in every camera angle, attack and impact',()=>{
   const hashes=new Set();
   for(const yaw of [-30,60,150,240])withYaw(yaw,()=>{
     for(const kind of species){
@@ -19,7 +19,7 @@ test('six original silhouettes paint finite, distinct masks in every camera angl
         assert.ok(Math.abs(x)<100&&Math.abs(y)<100);
         for(let j=0;j<h/1.6-.01;j++)for(let i=0;i<w/1.6-.01;i++)pixels.set(`${Math.round(x/1.6)+i},${Math.round(y/1.6)+j}`,color);
       }};
-      const brush=new PixelBrush(target),pose={species:kind,time:1200,direction:project(1,0),gait:.65,walkPhase:1.9,attack:.9,brace:.6,dash:.25,impact:.35,fury:kind==='warden'||kind==='crusher',exposed:kind==='crusher'?.8:0};
+      const brush=new PixelBrush(target),pose={species:kind,time:1200,direction:project(1,0),gait:.65,walkPhase:1.9,attack:.9,brace:.6,dash:.25,impact:.35,fury:['warden','crusher','prism'].includes(kind),exposed:['crusher','prism'].includes(kind)?.8:0};
       assert.equal(drawSpecialCaveCreature(brush,true,pose),true);assert.ok(pixels.size>90);
       const hash=JSON.stringify([...pixels].sort());assert.ok(!hashes.has(hash));hashes.add(hash);
     }

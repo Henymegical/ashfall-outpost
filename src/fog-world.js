@@ -95,3 +95,29 @@ export function caveFogPolygons(layout,project,tile=64){
   }
   return polygons;
 }
+
+// Large continents must not sample thousands of distant fog anchors during
+// each surface entry. Each weather cell has an independent deterministic
+// stream; revisiting it gives the same bank, phase and shape.
+export function nearbyMistBanks({width,height,elevation,seed=1,position,radius,pitch=360,max=56}){
+ if(!position)return [];
+ const banks=[],reach=radius+pitch;
+ for(let j=Math.max(0,Math.floor((position.y-reach)/pitch));j<Math.min(Math.ceil(height/pitch),Math.ceil((position.y+reach)/pitch));j++)
+  for(let i=Math.max(0,Math.floor((position.x-reach)/pitch));i<Math.min(Math.ceil(width/pitch),Math.ceil((position.x+reach)/pitch));i++){
+   const rand=rng(seed^Math.imul(i+1,0x1f123bb5)^Math.imul(j+1,0x45d9f3b)),cx=(i+.5)*pitch,cy=(j+.5)*pitch;
+   let best=null;
+   for(let n=0;n<5;n++){
+    const x=clamp(cx+(rand()-.5)*pitch*.72,48,width-48),y=clamp(cy+(rand()-.5)*pitch*.72,48,height-48);
+    const z=elevation(x,y),around=(elevation(x-60,y)+elevation(x+60,y)+elevation(x,y-60)+elevation(x,y+60))*.25;
+    const basin=clamp((around-z+9)/27,0,1),low=clamp((13-z)/64,0,1),score=low*.62+basin*.38+rand()*.16;
+    if(!best||score>best.score)best={x,y,z,low,basin,score};
+   }
+   const density=clamp(.19+best.low*.53+best.basin*.28,0,1);
+   if(rand()>.36+density*.53)continue;
+   const size=230+rand()*190,drift=23+rand()*18,distance=Math.hypot(best.x-position.x,best.y-position.y);
+   if(distance>reach)continue;
+   banks.push({id:`weather:${i}:${j}`,x:best.x,y:best.y,z:best.z,density,width:size,height:size*.34,drift,phase:rand()*Math.PI*2,speed:.00036+rand()*.00016,variant:Math.floor(rand()*3),lift:14+rand()*16,heading:.28+(rand()-.5)*.8,distance});
+  }
+ banks.sort((a,b)=>a.distance-b.distance||a.id.localeCompare(b.id));
+ return banks.slice(0,max).map(({distance,...bank})=>bank);
+}

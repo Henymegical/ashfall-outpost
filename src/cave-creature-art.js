@@ -235,14 +235,62 @@ function spindle(ctx){
  shape(g,dark,[p(6,-6,z+5),p(13,-4,z+3),p(17,0,z+2),p(13,4,z+3),p(6,6,z+5)]);
  for(const side of [-1,1])if(n.y*side>-.5){gem(g,p(12,side*3,z+4),2.3,0x6a6488,bright);path(g,inkLight,1.6,[p(10,side*3,z+4),p(15,side*9,z+7+Math.sin(time*.006)*.5),p(19,side*9,z+10)]);}
 }
+// A low shale carapace with a shovel-shaped head. The warning flattens it
+// into the host rock, then actual travel drives the dust and emerging mound.
+function burrower(ctx){
+ const {g,p,tone,n,attack,bob,dash,brace}=ctx;
+ const z=5+bob-3.5*Math.max(dash,brace*.7),shell=tone(0x80695d),dark=tone(0x433e49),edge=tone(0xbf9a78),under=tone(0x2d303a);
+ ellipse(g,P(0,2),38,15,0x15151c,false,.46);
+ if(dash>.65){
+  const mound=[p(-19,0,0),p(-12,-10,2),p(4,-11,5),p(18,0,7),p(8,10,3),p(-12,10,1)];
+  shape(g,dark,mound);shape(g,shell,[mound[0],mound[1],mound[2],mound[3],p(0,2,2)],false);path(g,edge,1.8,[mound[1],mound[2],mound[3]],.8);return;
+ }
+ const legs=[];for(const side of [-1,1])for(let i=0;i<3;i++)legs.push([-11+i*9,side*(12+i),8,z,(i+(side===1?1:0))*Math.PI]);
+ articulatedLegs(ctx,legs,{shell:0x79675c,edge:0xb39c84,thickness:3.7},true);
+ shape(g,under,[p(-21,0,z),p(-16,-9,z+3),p(8,-10,z+3),p(19,0,z+2),p(8,10,z+3),p(-16,9,z+3)]);
+ for(let i=0;i<4;i++){const u=-16+i*7,top=p(u,0,z+9+(i%2));
+  const plate=[p(u-5,-8,z+3),p(u+3,-9,z+3),p(u+7,0,z+2),p(u+3,9,z+3),p(u-5,8,z+3),top];
+  shape(g,dark,plate);shape(g,shell,[plate[0],plate[1],plate[2],top],false);path(g,edge,1.6,[plate[0],top,plate[1]]);
+ }
+ articulatedLegs(ctx,legs,{shell:0x79675c,edge:0xb39c84,thickness:3.7},false);
+ shape(g,shell,[p(10,-8,z+3),p(19,-6,z+3),p(25,0,z-1),p(19,6,z+3),p(10,8,z+3),p(13,0,z+7)]);
+ for(const side of [-1,1])if(n.y*side>-.4){gem(g,p(17,side*4,z+3),2.2,0x654a46,tone(0xe4b079));}
+}
+// The deep prism boss has a suspended geode crown, six radial facets and
+// jointed supports. Its crown separates and lights each facet during a cast;
+// after release the pale core remains exposed instead of disguising the opening.
+function prism(ctx,pose){
+ const {g,p,tone,n,bob,attack,time}=ctx,z=11+bob,exposed=pose.exposed??0,fury=pose.fury;
+ const dark=tone(0x39384c),shell=tone(0x555e7d),edge=tone(0x9ca9d0),core=tone(fury?0xffbead:0xc2e6ef);
+ ellipse(g,P(0,2),57,21,0x15151e,false,.52);
+ const legs=[];for(const side of [-1,1])for(let i=0;i<3;i++)legs.push([-16+i*15,side*(19+(i===1?4:0)),9,z-2,(i+(side===1?1:0))*Math.PI]);
+ articulatedLegs(ctx,legs,{shell:0x696b88,edge:0xa9aac4,thickness:5,width:3},true);
+ shape(g,dark,[p(-25,0,z),p(-17,-14,z+4),p(13,-15,z+4),p(25,0,z+2),p(13,15,z+4),p(-17,14,z+4)]);
+ const pivot=p(0,0,z+17+attack*3),tip=p(0,0,z+34+attack*5);
+ shape(g,tone(0x7087aa),[p(-9,0,z+10),p(-7,-8,z+19),tip,p(7,8,z+19),p(9,0,z+10)]);
+ gem(g,pivot,6+exposed*3,0x4e5e84,core,.85+exposed*.12);
+ const petals=[];for(let i=0;i<6;i++){const angle=i*Math.PI/3,spread=13+exposed*11+attack*4,ux=Math.cos(angle)*spread,uy=Math.sin(angle)*spread;petals.push({ux,uy,i,sort:n.y*uy});}
+ petals.sort((a,b)=>a.sort-b.sort);
+ for(const {ux,uy,i} of petals){
+  const w=Math.sin(i*Math.PI/3)*3,base=p(ux*.54,uy*.56,z+9),a=p(ux-4,uy+w,z+14),b=p(ux+3,uy-3,z+25+(i%2)*3+attack*4),c=p(ux+8,uy+3,z+18),d=p(ux+4,uy+w,z+8);
+  shape(g,dark,[base,a,b,c,d]);shape(g,shell,[base,a,b,d],false);shape(g,tone(i%2?0x748abd:0x9ba6ca),[a,b,c,base],false);
+  path(g,edge,1.6,[a,b,c]);gem(g,b,2.4+attack*.8,0x6675a0,core,.55+attack*.4);
+ }
+ articulatedLegs(ctx,legs,{shell:0x696b88,edge:0xa9aac4,thickness:5,width:3},false);
+ shape(g,dark,[p(11,-9,z+5),p(23,-5,z+4),p(28,0,z+2),p(23,5,z+4),p(11,9,z+5)]);
+ for(const side of [-1,1])if(n.y*side>-.5)gem(g,p(23,side*4,z+5),2.6,0x58638b,core);
+ if(exposed>.1)gem(g,pivot,5+exposed*2,0x7d8ba6,core,.90);
+}
 export function drawSpecialCaveCreature(g,hit,pose){
-  if(!['spitter','skitter','bell','spindle','warden','crusher'].includes(pose.species))return false;
+  if(!['spitter','skitter','bell','spindle','warden','crusher','burrower','prism'].includes(pose.species))return false;
   const ctx=context(g,hit,pose);
   if(pose.species==='spitter')spitter(ctx);
   else if(pose.species==='skitter')skitter(ctx);
   else if(pose.species==='bell')bell(ctx);
   else if(pose.species==='spindle')spindle(ctx);
   else if(pose.species==='crusher')crusher(ctx,pose);
+  else if(pose.species==='burrower')burrower(ctx);
+  else if(pose.species==='prism')prism(ctx,pose);
   else warden(ctx,pose);
   return true;
 }

@@ -1,6 +1,6 @@
 import {freightUpgradeRecipe,freightReach} from '../shared/simulation/freight.js';
 import {MAX_CAVE_SECTOR} from '../shared/simulation/cave-sector.js';
-import {MATERIALS,SMELTING,smeltingPlan,ASSEMBLY,setAssemblyProcess} from '../shared/simulation/materials.js';
+import {MATERIALS,MATERIAL_GROUPS,SMELTING,smeltingPlan,ASSEMBLY,setAssemblyProcess} from '../shared/simulation/materials.js';
 import {journalState} from './expedition-journal.js';
 import {GEAR_UPGRADES,gearRecipe,createGear,MAX_GEAR_LEVEL} from '../shared/simulation/expedition-gear.js';
 import {outputArrow} from './projection.js';
@@ -29,10 +29,11 @@ function resourceIcon(key){
   else if(key==='stone'){rock(2,16,14,10,'#b49a91','#6b565d');rock(12,18,10,7,'#8e7880','#574852')}
   else if(key==='metal'){
     poly('#332a31',[[2,12],[13,5],[22,10],[22,15],[11,22],[2,17]]);
-    poly('#c59572',[[3,11],[13,6],[21,10],[11,16]]);
-    poly('#f2c99e',[[5,11],[13,7],[19,10],[11,14]]);
-    poly('#93654f',[[11,16],[21,11],[21,14],[11,20]]);
-    poly('#6a4e4b',[[3,12],[11,16],[11,20],[3,16]]);
+    poly('#c3b9ab',[[3,11],[13,6],[21,10],[11,16]]);
+    poly('#e7dbca',[[5,11],[13,7],[19,10],[11,14]]);
+    poly('#8c8490',[[11,16],[21,11],[21,14],[11,20]]);
+    poly('#706e77',[[3,12],[11,16],[11,20],[3,16]]);
+    ctx.fillStyle='#777580';ctx.fillRect(12,9,2,1);ctx.fillRect(8,12,1,1);
   }else if(key==='alloy'){
     poly('#24313d',[[2,11],[8,5],[19,4],[22,9],[22,15],[15,21],[4,20],[2,16]]);
     poly('#748e91',[[4,11],[9,6],[19,5],[21,9],[14,15],[4,16]]);
@@ -41,7 +42,10 @@ function resourceIcon(key){
     poly('#bca58b',[[15,15],[21,10],[21,14],[15,19]]);
     poly('#efd0a0',[[10,7],[13,7],[9,12],[6,13]]);
   }else if(key==='resonite'){
-    poly('#273249',[[3,18],[7,4],[12,1],[19,6],[22,17],[12,22]]);poly('#719ac2',[[4,17],[8,5],[12,2],[13,16],[9,20]]);poly('#405f8b',[[13,16],[12,2],[18,6],[21,16],[12,21]]);poly('#d3e6f4',[[8,5],[12,3],[12,8],[9,12]]);
+    poly('#222832',[[2,15],[6,7],[16,5],[22,12],[20,19],[10,22],[3,19]]);
+    poly('#656f7a',[[3,14],[7,8],[16,6],[21,12],[11,18],[4,17]]);
+    poly('#3b424d',[[4,17],[11,18],[21,12],[20,18],[10,21]]);
+    for(let i=0;i<3;i++){ctx.strokeStyle=i===0?'#b0b7bc':'#9199a0';ctx.lineWidth=1;ctx.beginPath();ctx.moveTo(6+i*2,11+i);ctx.lineTo(15+i,8+i);ctx.stroke();}
   }else if(key==='membrane'){
     poly('#433541',[[2,12],[5,4],[15,2],[22,9],[20,18],[12,22],[4,19]]);poly('#9f826d',[[4,11],[7,5],[15,4],[20,10],[13,16],[5,17]]);poly('#6a5660',[[5,17],[13,16],[20,10],[19,17],[12,20]]);poly('#d9b795',[[7,7],[12,5],[15,5],[13,9],[8,12]]);
   }else if(key==='matrix'){
@@ -78,10 +82,10 @@ function resourceIcon(key){
     ctx.strokeStyle='#b78475';ctx.lineWidth=2;ctx.stroke();
     for(let i=0;i<3;i++){ctx.fillStyle='#dfb08c';ctx.fillRect(6+i*3,11+i*2,9,2)}
   }else if(key==='crystal'){
-    poly('#502f4c',[[3,19],[7,4],[12,8],[17,2],[22,18],[13,22]]);
-    poly('#c66f87',[[4,18],[7,5],[11,9],[10,19]]);
-    poly('#e7a2a3',[[12,20],[17,3],[20,17]]);
-    poly('#8e4668',[[10,19],[11,9],[17,3],[12,20]]);
+    poly('#3f4b51',[[3,19],[7,4],[12,8],[17,2],[22,18],[13,22]]);
+    poly('#a7c7c1',[[4,18],[7,5],[11,9],[10,19]]);
+    poly('#e3ebe4',[[12,20],[17,3],[20,17]]);
+    poly('#789a98',[[10,19],[11,9],[17,3],[12,20]]);
   }else{
     const color='#'+(MATERIALS[key]?.color??0x92979d).toString(16).padStart(6,'0');
     if(['iron','copper','tin','silicon'].includes(key)){
@@ -120,13 +124,26 @@ export function setupUI(scene,{bag=soloBag,dispatch}={}){
   const statusOf=p=>buildingStatus(p,{coreHealth:bag.coreHealth,health:scene.health,scanner:scanner(),
     rocketModules:rocketModules(),sampleStage:sampleStage(),
     units:scene.units??[],online:scene.snapshot?.online??scene.online,powerOverride:scene.powerOverride});
-  el('resources').innerHTML=Object.entries(resources).map(([k,name])=>
-    '<div class="resource-card" title="'+name+' — '+MATERIALS[k].description+'">'+image(resourceIcons[k])+'<div><span>'+name+'</span><strong data-bag="'+k+'">0</strong></div></div>').join('');
+  let resourceFilter='owned';
+  const groupedKeys=new Set(MATERIAL_GROUPS.flatMap(g=>g.keys));
+  const groups=[...MATERIAL_GROUPS,...(resourceKeys.some(k=>!groupedKeys.has(k))?[{id:'other',name:'Другие материалы',keys:resourceKeys.filter(k=>!groupedKeys.has(k))}]:[])];
+  const resourcePanel=el('resources');
+  resourcePanel.innerHTML='<header class="resource-toolbar"><span>СКЛАД РЮКЗАКА <b id="resource-count"></b></span><div class="segmented" aria-label="Ресурсы"><button data-resource-filter="owned" aria-pressed="true">В наличии</button><button data-resource-filter="all" aria-pressed="false">Каталог</button></div></header>'
+    +groups.map(g=>'<div class="resource-group" data-group="'+g.id+'"><h4>'+g.name+'</h4><div class="resource-grid">'+g.keys.map(k=>'<div class="resource-card" data-resource-card="'+k+'" title="'+MATERIALS[k].name+' — '+MATERIALS[k].description+' · Источник: '+MATERIALS[k].source+'">'+image(resourceIcons[k])+'<div><span>'+MATERIALS[k].name+'</span><strong data-bag="'+k+'">0</strong></div></div>').join('')+'</div></div>').join('');
+  function refreshResources(){
+    let count=0;for(const node of resourcePanel.querySelectorAll('[data-resource-card]')){
+      const k=node.dataset.resourceCard,n=bag[k]??0;setText(node.querySelector('[data-bag]'),n);node.hidden=resourceFilter==='owned'&&n===0;node.classList.toggle('empty',n===0);if(n>0)count++;
+    }
+    for(const group of resourcePanel.querySelectorAll('.resource-group'))group.hidden=!Array.from(group.querySelectorAll('[data-resource-card]')).some(e=>!e.hidden);
+    setText(el('resource-count'),count+'/'+resourceKeys.length);
+    for(const button of resourcePanel.querySelectorAll('[data-resource-filter]')){const active=button.dataset.resourceFilter===resourceFilter;button.classList.toggle('selected',active);button.setAttribute('aria-pressed',String(active));}
+  }
+  for(const button of resourcePanel.querySelectorAll('[data-resource-filter]'))button.onclick=()=>{resourceFilter=button.dataset.resourceFilter;refreshResources();};
   el('slots').replaceChildren();el('cards').replaceChildren();
   for(const id of ['slots','cards'])el(id).classList.toggle('many-buildings',slots.length>8);
   const vital=(key,label,max)=>'<span class="vital vital-'+key+'"><span>'+label+'</span><strong data-vital="'+key+'">—</strong><i class="hud-meter"><b data-hud-meter="'+key+'"></b></i></span>';
   el('stats').innerHTML=vital('health','ЗДОРОВЬЕ',100)+vital('coreHealth','ЯДРО',150)
-    +['ore','metal','crystal','fiber','stone','alloy','medgel'].map(k=>'<span class="vital vital-'+k+' hud-resource" '+(k==='medgel'?'hidden title="K — использовать биогель"':'title="'+resources[k]+'"')+'>'+image(resourceIcons[k])+'<strong data-vital="'+k+'">0</strong></span>').join('');
+    +['ore','metal','crystal','fiber','stone','alloy','medgel'].map(k=>'<span class="vital vital-'+k+' hud-resource" '+(k==='medgel'?'hidden title="K — использовать биогель"':'title="'+resources[k]+'"')+'>'+image(resourceIcons[k])+'<strong data-vital="'+k+'">0</strong></span>').join('')+'<div id="hud-cargo-summary" hidden></div>';
   for(const [i,kind] of slots.entries()){
     for(const id of ['slots','cards']){
       const button=document.createElement('button');
@@ -485,7 +502,10 @@ export function setupUI(scene,{bag=soloBag,dispatch}={}){
     const medgelHUD=el('stats').querySelector('.vital-medgel');if(medgelHUD){medgelHUD.hidden=!(values.medgel>0);el('stats').classList.toggle('has-medgel',values.medgel>0);}
     for(const node of el('stats').querySelectorAll('[data-vital]'))setText(node,values[node.dataset.vital]??'—');
     for(const node of el('stats').querySelectorAll('[data-hud-meter]')){const max=node.dataset.hudMeter==='health'?100:150,v=values[node.dataset.hudMeter]??0;node.style.width=Math.max(0,Math.min(100,v/max*100))+'%';node.classList.toggle('critical',v/max<.3);}
-    for(const node of el('resources').querySelectorAll('[data-bag]'))setText(node,bag[node.dataset.bag]??0);
+    refreshResources();
+    const cargo=resourceKeys.filter(k=>!['ore','metal','crystal','fiber','stone','alloy','medgel'].includes(k)&&(bag[k]??0)>0);
+    const summary=el('hud-cargo-summary');summary.hidden=!cargo.length;
+    setText(summary,cargo.slice(0,3).map(k=>MATERIALS[k].short+' '+bag[k]).join(' · ')+(cargo.length>3?' · +'+(cargo.length-3):''));
     for(const button of document.querySelectorAll('.slot')){
       const k=button.dataset.item,count=scene.stock[k]??0;
       const selected=k===(scene.inBag&&!scene.openUnit?scene.selected:scene.building);

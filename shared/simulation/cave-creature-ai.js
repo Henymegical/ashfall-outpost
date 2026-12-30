@@ -1,5 +1,5 @@
 import {RADIUS} from './world.js';
-import {caveCreatureProfile,caveCreatureSpecies,caveCreatureFury,isCaveBoss} from './cave-creatures.js';
+import {caveCreatureProfile,caveCreatureSpecies,caveCreatureFury,isCaveBoss,prismRingAngles} from './cave-creatures.js';
 
 const distance=(a,b)=>Math.hypot(a.x-b.x,a.y-b.y);
 export function caveCanStand(layout,veins,x,y,r=RADIUS){
@@ -18,7 +18,7 @@ export function createCaveCreature(home,id,species=caveCreatureSpecies(id),secto
   const reward=profile.reward?profile.reward+depth*2:0;
   return {...home,homeX:home.x,homeY:home.y,id,species,hp,maxHp:hp,hitRadius:profile.hitRadius,reward,
     flash:0,charge:0,recover:0,headingX:1,headingY:0,windup:0,aimX:0,aimY:0,patrolStep:0,patrolWait:0,
-    pulseAt:0,pulseFlashAt:0,attackCount:0,...(species==='crusher'?{chargeLength:0,chargeTravelled:0,chargeImpactAt:0,exposedUntil:0}:null)};
+    pulseAt:0,pulseFlashAt:0,attackCount:0,...(['crusher','burrower','prism'].includes(species)?{chargeLength:0,chargeTravelled:0,chargeImpactAt:0,exposedUntil:0}:null)};
 }
 const direction=(a,b)=>{
   const d=distance(a,b)||1;return {x:(b.x-a.x)/d,y:(b.y-a.y)/d};
@@ -77,6 +77,26 @@ function stepCrusherCharge(layout,veins,e,profile,time,ms,event,target){
   else if((e.chargeTravelled??0)>=max-.01)finishCrusherCharge(e,profile,time,false);
   return event;
 }
+function startBurrow(layout,veins,e,profile,d,range,time){
+ const length=Math.min(Math.max(28,range),profile.chargeSpeed*profile.chargeTime/1000);
+ let allowed=0;for(let n=4;n<=length;n+=4){if(!caveCanStand(layout,veins,e.x+d.x*n,e.y+d.y*n,profile.radius))break;allowed=n;}
+ e.chargeOriginX=e.x;e.chargeOriginY=e.y;e.chargeLength=allowed;e.chargeTravelled=0;e.charge=time+profile.chargeWindup;
+ e.pulseX=e.x+d.x*allowed;e.pulseY=e.y+d.y*allowed;e.pulseRadius=profile.pulseRadius;
+}
+function stepBurrow(layout,veins,e,profile,time,ms,event){
+ if(time<e.charge)return event;
+ const left=Math.max(0,e.chargeLength-e.chargeTravelled),amount=Math.min(left,profile.chargeSpeed*ms/1000),steps=Math.max(1,Math.ceil(amount/5));let blocked=false;
+ for(let i=0;i<steps;i++){
+  const n=amount/steps,x=e.x+e.headingX*n,y=e.y+e.headingY*n;
+  if(!caveCanStand(layout,veins,x,y,profile.radius)){blocked=true;break;}
+  e.x=x;e.y=y;e.chargeTravelled+=n;
+ }
+ if(blocked||e.chargeTravelled>=e.chargeLength-.05||time>=e.charge+profile.chargeTime){
+  e.charge=0;e.pulseX=e.x;e.pulseY=e.y;e.pulseFlashAt=time+340;e.recover=time+profile.recover;e.patrolGoal=null;
+  event.burst={x:e.x,y:e.y,radius:profile.pulseRadius,damage:profile.pulseDamage,sourceId:e.id};
+ }
+ return event;
+}
 function patrolGoal(layout,veins,e,profile){
   const home={x:e.homeX,y:e.homeY};
   for(let i=0;i<24;i++){
@@ -103,7 +123,7 @@ function sporeAt(e,profile,time,spread=0,index=0){
   const c=Math.cos(spread),s=Math.sin(spread);
   const dx=e.aimX*c-e.aimY*s,dy=e.aimX*s+e.aimY*c;
   return {id:e.id+':'+e.windup+(index?':'+index:''),x:e.x,y:e.y,dx,dy,until:time+1700,
-    originX:e.x,originY:e.y,originZ:e.aimZ??10,slope:e.aimSlope??0,damage:profile.sporeDamage};
+    originX:e.x,originY:e.y,originZ:e.aimZ??10,slope:e.species==='prism'?0:e.aimSlope??0,damage:profile.sporeDamage,...(e.species==='prism'?{kind:'prism'}:null)};
 }
 function aimSpore(e,profile,d,target,range,layout,time){
   e.windupDuration=profile.sporeWindup;
@@ -111,14 +131,17 @@ function aimSpore(e,profile,d,target,range,layout,time){
   // A flying seed is world-straight and remains locked at the warning angle.
   e.aimZ=(layout.relief?.height(e.x,e.y)??0)+(profile.shotHeight??10);
   e.aimSlope=((layout.relief?.height(target.x,target.y)??0)+10-e.aimZ)/Math.max(1,range);
-  e.fanCount=e.species==='warden'?(caveCreatureFury(e)?5:3):1;
+  e.fanCount=e.species==='warden'?(caveCreatureFury(e)?5:3):e.species==='prism'?(caveCreatureFury(e)?10:8):1;
+  e.ringOffset=e.species==='prism'?(e.attackCount%2?Math.PI/e.fanCount:0):0;
 }
 function armPulse(e,profile,time,target){
   e.pulseDuration=profile.pulseWindup;e.pulseAt=time+e.pulseDuration;
-  e.pulseRadius=profile.pulseRadius;e.pulseX=e.species==='spindle'?target.x:e.x;e.pulseY=e.species==='spindle'?target.y:e.y;
+  e.pulseRadius=profile.pulseRadius;e.pulseX=['spindle','prism'].includes(e.species)?target.x:e.x;e.pulseY=['spindle','prism'].includes(e.species)?target.y:e.y;
 }
 function attackDecision(e,profile,range){
   if(e.species==='spindle')return range<profile.range?'pulse':null;
+  if(e.species==='burrower')return range<profile.range?'burrow':null;
+  if(e.species==='prism')return range<profile.range?(e.attackCount%2===1?'pulse':'spore'):null;
   if(e.species==='crusher'){
     if(range<profile.pulseRadius*.92&&(e.attackCount%2===0||range<36))return 'pulse';
     if(range<profile.range)return 'charge';
@@ -151,16 +174,24 @@ export function stepCaveCreature(layout,veins,e,target,time,ms){
   }
   if(e.windup){
     if(time>=e.windup){
-      event.spore=sporeAt(e,profile,time);
-      if(e.fanCount>1){
-        const count=e.fanCount,indexes=count===5?[-2,-1,1,2]:[-1,1],spread=count===5?.26:.34;
-        event.spores=indexes.map((n,i)=>sporeAt(e,profile,time,n*spread,i+1));
+      if(species==='prism'){
+        const angles=prismRingAngles(e.fanCount??8,e.ringOffset??0);
+        event.spore=sporeAt(e,profile,time,angles[0]);
+        event.spores=angles.slice(1).map((a,i)=>sporeAt(e,profile,time,a,i+1));
+        e.exposedUntil=time+1050;
+      }else{
+        event.spore=sporeAt(e,profile,time);
+        if(e.fanCount>1){
+          const count=e.fanCount,indexes=count===5?[-2,-1,1,2]:[-1,1],spread=count===5?.26:.34;
+          event.spores=indexes.map((n,i)=>sporeAt(e,profile,time,n*spread,i+1));
+        }
       }
       e.windup=0;e.recover=time+profile.sporeRecover*(caveCreatureFury(e)?.86:1);
     }
     return event;
   }
   if(e.charge){
+    if(species==='burrower')return stepBurrow(layout,veins,e,profile,time,ms,event);
     if(species==='crusher')return stepCrusherCharge(layout,veins,e,profile,time,ms,event,target);
     if(time<e.charge)return event;
     if(time>=e.charge+profile.chargeTime){
@@ -174,7 +205,7 @@ export function stepCaveCreature(layout,veins,e,target,time,ms){
   }
   // The Crusher is heavy and must lower/reseal its split armor while in
   // recovery. Unlike a runner it cannot pursue during this counter window.
-  if(species==='crusher'&&time<e.recover)return event;
+  if(['crusher','prism','burrower'].includes(species)&&time<e.recover)return event;
   if(time<(e.coastUntil??0)){
     const fraction=(e.coastUntil-time)/Math.max(1,profile.coast);
     if(walkCreature(layout,veins,e,{x:e.headingX,y:e.headingY},profile.chase+129*fraction,ms)>.01)return event;
@@ -185,6 +216,7 @@ export function stepCaveCreature(layout,veins,e,target,time,ms){
     const d=face(target);e.attackCount=(e.attackCount??0)+1;
     if(attack==='spore')aimSpore(e,profile,d,target,range,layout,time);
     else if(attack==='pulse')armPulse(e,profile,time,target);
+    else if(attack==='burrow')startBurrow(layout,veins,e,profile,d,range,time);
     else if(species==='crusher')startCrusherCharge(layout,veins,e,profile,d,time);
     else e.charge=time+profile.chargeWindup;
     e.patrolGoal=null;e.patrolWait=0;
@@ -200,7 +232,7 @@ export function stepCaveCreature(layout,veins,e,target,time,ms){
       if(walkCreature(layout,veins,e,flee,106,ms)>.01){e.patrolGoal=null;return event;}
     }else if(profile.chase){
       const d=direction(e,target);let heading=d;
-      const keep=species==='warden'?88:species==='crusher'?90:species==='bell'?48:35;
+      const keep=species==='warden'?88:species==='prism'?150:species==='crusher'?90:species==='bell'?48:35;
       if(species==='skitter'&&range>140){
         const sign=e.id%2?1:-1;
         heading={x:d.x*.91-d.y*.414*sign,y:d.y*.91+d.x*.414*sign};

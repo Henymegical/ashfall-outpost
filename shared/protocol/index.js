@@ -4,7 +4,7 @@ import {MAX_CAVE_SECTOR} from '../simulation/cave-sector.js';
 import { slots } from '../simulation/factory.js';
 import { resourceKeys,conveyorResources } from '../simulation/inventory.js';
 
-export const PROTOCOL_VERSION = 22;
+export const PROTOCOL_VERSION = 23;
 export const ROOM_NAME = 'outpost';
 export const COMMAND_MESSAGE = 'command';
 export const RESULT_MESSAGE = 'command-result';
@@ -23,7 +23,7 @@ export function parseCommand(value) {
     const level=caveSector===undefined?{}:{caveSector};
     if(caveSector!==undefined&&!integer(caveSector,1,MAX_CAVE_SECTOR))return null;
     if(seq===undefined)return {type,x,y};
-    if(integer(seq,1,Number.MAX_SAFE_INTEGER)&&['surface','facility','cave'].includes(zone)&&integer(epoch,0,Number.MAX_SAFE_INTEGER)){
+    if(integer(seq,1,Number.MAX_SAFE_INTEGER)&&['surface','facility','cave','passage'].includes(zone)&&integer(epoch,0,Number.MAX_SAFE_INTEGER)){
       if(value.segments===undefined)return {type,x,y,seq,zone,epoch,...level};
       const segments=value.segments;
       if(!Array.isArray(segments)||segments.length<1||segments.length>50)return null;
@@ -96,7 +96,7 @@ export function parseCommand(value) {
 }
 
 export const playerFields = [
-  'x', 'y', 'facingX', 'facingY', 'moving', 'connected', 'zone', 'caveSector', 'health', 'equipped',
+  'x', 'y', 'facingX', 'facingY', 'moving', 'connected', 'zone', 'caveSector','passageDepth','passageSide', 'health', 'equipped',
   'miningElapsed', 'miningKind', 'suitLevel','cutterLevel','aimUntil', 'flashUntil', 'aimX', 'aimY', 'moveAck',
 ];
 export const unitFields = [
