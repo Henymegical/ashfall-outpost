@@ -59,7 +59,7 @@ export function addPlayer(match, id) {
     ...(spawn ?? SPAWN), id, bag: createBag(), stock: createStock(), savedHp: {}, input: stopped(),
     moveQueue:[], moveAck:0, lastMoveSeq:0, sequencedMovement:false,
     facingX: 1, facingY: 0, moving: false, connected: true, zone: 'surface', caveSector:1, health: 100,
-    equipped: true, aimUntil: 0, aimX: 1, aimY: 0, flashUntil: 0, mining: null, mineHeld: false,
+    equipped: true, aimUntil: 0, aimX: 1, aimY: 0, flashUntil: 0, mining: null, mineHeld: false, mineResume:false, mineAimed:null,
   };
   match.players.set(id, player);
   return player;
@@ -77,6 +77,7 @@ export function setConnected(player, connected) {
   player.moving = false;
   player.mining = null;
   player.mineHeld = false;
+  player.mineResume=false;player.mineAimed=null;
 }
 
 function refreshPower(match) {
@@ -210,7 +211,15 @@ function damageNature(match, target, bag) {
 }
 
 function updateMining(match, player, dt) {
-  if (player.moving) player.mining = null;
+  if(player.moving){player.mining=null;player.mineResume=player.mineHeld;return;}
+  // Moving cancels the cycle, but a physically held F resumes once the
+  // player stops. Release/cancel clears the intent; no automatic retarget
+  // after exhausting a stationary vein or ore cell.
+  if(!player.mining&&player.mineHeld&&player.mineResume){
+    player.mineResume=false;
+    const aimed=match.natureById.get(player.mineAimed);
+    startMining(match,player,aimed?.hp>0?aimed:null);
+  }
   const mining = player.mining;
   if (!mining) return;
   mining.elapsed += dt;
@@ -235,7 +244,7 @@ function fire(match, player, command) {
   if (!player.equipped) return 'weapon-stowed';
   if (match.time < player.aimUntil) return 'cooldown';
   player.mining = null;
-  player.mineHeld = false;
+  player.mineHeld = false;player.mineResume=false;player.mineAimed=null;
   const targets = [...match.enemies, ...match.props.filter(prop => naturalResources[prop.kind])];
   const { round, facing } = fireCarbine(player, command, targets, carbine, match.time);
   player.aimUntil = match.time + carbine.cooldown;
@@ -254,7 +263,7 @@ function changeZone(player) {
   const inside = player.zone === 'facility';
   if (distance(player, inside ? FACILITY.door : FACILITY.entrance) >= (inside ? 100 : 70)) return 'out-of-range';
   Object.assign(player, inside ? FACILITY.surfaceReturn : FACILITY.start, {
-    zone: inside ? 'surface' : 'facility', input: stopped(), moving: false, mining: null, mineHeld: false,
+    zone: inside ? 'surface' : 'facility', input: stopped(), moving: false, mining: null, mineHeld: false,mineResume:false,mineAimed:null,
   });
   return null;
 }
@@ -363,16 +372,16 @@ function apply(match,player,command){
       return { error: result === 'repaired' ? null : result };
     }
     case 'mine': {
-      player.mineHeld = true;
+      player.mineHeld = true;player.mineResume=false;player.mineAimed=command.targetId;
       const aimed = match.natureById.get(command.targetId);
       return { error: player.mining ? null : startMining(match, player, aimed?.hp > 0 ? aimed : null) };
     }
     case 'mine-cancel':
       player.mining = null;
-      player.mineHeld = false;
+      player.mineHeld = false;player.mineResume=false;player.mineAimed=null;
       return { error: null };
     case 'mine-stop':
-      player.mineHeld = false;
+      player.mineHeld = false;player.mineResume=false;player.mineAimed=null;
       return { error: null };
     case 'equip':
       player.equipped = !player.equipped;
@@ -393,7 +402,7 @@ function finish(match, phase) {
     clearMovement(player);
     player.moving = false;
     player.mining = null;
-    player.mineHeld = false;
+    player.mineHeld = false;player.mineResume=false;player.mineAimed=null;
   }
 }
 
@@ -417,7 +426,7 @@ function updateCombat(match, dt) {
       const { health, respawn } = damagePlayer(player.health,attack.damage??10);
       player.health = health;
       player.flashUntil = match.time + 200;
-      if (respawn) {Object.assign(player,respawn,{mining:null});clearMovement(player);}
+      if (respawn) {Object.assign(player,respawn,{mining:null,mineHeld:false,mineResume:false,mineAimed:null});clearMovement(player);}
     } else if (attack?.building) {
       const result = damageBuilding(attack.building, match, match.time,attack.damage??10);
       if (result === 'lost') return finish(match, 'lost');

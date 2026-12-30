@@ -36,7 +36,7 @@ function ensureCave(match,sector){
   return match.caves.get(sector);
 }
 export function enterCave(match,player){
-  const reset={input:{x:0,y:0},moving:false,mining:null,mineHeld:false};
+  const reset={input:{x:0,y:0},moving:false,mining:null,mineHeld:false,mineResume:false,mineAimed:null};
   if(player.zone==='surface'){
     if(!canEnterSurfaceCave(player,match.terrain?.mouth??CAVE_MOUTH))return 'out-of-range';
     const cave=ensureCave(match,1),occupied=[...match.players.values()].filter(p=>p!==player&&p.zone==='cave'&&sectorOf(p)===1);

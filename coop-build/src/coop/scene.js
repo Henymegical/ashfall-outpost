@@ -232,7 +232,7 @@ export class Coop extends SurfaceView {
 
   select(kind, force = false) {
     if (!this.grid || (kind && (!this.canPlay() || this.zone !== 'surface'))) return;
-    if ((kind || this.inBag) && this.mining) this.sendAction('mine-cancel');
+    if ((kind || this.inBag) && (this.zone==='surface'||this.mining||[...this.pending.values()].some(a=>a.type==='mine'))) this.sendAction('mine-cancel');
     super.select(kind, force);
   }
 
@@ -246,8 +246,8 @@ export class Coop extends SurfaceView {
   sendAction(type, fields = {}, label) {
     if (type !== 'restart' && !this.canPlay()) return;
     if (this.connectionStatus !== 'connected') return;
-    if (this.pending.size >= 60) return;
-    if(['cave-door','sample-claim','field-collect'].includes(type)||(type==='mine'&&this.zone==='cave')){
+    if (this.pending.size >= 60 && !['mine-stop','mine-cancel'].includes(type)) return;
+    if(['cave-door','sample-claim','field-collect','mine'].includes(type)){
       if([...this.pending.values()].some(a=>['cave-door','sample-claim','field-collect'].includes(a.type)))return;
       this.motion.halt(performance.now(),this.movementCollision(),frame=>this.sendMovement(frame));
       fields={...fields,zone:this.zone,epoch:this.epoch,caveSector:this.zone==='cave'?(this.caveSector??1):1,afterMoveSeq:this.motion.seq??0};
