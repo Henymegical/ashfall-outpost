@@ -61,3 +61,33 @@ test('real co-op cave mining waits for accepted movement, rejects stale scopes a
  assert.equal(await command(a,'mine',{targetId:null,...scope(pa,m)}),'no-resource');assert.equal(pa.bag.crystal+pb.bag.crystal,old+3);
  await a.leave();await b.leave();
 });
+
+import {isExcavatable,wallMineCandidate,excavationReward} from '../shared/simulation/cave-excavation.js';
+test('two actual clients excavate an ordinary unmarked wall with one reward and shared persistent collision', {timeout:20000},async t=>{
+ const {server,transport}=createServer({gracefullyShutdown:false});await server.listen(0,'127.0.0.1');t.after(()=>server.gracefullyShutdown(false));
+ const endpoint=`http://127.0.0.1:${transport.server.address().port}`,opts={version:PROTOCOL_VERSION,seed:8237};
+ const a=await new Client(endpoint).create(ROOM_NAME,opts),b=await new Client(endpoint).joinById(a.roomId,opts);
+ const events=new Map([[a,[]],[b,[]]]);for(const c of [a,b])c.onMessage(RESULT_MESSAGE,r=>events.get(c).push(r));let id=0;
+ const send=(c,type,extra)=>{const n=++id;c.send(COMMAND_MESSAGE,{type,id:n,...extra});return n;};
+ async function result(c,n){await until(()=>events.get(c).some(r=>r.id===n),'result '+n);return events.get(c).find(r=>r.id===n).error;}
+ await until(()=>a.state?.players?.size===2&&b.state?.players?.size===2,'two players');
+ const m=matchMaker.getLocalRoomById(a.roomId).match,pa=m.players.get(a.sessionId),pb=m.players.get(b.sessionId);
+ place(pa,m.terrain.entry);place(pb,m.terrain.entry);assert.equal(await result(a,send(a,'cave-door',scope(pa,m))),null);assert.equal(await result(b,send(b,'cave-door',scope(pb,m))),null);
+ const c=m.cave,cols=c.layout.grid[0].length;c.enemies=[];c.vents=[];
+ let lane;for(let y=3;y<c.layout.grid.length-3&&!lane;y++)for(let x=3;x<cols-3&&!lane;x++){
+  if(c.layout.grid[y][x]!=='.')continue;
+  const from={x:(x+.5)*64,y:(y+.5)*64};for(const [dx,dy] of [[1,0],[-1,0],[0,1],[0,-1]]){
+    const target=(y+dy)*cols+x+dx,second=(y+2*dy)*cols+x+2*dx;
+    if([target,second].every(i=>isExcavatable(c.layout,i)&&c.layout.grid[Math.floor(i/cols)][i%cols]==='#')&&wallMineCandidate(c.layout,from,target)){lane={from,target,second};break;}
+  }
+ }
+ assert.ok(lane);place(pa,lane.from);place(pb,lane.from);
+ assert.equal(await result(a,send(a,'mine',{targetId:'wall:'+lane.second,...scope(pa,m)})),'no-resource');
+ const oldStone=pa.bag.stone+pb.bag.stone;
+ const one=send(a,'mine',{targetId:'wall:'+lane.target,...scope(pa,m)}),two=send(b,'mine',{targetId:'wall:'+lane.target,...scope(pb,m)});
+ assert.equal(await result(a,one),null);assert.equal(await result(b,two),null);
+ await until(()=>snap(a).cave.excavated.includes(lane.target)&&snap(b).cave.excavated.includes(lane.target),'both clients receive open rock');
+ assert.equal(pa.bag.stone+pb.bag.stone,oldStone+excavationReward(1,lane.target).stone);
+ assert.equal(await result(a,send(a,'mine',{targetId:'wall:'+lane.target,...scope(pa,m)})),'no-resource');
+ await a.leave();await b.leave();
+});

@@ -1,5 +1,6 @@
-import {mineableTime,rewardExcavation,excavationOpen} from '../shared/simulation/cave-excavation.js';
-import {createExcavationWall,caveExcavationMap} from './cave-excavation-visual.js';
+import {pocketAccessible} from '../shared/simulation/cave-events.js';
+import {mineableTime,rewardExcavation,excavationOpen,caveMineTarget,caveMiningAim,wallMineCandidate} from '../shared/simulation/cave-excavation.js';
+import {caveExcavationMap} from './cave-excavation-visual.js';
 import {gearDamage,gearMiningTime,gearCrystalYield,gearSummary} from '../shared/simulation/expedition-gear.js';
 import {roomEvents,nearbyRoomEvent,claimRoomEvent,roomEventHint,roomEventFeedback,roomEventLocked,stepRoomTrial} from '../shared/simulation/cave-events.js';
 import {paintRoomEvents,paintTrialPulse} from './cave-event-visual.js';
@@ -173,8 +174,9 @@ export class Cave extends Phaser.Scene {
     const pocketCells=new Set((this.layout.pockets??[]).flatMap(p=>p.cells));
     this.caveVfx={fungi:[],vents:[],crystals:[],exit:null};this.caveDeaths=[];
     this.caveDecor=[];this.caveDecorSort=null;
-    paintCaveMaterial(this,map,tile);
-    createCaveWalls(this,null,caveExcavationMap(this.layout),tile);
+    const visibleMap=caveExcavationMap(this.layout);
+    paintCaveMaterial(this,visibleMap,tile);
+    createCaveWalls(this,null,visibleMap,tile);
     for (const [row, line] of map.entries()) {
       for (let column = 0; column < line.length; column++) {
         if (!isFloor(column, row)) continue;
@@ -186,11 +188,7 @@ export class Cave extends Phaser.Scene {
         if(line[column]==='h') {
           const vent={...pos,offset:id*37};this.vents.push(vent);this.caveVfx.vents.push(createVentLight(this,vent));
         }
-        if(line[column]==='d'){
-          if(this.depleted.has(id))continue;
-          const wall=createExcavationWall(this,pos,id);
-          this.veins.push({id,center:pos,excavation:true,view:wall});continue;
-        }
+        if(line[column]==='d')continue;
         if (line[column] !== 'c' || this.depleted.has(id)) continue;
         const center = { x: x + tile / 2, y: y + tile / 2 };const sealed=this.layout.pockets?.some(p=>p.gateId===id);
         const point = this.layout.relief.project(center.x,center.y);
@@ -311,7 +309,7 @@ export class Cave extends Phaser.Scene {
     const key=[col,row,this.scale.width,this.expedition.scanner,this.expedition.sample?.stage,cameraSettings?.yaw,wardenAlive,this.layout.dug?.size,...(this.roomEventMarkers??[]).map(e=>`${e.id}/${e.claimed}/${roomEventLocked(e,this.snapshot?.cave?.enemies??this.enemies)}`)].join(':');
     if(key===this.lastMapKey)return;
     this.lastMapKey=key;
-    const map=this.layout.grid;
+    const map=caveExcavationMap(this.layout);
     const radar=this.radar.clear();
     const left=this.scale.width-148,top=48;
     const origin=project(54,42);
@@ -322,14 +320,12 @@ export class Cave extends Phaser.Scene {
     for(let y=0;y<map.length;y++)for(let x=0;x<map[y].length;x++){
       if(map[y][x]==='#')continue;
       const id=y*map[y].length+x;
-      const closed=(this.layout.pockets??[]).some(p=>p.cells.includes(id)&&(this.snapshot?.cave?.veins??this.veins).some(v=>v.id===p.gateId));if(closed)continue;
+      const closed=(this.layout.pockets??[]).some(p=>p.cells.includes(id)&&!pocketAccessible(this.layout,p,this.snapshot?.cave?.veins??this.veins));if(closed)continue;
       if(Math.hypot(col-x,row-y)<range)this.expedition.visited.add(id);
       if(!this.expedition.visited.has(id))continue;
       const cell=map[y][x];
-      if(cell==='d'&&!this.layout.dug.has(id)&&![[1,0],[-1,0],[0,1],[0,-1]].some(([dx,dy])=>map[y+dy]?.[x+dx]&&map[y+dy][x+dx]!=='#'&&(map[y+dy][x+dx]!=='d'||this.layout.dug.has((y+dy)*map[y].length+x+dx))))continue;
       let color=0x465059;
       if(cell==='e')color=0xffbc78;
-      if(cell==='d'&&!this.layout.dug.has(id))color=0x9b806b;
       if(this.layout.pockets?.some(p=>p.gateId===id&&(this.snapshot?.cave?.veins??this.veins).some(v=>v.id===id)))color=0xb99c73;
       const den=this.wardenSite?.home;
       if(den&&Math.floor(den.x/tile)===x&&Math.floor(den.y/tile)===y)color=wardenAlive?(this.wardenSite.species==='crusher'?0xe38b69:0xe9a47e):0x56766c;
@@ -413,9 +409,10 @@ export class Cave extends Phaser.Scene {
       this.scene.restart({expedition:this.expedition,sector,arrival:passage==='ascend'?'up':'down'});return;
     }
 
-    const vein = this.veins
-      .filter(candidate => distance(candidate.center) < mineRange)
-      .sort((a, b) => distance(a.center) - distance(b.center))[0];
+    const pointer=this.input.activePointer,screen=this.cameras.main.getWorldPoint(pointer.x,pointer.y);
+    const targetId=caveMiningAim(this.layout,this.veins,this.position,screen);
+    const selected=caveMineTarget(this.layout,this.veins,this.position,targetId);
+    const vein=selected?(selected.center?selected:{...selected,center:{x:selected.x,y:selected.y}}):null;
     if (this.caveKeyPresses.delete('F') && vein && !moving && !this.mining) {
       const aim = project(vein.center.x - x, vein.center.y - y);
       aim.y+=this.layout.relief.height(x,y)-this.layout.relief.height(vein.center.x,vein.center.y);
@@ -423,7 +420,7 @@ export class Cave extends Phaser.Scene {
       if (length) this.facing = { x: aim.x / length, y: aim.y / length };
       this.mining = { vein, elapsed: 0 };
     }
-    let hint = atExit ? (this.layout.sector>1?'T — подняться выше':'T — на поверхность') : vein ? vein.excavation?'F — разработать стену · камень и минералы':vein.sealed?'F — вскрыть хрупкую породу':'F — добыть кристаллы' : 'Выход отмечен тёплым светом';
+    let hint = atExit ? (this.layout.sector>1?'T — подняться выше':'T — на поверхность') : vein ? vein.excavation?'F — копать стену · наведи курсор на породу':vein.sealed?'F — вскрыть хрупкую породу':'F — добыть кристаллы' : 'Выход отмечен тёплым светом';
     if (time - this.lastMinedAt < 1500) hint = this.lastExcavationReward??(this.lastMinedSealed?'Скрытый проход открыт · +3 камня':'Добыто '+gearCrystalYield(this.base.gear,this.layout.sector,crystalYield(this.layout.sector))+' кристалла');
     if (this.mining) {
       this.mining.elapsed += Math.min(delta, 50);
@@ -432,8 +429,8 @@ export class Cave extends Phaser.Scene {
       if (progress >= 1) {
         const mined = this.mining.vein;
         this.depleted.add(mined.id);
-        this.veins = this.veins.filter(candidate => candidate !== mined);
-        mined.view.destroy();
+        this.veins = this.veins.filter(candidate => candidate.id !== mined.id);
+        mined.view?.destroy();
         mined.glow?.destroy();
         this.lastMapKey='';this.lastExcavationReward=null;
         if(mined.excavation){this.layout.dug.add(mined.id);refreshExcavatedWalls(this);const r=rewardExcavation(gameState,this.layout.sector,mined.id);this.lastExcavationReward='Проход расширен · '+Object.entries(r).map(([k,n])=>'+'+n+' '+({stone:'камень',ore:'руда',crystal:'кристалл',resonite:'резонит'}[k]??k)).join(' · ');}else if(mined.sealed)gameState.stone+=3;else {gameState.crystal += gearCrystalYield(this.base.gear,this.layout.sector,crystalYield(this.layout.sector));if(this.layout.sector>1)gameState.resonite+=this.layout.sector-1;}this.lastMinedSealed=Boolean(mined.sealed);this.base.saveProgress?.();
@@ -465,7 +462,7 @@ export class Cave extends Phaser.Scene {
       time,
     });
     const veinTarget=this.mining?.vein?.center;
-    actorVfx(this,'player',this.position.x,this.position.y,this.position.x!==x||this.position.y!==y,time,veinTarget?{...veinTarget,kind:this.mining?.vein.excavation||this.mining?.vein.sealed?'stone':'crystal'}:null);
+    actorVfx(this,'player',this.position.x,this.position.y,this.position.x!==x||this.position.y!==y,time,veinTarget?{...veinTarget,kind:this.mining?.vein.excavation||this.mining?.vein.sealed?'stone':'crystal',wall:!!this.mining?.vein.excavation}:null);
     updateWorldVfx(this,time,delta);
     const frame=this.surfaceCamera.update(this.position,delta,this.position.x!==x||this.position.y!==y);
     this.heightLens?.setPosition(this.position,delta,frame.reset);

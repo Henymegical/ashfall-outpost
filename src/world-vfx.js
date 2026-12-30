@@ -1,3 +1,4 @@
+import {nearbyWallTargets} from '../shared/simulation/cave-excavation.js';
 import {graphicsSettings} from './graphics-settings.js';
 import {projectSurface} from '../shared/simulation/terrain.js';
 import {project} from './projection.js';
@@ -77,14 +78,17 @@ export function actorVfx(scene,id,x,y,moving,time,mining=null){
    if(typeof mining==='string')mining=closestMiningVisual(scene,x,y,mining);
    if(!mining||!Number.isFinite(mining.x)||!Number.isFinite(mining.y))return;
    const color=mining.kind==='crystal'?0xb0f2df:mining.kind==='tree'?0xc7a28d:0xc9a296;
-   const angle=Math.atan2(y-mining.y,x-mining.x);
-   const cx=mining.x+Math.cos(angle)*5,cy=mining.y+Math.sin(angle)*5;
+   const angle=Math.atan2(y-mining.y,x-mining.x),dx=Math.cos(angle),dy=Math.sin(angle);
+   const radius=mining.wall?33/Math.max(Math.abs(dx),Math.abs(dy),.01):5;
+   const cx=mining.x+dx*radius,cy=mining.y+dy*radius;
    emit(scene,fx,mining.kind==='tree'?'chip':'spark',cx,cy,9,color,2,angle);
    emit(scene,fx,'chip',cx,cy,4,color,1,angle);
  }
 }
 export function closestMiningVisual(scene,x,y,kind){
- const cave=!scene.surfaceRelief&&scene.layout?.relief,props=cave?(scene.snapshot?.cave?.veins??scene.veins??[]):scene.props??[];
+ const cave=!scene.surfaceRelief&&scene.layout?.relief;
+ if(cave&&kind==='excavation'){const t=nearbyWallTargets(scene.layout,{x,y}).sort((a,b)=>Math.hypot(a.x-x,a.y-y)-Math.hypot(b.x-x,b.y-y))[0];return t?{x:t.x,y:t.y,kind:'stone',wall:true}:null;}
+ const props=cave?(scene.snapshot?.cave?.veins??scene.veins??[]):scene.props??[];
  let best=null,dist=72*72;
  for(const p of props){
    if(!cave&&p.kind!==kind)continue;if(!cave&&p.kind==='deposit'&&p.reserve<=0)continue;

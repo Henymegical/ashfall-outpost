@@ -1,4 +1,4 @@
-import {mineableTime,rewardExcavation} from './cave-excavation.js';
+import {mineableTime,rewardExcavation,caveMineTarget,wallMineCandidate} from './cave-excavation.js';
 import {createRoomTrial,stepRoomTrial} from './cave-events.js';
 import {gearDamage,gearMiningTime,gearCrystalYield} from './expedition-gear.js';
 import {caveOf,sectorOf,chooseCavePassage,caveArrival,crystalYield,MAX_CAVE_SECTOR} from './cave-sector.js';
@@ -62,23 +62,29 @@ export function enterCave(match,player){
   Object.assign(player,caveArrival(next.layout,passage==='ascend',occupied,(x,y)=>caveCanStand(next.layout,next.veins,x,y)),reset,{zone:'cave',caveSector:sector});return null;
 }
 
-export function startCaveMining(match,player) {
-  const vein=caveOf(match,player).veins.filter(v=>distance(v,player)<56)
-    .sort((a,b)=>distance(a,player)-distance(b,player))[0];
+export function startCaveMining(match,player,targetId=null) {
+  const cave=caveOf(match,player),vein=caveMineTarget(cave.layout,cave.veins,player,targetId);
   if(!vein)return 'no-resource';
   player.mining={elapsed:0,target:{...vein,kind:vein.excavation?'excavation':vein.sealed?'sealed':'crystal'}};
   return null;
 }
-
 export function stepCaveMining(match,player,dt) {
   if(player.moving)player.mining=null;
   if(!player.mining)return;
   player.mining.elapsed+=dt;
   if(player.mining.elapsed<gearMiningTime(player.gear,mineableTime(player.mining.target)))return;
-  const target=player.mining.target;
-  const cave=caveOf(match,player);
-  const index=cave.veins.findIndex(v=>v.id===target.id);
-  if(index>=0 && distance(player,target)<56){const mined=cave.veins[index];cave.veins.splice(index,1);if(mined.excavation){cave.layout.dug.add(mined.id);rewardExcavation(player.bag,cave.sector,mined.id);}else if(mined.sealed)player.bag.stone+=3;else {player.bag.crystal+=gearCrystalYield(player.gear,cave.sector,crystalYield(cave.sector));if(cave.sector>1)player.bag.resonite=(player.bag.resonite??0)+cave.sector-1;}}
+  const target=player.mining.target,cave=caveOf(match,player);
+  if(target.excavation){
+    if(wallMineCandidate(cave.layout,player,target.id)){
+      cave.layout.dug.add(target.id);cave.veins=cave.veins.filter(v=>v.id!==target.id);
+      rewardExcavation(player.bag,cave.sector,target.id);
+    }
+  }else{
+    const index=cave.veins.findIndex(v=>v.id===target.id);
+    if(index>=0&&distance(player,target)<56){const mined=cave.veins[index];cave.veins.splice(index,1);
+      if(mined.sealed)player.bag.stone+=3;else{player.bag.crystal+=gearCrystalYield(player.gear,cave.sector,crystalYield(cave.sector));if(cave.sector>1)player.bag.resonite=(player.bag.resonite??0)+cave.sector-1;}
+    }
+  }
   player.mining=null;
 }
 

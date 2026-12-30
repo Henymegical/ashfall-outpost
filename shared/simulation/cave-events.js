@@ -60,8 +60,17 @@ export function roomEventSites(layout){
  for(const pocket of layout.pockets??[]){const {name,description,color}=profiles.pocket;result.push(Object.freeze({id:pocket.id,room:null,kind:'pocket',x:pocket.x,y:pocket.y,name,description,color,gateId:pocket.gateId,guardians:Object.freeze([]),reward:{alloy:sector-1,crystal:sector+1,resonite:sector}}));}
  cache.set(layout,Object.freeze(result));return result;
 }
+export function pocketAccessible(layout,pocket,veins){
+ if(!veins?.some(v=>v.id===pocket.gateId))return true;
+ const cols=layout.grid[0].length;
+ return pocket.cells.some(id=>[id-1,id+1,id-cols,id+cols].some(other=>layout.dug?.has(other)));
+}
+function gateOpened(layout,event,veins){
+ const pocket=layout.pockets?.find(p=>p.gateId===event.gateId);
+ return event.gateId===undefined||!pocket||pocketAccessible(layout,pocket,veins);
+}
 export function roomEvents(layout,claimed=new Set(),veins){
- return roomEventSites(layout).filter(e=>e.gateId===undefined||!veins?.some(v=>v.id===e.gateId)).map(site=>({...site,claimed:claimed.has(site.id)}));
+ return roomEventSites(layout).filter(e=>gateOpened(layout,e,veins)).map(site=>({...site,claimed:claimed.has(site.id)}));
 }
 export function nearbyRoomEvent(events,position){
  return events?.filter(e=>!e.claimed&&distance(e,position)<ROOM_EVENT_RANGE).sort((a,b)=>distance(a,position)-distance(b,position))[0]??null;
@@ -78,7 +87,7 @@ export function claimRoomEvent(layout,claimed,enemies,player,targetId,trialState
  if(player.zone!=='cave')return {error:'wrong-zone'};
  const site=roomEventSites(layout).find(e=>e.id===targetId);
  if(!site||distance(site,player)>=ROOM_EVENT_RANGE)return {error:'out-of-range'};
- if(site.gateId!==undefined&&veins?.some(v=>v.id===site.gateId))return {error:'room-event-guarded'};
+ if(!gateOpened(layout,site,veins))return {error:'room-event-guarded'};
  if(claimed.has(site.id))return {error:'room-event-used'};
  if(site.kind==='anomaly'&&!trialState?.ready?.has(site.id)){
   if(!trialState)return {error:'unavailable'};

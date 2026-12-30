@@ -1,3 +1,4 @@
+import {caveMiningAim} from '../../../shared/simulation/cave-excavation.js';
 import {roomEvents,nearbyRoomEvent,roomEventFeedback} from '../../../shared/simulation/cave-events.js';
 import {nearbyFieldFind} from '../../../shared/simulation/frontier-find.js';
 import {chooseCavePassage} from '../../../shared/simulation/cave-sector.js';
@@ -44,7 +45,7 @@ export function bindControls(scene) {
   bind('K',()=>send('medgel-use'));
   bind('F', () => {
     if (scene.building) return;
-    if(scene.zone==='cave')return send('mine',{targetId:null});
+    if(scene.zone==='cave'){const pointer=scene.input.activePointer,screen=scene.cameras.main.getWorldPoint(pointer.x,pointer.y);return send('mine',{targetId:caveMiningAim(scene.layout,scene.snapshot.cave.veins,scene.motion.position??scene.position,screen)});}
     if(!surface())return;
     const prop = scene.pointerInGame && scene.naturalTarget();
     send('mine', { targetId: prop ? propId(prop) : null });

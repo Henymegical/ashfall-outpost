@@ -1,3 +1,4 @@
+import {isExcavatable} from '../shared/simulation/cave-excavation.js';
 import {surveyCave} from '../shared/simulation/cave-layout.js';
 import {roomEventSites} from '../shared/simulation/cave-events.js';
 import {shaftSite} from '../shared/simulation/cave-sector.js';
@@ -229,21 +230,31 @@ try{
       // approach positions are fixtures to isolate the new room mechanics.
       await setPosition(terrain.entry.x,terrain.entry.y);await press('t','KeyT',84);await waitFor(activeCave,'cave entrance');await waitFor(async()=>await floor()===1,'first floor');await clearRoomDanger(1);
       const l1=surveyCave(1,8237),pool=roomEventSites(l1).find(e=>e.kind==='pool');
-      const dig=l1.digSites[0],cols=l1.grid[0].length,first=dig.ids[0],second=dig.ids[1];
-      const gx=(first%cols+.5)*64,gy=(Math.floor(first/cols)+.5)*64,dxWall=(gx-(dig.x+.5)*64)/64,dyWall=(gy-(dig.y+.5)*64)/64;
-      await setPosition(gx-dxWall*48,gy-dyWall*48);await shot(name+'-wall-before');await press('f','KeyF',70);
-      await waitFor(()=>get(`!(s.snapshot?.cave?.veins??s.veins).some(v=>v.id===${first})&&s.layout.open(${gx},${gy})`),'first actual wall cell removed');
-      await shot(name+'-wall-after');
-      const nx=(second%cols+.5)*64,ny=(Math.floor(second/cols)+.5)*64;
-      await setPosition(nx-dxWall*48,ny-dyWall*48);await press('f','KeyF',70);await waitFor(()=>get(`!(s.snapshot?.cave?.veins??s.veins).some(v=>v.id===${second})&&s.layout.open(${nx},${ny})`),'second actual wall cell removed');await shot(name+'-wall-expanded');
-      steps.push('two successive solid wall tiles excavated with real F, collision cleared');
+      const cols=l1.grid[0].length,findOrdinary=()=>{
+        for(let y=3;y<l1.grid.length-3;y++)for(let x=3;x<cols-3;x++){
+          if(l1.grid[y][x]!=='.')continue;
+          for(const [dx,dy] of [[1,0],[-1,0],[0,1],[0,-1]]){
+            const first=(y+dy)*cols+x+dx,second=(y+dy*2)*cols+x+dx*2,lateral=(y+dy+dx)*cols+x+dx-dy;
+            if([first,second,lateral].every(id=>l1.grid[Math.floor(id/cols)][id%cols]==='#'&&isExcavatable(l1,id)))return {first,second,lateral,dx,dy};
+          }
+        }
+      };
+      const dig=findOrdinary();check(!!dig,'ordinary free excavation site');const {first,second,lateral,dx:dxWall,dy:dyWall}=dig;
+      const gx=(first%cols+.5)*64,gy=(Math.floor(first/cols)+.5)*64,nx=(second%cols+.5)*64,ny=(Math.floor(second/cols)+.5)*64,lx=(lateral%cols+.5)*64,ly=(Math.floor(lateral/cols)+.5)*64;
+      const aimAtWall=async(x,y)=>{const point=await get(`(()=>{const p=s.layout.relief.project(${x},${y},22),cam=s.cameras.main,a=cam.getWorldPoint(0,0),b=cam.getWorldPoint(1,1);return {x:(p.x-a.x)/(b.x-a.x),y:(p.y-a.y)/(b.y-a.y)}})()`);await mouse('mouseMoved',point.x,point.y);};
+      await setPosition(gx-dxWall*48,gy-dyWall*48);await aimAtWall(gx,gy);await shot(name+'-wall-before');await press('f','KeyF',70);
+      await waitFor(()=>get(`s.layout.open(${gx},${gy})`),'first unmarked wall cell removed');
+      const timings=[await get('({material:s.lastExcavationMaterialMs,render:s.lastExcavationRenderMs})')];await shot(name+'-wall-after');
+      await setPosition(gx,gy);await aimAtWall(nx,ny);await press('f','KeyF',70);await waitFor(()=>get(`s.layout.open(${nx},${ny})`),'second normal wall cell removed');timings.push(await get('({material:s.lastExcavationMaterialMs,render:s.lastExcavationRenderMs})'));await shot(name+'-wall-expanded');
+      await aimAtWall(lx,ly);await press('f','KeyF',70);await waitFor(()=>get(`s.layout.open(${lx},${ly})`),'ordinary wall opened sideways');timings.push(await get('({material:s.lastExcavationMaterialMs,render:s.lastExcavationRenderMs})'));await shot(name+'-wall-side');
+      steps.push('three unmarked solid wall tiles excavated with real F and cursor, in two directions');
       if(process.env.WALL_ONLY){
         for(let i=0;i<4;i++){const yaw=await get('s.viewAngle');await press('e','KeyE',69);await waitFor(()=>get(`Math.abs(s.viewAngle-(${yaw+90}))<.2`),'excavated camera turn');await shot(name+'-wall-yaw-'+i);}
         await setPosition(l1.exit.x,l1.exit.y);await press('t','KeyT',84);await waitFor(async()=>!(await activeCave()),'return from excavation');
         if(name==='solo'){await get("(s.saveProgress(),true)");await call('Page.reload');await waitFor(()=>get('!!s.cameraAnchor&&!!s.refreshUI'),'reload excavation save');}
-        await setPosition(terrain.entry.x,terrain.entry.y);await press('t','KeyT',84);await waitFor(activeCave,'reenter excavated cave');await waitFor(()=>get(`s.layout.open(${gx},${gy})&&s.layout.open(${nx},${ny})`),'excavation persisted on reentry');
+        await setPosition(terrain.entry.x,terrain.entry.y);await press('t','KeyT',84);await waitFor(activeCave,'reenter excavated cave');await waitFor(()=>get(`s.layout.open(${gx},${gy})&&s.layout.open(${nx},${ny})&&s.layout.open(${lx},${ly})`),'excavation persisted on reentry');
         steps.push('all four camera turns and persistent open wall after reentry');
-        const gl=await get('s.game.renderer.gl?.getError()??0');result.push({name,steps,errors:[...errors],gl});console.log(JSON.stringify(result.at(-1)));
+        const gl=await get('s.game.renderer.gl?.getError()??0');result.push({name,steps,errors:[...errors],gl,timings});console.log(JSON.stringify(result.at(-1)));
         if(name!=='solo')await get("(async()=>{await s.session.close();return true})()");continue;
       }
       await setPosition(pool.x,pool.y);await setHealth(50);await press('t','KeyT',84);await waitFor(async()=>await get('s.health')===85&&(await claims()).includes(pool.id),'real healing pool interaction');await shot(name+'-pool-used');await press('t','KeyT',84);check(await get('s.health')===85,'pool awarded twice');

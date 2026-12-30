@@ -6,7 +6,9 @@ function hash(x,y,seed){
   let n=Math.imul(x+0x9e37,0x1f123bb5)^Math.imul(y+0x6a09,0x45d9f3b)^seed;
   n=Math.imul(n^(n>>>16),0x45d9f3b);return ((n^(n>>>16))>>>0)/4294967295;
 }
+const detailCache=new Map();
 export function caveStoneDetailTile(seed){
+  const cached=detailCache.get(seed);if(cached)return cached;
   const data=new Float32Array(N*N);
   const site=(a,b)=>{const x=a&(CELLS-1),y=b&(CELLS-1);return {x:a+.15+hash(x,y,seed)*.7,y:b+.15+hash(x,y,seed+7)*.7,tone:(hash(x,y,seed+13)-.5)*7,tilt:hash(x,y,seed+19)-.5};};
   for(let y=0;y<N;y++)for(let x=0;x<N;x++){
@@ -22,7 +24,7 @@ export function caveStoneDetailTile(seed){
     const face=p.tone+dx*p.tilt*4-dy*2.7;
     data[y*N+x]=clamp(face+edge+grain,-8,8);
   }
-  return data;
+  detailCache.set(seed,data);if(detailCache.size>4)detailCache.delete(detailCache.keys().next().value);return data;
 }
 export function caveStoneValue(tile,x,y,unit=1.6){
   // The field lives on the ground, independent of the screen and camera yaw.
@@ -63,25 +65,28 @@ export function sampleCaveRough(field,w,h,x,y,stride=32){
   const ii=Math.min(w-1,i+1),jj=Math.min(h-1,j+1);
   return field[j*w+i]*(1-u)*(1-v)+field[j*w+ii]*u*(1-v)+field[jj*w+i]*(1-u)*v+field[jj*w+ii]*u*v;
 }
-function cavePaletteCells({layout,basePixels,baseWidth,baseHeight,sampleStep,x0,y0,c,s,tilt},rough,sw,sh,shadowAt){
+function cavePaletteCells({layout,basePixels,baseWidth,baseHeight,sampleStep,x0,y0,c,s,tilt,worldBounds},rough,sw,sh,shadowAt){
   if(!basePixels)return null;
-  const {relief,grid}=layout,size=CAVE_SHADE_CELL,w=Math.ceil(relief.width/size),h=Math.ceil(relief.heightUnits/size),cells=new Float32Array(w*h*4);
-  for(let j=0;j<h;j++)for(let i=0;i<w;i++){
+  const {relief,grid}=layout,size=CAVE_SHADE_CELL,totalW=Math.ceil(relief.width/size),totalH=Math.ceil(relief.heightUnits/size);
+  const xStart=worldBounds?clamp(Math.floor(worldBounds.left/size),0,totalW-1):0,yStart=worldBounds?clamp(Math.floor(worldBounds.top/size),0,totalH-1):0;
+  const xEnd=worldBounds?clamp(Math.ceil(worldBounds.right/size)+1,xStart+1,totalW):totalW,yEnd=worldBounds?clamp(Math.ceil(worldBounds.bottom/size)+1,yStart+1,totalH):totalH;
+  const w=xEnd-xStart,h=yEnd-yStart,cells=new Float32Array(w*h*4);
+  for(let j=yStart;j<yEnd;j++)for(let i=xStart;i<xEnd;i++){
     const x=(i+.5)*size,y=(j+.5)*size;const tile=grid[Math.floor(y/64)]?.[Math.floor(x/64)];if(!tile||tile==='#')continue;
     const u=clamp((x*c-y*s-x0)/sampleStep-.5,0,baseWidth-1),v=clamp(((x*s+y*c)*tilt-y0)/sampleStep-.5,0,baseHeight-1);
     const a=Math.floor(u),b=Math.floor(v),fx=u-a,fy=v-b,aa=Math.min(baseWidth-1,a+1),bb=Math.min(baseHeight-1,b+1);
     const sample=k=>basePixels[(b*baseWidth+a)*4+k]*(1-fx)*(1-fy)+basePixels[(b*baseWidth+aa)*4+k]*fx*(1-fy)+basePixels[(bb*baseWidth+a)*4+k]*(1-fx)*fy+basePixels[(bb*baseWidth+aa)*4+k]*fx*fy;
     const shadow=shadowAt(x,y),r=sample(0)-shadow*5,g=sample(1)-shadow*5,blue=sample(2)-shadow*5;
-    const tone=(r+g+blue)/3,shift=caveShadeCellTone(tone,i,j,6)-tone,k=(j*w+i)*4;
+    const tone=(r+g+blue)/3,shift=caveShadeCellTone(tone,i,j,6)-tone,k=((j-yStart)*w+i-xStart)*4;
     const grade=(sampleCaveRough(rough,sw,sh,x,y)-.88)/.53;
     const weight=clamp(Math.max((grade-.07)/.65,shadow*.56),0,.74);
     cells[k]=r+shift;cells[k+1]=g+shift;cells[k+2]=blue+shift;cells[k+3]=weight;
   }
-  return {cells,w,h,size};
+  return {cells,w,h,size,xStart,yStart};
 }
 
 export function applyCaveStoneMaterial(data,width,height,material){
-  const {layout,seed,x0,y0,step,c,s,tilt}=material;
+  const {layout,seed,step,c,s,tilt}=material,x0=material.patchX0??material.x0,y0=material.patchY0??material.y0;
   const {grid,relief}=layout,cols=grid[0].length,rows=grid.length,tile=caveStoneDetailTile(seed),shadowAt=caveSlopeShadowField(layout);
   const stride=32,sw=Math.ceil(relief.width/stride),sh=Math.ceil(relief.heightUnits/stride),rough=new Float32Array(sw*sh);
   for(let j=0;j<sh;j++)for(let i=0;i<sw;i++){
@@ -97,7 +102,7 @@ export function applyCaveStoneMaterial(data,width,height,material){
       if(gx<0||gy<0||gx>=cols||gy>=rows||grid[gy][gx]==='#')continue;
       const shadow=shadowAt(x,y),shade=caveStoneValue(tile,x,y,step)*sampleCaveRough(rough,sw,sh,x,y),k=(j*width+i)*4;
       if(palette){
-        const {cells,w,h,size}=palette,ix=Math.min(w-1,Math.floor(x/size)),iy=Math.min(h-1,Math.floor(y/size)),p=(iy*w+ix)*4,a=cells[p+3];
+        const {cells,w,h,size,xStart,yStart}=palette,ix=clamp(Math.floor(x/size)-xStart,0,w-1),iy=clamp(Math.floor(y/size)-yStart,0,h-1),p=(iy*w+ix)*4,a=cells[p+3];
         for(let q=0;q<3;q++)data[k+q]=(data[k+q]-shadow*5)*(1-a)+cells[p+q]*a+shade;
       }else{data[k]+=shade-shadow*5;data[k+1]+=shade-shadow*5;data[k+2]+=shade-shadow*5;}
     }

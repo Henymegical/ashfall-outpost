@@ -26,22 +26,36 @@ const distToRect=(x,y,i,j,tile)=>Math.hypot(x-clamp(x,i*tile,(i+1)*tile),y-clamp
 // it as material shading; the walkable grid itself never changes.
 export function caveDistanceField(map,tile=64){
   const step=tile/4,pad=tile*3,w=map[0].length*4+25,h=map.length*4+25,field=new Float32Array(w*h);
-  for(let j=0;j<h;j++)for(let i=0;i<w;i++){
-    const x=i*step-pad,y=j*step-pad,open=caveFloor(map,x+.001,y+.001,tile),col=Math.floor(x/tile),row=Math.floor(y/tile);
+  const recalc=(i,j,grid)=>{
+    const x=i*step-pad,y=j*step-pad,open=caveFloor(grid,x+.001,y+.001,tile),col=Math.floor(x/tile),row=Math.floor(y/tile);
     let distance=tile*3;
     for(let b=row-3;b<=row+3;b++)for(let a=col-3;a<=col+3;a++){
-      if(caveFloor(map,(a+.5)*tile,(b+.5)*tile,tile)===open)continue;
+      if(caveFloor(grid,(a+.5)*tile,(b+.5)*tile,tile)===open)continue;
       distance=Math.min(distance,distToRect(x,y,a,b,tile));
     }
     field[j*w+i]=open?distance:-distance;
-  }
-  return (x,y)=>{
+  };
+  for(let j=0;j<h;j++)for(let i=0;i<w;i++)recalc(i,j,map);
+  const sample=(x,y)=>{
     const u=(x+pad)/step,v=(y+pad)/step;
     const i=Math.floor(u),j=Math.floor(v);
     if(i<0||j<0||i+1>=w||j+1>=h)return -tile*3;
     return lerp(lerp(field[j*w+i],field[j*w+i+1],u-i),
       lerp(field[(j+1)*w+i],field[(j+1)*w+i+1],u-i),v-j);
   };
+  // Only subgrid samples whose 7×7 neighbourhood intersects changed rock
+  // can change. Overlapping edits are deduplicated.
+  sample.update=(grid,changed)=>{
+    const indices=new Set();
+    for(const {x,y} of changed){
+      const l=Math.max(0,Math.floor(((x-3)*tile+pad)/step)),r=Math.min(w-1,Math.ceil(((x+4)*tile+pad)/step));
+      const t=Math.max(0,Math.floor(((y-3)*tile+pad)/step)),b=Math.min(h-1,Math.ceil(((y+4)*tile+pad)/step));
+      for(let j=t;j<=b;j++)for(let i=l;i<=r;i++)indices.add(j*w+i);
+    }
+    for(const k of indices)recalc(k%w,Math.floor(k/w),grid);
+    return indices.size;
+  };
+  return sample;
 }
 // A field of fractured basalt beyond the walkable lip. Each slab has an
 // inclined face, chipped rim and dark joint. Sampling in world space keeps
@@ -89,30 +103,16 @@ export function caveSlopeFacets(relief,step=32){
   return (x,y)=>x<0||y<0||x>=relief.width||y>=relief.heightUnits?0:sampleCaveRough(averaged,cols,rows,x,y,step);
 }
 
-export function paintCaveMaterial(scene,map,tile){
-  const height=scene.layout.relief.height,sector=scene.layout.sector??1;
-  const corners=footprint(0,0,map[0].length*tile,map.length*tile);
-  const x0=Math.floor(Math.min(...corners.map(p=>p.x)))-850,y0=Math.floor(Math.min(...corners.map(p=>p.y)))-700;
-  const x1=Math.ceil(Math.max(...corners.map(p=>p.x)))+850,y1=Math.ceil(Math.max(...corners.map(p=>p.y)))+700;
-  // Same texel scale as the surface sprite material. Bake the expensive
-  // broad lighting at a lower resolution, then paint crisp mineral details
-  // on the final 1.6-world-unit canvas. One texture and one mesh at runtime.
-  const step=PIXEL_SIZE,sampleStep=3.2,w=Math.ceil((x1-x0)/step),h=Math.ceil((y1-y0)/step);
-  const bw=Math.ceil((x1-x0)/sampleStep),bh=Math.ceil((y1-y0)/sampleStep);
-  let seed=0;for(const row of map)for(const ch of row)seed=(Math.imul(seed,31)+ch.charCodeAt(0))|0;
-  const key='ash-cave-material-v22-'+scene.sys.settings.key+'-'+seed+'-'+cameraSettings.yaw;
-  if(!scene.textures.exists(key)){
-    const tex=scene.textures.createCanvas(key,w,h),ctx=tex.context;
-    const low=document.createElement('canvas');low.width=bw;low.height=bh;
-    const base=low.getContext('2d'),img=base.createImageData(bw,bh),pixels=img.data,distance=caveDistanceField(map,tile);
-    const basalt=basaltField(map[0].length*tile,map.length*tile);
-    const facet=caveSlopeFacets(scene.layout.relief),habitat=sector>1?caveRoomPalette(scene.layout):null;
-    const {c:cos,s}=basis(),sin=-s,sqrt2=Math.SQRT2;
-    for(let j=0;j<bh;j++){
-      const sy=y0+(j+.5)*sampleStep,gy=sy*sqrt2;
-      for(let i=0;i<bw;i++){
-        const sx=x0+(i+.5)*sampleStep,x=sx*cos-gy*sin,y=sx*sin+gy*cos;
-        const open=caveFloor(map,x,y,tile),d=Math.abs(distance(x,y));
+const materialStatic=new WeakMap();
+function caveMaterialSampler(layout,map,tile,params,distance=caveDistanceField(map,tile)){
+ const height=layout.relief.height,sector=layout.sector??1;
+ let cache=materialStatic.get(layout);
+ if(!cache){cache={basalt:basaltField(map[0].length*tile,map.length*tile),facet:caveSlopeFacets(layout.relief),habitat:sector>1?caveRoomPalette(layout):null};materialStatic.set(layout,cache);}
+ const {basalt,facet,habitat}=cache;
+ const {x0,y0,sampleStep,c:cos,s}=params,sin=-s,sqrt2=Math.SQRT2;
+ return (i,j,pixels,k)=>{
+    const sy=y0+(j+.5)*sampleStep,gy=sy*sqrt2,sx=x0+(i+.5)*sampleStep,x=sx*cos-gy*sin,y=sx*sin+gy*cos;
+    const open=caveFloor(map,x,y,tile),d=Math.abs(distance(x,y));
         const macro=noise(x/132,y/119),stone=noise(x/35+13,y/30-9),grain=hash(i,j)-.5;
         const z=height(x,y),cool=1-smooth((z+24)/46);
         let r,g,b;
@@ -157,27 +157,80 @@ export function paintCaveMaterial(scene,map,tile){
         if(sector===2){const warmth=open?1:.42;r+=12*warmth;g+=3*warmth;b-=5*warmth;}
         if(sector===3){const depth=open?1:.45;r-=5*depth;g-=2*depth;b+=12*depth;}
         if(habitat&&open){const hx=Math.floor(x/habitat.step),hy=Math.floor(y/habitat.step);if(hx>=0&&hy>=0&&hx<habitat.cols&&hy<habitat.rows){const q=(hy*habitat.cols+hx)*3;r+=habitat.field[q];g+=habitat.field[q+1];b+=habitat.field[q+2];}}
-        const k=(j*bw+i)*4;
-        pixels[k]=r;pixels[k+1]=g;pixels[k+2]=b;pixels[k+3]=255;
-      }
-    }
+    pixels[k]=r;pixels[k+1]=g;pixels[k+2]=b;pixels[k+3]=255;
+ };
+}
+export function paintCaveMaterial(scene,map,tile){
+  const height=scene.layout.relief.height,sector=scene.layout.sector??1;
+  const corners=footprint(0,0,map[0].length*tile,map.length*tile);
+  const x0=Math.floor(Math.min(...corners.map(p=>p.x)))-850,y0=Math.floor(Math.min(...corners.map(p=>p.y)))-700;
+  const x1=Math.ceil(Math.max(...corners.map(p=>p.x)))+850,y1=Math.ceil(Math.max(...corners.map(p=>p.y)))+700;
+  // Same texel scale as the surface sprite material. Bake the expensive
+  // broad lighting at a lower resolution, then paint crisp mineral details
+  // on the final 1.6-world-unit canvas. One texture and one mesh at runtime.
+  const step=PIXEL_SIZE,sampleStep=3.2,w=Math.ceil((x1-x0)/step),h=Math.ceil((y1-y0)/step);
+  const bw=Math.ceil((x1-x0)/sampleStep),bh=Math.ceil((y1-y0)/sampleStep);
+  let seed=0;for(const row of scene.layout.grid)for(const ch of row)seed=(Math.imul(seed,31)+ch.charCodeAt(0))|0;
+  let visualSeed=0;for(const row of map)for(const ch of row)visualSeed=(Math.imul(visualSeed,31)+ch.charCodeAt(0))|0;
+  const key='ash-cave-material-v23-'+scene.sys.settings.key+'-'+visualSeed+'-'+cameraSettings.yaw;
+  if(!scene.textures.exists(key)){
+    const tex=scene.textures.createCanvas(key,w,h),ctx=tex.context;
+    const low=document.createElement('canvas');low.width=bw;low.height=bh;
+    const base=low.getContext('2d'),img=base.createImageData(bw,bh),pixels=img.data;
+    const params={x0,y0,sampleStep,...basis()},distance=caveDistanceField(map,tile),sample=caveMaterialSampler(scene.layout,map,tile,params,distance);
+    for(let j=0;j<bh;j++)for(let i=0;i<bw;i++)sample(i,j,pixels,(j*bw+i)*4);
     base.putImageData(img,0,0);
     ctx.imageSmoothingEnabled=true;
     ctx.drawImage(low,0,0,bw*sampleStep/step,bh*sampleStep/step);
     ctx.imageSmoothingEnabled=false;
     const fine=ctx.getImageData(0,0,w,h);
-    const material={layout:scene.layout,seed,x0,y0,step,basePixels:pixels,baseWidth:bw,baseHeight:bh,sampleStep,...basis()};
+    const material={layout:{...scene.layout,grid:map},seed,x0,y0,step,basePixels:pixels,baseWidth:bw,baseHeight:bh,sampleStep,...basis()};
     applyCaveStoneMaterial(fine.data,w,h,material);
     bakeCaveStoneChips(fine.data,w,h,material);
     bakeCaveVentFissures(fine.data,w,h,material);
     ctx.putImageData(fine,0,0);
     tex.refresh();tex.setFilter(1);
+    scene.caveGroundMaterial={tex,ctx,low,base,img,pixels,material,params,map,tile,w,h,bw,bh,distance};
   }
   const image=scene.add.image(x0,y0,key).setOrigin(0).setScale(step).setDepth(-12);
   image.once('destroy',()=>{if(scene.textures.exists(key))scene.textures.remove(key);});
   return groundMesh(image,map[0].length*tile,map.length*tile,scene.layout.relief);
 }
 
+// A single existing texture is patched only around newly excavated tiles.
+// The same procedural material sampler paints both original and newly exposed
+// terrain, including the surrounding unwalkable shell and real wall shadows.
+// No dark overlay, revealed rectangle, or full scene regeneration.
+export function patchCaveGroundMaterial(scene,newMap){
+ const started=performance.now(),g=scene.caveGroundMaterial;if(!g)return;
+ const changed=[];
+ for(let y=0;y<newMap.length;y++)for(let x=0;x<newMap[y].length;x++)if(g.map[y][x]!==newMap[y][x])changed.push({x,y});
+ if(!changed.length)return;
+ const {params,material,tex,ctx,base,img,pixels,bw,bh,tile}=g,{c,s,tilt,x0,y0,sampleStep}=params;
+ const xMin=Math.min(...changed.map(p=>p.x*tile))-176,xMax=Math.max(...changed.map(p=>(p.x+1)*tile))+176;
+ const yMin=Math.min(...changed.map(p=>p.y*tile))-176,yMax=Math.max(...changed.map(p=>(p.y+1)*tile))+176;
+ const points=[[xMin,yMin],[xMax,yMin],[xMax,yMax],[xMin,yMax]].map(([x,y])=>({x:x*c-y*s,y:(x*s+y*c)*tilt}));
+ const left=clamp(Math.floor((Math.min(...points.map(p=>p.x))-x0)/sampleStep)-2,0,bw-1),right=clamp(Math.ceil((Math.max(...points.map(p=>p.x))-x0)/sampleStep)+2,1,bw);
+ const top=clamp(Math.floor((Math.min(...points.map(p=>p.y))-y0)/sampleStep)-2,0,bh-1),bottom=clamp(Math.ceil((Math.max(...points.map(p=>p.y))-y0)/sampleStep)+2,1,bh);
+ g.distance.update(newMap,changed);const sample=caveMaterialSampler(scene.layout,newMap,tile,params,g.distance);
+ for(let j=top;j<bottom;j++)for(let i=left;i<right;i++)sample(i,j,pixels,(j*bw+i)*4);
+ base.putImageData(img,0,0,left,top,right-left,bottom-top);
+ const ratio=sampleStep/material.step;
+ // Draw entire low canvas under a small clip, retaining the original
+ // interpolation even on the edges of the updated texture region.
+ const a=Math.max(0,Math.floor(left*ratio)),b=Math.max(0,Math.floor(top*ratio)),w=Math.min(g.w-a,Math.ceil(right*ratio)-a),h=Math.min(g.h-b,Math.ceil(bottom*ratio)-b);
+ ctx.save();ctx.beginPath();ctx.rect(a,b,w,h);ctx.clip();ctx.imageSmoothingEnabled=true;
+ ctx.drawImage(g.low,0,0,bw*ratio,bh*ratio);ctx.restore();ctx.imageSmoothingEnabled=false;
+ const fine=ctx.getImageData(a,b,w,h),patchX0=material.x0+a*material.step,patchY0=material.y0+b*material.step;
+ const inverse=(u,v)=>({x:u*c+(v/tilt)*s,y:(v/tilt)*c-u*s});
+ const world=[inverse(patchX0,patchY0),inverse(patchX0+w*material.step,patchY0),inverse(patchX0,patchY0+h*material.step),inverse(patchX0+w*material.step,patchY0+h*material.step)];
+ const worldBounds={left:Math.min(...world.map(p=>p.x))-4,right:Math.max(...world.map(p=>p.x))+4,top:Math.min(...world.map(p=>p.y))-4,bottom:Math.max(...world.map(p=>p.y))+4};
+ const updated={...material,layout:{...scene.layout,grid:newMap},patchX0,patchY0,worldBounds};
+ applyCaveStoneMaterial(fine.data,w,h,updated);
+ const local={...updated,x0:patchX0,y0:patchY0};
+ bakeCaveStoneChips(fine.data,w,h,local);bakeCaveVentFissures(fine.data,w,h,local);
+ ctx.putImageData(fine,a,b);tex.refresh();g.map=newMap;g.material=updated;scene.lastExcavationMaterialMs=performance.now()-started;
+}
 // Every exposed tile edge belongs to a continuous oriented contour. At a
 // corner, both neighbouring edges share the *same* bevel and cap vertices.
 const contours=new WeakMap();
@@ -292,11 +345,6 @@ function wallStyle(edge){
   }
   style={palette,planes,details};wallStyles.set(edge.samples,style);return style;
 }
-function excavationEdge(scene,edge){
-  const x=Math.floor((edge.a[0]+edge.b[0])/2+edge.n[0]*.5),y=Math.floor((edge.a[1]+edge.b[1])/2+edge.n[1]*.5);
-  const grid=scene.layout.grid;
-  return grid[y]?.[x]==='d'&&!scene.layout.dug?.has(y*grid[0].length+x);
-}
 function paintConnectedWall(brush,edge,offset){
   const vs=edge.samples,origin=offset??{x:0,y:0};
   const local=p=>({x:p.x-origin.x,y:p.y-origin.y});
@@ -346,14 +394,6 @@ function paintConnectedWall(brush,edge,offset){
       brush.lineStyle(1.6,detail.seamLight,.6);
       line(between(a.mid,a.ledge,.12),between(b.mid,b.ledge,.12));
     }
-  }
-  if(edge.excavation){
-    // Colour a seam directly into the same shale faces: readable from each
-    // yaw, with no separate floating sprite, ring or depth-sort discrepancy.
-    const blend=(a,b,t)=>({x:lerp(a.x,b.x,t),y:lerp(a.y,b.y,t)});
-    const trace=[blend(vs[0].foot,vs[0].lower,.6),vs[1].lower,blend(vs[2].lower,vs[2].mid,.5),vs[3].mid,blend(vs[4].mid,vs[4].ledge,.6),vs[5].mid,vs[6].ledge];
-    for(let i=0;i<trace.length-1;i++){brush.lineStyle(3.2,0x211c28,.9);line(trace[i],trace[i+1]);brush.lineStyle(1.6,0xbda381,.9);line({x:trace[i].x,y:trace[i].y-1},{x:trace[i+1].x,y:trace[i+1].y-1});}
-    for(const i of [1,3,5]){brush.lineStyle(1.6,0x8c785f,.75);line(trace[i],vs[i].ledge);}
   }
   if(edge.portal){
     const l=vs[2],m=vs[3],r=vs[4],q=(a,b,t)=>({x:lerp(a.x,b.x,t),y:lerp(a.y,b.y,t)});
@@ -424,7 +464,7 @@ function* wallPages(scene,map,loops,initial=false){
     for(const page of [...entry.pages.values(),...entry.pending.values()]){if(scene.textures.exists(page.key))scene.textures.remove(page.key);cache.textureBytes-=page.bytes;}
     cache.angles.delete(key);
   }
-  const edges=loops.flatMap((loop,li)=>loop.map((edge,ei)=>({edge:{...edge,paletteSector:scene.layout.sector??1,excavation:excavationEdge(scene,edge),portal:edge.d===2&&map[edge.a[1]-1]?.[edge.b[0]]==="e"},li,ei,loopLength:loop.length})));
+  const edges=loops.flatMap((loop,li)=>loop.map((edge,ei)=>({edge:{...edge,paletteSector:scene.layout.sector??1,portal:edge.d===2&&map[edge.a[1]-1]?.[edge.b[0]]==="e"},li,ei,loopLength:loop.length})));
   const capacity=32,serial=scene.caveAtlasSerial=(scene.caveAtlasSerial??0)+1;
   const pageOrder=Array.from({length:Math.ceil(edges.length/capacity)},(_,i)=>i);
   if(!initial&&scene.cameraAnchor){
@@ -484,7 +524,7 @@ function wallNearCamera(camera,focus,edge){
  return Math.abs(mid.x-focus.x)<=camera.width/(2*camera.zoom)+165&&Math.abs(mid.y-focus.y)<=camera.height/(2*camera.zoom)+180;
 }
 function paintWallPreview(scene,wall,edge){
-  edge.paletteSector=scene.layout.sector??1;edge.excavation=excavationEdge(scene,edge);
+  edge.paletteSector=scene.layout.sector??1;
   edge.portal=edge.d===2&&scene.layout.grid[edge.a[1]-1]?.[edge.b[0]]==='e';
   wall.image.setVisible(true);
   const pts=edge.samples.flatMap(s=>[s.foot,s.lower,s.mid,s.ledge,s.cap]),footline=edge.samples.map(s=>s.foot);
@@ -511,9 +551,11 @@ export function rotateWalls(scene,settled){
   scene.caveWallFocus={x:focus.x,y:focus.y,zoom:camera.zoom,width:camera.width,height:camera.height};
 }
 export function refreshExcavatedWalls(scene){
+  const started=performance.now();
   for(const w of scene.caveForeground??[])w.image?.destroy();
   releaseCaveWallCache(scene);
   const map=scene.caveWallMap=caveExcavationMap(scene.layout);
+  patchCaveGroundMaterial(scene,map);
   const loops=caveWallContours(map,64,scene.layout.relief);scene.caveWallLoops=loops;
   scene.caveWallCache={angles:new Map(),cycle:0,textureBytes:0,painted:0,reused:0,partialResumes:0};
   const camera=scene.cameras.main,focus=scene.cameraAnchor??scene.layout.relief.project(scene.position.x,scene.position.y);
@@ -525,6 +567,7 @@ export function refreshExcavatedWalls(scene){
   scene.caveWallFocus={x:focus.x,y:focus.y,zoom:camera.zoom,width:camera.width,height:camera.height};
   scene.wallPages=wallPages(scene,map,loops);scene.lastMapKey='';
   for(const v of scene.veins??[])if(v.excavation&&v.view?.visible)v.view.orbitAnchor?.();
+  scene.lastExcavationRenderMs=performance.now()-started;
 }
 export function ensureCaveWallVisibility(scene){
   if(!scene.wallPages||!scene.caveWallLoops||!scene.cameraAnchor)return;

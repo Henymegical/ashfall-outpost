@@ -50,9 +50,60 @@ export function appendExcavation(grid,rooms,seed,sector){
  }
  return sites;
 }
+export const WALL_MINE_RANGE=72;
+export function isExcavatable(layout,id){
+ const cols=layout.grid[0].length,rows=layout.grid.length,x=id%cols,y=Math.floor(id/cols);
+ // Leave a two-cell world rim and the natural exit recess intact.
+ if(!Number.isInteger(id)||x<2||x>=cols-2||y<2||y>=rows-2||layout.dug.has(id))return false;
+ if(!['#','d'].includes(layout.grid[y]?.[x]))return false;
+ const ex=Math.floor(layout.exit.x/64),ey=Math.floor(layout.exit.y/64);
+ return !(Math.abs(x-ex)<=1&&y>=ey&&y<=ey+2);
+}
 export function excavationOpen(layout,ids){
  if(!layout?.dug)return;
- layout.dug.clear();for(const id of ids)layout.dug.add(id);
+ layout.dug.clear();for(const id of ids)if(isExcavatable(layout,id))layout.dug.add(id);
+}
+export function wallMineCandidate(layout,position,id){
+ if(!isExcavatable(layout,id)||!layout.open(position.x,position.y,3))return null;
+ const cols=layout.grid[0].length,cx=id%cols,cy=Math.floor(id/cols),x=(cx+.5)*64,y=(cy+.5)*64;
+ const dx=x-position.x,dy=y-position.y,d=Math.hypot(dx,dy);
+ if(d>WALL_MINE_RANGE||d<1)return null;
+ // Only expose the first rock intersected by the ray: no mining through
+ // another wall or remote hit even when a client supplies a target ID.
+ for(let n=4;n<=d;n+=4){
+  const px=position.x+dx*n/d,py=position.y+dy*n/d;
+  if(Math.floor(px/64)===cx&&Math.floor(py/64)===cy)return {x,y,id,excavation:true,kind:'excavation'};
+  const col=Math.floor(px/64),row=Math.floor(py/64),cell=layout.grid[row]?.[col];
+  if(!cell||(['#','d'].includes(cell)&&!layout.dug.has(row*cols+col)))return null;
+ }
+ return null;
+}
+export function nearbyWallTargets(layout,position){
+ const cols=layout.grid[0].length,x=Math.floor(position.x/64),y=Math.floor(position.y/64),targets=[];
+ for(let j=y-1;j<=y+1;j++)for(let i=x-1;i<=x+1;i++){
+  const t=wallMineCandidate(layout,position,j*cols+i);if(t)targets.push(t);
+ }
+ return targets;
+}
+export function caveMineTarget(layout,veins,position,requestedId=null){
+ const crystals=veins.filter(v=>!v.excavation&&Math.hypot((v.center??v).x-position.x,(v.center??v).y-position.y)<56)
+  .sort((a,b)=>Math.hypot((a.center??a).x-position.x,(a.center??a).y-position.y)-Math.hypot((b.center??b).x-position.x,(b.center??b).y-position.y));
+ const walls=nearbyWallTargets(layout,position).sort((a,b)=>Math.hypot(a.x-position.x,a.y-position.y)-Math.hypot(b.x-position.x,b.y-position.y));
+ if(typeof requestedId==='string'){
+  if(requestedId.startsWith('wall:'))return wallMineCandidate(layout,position,Number(requestedId.slice(5)));
+  if(requestedId.startsWith('vein:'))return crystals.find(v=>v.id===Number(requestedId.slice(5)))??null;
+  return null;
+ }
+ return crystals[0]??walls[0]??null;
+}
+export function caveMiningAim(layout,veins,position,screen){
+ const crystals=veins.filter(v=>!v.excavation&&Math.hypot((v.center??v).x-position.x,(v.center??v).y-position.y)<56);
+ const walls=nearbyWallTargets(layout,position);
+ const all=[...crystals,...walls].map(t=>{
+  const p=t.center??t,at=layout.relief.project(p.x,p.y,t.excavation?22:14);
+  return {id:(t.excavation?'wall:':'vein:')+t.id,score:Math.hypot(at.x-screen.x,at.y-screen.y)};
+ }).sort((a,b)=>a.score-b.score);
+ return all[0]?.score<=52?all[0].id:null;
 }
 export function mineableTime(vein){return vein?.excavation?excavationDuration:vein?.sealed?1750:1100;}
 export function rewardExcavation(bag,sector,id){

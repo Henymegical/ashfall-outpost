@@ -320,7 +320,7 @@ function apply(match,player,command){
     switch(command.type) {
       case 'room-event': {const c=caveOf(match,player);return claimRoomEvent(c.layout,c.claimedRoomEvents??=new Set(),c.enemies,player,command.targetId,c.roomTrial,c.veins);}
       case 'sample-claim': return {error:sectorOf(player)===1?claimSample(match.expedition,player,sampleSite(match.cave.layout)):'wrong-zone'};
-      case 'mine': return { error:player.mining ? null : startCaveMining(match,player) };
+      case 'mine': return { error:player.mining ? null : startCaveMining(match,player,command.targetId??null) };
       case 'mine-cancel': player.mining=null; return {error:null};
       case 'mine-stop': return {error:null};
       case 'fire': return {error:caveFire(match,player,command)};

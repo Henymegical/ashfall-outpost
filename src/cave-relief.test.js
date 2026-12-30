@@ -6,7 +6,7 @@ import {worldAim,worldShot,projectShot} from '../shared/simulation/shot.js';
 import {withYaw,project} from './projection.js';
 import {caveDirection,caveWorldGrade} from '../shared/simulation/cave-relief.js';
 import {moveActor,RADIUS} from '../shared/simulation/world.js';
-import {caveWallContours,caveWallObscures,createCaveWalls,caveCoverage,updateCaveOcclusion,sortCaveDecor,caveSlopeFacets} from './cave-visual.js';
+import {caveWallContours,caveWallObscures,createCaveWalls,caveCoverage,updateCaveOcclusion,sortCaveDecor,caveSlopeFacets,caveDistanceField} from './cave-visual.js';
 import {makeHeightField} from './height-perspective.js';
 import {caveAttackPath} from './cave-effects.js';
 
@@ -224,4 +224,15 @@ test('cave movement cancels slope projection distortion, slows uphill and remain
    const apparent=v=>{const p=project(v.x,v.y);return Math.hypot(p.x,p.y-slope.height(v.x,v.y));};
    assert.ok(caveWorldGrade(slope,0,0,v1.x,v1.y)>0);assert.ok(apparent(v1)<apparent(v2));
  });
+});
+
+test('incremental cave boundary distance matches complete rebuild after successive ordinary wall cuts',()=>{
+ const layout=surveyCave(1,8237),grid=layout.grid.map(r=>r.map(c=>c==='d'?'#':c));
+ const current=caveDistanceField(grid,64);
+ const changed=[];for(let y=2;y<grid.length-2;y++)for(let x=2;x<grid[0].length-2;x++){
+  if(grid[y][x]==='#'&&grid[y][x+1]==='.'&&changed.length<4){grid[y][x]='.';changed.push({x,y});}
+ }
+ assert.ok(changed.length>0);const samples=current.update(grid,changed);assert.ok(samples>0);
+ const rebuilt=caveDistanceField(grid,64);
+ for(let y=-64;y<layout.relief.heightUnits+64;y+=13)for(let x=-64;x<layout.relief.width+64;x+=17)assert.equal(current(x,y),rebuilt(x,y));
 });

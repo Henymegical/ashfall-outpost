@@ -1,4 +1,4 @@
-import {excavationOpen,excavationDuration} from '../../../shared/simulation/cave-excavation.js';
+import {excavationOpen,excavationDuration,caveMineTarget,caveMiningAim} from '../../../shared/simulation/cave-excavation.js';
 import {paintSurfaceHazards} from '../../../src/surface-hazard-visual.js';
 import {createGear,gearMiningTime,gearSummary} from '../../../shared/simulation/expedition-gear.js';
 import {roomEvents,nearbyRoomEvent,roomEventHint,roomEventFeedback,readTrialSnapshot} from '../../../shared/simulation/cave-events.js';
@@ -380,6 +380,7 @@ export class Coop extends SurfaceView {
       this.depleted=new Set();
       for(const [row,line] of this.layout.grid.entries())for(const [col,cell] of line.entries())
         if((cell==='c'||cell==='d') && !active.has(row*line.length+col))this.depleted.add(row*line.length+col);
+      for(const id of this.snapshot.cave.excavated??[])this.depleted.add(id);
       excavationOpen(this.layout,this.depleted);
       this.veins=[]; this.vents=[]; this.enemies=[];
       Cave.prototype.drawTerrain.call(this);
@@ -427,7 +428,7 @@ export class Coop extends SurfaceView {
       const {veins,enemies}=snapshot.cave;
       const active=new Set(veins.map(v=>v.id));
       const previousDug=this.layout.dug.size;
-      for(const site of this.layout.digSites??[])for(const id of site.ids)if(!active.has(id))this.layout.dug.add(id);
+      for(const id of snapshot.cave.excavated??[])this.layout.dug.add(id);
       for(const [id,view] of this.caveCreatures){
         if(!enemies.some(enemy=>enemy.id===id)){
           if(view.visible&&view.caveMotion)addCaveCreatureDeath(this,{...view.caveMotion,id,species:view.caveSpecies},snapshot.time);
@@ -671,7 +672,9 @@ export class Coop extends SurfaceView {
     this.paintShots(cave.shots);
     const near=(a,b)=>Math.hypot(a.x-b.x,a.y-b.y);
     let hint="F — добыть кристаллы · ЛКМ — стрелять";
-    if(cave.veins.some(v=>near(v,this.position)<56&&v.excavation))hint='F — разработать стену · камень и минералы';else if(cave.veins.some(v=>near(v,this.position)<56&&v.sealed))hint='F — вскрыть хрупкую породу';else if(cave.veins.some(v=>near(v,this.position)<56))hint='F — добыть кристаллы';
+    const pointer=this.input.activePointer,screen=this.cameras.main.getWorldPoint(pointer.x,pointer.y),at=this.motion.position??this.position;
+    const candidate=caveMineTarget(this.layout,cave.veins,at,caveMiningAim(this.layout,cave.veins,at,screen));
+    if(candidate)hint=candidate.excavation?'F — копать стену · наведи курсор на породу':candidate.sealed?'F — вскрыть хрупкую породу':'F — добыть кристаллы';
     const visiblePosition=this.motion.position??this.position;
     const event=nearbyRoomEvent(events,visiblePosition);if(event)hint=roomEventHint(event,cave.enemies,this.health,trial);
     const passage=chooseCavePassage(this.layout,visiblePosition,cave.expedition);

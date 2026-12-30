@@ -37,3 +37,28 @@ test('authoritative digging rewards actual stone only once and unblocks both mov
  const next=c.veins.find(v=>v.id===site.ids[1]);assert.equal(again.open(next.x,next.y),false);
  Object.assign(a,{x:next.x-dx*48,y:next.y-dy*48});assert.ok(caveCanStand(c.layout,c.veins,a.x,a.y));assert.equal(applyCommand(m,a,{type:'mine'}).error,null);assert.equal(a.mining.target.id,next.id);
 });
+
+import {isExcavatable,wallMineCandidate,nearbyWallTargets,caveMineTarget} from './cave-excavation.js';
+test('ordinary unmarked rock can be mined forward, sideways and backwards; protected rim and through-wall requests are rejected',()=>{
+ const m=createMatch(0,8237),c=m.cave,p=addPlayer(m,'free'),cols=c.layout.grid[0].length;
+ p.zone='cave';p.caveSector=1;c.enemies=[];c.vents=[];
+ const target=(()=>{
+  for(let y=3;y<c.layout.grid.length-3;y++)for(let x=3;x<cols-3;x++){
+   if(c.layout.grid[y][x]!=='.')continue;
+   for(const [dx,dy] of [[1,0],[-1,0],[0,1],[0,-1]]){
+    const first=(y+dy)*cols+x+dx,second=(y+dy*2)*cols+x+dx*2,lateral=(y+dy+dx)*cols+x+dx-dy;
+    if([first,second,lateral].every(id=>c.layout.grid[Math.floor(id/cols)][id%cols]==='#'&&isExcavatable(c.layout,id)))return {x,y,dx,dy,first,second,lateral};
+   }
+  }
+ })();assert.ok(target);
+ const {x,y,dx,dy,first,second,lateral}=target;
+ Object.assign(p,centerOf(x,y));assert.ok(wallMineCandidate(c.layout,p,first));assert.equal(wallMineCandidate(c.layout,p,second),null);
+ assert.equal(applyCommand(m,p,{type:'mine',targetId:'wall:'+second}).error,'no-resource');assert.equal(applyCommand(m,p,{type:'mine',targetId:'wall:0'}).error,'no-resource');
+ const mine=id=>{assert.equal(applyCommand(m,p,{type:'mine',targetId:'wall:'+id}).error,null);for(let i=0;i<excavationDuration/50;i++)stepMatch(m);assert.ok(c.layout.dug.has(id));};
+ mine(first);Object.assign(p,centerOf(first%cols,Math.floor(first/cols)));assert.ok(wallMineCandidate(c.layout,p,second));assert.ok(wallMineCandidate(c.layout,p,lateral));
+ mine(lateral);mine(second);
+ const state=readSnapshot(projectMatch(m),'free');assert.ok([first,second,lateral].every(id=>state.cave.excavated.includes(id)));
+ const copy=surveyCave(1,8237);excavationOpen(copy,state.cave.excavated);assert.ok([first,second,lateral].every(id=>{const v=centerOf(id%cols,Math.floor(id/cols));return copy.open(v.x,v.y)}));
+ // Replaying the same tile cannot grant another resource.
+ assert.equal(applyCommand(m,p,{type:'mine',targetId:'wall:'+first}).error,'no-resource');
+});

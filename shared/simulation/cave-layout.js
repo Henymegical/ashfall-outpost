@@ -48,7 +48,7 @@ export function surveyCave(sector,seed=activeTerrain.seed){
     for(let j=Math.floor((y-r)/TILE);j<=Math.floor((y+r)/TILE);j++)
       for(let i=Math.floor((x-r)/TILE);i<=Math.floor((x+r)/TILE);i++){
         const cell=grid[j]?.[i];
-        if(cell&&cell!=='#'&&(cell!=='d'||dug.has(j*grid[0].length+i)))continue;
+        if(cell&&(!['#','d'].includes(cell)||dug.has(j*grid[0].length+i)))continue;
         const dx=x-Math.max(i*TILE,Math.min(x,(i+1)*TILE));
         const dy=y-Math.max(j*TILE,Math.min(y,(j+1)*TILE));
         if(dx*dx+dy*dy<r*r)return false;

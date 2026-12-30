@@ -62,3 +62,19 @@ test('material strength has no abrupt jump along a 32-unit terrain square bounda
  for(const y of [16,32,48])assert.ok(Math.abs(sampleCaveRough(f,2,2,31.99,y)-sampleCaveRough(f,2,2,32.01,y))<.001);
  assert.ok(sampleCaveRough(f,2,2,48,32)>sampleCaveRough(f,2,2,16,32));
 });
+
+test('regional fine shade matches the corresponding full material bytes',()=>{
+ const width=96,height=96,step=1.6,x0=64,y0=64,c=1,s=0,tilt=1;
+ const grid=Array.from({length:6},()=>Array(6).fill('.'));
+ const relief={width:384,heightUnits:384,height:(x,y)=>Math.sin(x/72)*8+Math.cos(y/52)*4};
+ const baseWidth=48,baseHeight=48,basePixels=new Uint8ClampedArray(baseWidth*baseHeight*4);
+ for(let i=0;i<basePixels.length;i+=4){basePixels[i]=70+(i/4%7);basePixels[i+1]=65;basePixels[i+2]=77;basePixels[i+3]=255;}
+ const material={layout:{grid,relief},seed:778,x0,y0,step,c,s,tilt,basePixels,baseWidth,baseHeight,sampleStep:3.2};
+ const full=new Uint8ClampedArray(width*height*4).fill(75);applyCaveStoneMaterial(full,width,height,material);
+ const a=20,b=24,w=32,h=29,regional=new Uint8ClampedArray(w*h*4).fill(75),patchX0=x0+a*step,patchY0=y0+b*step;
+ applyCaveStoneMaterial(regional,w,h,{...material,patchX0,patchY0,worldBounds:{left:patchX0-4,top:patchY0-4,right:patchX0+w*step+4,bottom:patchY0+h*step+4}});
+ for(let y=0;y<h;y++)for(let x=0;x<w;x++){
+  const i=(y*w+x)*4,j=((y+b)*width+x+a)*4;
+  assert.deepEqual([...regional.slice(i,i+4)],[...full.slice(j,j+4)]);
+ }
+});
