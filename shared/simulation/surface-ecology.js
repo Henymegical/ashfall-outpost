@@ -1,3 +1,4 @@
+import {surfaceDetour} from './surface-nav.js';
 import {mixSeed,randomSource} from './geography.js';
 import {canStand,distanceToProp} from './world.js';
 import {terrainLineClear} from './terrain.js';
@@ -35,12 +36,20 @@ export function createSurfaceEcology(terrain,saved){
 export function saveSurfaceEcology(ecology){return ecology?{activated:[...ecology.activated],raidClock:ecology.raidClock,noise:ecology.noise}:null;}
 export function surfaceNoise(ecology,amount){if(ecology)ecology.noise=clamp(ecology.noise+amount,0,25);}
 export function baseThreat(units,noise=0){
-  const infrastructure=units.filter(u=>u.kind!=='belt'&&u.kind!=='crate');
-  const powered=infrastructure.filter(u=>u.powered&&u.kind!=='relay');
-  const working=powered.reduce((n,u)=>n+(u.kind==='machine'||u.kind==='drill'&&u.deposit?.reserve>0&&u.ore<8||u.kind==='furnace'&&u.ore>0&&u.metal<8||u.kind==='synth'&&u.crystal>0&&u.metal>=2&&u.alloy<8||u.kind==='medbay'&&u.fiber>0?1.2:.4),0);
+  const infrastructure=units.filter(u=>u.kind!=='belt'&&u.kind!=='crate'&&u.kind!=='relay');
+  const powered=infrastructure.filter(u=>u.powered);
+  // Early defenses still contribute a little presence, but mining/smelting
+  // and high-energy processing are the main attractors. Starting stock is
+  // a viable camp rather than an immediate near-max threat installation.
+  const working=powered.reduce((n,u)=>n+(
+    u.kind==='machine'?.75:
+    u.kind==='drill'&&u.deposit?.reserve>0&&u.ore<8?.95:
+    u.kind==='furnace'&&u.ore>0&&u.metal<8?.9:
+    u.kind==='synth'&&u.crystal>0&&u.metal>=2&&u.alloy<8?1.15:
+    u.kind==='medbay'&&u.fiber>0?.3:.12),0);
   const passive=Math.max(0,units.filter(u=>u.kind==='crate').length-1)*.12+units.filter(u=>u.kind==='belt').length*.04;
-  const pressure=Math.max(0,infrastructure.length-1)*.52+powered.length*.42+working+passive+Math.min(noise,15)*.15;
-  return {pressure,level:Math.min(5,Math.floor(pressure/2)),interval:Math.max(55000,170000-pressure*6500)};
+  const pressure=infrastructure.reduce((n,u)=>n+(u.kind==='turret'?.22:.42),0)+powered.reduce((n,u)=>n+(u.kind==='turret'?.12:.35),0)+working+passive+Math.min(noise,15)*.15;
+  return {pressure,level:Math.min(5,Math.floor(pressure/2)),interval:Math.max(65000,185000-pressure*6500)};
 }
 function creature(kind,point,id,raid=false){
   const p=surfaceProfile(kind);
@@ -66,7 +75,8 @@ export function createRaid(ecology,{units,props,enemies,players=[],wave=0,manual
   if(!ecology||enemies.some(isRaidEnemy))return [];
   const core=units.find(u=>u.kind==='relay');if(!core)return [];
   const anchor={x:core.x+core.w/2,y:core.y+core.h/2},threat=baseThreat(units,ecology.noise);
-  const count=clamp((manual?2:1)+Math.floor(threat.pressure/3)+Math.min(1,Math.floor(wave/3)),1,MAX_RAIDERS);
+  const earlyCap=wave===0?(manual?3:2):wave===1?3:MAX_RAIDERS;
+  const count=clamp((manual?2:1)+Math.floor(threat.pressure/3)+Math.min(1,Math.floor(wave/3)),1,earlyCap);
   const r=randomSource(mixSeed(ecology.seed^Math.imul(wave+1,0x45d9f3b))),spawned=[];
   const heading=r()*Math.PI*2;
   for(let i=0;i<count;i++){
@@ -121,6 +131,26 @@ function move(enemy,target,props,speed,dt,excluded,neighbors=[]){
   }
   return false;
 }
+function pursueRaid(enemy,target,point,props,profile,time,dt,neighbors){
+ const distanceToTarget=target.prop?distanceToProp(enemy,target.prop):distance(enemy,target);
+ let nav=enemy.route;
+ if(!nav||distance(nav.target,target)>56||nav.kind!==(target.prop?.kind??'player'))nav=enemy.route={target:{x:target.x,y:target.y},kind:target.prop?.kind??'player',best:distanceToTarget,stalled:0,path:[],cursor:0,nextPlan:0};
+ if(distanceToTarget<nav.best-1.4){nav.best=distanceToTarget;nav.stalled=0;}else nav.stalled+=dt;
+ if(nav.cursor>=nav.path.length&&nav.stalled>=750&&time>=nav.nextPlan){
+  nav.path=surfaceDetour(enemy,target,props,profile.bodyRadius,target.prop?profile.reach*.72:profile.reach*.9)??[];
+  nav.cursor=0;nav.nextPlan=time+1800;
+ }
+ if(nav.cursor<nav.path.length){
+  let waypoint=nav.path[nav.cursor];
+  while(waypoint&&distance(waypoint,enemy)<7){nav.cursor++;waypoint=nav.path[nav.cursor];}
+  if(waypoint){
+   const moved=move(enemy,waypoint,props,profile.speed,dt,null,neighbors);
+   if(!moved&&nav.stalled>2200&&time>=nav.nextPlan){nav.path=[];nav.cursor=0;nav.nextPlan=time+400;}
+   return moved;
+  }
+ }
+ return move(enemy,point,props,profile.speed,dt,target.prop,neighbors);
+}
 function buildingTarget(enemy,units,profile){
   let best=null;
   for(const prop of units){
@@ -169,7 +199,7 @@ export function stepSurfaceEnemy(enemy,player,units,props,time,dt,neighbors=[]){
       const stop=buildingProp?p.reach*.7:p.reach*.9;
       if(within>stop){
         const point={x:enemy.x+d.x*Math.max(0,within-stop),y:enemy.y+d.y*Math.max(0,within-stop)};
-        moving=move(enemy,point,props,p.speed,dt,buildingProp,neighbors);
+        moving=enemy.raid?pursueRaid(enemy,target,point,props,p,time,dt,neighbors):move(enemy,point,props,p.speed,dt,buildingProp,neighbors);
       }
     }
   }else if(p.speed>0&&(!enemy.raid)&&player&&near<420){
