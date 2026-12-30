@@ -1,3 +1,4 @@
+import {MATERIALS} from '../shared/simulation/materials.js';
 import {journalState} from './expedition-journal.js';
 import {GEAR_UPGRADES,gearRecipe,createGear} from '../shared/simulation/expedition-gear.js';
 import {outputArrow} from './projection.js';
@@ -22,7 +23,7 @@ function resourceIcon(key){
     poly(top,[[x+1,y-1],[x+w*.25+1,y-h+1],[x+w*.75-1,y-h+1],[x+w*.6,y+1]]);
     poly(face,[[x+w*.75-1,y-h+1],[x+w-1,y],[x+w*.75,y+2],[x+w*.6,y+1]]);
   };
-  if(key==='ore'){rock(2,17,13,9,'#83b1a0','#476762');rock(11,14,10,7,'#aad4bf','#5d857c')}
+  if(key==='ore'){rock(2,17,13,9,'#b0a391','#62584f');rock(11,14,10,7,'#c6b6a0','#807367')}
   else if(key==='stone'){rock(2,16,14,10,'#b49a91','#6b565d');rock(12,18,10,7,'#8e7880','#574852')}
   else if(key==='metal'){
     poly('#332a31',[[2,12],[13,5],[22,10],[22,15],[11,22],[2,17]]);
@@ -52,11 +53,22 @@ function resourceIcon(key){
     ctx.strokeStyle='#493646';ctx.lineWidth=5;ctx.beginPath();ctx.moveTo(6,19);ctx.lineTo(15,4);ctx.moveTo(10,20);ctx.lineTo(20,8);ctx.stroke();
     ctx.strokeStyle='#b78475';ctx.lineWidth=2;ctx.stroke();
     for(let i=0;i<3;i++){ctx.fillStyle='#dfb08c';ctx.fillRect(6+i*3,11+i*2,9,2)}
-  }else{
+  }else if(key==='crystal'){
     poly('#502f4c',[[3,19],[7,4],[12,8],[17,2],[22,18],[13,22]]);
     poly('#c66f87',[[4,18],[7,5],[11,9],[10,19]]);
     poly('#e7a2a3',[[12,20],[17,3],[20,17]]);
     poly('#8e4668',[[10,19],[11,9],[17,3],[12,20]]);
+  }else{
+    const color='#'+(MATERIALS[key]?.color??0x92979d).toString(16).padStart(6,'0');
+    if(['iron','copper','tin','silicon'].includes(key)){
+      poly('#242b36',[[2,12],[13,5],[22,10],[22,16],[11,22],[2,17]]);
+      poly(color,[[3,11],[13,6],[21,10],[11,16]]);
+      poly('#636671',[[11,16],[21,11],[21,15],[11,20]]);
+      ctx.fillStyle='#ded9ce';ctx.fillRect(11,8,4,1);
+    }else{
+      rock(2,17,13,9,color,'#53505e');rock(11,14,10,7,color,'#696270');
+      ctx.fillStyle='#e7d5b8';ctx.fillRect(12,9,2,1);
+    }
   }
   return c.toDataURL();
 }
@@ -85,7 +97,7 @@ export function setupUI(scene,{bag=soloBag,dispatch}={}){
     rocketModules:rocketModules(),sampleStage:sampleStage(),
     units:scene.units??[],online:scene.snapshot?.online??scene.online,powerOverride:scene.powerOverride});
   el('resources').innerHTML=Object.entries(resources).map(([k,name])=>
-    '<div class="resource-card" title="'+name+'">'+image(resourceIcons[k])+'<div><span>'+name+'</span><strong data-bag="'+k+'">0</strong></div></div>').join('');
+    '<div class="resource-card" title="'+name+' — '+MATERIALS[k].description+'">'+image(resourceIcons[k])+'<div><span>'+name+'</span><strong data-bag="'+k+'">0</strong></div></div>').join('');
   el('slots').replaceChildren();el('cards').replaceChildren();
   for(const id of ['slots','cards'])el(id).classList.toggle('many-buildings',slots.length>8);
   const vital=(key,label,max)=>'<span class="vital vital-'+key+'"><span>'+label+'</span><strong data-vital="'+key+'">—</strong><i class="hud-meter"><b data-hud-meter="'+key+'"></b></i></span>';
@@ -359,7 +371,7 @@ export function setupUI(scene,{bag=soloBag,dispatch}={}){
       el('machine-rocket').disabled=!onCore||complete||!hasSample||!hasMaterials;
       setText(el('machine-rocket'),complete?'Экспериментальный узел готов':'Собрать '+(modules+1)+'/3 · '+(recipe?.name??'Модуль'));
       setText(el('rocket-hint'),complete?'Первая техническая ступень завершена · ракета ещё не построена':!hasSample?(delivered?'Установи доставленный анализатор':'Сначала доставь и установи образец'):
-        Object.entries(recipe?.cost??{}).map(([k,n])=>({alloy:'Сплав',crystal:'Кристаллы',metal:'Слитки'}[k]??resources[k])+' '+(bag[k]??0)+'/'+n).join(' · '));
+        Object.entries(recipe?.cost??{}).map(([k,n])=>MATERIALS[k].short+' '+(bag[k]??0)+'/'+n).join(' · '));
     }
     if(el('machine-heal')){
       el('machine-heal').disabled=!s.canHeal;
@@ -379,7 +391,7 @@ export function setupUI(scene,{bag=soloBag,dispatch}={}){
       }
     }
     setText(el('machine-action-hint'),p.kind==='relay'?(!onCore?'Подойди ближе для обслуживания ядра':delivered?'Образец на базе · установка бесплатна':scannerComplete?'Сканер полностью настроен':
-      'Сканер: кристаллы '+(bag.crystal??0)+'/4 · слитки '+(bag.metal??0)+'/2'):s.powerState);
+      'Сканер: кварц '+(bag.crystal??0)+'/4 · керамика '+(bag.metal??0)+'/2'):s.powerState);
     setText(el('cargo-capacity'),s.cargoCapacity?s.cargo+' / '+s.cargoCapacity+' ед.':'');
     for(const row of el('transfer-table').querySelectorAll('.transfer-row')){
       const k=row.dataset.resource,accepts=acceptsDeposit(p,k);

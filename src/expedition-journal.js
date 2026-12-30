@@ -19,7 +19,7 @@ export function journalState(scene){
    {title:'Автоматизировать снабжение',description:'Перегрузочный узел подаёт выбранный ресурс со склада на конвейер',done:has('feeder')},
    {title:'Усилить защиту',description:'Резонансный глушитель и ремонтный узел работают на материалах экспедиций',done:has('dampener')&&has('repairbay')},
    {title:'Собрать походное снаряжение',description:`Костюм ${gear.suit}/2 · резак ${gear.cutter}/2 · модернизации на верстаке`,done:gear.suit===2&&gear.cutter===2},
-   {title:'Биорезонансная технология',description:'Добывай резонит и живой панцирь; реактор производит биоматрицы',done:has('fabricator')},
+   {title:'Углеродные композиты',description:'Добывай графит и биополимер; реактор производит углеродный композит',done:has('fabricator')},
    {title:'Разведывательный аванпост',description:'Установи мачту разведки в дальнем районе, чтобы открыть карту вокруг неё',done:has('beacon',p=>p.powered)},
    {title:'Начальная техническая ступень',description:`Экспериментальные компоненты ${modules}/3. Ракета — далёкая цель`,done:modules>=3},
   ],nextGear:['suit','cutter'].map(kind=>({kind,...gearRecipe(kind,gear)}))};

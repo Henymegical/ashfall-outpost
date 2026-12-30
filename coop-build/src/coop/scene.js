@@ -1,3 +1,4 @@
+import {describeMaterials} from '../../../shared/simulation/materials.js';
 import {prepareCaveExcavation} from '../../../src/cave-excavation-worker-client.js';
 import {excavationOpen,excavationDuration,caveMineTarget,caveMiningAim} from '../../../shared/simulation/cave-excavation.js';
 import {paintSurfaceHazards} from '../../../src/surface-hazard-visual.js';
@@ -679,7 +680,7 @@ export class Coop extends SurfaceView {
     let hint="F — добыть кристаллы · ЛКМ — стрелять";
     const pointer=this.input.activePointer,screen=this.cameras.main.getWorldPoint(pointer.x,pointer.y),at=this.motion.position??this.position;
     const candidate=caveMineTarget(this.layout,cave.veins,at,caveMiningAim(this.layout,cave.veins,at,screen));
-    if(candidate)hint=candidate.excavation?'F — копать стену · наведи курсор на породу':candidate.sealed?'F — вскрыть хрупкую породу':'F — добыть кристаллы';
+    if(candidate)hint=candidate.excavation?(candidate.geology?'F — '+candidate.geology.name+' · месторождение':'F — копать базальт'):candidate.sealed?'F — вскрыть хрупкую породу':'F — добыть кристаллы';
     const visiblePosition=this.motion.position??this.position;
     const event=nearbyRoomEvent(events,visiblePosition);if(event)hint=roomEventHint(event,cave.enemies,this.health,trial);
     const passage=chooseCavePassage(this.layout,visiblePosition,cave.expedition);
@@ -699,7 +700,7 @@ export class Coop extends SurfaceView {
     if(performance.now()-(this.medgelNoticeAt??-Infinity)<1800)hint=this.medgelNotice;
     const encounter=caveCreatureStatus(cave.enemies,this.position,clock);
     const radio=baseRadio({phase:this.snapshot.phase,coreHealth:this.snapshot.coreHealth,nextWaveIn:this.snapshot.nextWaveAt-this.snapshot.time,hasCore:this.snapshot.hasCore,defenses:this.defenses,raidSignal:cave.raidSignal});
-    const caveHint=sectorTitle(cave.sector)+" · уровень "+cave.sector+" · Здоровье "+this.health+gearSummary(this.gear)+radio+"\nКристаллы "+this.bag.crystal+" · Резонит "+(this.bag.resonite??0)+" · Панцирь "+(this.bag.membrane??0)+" · Биогель K: "+(this.bag.medgel??0)+"\nКамень "+this.bag.stone+" · Руда "+this.bag.ore+"\n"+sampleHint(cave.expedition,this.session.playerId,cave.sector,aliveWarden)+"\n"+hint+(encounter?"\n"+encounter:"");
+    const caveHint=sectorTitle(cave.sector)+" · уровень "+cave.sector+" · Здоровье "+this.health+gearSummary(this.gear)+radio+"\n"+describeMaterials(this.bag,['stone','crystal','resonite','hematite','cuprite'])+"\n"+describeMaterials(this.bag,['cassiterite','sulfur','membrane','medgel'])+"\n"+sampleHint(cave.expedition,this.session.playerId,cave.sector,aliveWarden)+"\n"+hint+(encounter?"\n"+encounter:"");
     if(this.caveText.text!==caveHint)this.caveText.setText(caveHint);
     const camera=this.cameras.main, z=cameraRenderZoom(camera,1)/camera.zoom;
     this.caveText.setScale(z).setPosition(camera.width/2+(16-camera.width/2)*z,camera.height/2+(16-camera.height/2)*z);

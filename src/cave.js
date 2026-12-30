@@ -1,3 +1,4 @@
+import {materialNames,describeMaterials} from '../shared/simulation/materials.js';
 import {prepareCaveExcavation} from './cave-excavation-worker-client.js';
 import {pocketAccessible} from '../shared/simulation/cave-events.js';
 import {mineableTime,rewardExcavation,excavationOpen,caveMineTarget,caveMiningAim,wallMineCandidate} from '../shared/simulation/cave-excavation.js';
@@ -427,7 +428,7 @@ export class Cave extends Phaser.Scene {
       this.mining = { vein, elapsed: 0 };
       if(vein.excavation)prepareCaveExcavation(this,vein.id);
     }
-    let hint = atExit ? (this.layout.sector>1?'T — подняться выше':'T — на поверхность') : vein ? vein.excavation?'F — копать стену · наведи курсор на породу':vein.sealed?'F — вскрыть хрупкую породу':'F — добыть кристаллы' : 'Выход отмечен тёплым светом';
+    let hint = atExit ? (this.layout.sector>1?'T — подняться выше':'T — на поверхность') : vein ? vein.excavation?(vein.geology?'F — '+vein.geology.name+' · месторождение':'F — копать базальт'):vein.sealed?'F — вскрыть хрупкую породу':'F — добыть кристаллы' : 'Выход отмечен тёплым светом';
     if (time - this.lastMinedAt < 1500) hint = this.lastExcavationReward??(this.lastMinedSealed?'Скрытый проход открыт · +3 камня':'Добыто '+gearCrystalYield(this.base.gear,this.layout.sector,crystalYield(this.layout.sector))+' кристалла');
     if (this.mining) {
       this.mining.elapsed += Math.min(delta, 50);
@@ -440,7 +441,7 @@ export class Cave extends Phaser.Scene {
         mined.view?.destroy();
         mined.glow?.destroy();
         this.lastMapKey='';this.lastExcavationReward=null;
-        if(mined.excavation){this.layout.dug.add(mined.id);refreshExcavatedWalls(this);const r=rewardExcavation(gameState,this.layout.sector,mined.id);this.lastExcavationReward='Проход расширен · '+Object.entries(r).map(([k,n])=>'+'+n+' '+({stone:'камень',ore:'руда',crystal:'кристалл',resonite:'резонит'}[k]??k)).join(' · ');}else if(mined.sealed)gameState.stone+=3;else {gameState.crystal += gearCrystalYield(this.base.gear,this.layout.sector,crystalYield(this.layout.sector));if(this.layout.sector>1)gameState.resonite+=this.layout.sector-1;}this.lastMinedSealed=Boolean(mined.sealed);this.base.saveProgress?.();
+        if(mined.excavation){this.layout.dug.add(mined.id);refreshExcavatedWalls(this);const r=rewardExcavation(gameState,this.layout.sector,mined.id,this.layout);this.lastExcavationReward='Проход расширен · '+Object.entries(r).map(([k,n])=>'+'+n+' '+(materialNames[k]??k)).join(' · ');}else if(mined.sealed)gameState.stone+=3;else {gameState.crystal += gearCrystalYield(this.base.gear,this.layout.sector,crystalYield(this.layout.sector));if(this.layout.sector>1)gameState.resonite+=this.layout.sector-1;}this.lastMinedSealed=Boolean(mined.sealed);this.base.saveProgress?.();
         this.lastMinedAt = time;
         this.mining = null;
         hint = this.lastExcavationReward??(this.lastMinedSealed?'Скрытый проход открыт · +3 камня':'Добыто '+gearCrystalYield(this.base.gear,this.layout.sector,crystalYield(this.layout.sector))+' кристалла');
@@ -458,7 +459,7 @@ export class Cave extends Phaser.Scene {
     const radio=baseRadio({phase:this.base.phase,coreHealth:gameState.coreHealth,nextWaveIn:this.base.nextWaveIn,hasCore:this.base.hasCore(),defenses:defenseTelemetry(this.base.units),raidSignal:this.base.ecology?.raidSignal});
     const encounter=caveCreatureStatus(this.enemies,this.position,time);
     if(time-(this.medgelNoticeAt??-Infinity)<1800)hint=this.medgelNotice;
-    this.prompt.setText(sectorTitle(this.layout.sector)+" · уровень "+this.layout.sector+" · Здоровье "+this.health+gearSummary(this.base.gear)+radio+"\nКристаллы "+gameState.crystal+" · Резонит "+(gameState.resonite??0)+" · Панцирь "+(gameState.membrane??0)+" · Биогель K: "+(gameState.medgel??0)+"\nКамень "+gameState.stone+" · Руда "+gameState.ore+"\n"+sampleHint(this.expedition.sample,'solo',this.layout.sector,this.enemies.some(isCaveBoss))+"\n"+hint+(encounter?"\n"+encounter:""));
+    this.prompt.setText(sectorTitle(this.layout.sector)+" · уровень "+this.layout.sector+" · Здоровье "+this.health+gearSummary(this.base.gear)+radio+"\n"+describeMaterials(gameState,['stone','crystal','resonite','hematite','cuprite'])+"\n"+describeMaterials(gameState,['cassiterite','sulfur','membrane','medgel'])+"\n"+sampleHint(this.expedition.sample,'solo',this.layout.sector,this.enemies.some(isCaveBoss))+"\n"+hint+(encounter?"\n"+encounter:""));
     const pose=shotPose(this.facing,this.shotFacing,time,this.playerShotAt,carbine.cooldown,Boolean(this.mining));
     placeActor(this.player, this.layout.relief.project(this.position.x, this.position.y), pose.facing, false, {
       occlusion:true,recoil:pose.recoil,equipment: this.mining ? 'drill' : 'carbine', aiming:pose.aiming,

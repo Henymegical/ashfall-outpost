@@ -1,3 +1,4 @@
+import {geologicalExcavationReward,caveOreAt} from './ore-geology.js';
 import {mixSeed,randomSource} from './geography.js';
 
 // Limited, seeded deposits grow into otherwise solid rock. All original
@@ -80,7 +81,7 @@ export function wallMineCandidate(layout,position,id){
   if(clear)faces.push({x:fx,y:fy,dx,dy,range});
  }
  faces.sort((a,b)=>a.range-b.range);if(!faces.length)return null;
- return {x,y,id,face:faces[0],faces,excavation:true,kind:'excavation'};
+ return {x,y,id,face:faces[0],faces,excavation:true,kind:'excavation',geology:caveOreAt(layout,id)};
 }
 export function nearbyWallTargets(layout,position){
  const cols=layout.grid[0].length,x=Math.floor(position.x/64),y=Math.floor(position.y/64),targets=[];
@@ -124,7 +125,7 @@ export function caveMiningAim(layout,veins,position,screen){
  return all[0]?.score<=44?all[0].id:null;
 }
 export function mineableTime(vein){return vein?.excavation?excavationDuration:vein?.sealed?1750:1100;}
-export function rewardExcavation(bag,sector,id){
- const reward=excavationReward(sector,id);
+export function rewardExcavation(bag,sector,id,layout){
+ const reward=layout?geologicalExcavationReward(layout,id):excavationReward(sector,id);
  for(const [k,n] of Object.entries(reward))bag[k]=(bag[k]??0)+n;return reward;
 }

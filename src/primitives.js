@@ -1,3 +1,4 @@
+import {materialColors,smeltingJob} from '../shared/simulation/materials.js';
 import {surfaceChunks,chunkDistance,chunksToPrepare,groundViewRadius} from './surface-chunks.js';
 import {frontierArtStyle} from './frontier-art.js';
 import {advanceDrillMotion,drillShake} from './drill-motion.js';
@@ -225,9 +226,9 @@ function ore(g,w,h,r) {
     const p=i<4?point((i%2?1:-1)*w*.43,(i<2?1:-1)*h*.43):point((r()-.5)*w*.88,(r()-.5)*h*.88),s=1.8+r()*3.6;
     const z=1+r()*2.5;
     ellipse(g,p.x+1,p.y+1,s*2.7,s*1.3,0x252231,false,.65);
-    poly(g,0x46635f,[xy(p.x-s,p.y),xy(p.x-s*.55,p.y-z),xy(p.x+s*.4,p.y-z-1),xy(p.x+s,p.y),xy(p.x+s*.25,p.y+s*.4)]);
-    poly(g,pick(r,[0x73968c,0x8db2a1,0x5c7779]),[xy(p.x-s*.55,p.y-z),xy(p.x+s*.4,p.y-z-1),xy(p.x+s*.65,p.y-1),xy(p.x-s*.2,p.y-.5)]);
-    if(i%3===0) line(g,0xb0c9ad,1,xy(p.x-s*.5,p.y-z),xy(p.x+s*.25,p.y-z-1));
+    poly(g,0x62584f,[xy(p.x-s,p.y),xy(p.x-s*.55,p.y-z),xy(p.x+s*.4,p.y-z-1),xy(p.x+s,p.y),xy(p.x+s*.25,p.y+s*.4)]);
+    poly(g,pick(r,[0x978879,0xb0a391,0x807367]),[xy(p.x-s*.55,p.y-z),xy(p.x+s*.4,p.y-z-1),xy(p.x+s*.65,p.y-1),xy(p.x-s*.2,p.y-.5)]);
+    if(i%3===0) line(g,0xcac0ad,1,xy(p.x-s*.5,p.y-z),xy(p.x+s*.25,p.y-z-1));
   }
 }
 
@@ -471,10 +472,11 @@ function beltTrack(g,p,t){
     path(g,v<0?0xbaa098:0x81706e,1.3,edge(v,6));
   }
   // Conveyed ore follows the same curved centreline as the moving slats.
-  if(p.metal||p.ore||p.crystal||p.fiber||p.alloy||p.resonite||p.membrane||p.matrix){
+  const cargo=Object.keys(materialColors).find(k=>p[k]>0);
+  if(cargo){
     const a=sample(Math.min(1,p.elapsed/900),0,8);
     poly(g,0x302932,[xy(a.x-4,a.y),xy(a.x-2,a.y-4),xy(a.x+3,a.y-3),xy(a.x+5,a.y),xy(a.x+1,a.y+2)]);
-    poly(g,p.matrix?0xd4e5ac:p.resonite?0x9dc2f1:p.membrane?0xe3aa8e:p.alloy?0xe6bcef:p.crystal?0x8ae1cf:p.fiber?0xd4b68f:p.metal?0xe5a16f:0x79a89d,[xy(a.x-2,a.y-3),xy(a.x+2,a.y-4),xy(a.x+4,a.y-1),xy(a.x-2,a.y+1)]);
+    poly(g,materialColors[cargo],[xy(a.x-2,a.y-3),xy(a.x+2,a.y-4),xy(a.x+4,a.y-1),xy(a.x-2,a.y+1)]);
   }
 }
 function transport(g,p,t){
@@ -933,7 +935,7 @@ function drawMechanism(g,prop,angle){
     }
     faceLamp(g,-15,23.7,8,16,4,on);
   }else if(kind==='feeder'){
-    const palette={ore:0x79a89d,metal:0xe5a16f,crystal:0x8ae1cf,fiber:0xd4b68f,alloy:0xe6bcef,resonite:0x9dc2f1,membrane:0xe3aa8e,matrix:0xd4e5ac},key=prop.filter??'ore';
+    const palette=materialColors,key=prop.filter??'ore';
     const a=point(0,0,26);g.fillStyle(palette[key]??0x9da19f,on?.9:.4).fillRect(a.x-4,a.y-3,8,7);
     const cargo=Object.keys(palette).find(k=>prop[k]>0),[dx,dy]=directions[prop.dir];
     if(cargo){const b=point(dx*(prop.elapsed??0)/900*12,dy*(prop.elapsed??0)/900*12,28);g.fillStyle(palette[cargo]).fillRect(b.x-2,b.y-3,4,4);}
@@ -978,7 +980,7 @@ function drawMechanism(g,prop,angle){
     faceLamp(g,-4,h*.39+2,8,15,4,on);
     if(on && prop.pulse>0) line(g,C.lamp,2,point(-7,0,34),point(7,0,34));
   }else if(kind==='furnace'){
-    const hot=on && prop.ore>0 && prop.metal<8;
+    const hot=on && Boolean(smeltingJob(prop));
     for(let i=0;i<3;i++) panel(g,-10,25,20,10+i*5,2,hot?(i===t%3?0xffdf8b:0xef7848):0x754443,false);
     faceLamp(g,-20,24.3,4,23,4,on);
     if(hot&&!prop.view?.scene) smoke(g,point(10,-10,60),t);

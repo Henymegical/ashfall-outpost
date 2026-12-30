@@ -1,26 +1,27 @@
+import {emptyMaterials,smeltingJob,smeltingOutputs} from './materials.js';
 import {advanceReserve,advanceDampener,hasPoweredCore,hasGenerator,hasReserve} from './base-energy.js';
 import { CELL, oreAt } from './world.js';
 import {SYNTH_TIME,MED_READY,synthesisReady,advanceRepairStation} from './base-services.js';
 import { BUFFER_CAPACITY, freeCapacity, withdrawAll, conveyorResources, acceptsDeposit } from './inventory.js';
 
 export const items = {
-  drill: ['Бур', 4, 'Ставится на жилу. Добывает руду каждые 4 секунды и передаёт по стрелке.'],
+  drill: ['Бур', 4, 'Ставится на жилу. Добывает рыхлый реголит каждые 4 секунды и передаёт по стрелке.'],
   belt: ['Конвейер', 1, 'Переносит груз на соседнюю клетку. Поверни выход для поворота линии.'],
-  furnace: ['Плавильня', 5, 'Переплавляет одну руду в один слиток за 3 секунды. Принимает руду и вручную.'],
+  furnace: ['Плавильня', 5, 'Спекает реголит в керамику, перерабатывает конкретные руды с графитом. Автоматический выбор полностью обеспеченного процесса.'],
   crate: ['Склад', 2, 'Хранит добычу, материалы и походные инъекторы. T/ПКМ — открыть, C — забрать доступное содержимое.'],
   machine: ['Генератор', 6, 'Питает всю базу. Для работы устройств нужен хотя бы один включённый генератор.'],
   turret: ['Турель', 5, 'Автоматически обстреливает существ в радиусе 300 единиц.'],
   relay: ['Ядро', 0, 'Центр базы. Переносится между волнами. Пока ядро снято, производство и отсчёт остановлены.'],
   lamp: ['Фонарь', 2, 'Автономный кристаллический светильник. Освещает местность, не расходует топливо. Включается и выключается ПКМ.'],
 };
-items.synth=['Резонансный синтезатор',7,'Перерабатывает 2 слитка и 1 кристалл в резонансный сплав за 5 секунд. Подача через буфер, выход на конвейер.'];
+items.synth=['Силикатный синтезатор',7,'Перерабатывает 2 стеклокерамики и 1 кварц в силикатный композит за 5 секунд. Подача через буфер, выход на конвейер.'];
 items.medbay=['Медстанция',5,'Загрузи волокно и подай питание. После подготовки восстанавливает до 40 здоровья рядом или упаковывает биогель (+25 HP в походе, K).'];
-items.repairbay=['Ремонтный узел',8,'Автоматически расходует 1 руду за 5 секунд на восстановление до 15 HP в радиусе 224. Сначала ремонтирует ядро, затем самую повреждённую постройку. Принимает руду с конвейера.'];
+items.repairbay=['Ремонтный узел',8,'Автоматически расходует 1 реголит за 5 секунд на восстановление до 15 HP в радиусе 224. Сначала ремонтирует ядро, затем самую повреждённую постройку. Принимает руду с конвейера.'];
 items.battery=['Резервный накопитель',8,'Заряжается от рабочего генератора. Запас 45 с питает сеть при отключении генератора, пока ядро включено.'];
 items.feeder=['Перегрузочный узел',4,'Забирает выбранный материал со склада с обратной стороны и подаёт на конвейер по одному за 0,9 с. T — выбрать фильтр, Z — направление.'];
 items.dampener=['Резонансный глушитель',9,'Кристалл даёт 18 секунд поля, которое замедляет враждебную фауну в радиусе 192. Работает только при нападении и питании.'];
 items.workbench=['Экспедиционный верстак',8,'Персональные модернизации костюма и резака. Нужны питание, установленный анализатор и материалы из экспедиций.'];
-items.fabricator=['Биорезонансный реактор',10,'Перерабатывает резонит, два живых панциря и сплав в биоматрицу за 8 секунд. Материалы можно подать через конвейеры, готовая матрица нужна для высших модернизаций.'];
+items.fabricator=['Композитный реактор',10,'Перерабатывает графит, две единицы биополимерного сырья и силикатный композит в углеродный композит за 8 секунд. Материалы можно подать через конвейеры, готовая матрица нужна для высших модернизаций.'];
 items.beacon=['Мачта разведки',8,'Питаемый полевой ретранслятор наносит на карту территорию в радиусе 9 клеток карты (576 ед.), даже когда исследователь далеко. Привлекает фауну как часть базы.'];
 export const slots=Object.keys(items);
 export const directions=[[1,0],[0,1],[-1,0],[0,-1]];
@@ -95,7 +96,7 @@ export function drillOre(p,cells){
 export function unit(kind,x,y,dir=2,portLane=0) {
   const [cols,rows]=footprints[kind];
   const rotated=kind==='crate' && dir%2===1;
-  const p={kind,x,y,w:(rotated?rows:cols)*CELL,h:(rotated?cols:rows)*CELL,dir,portLane,hp:100,maxHp:100,enabled:true,ore:0,metal:0,stone:0,fiber:0,crystal:0,alloy:0,resonite:0,membrane:0,matrix:0,medgel:0,elapsed:0,filter:'ore'};
+  const p={kind,x,y,w:(rotated?rows:cols)*CELL,h:(rotated?cols:rows)*CELL,dir,portLane,hp:100,maxHp:100,enabled:true,...emptyMaterials(),elapsed:0,filter:'ore',process:''};
   p.portLane=laneOf(p);
   return p;
 }
@@ -120,9 +121,17 @@ export function tick(units,dt,oreCells=[],baseState=null,enemies=baseState?.enem
       p.elapsed+=dt;
       if(p.elapsed>=4000){ p.ore++; p.deposit.reserve--; p.elapsed-=4000; }
     }
-    if(p.kind==='furnace' && p.ore && p.metal<BUFFER_CAPACITY) {
-      p.elapsed+=dt;
-      if(p.elapsed>=3000){ p.ore--; p.metal++; p.elapsed-=3000; }
+    if(p.kind==='furnace'){
+      const job=smeltingJob(p);
+      if(!job){p.process='';p.elapsed=0;}
+      else{
+        if(p.process!==job.id){p.process=job.id;p.elapsed=0;}
+        p.elapsed+=dt;
+        if(p.elapsed>=job.ms){
+          for(const [key,n] of Object.entries(job.input))p[key]-=n;
+          p[job.output]++;p.elapsed-=job.ms;p.pulse=6;
+        }
+      }
     }
     if(p.kind==='synth'&&synthesisReady(p)){p.elapsed+=dt;if(p.elapsed>=SYNTH_TIME){p.metal-=2;p.crystal--;p.alloy++;p.elapsed-=SYNTH_TIME;p.pulse=6;}}
     if(p.kind==='fabricator'&&p.resonite>=1&&p.membrane>=2&&p.alloy>=1&&p.matrix<BUFFER_CAPACITY){p.elapsed+=dt;if(p.elapsed>=8000){p.resonite--;p.membrane-=2;p.alloy--;p.matrix++;p.elapsed-=8000;p.pulse=6;}}
@@ -137,7 +146,7 @@ export function tick(units,dt,oreCells=[],baseState=null,enemies=baseState?.enem
   }
   for(const p of units) {
     if(!p.powered || !outputs.includes(p.kind) || (['belt','feeder'].includes(p.kind) && p.elapsed<900)) continue;
-    const cargo=p.kind==='fabricator'?'matrix':p.kind==='synth'?'alloy':p.kind==='furnace'?'metal':p.kind==='drill'?'ore':conveyorResources.find(k=>p[k]>0);
+    const cargo=p.kind==='fabricator'?'matrix':p.kind==='synth'?'alloy':p.kind==='furnace'?smeltingOutputs.find(k=>p[k]>0):p.kind==='drill'?'ore':conveyorResources.find(k=>p[k]>0);
     if(!p[cargo]) continue;
     const dest=network.destinations.get(p);
     if(!dest?.powered) continue;

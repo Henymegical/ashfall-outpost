@@ -2,9 +2,9 @@ import {canStand} from './world.js';
 const TYPES={
  grove:{name:'Светящаяся смола',resource:'fiber',quantity:4},
  basalt:{name:'Осколок древнего сланца',resource:'stone',quantity:4},
- shard:{name:'Резонансный нарост',resource:'crystal',quantity:1},
+ shard:{name:'Кварцевый нарост',resource:'crystal',quantity:1},
  basin:{name:'Редкая порода из низины',resource:'ore',quantity:4},
- spire:{name:'Сердцевина стеклянной башни',resource:'resonite',quantity:3},
+ spire:{name:'Кварцевая сердцевина стеклянной башни',resource:'crystal',quantity:3},
  marsh:{name:'Плотный мешок пылевой ткани',resource:'membrane',quantity:4},
 };
 export const FIELD_FIND_RANGE=52;

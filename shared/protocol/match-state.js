@@ -36,7 +36,7 @@ export function projectMatch(match) {
       ...unit,
       inDir: unit.inDir ?? unit.dir,
       flashUntil: unit.flashUntil ?? 0,
-      aimAngle: unit.aimAngle ?? 0,filter:unit.filter??'ore',
+      aimAngle: unit.aimAngle ?? 0,filter:unit.filter??'ore',process:unit.process??'',
     }])),
     enemies: Object.fromEntries(match.enemies.map(enemy => [enemy.id, {
       ...enemy,kind:enemy.kind??'',raid:enemy.raid!==false,maxHealth:enemy.maxHealth??3,

@@ -1,3 +1,4 @@
+import {caveOreAt} from '../shared/simulation/ore-geology.js';
 import {materialRegion,uploadOpaqueRegion} from './texture-region.js';
 import {caveExcavationMap} from './cave-excavation-visual.js';
 import {caveRoomPalette} from './cave-room-palette.js';
@@ -283,7 +284,7 @@ function buildContours(map,tile,relief,points){
     const points=[[x,y],[x+1,y],[x+1,y+1],[x,y+1]];
     for(let d=0;d<4;d++){
       if(open(x+normal[d][0],y+normal[d][1]))continue;
-      const a=points[d],b=points[(d+1)%4],edge={a,b,d,n:normal[d],id:edges.length};
+      const a=points[d],b=points[(d+1)%4],edge={a,b,d,n:normal[d],id:edges.length,rockCol:x+normal[d][0],rockRow:y+normal[d][1]};
       edges.push(edge);const k=key(...a);if(!starts.has(k))starts.set(k,[]);starts.get(k).push(edge);
     }
   }
@@ -419,6 +420,21 @@ function paintConnectedWall(brush,edge,offset){
       line(between(a.mid,a.ledge,.12),between(b.mid,b.ledge,.12));
     }
   }
+  // Mineralization is painted into the rock faces themselves. Subtle
+  // angular inclusions follow the strata; no floating beacon or grid overlay.
+  if(edge.geology&&!edge.portal){
+    const c=edge.geology.color,shade=(factor)=>rgb((c>>16)*factor,((c>>8)&255)*factor,(c&255)*factor);
+    for(let i=0;i<vs.length-1;i++){
+      const a=vs[i],b=vs[i+1],n=hash(edge.rockCol*13+i*7,edge.rockRow*19+edge.d);
+      if(n<.29)continue;
+      const at=(u,v)=>({x:lerp(lerp(a.lower.x,b.lower.x,u),lerp(a.ledge.x,b.ledge.x,u),v),
+        y:lerp(lerp(a.lower.y,b.lower.y,u),lerp(a.ledge.y,b.ledge.y,u),v)});
+      const mid=.30+.36*n,low=.16+(i%3)*.08;
+      brush.fillStyle(shade(.48),.82);poly(at(.02,mid-low),at(.24,mid+low*.8),at(.79,mid+low),at(.94,mid-low*.5),at(.47,mid-.08));
+      brush.fillStyle(shade(.80),.65);poly(at(.20,mid-.06),at(.28,mid+low*.58),at(.75,mid+low*.78),at(.63,mid+.04));
+      brush.lineStyle(1.6,shade(1),.43);line(at(.30,mid+low*.55),at(.66,mid+low*.65));
+    }
+  }
   if(edge.portal){
     const l=vs[2],m=vs[3],r=vs[4],q=(a,b,t)=>({x:lerp(a.x,b.x,t),y:lerp(a.y,b.y,t)});
     // The recess is painted on the identical rock face, matching both ends.
@@ -488,7 +504,7 @@ function* wallPages(scene,map,loops,initial=false){
     for(const page of [...entry.pages.values(),...entry.pending.values()]){if(scene.textures.exists(page.key))scene.textures.remove(page.key);cache.textureBytes-=page.bytes;}
     cache.angles.delete(key);
   }
-  const edges=loops.flatMap((loop,li)=>loop.map((edge,ei)=>({edge:{...edge,paletteSector:scene.layout.sector??1,portal:edge.d===2&&map[edge.a[1]-1]?.[edge.b[0]]==="e"},li,ei,loopLength:loop.length})));
+  const edges=loops.flatMap((loop,li)=>loop.map((edge,ei)=>({edge:{...edge,geology:map[edge.rockRow]?.[edge.rockCol]?caveOreAt(scene.layout,edge.rockRow*map[0].length+edge.rockCol):null,paletteSector:scene.layout.sector??1,portal:edge.d===2&&map[edge.a[1]-1]?.[edge.b[0]]==="e"},li,ei,loopLength:loop.length})));
   const capacity=32,serial=scene.caveAtlasSerial=(scene.caveAtlasSerial??0)+1;
   const pageOrder=Array.from({length:Math.ceil(edges.length/capacity)},(_,i)=>i);
   if(!initial&&scene.cameraAnchor){
@@ -549,6 +565,7 @@ function wallNearCamera(camera,focus,edge){
 }
 function paintWallPreview(scene,wall,edge){
   edge.paletteSector=scene.layout.sector??1;
+  edge.geology=scene.layout.grid[edge.rockRow]?.[edge.rockCol]?caveOreAt(scene.layout,edge.rockRow*scene.layout.grid[0].length+edge.rockCol):null;
   edge.portal=edge.d===2&&scene.layout.grid[edge.a[1]-1]?.[edge.b[0]]==='e';
   wall.image.setVisible(true);
   const pts=edge.samples.flatMap(s=>[s.foot,s.lower,s.mid,s.ledge,s.cap]),footline=edge.samples.map(s=>s.foot);

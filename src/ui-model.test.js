@@ -25,9 +25,9 @@ test('inspection status prioritizes lack of power and reports actual production,
   assert.equal(buildingStatus({...p,powered:true,ore:1}).title,'Добыча руды');
   assert.equal(buildingStatus({...p,powered:true,ore:1}).progress,0.25);
   const furnace={...unit('furnace',0,0),powered:true,ore:0};
-  assert.equal(buildingStatus(furnace).title,'Ожидает руду');
-  assert.equal(buildingStatus({...furnace,ore:1}).title,'Переплавка');
-  assert.equal(buildingStatus(furnace).cargoCapacity,16);
+  assert.equal(buildingStatus(furnace).title,'Ожидает сырьё и свободный выход');
+  assert.equal(buildingStatus({...furnace,ore:1}).title,'Спекание реголита');
+  assert.equal(buildingStatus(furnace).cargoCapacity,88);
   const crate=buildingStatus({...unit('crate',0,0),ore:27,metal:13});
   assert.equal(crate.cargo,40);assert.equal(crate.cargoCapacity,120);assert.equal(crate.sharedCargo,true);
   const belt=buildingStatus({...unit('belt',0,0),powered:true,metal:1,elapsed:450});
@@ -63,7 +63,7 @@ test('network UI key invalidates for health and cargo, but not every meaningless
 
 test('expedition machines show synthesis, charged healing and rocket progress without inventing dispatch results',()=>{
   const synth={kind:'synth',enabled:true,powered:true,metal:2,crystal:1,alloy:0,elapsed:2500};
-  assert.equal(buildingStatus(synth).title,'Синтез сплава');
+  assert.equal(buildingStatus(synth).title,'Синтез композита');
   assert.equal(buildingStatus(synth).progress,.5);
   assert.equal(buildingStatus({...synth,alloy:8}).title,'Выход заполнен');
   assert.equal(buildingStatus({...synth,metal:1}).title,'Ожидает материалы');

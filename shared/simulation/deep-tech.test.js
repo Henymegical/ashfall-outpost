@@ -21,5 +21,5 @@ test('deep research gates tier II, and new beacon only reveals with real power',
  supply([station],true);const old={...player.bag};assert.equal(upgradeGear(station,player,'suit',{stage:'installed'}).error,'materials');assert.deepEqual(player.bag,old);
  player.bag.matrix=6;assert.equal(upgradeGear(station,player,'suit',{stage:'installed'}).moved,2);assert.equal(upgradeGear(station,player,'cutter',{stage:'installed'}).moved,2);assert.equal(player.bag.matrix,1);
  const stock={};assert.equal(craft('beacon',1,player.bag,stock),1);assert.equal(player.bag.matrix,0);const beacon=unit('beacon',512,512),map=new Set();assert.equal(revealBeaconCoverage(map,[beacon],80,70),0);supply([beacon],true);assert.ok(revealBeaconCoverage(map,[beacon],80,70)>120);assert.ok(map.size<300);assert.equal(revealBeaconCoverage(map,[beacon],80,70),0);
- assert.equal(surfaceLoot({kind:'glider',id:'frontier:6:0'}).resonite,1);assert.equal(surfaceLoot({kind:'roottrap',id:'x'}).membrane,1);assert.equal(caveCreatureMembrane({species:'spitter'}),1);
+ assert.equal(surfaceLoot({kind:'glider',id:'frontier:6:0'}).membrane,1);assert.equal(surfaceLoot({kind:'roottrap',id:'x'}).membrane,1);assert.equal(caveCreatureMembrane({species:'spitter'}),1);
 });

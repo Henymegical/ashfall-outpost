@@ -179,7 +179,7 @@ class Planet extends Phaser.Scene {
       if(!this.atSurveyCore()){this.message('Калибровка доступна рядом с ядром форпоста');return;}
       if(installSample(this.expedition.sample)){this.message('Глубинный анализатор установлен: радиус карты пещеры увеличен');this.updateStatus();this.saveProgress?.();return;}
       if(this.expedition.scanner>=3){this.message('Сканер полностью настроен');return;}
-      if(gameState.crystal<4 || gameState.metal<2){this.message('Для сканера нужны 4 кристалла и 2 слитка');return;}
+      if(gameState.crystal<4 || gameState.metal<2){this.message('Для сканера нужны 4 кварца и 2 керамики');return;}
       gameState.crystal-=4;
       gameState.metal-=2;
       this.expedition.scanner++;
@@ -623,7 +623,7 @@ class Planet extends Phaser.Scene {
       .sort((a, b) => Phaser.Math.Distance.Between(this.position.x, this.position.y, a.x + a.w / 2, a.y + a.h / 2) - Phaser.Math.Distance.Between(this.position.x, this.position.y, b.x + b.w / 2, b.y + b.h / 2))[0];
     if (!target) this.notice = 'Подойди к ядру, буру или турели для ремонта';
     else if ((target.kind === 'relay' ? gameState.coreHealth : target.hp) >= (target.kind === 'relay' ? 150 : target.maxHp)) this.notice = 'Постройка уже полностью исправна';
-    else if (gameState.ore < 2) this.notice = 'Для ремонта нужно 2 руды';
+    else if (gameState.ore < 2) this.notice = 'Для ремонта нужно 2 реголита';
     else {
       gameState.ore -= 2;
       if (target.kind === 'relay') gameState.coreHealth = Math.min(150, gameState.coreHealth + 35);

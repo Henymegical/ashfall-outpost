@@ -1,3 +1,4 @@
+import {smeltingJob,smeltingDescription} from '../shared/simulation/materials.js';
 import {RESERVE_CAPACITY,DAMPENER_RANGE,DAMPENER_INTERVAL,hasGenerator,reserveTime} from '../shared/simulation/base-energy.js';
 import {REPAIR_AMOUNT,REPAIR_TIME,REPAIR_RANGE,repairStationTarget} from '../shared/simulation/base-services.js';
 import {items,footprints,outputs} from '../shared/simulation/factory.js';
@@ -68,13 +69,13 @@ export function buildingStatus(p,{coreHealth,scanner,health=100,rocketModules,sa
       progress=clamp(p.elapsed/4000);progressLabel='Цикл добычи';
       break;
     case 'furnace':
-      detail='1 руда → 1 слиток · цикл 3 с';
-      if(connected){title=p.metal>=BUFFER_CAPACITY?'Выход заполнен':p.ore>0?'Переплавка':'Ожидает руду';}
-      progress=clamp(p.elapsed/3000);progressLabel='Цикл плавки';
+      {const job=smeltingJob(p);detail=smeltingDescription(job);
+      if(connected){title=job?job.name:'Ожидает сырьё и свободный выход';}
+      progress=clamp((p.elapsed??0)/(job?.ms??3000));progressLabel='Цикл переработки';}
       break;
     case 'synth':
-      detail='2 слитка + 1 кристалл → 1 сплав · цикл 5 с';
-      if(connected){title=(p.alloy??0)>=(capacity(p,'alloy')||BUFFER_CAPACITY)?'Выход заполнен':p.metal>=2&&p.crystal>=1?'Синтез сплава':'Ожидает материалы';}
+      detail='2 стеклокерамики + 1 кварц → 1 силикатный композит · 5 с';
+      if(connected){title=(p.alloy??0)>=(capacity(p,'alloy')||BUFFER_CAPACITY)?'Выход заполнен':p.metal>=2&&p.crystal>=1?'Синтез композита':'Ожидает материалы';}
       progress=clamp(p.elapsed/5000);progressLabel='Цикл синтеза';
       break;
     case 'repairbay': {
@@ -84,7 +85,7 @@ export function buildingStatus(p,{coreHealth,scanner,health=100,rocketModules,sa
       progress=clamp(p.elapsed/REPAIR_TIME);progressLabel='Цикл ремонта';break;
     }
     case 'fabricator':
-      detail='1 резонит + 2 панциря + 1 сплав → 1 биоматрица · 8 с';
+      detail='1 графит + 2 биополимера + 1 композит → 1 углеродный композит · 8 с';
       if(connected)title=p.matrix>=BUFFER_CAPACITY?'Выход заполнен':p.resonite>=1&&p.membrane>=2&&p.alloy>=1?'Формирование биоматрицы':'Ожидает материалы';
       progress=clamp(p.elapsed/8000);progressLabel='Цикл формования';break;
     case 'beacon':
