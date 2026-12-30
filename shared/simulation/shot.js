@@ -3,7 +3,7 @@ import {projectSurface,unprojectSurface,terrainLineClear} from './terrain.js';
 import {naturalResources} from './world.js';
 
 export function worldAim(point,cave=false){
-  return {...(cave?unproject:unprojectSurface)(point.x,point.y+9),world:true};
+  return {...(cave?cave.relief?.unproject??unproject:unprojectSurface)(point.x,point.y+9),world:true};
 }
 
 // One horizontal ray in simulation units. Camera yaw and height compression
@@ -35,7 +35,7 @@ export function worldShot(player,aim,targets,weapon,time,layout=null){
 }
 
 export function projectShot(round,cave){
-  const sample=p=>cave?project(p.x,p.y):projectSurface(p.x,p.y);
+  const sample=p=>cave?(cave.relief?.project??project)(p.x,p.y):projectSurface(p.x,p.y);
   const a=sample(round.start),b=sample(round.finish);
   a.y-=round.start.z;b.y-=round.finish.z;
   const dx=b.x-a.x,dy=b.y-a.y,len=Math.hypot(dx,dy)||1;

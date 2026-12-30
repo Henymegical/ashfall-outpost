@@ -1,6 +1,6 @@
 import {isSurfaceBillboard} from './surface-billboard.js';
 import {projectShot} from '../shared/simulation/shot.js';
-import {Orbit,cameraSettings,withYaw,footprint,reproject} from './projection.js';
+import {Orbit,cameraSettings,withYaw,basis,reproject} from './projection.js';
 import {projectSurface,surfaceLine} from '../shared/simulation/terrain.js';
 import {propArtAngle,createProp,paintEquipment} from './primitives.js';
 import {rotateWalls} from './cave-visual.js';
@@ -13,7 +13,7 @@ export function bindOrbit(scene){
     });
   }
 }
-function refreshProp(scene,p){
+function refreshProp(scene,p,{s,c,tilt}){
   const center=projectSurface(p.x+p.w/2,p.y+p.h/2);
   if(p.kind==='cave'){
     p.view.setPosition(center.x,center.y);
@@ -29,9 +29,9 @@ function refreshProp(scene,p){
     p.view.setAlpha(old.alpha).setVisible(old.visible);
     old.destroy();
   }
-  const base=footprint(-p.w/2,-p.h/2,p.w,p.h);
-  p.front=center.y+Math.max(...base.map(v=>v.y));
-  p.halfWidth=isSurfaceBillboard(p.kind)?(p.artHalfWidth??p.halfWidth):Math.max(...base.map(v=>v.x));
+  p.front=center.y+(s*p.w+c*p.h)*tilt*.5;
+  if(!isSurfaceBillboard(p.kind))p.halfWidth=(c*p.w+s*p.h)*.5;
+  else p.halfWidth=p.artHalfWidth??p.halfWidth;
   p.top=center.y-p.artHeight;
   p.view.setPosition(center.x,center.y);
   p.crystalLight?.setPosition(center.x,center.y);
@@ -44,8 +44,9 @@ function refreshProp(scene,p){
   }
 }
 function refreshSurface(scene){
-  for(const p of scene.props)if(p.view?.scene)refreshProp(scene,p);
-  if(scene.ghost)refreshProp(scene,scene.ghost);
+  const axes=basis();axes.c=Math.abs(axes.c);axes.s=Math.abs(axes.s);
+  for(const p of scene.props)if(p.view?.scene)refreshProp(scene,p,axes);
+  if(scene.ghost)refreshProp(scene,scene.ghost,axes);
   scene.heightLens?.rotate();
   const grid=scene.grid;
   if(!grid.visible&&orbit.yaw!==orbit.target)return;
@@ -84,10 +85,11 @@ export function updateOrbit(scene,delta){
   if(scene.surfaceRelief)refreshSurface(scene);
   else if(scene.layout){
     rotateWalls(scene,orbit.yaw===orbit.target);
+    scene.heightLens?.rotate();
     scene.lastMapKey='';
   }
   for(const round of scene.rounds??scene.localShots??[]){
-    if(round.start){projectShot(round,!scene.surfaceRelief);continue;}
+    if(round.start){projectShot(round,scene.surfaceRelief?false:scene.layout);continue;}
     for(const key of ['origin','end'])if(round[key])round[key]=reproject(round[key],old);
   }
 }

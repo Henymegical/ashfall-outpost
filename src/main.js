@@ -738,7 +738,7 @@ if(new URLSearchParams(location.search).has('perf')){
     frames.push(now-previous);previous=now;
     if(frames.length===60){
       frames.sort((a,b)=>a-b);
-      meter.textContent=Math.round(60000/frames.reduce((a,b)=>a+b))+' FPS · p95 '+frames[56].toFixed(1)+' ms';
+      meter.textContent=Math.round(60000/frames.reduce((a,b)=>a+b))+' FPS · median '+((frames[29]+frames[30])/2).toFixed(1)+' ms · p95 '+frames[56].toFixed(1)+' ms';
       frames.length=0;
     }
   });

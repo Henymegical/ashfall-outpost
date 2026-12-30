@@ -1,3 +1,4 @@
+import {createCaveRelief} from './cave-relief.js';
 import {activeTerrain} from './terrain.js';
 import {generateGrotto} from './grotto.js';
 import { randomSource, RADIUS } from './world.js';
@@ -51,5 +52,5 @@ export function surveyCave(sector,seed=activeTerrain.seed){
       }
     return true;
   }
-  return { grid, rooms, exit, open };
+  return { grid, rooms, exit, open, relief:createCaveRelief(grid,rooms,exit,seed,sector) };
 }

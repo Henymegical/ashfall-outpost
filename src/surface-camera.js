@@ -6,7 +6,7 @@ export const CAMERA_HEIGHT_FRAMING=.22;
 const MAX_CAMERA_OFFSET=48;
 const clamp=(v,min,max)=>Math.max(min,Math.min(max,v));
 const cap=(x,y,r)=>{const len=Math.hypot(x,y);return len>r?{x:x*r/len,y:y*r/len}:{x,y};};
-const sample=(p,relief)=>({...project(p.x,p.y),z:relief?terrainHeight(p.x,p.y):0});
+const sample=(p,relief)=>({...project(p.x,p.y),z:relief?(relief.height??terrainHeight)(p.x,p.y):0});
 
 // Only a render-camera target. The actor, network prediction, cursor
 // projection, collision and simulation never use these filtered coordinates.

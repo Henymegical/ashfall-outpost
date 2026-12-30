@@ -1,14 +1,16 @@
-import {cameraSettings,project} from './projection.js';
+import {cameraSettings,project,basis} from './projection.js';
 import {terrainHeight} from '../shared/simulation/terrain.js';
 
 // Material coordinates stay on the original 32-unit triangles. Only their
-// screen vertices change during orbit. Flat cavern floors need just two faces.
+// screen vertices change during orbit. Cave UVs are baked in the flat plane.
 export function groundMesh(image,width,height,relief){
   const ox=image.x-image.displayOriginX*image.scaleX,oy=image.y-image.displayOriginY*image.scaleY;
+  const pad=relief?.height?384:0;
+  width+=2*pad;height+=2*pad;
   const nodes=[],chunks=[],cols=relief?width/32:1,rows=relief?height/32:1;
   for(let j=0;j<=rows;j++)for(let i=0;i<=cols;i++){
-    const x=i*width/cols,y=j*height/rows,z=relief?terrainHeight(x,y):0,p=project(x,y);
-    nodes.push({x,y,z,u:(p.x-ox)/image.displayWidth,v:(p.y-z-oy)/image.displayHeight});
+    const x=i*width/cols-pad,y=j*height/rows-pad,z=relief?(relief.height??terrainHeight)(x,y):0,p=project(x,y);
+    nodes.push({x,y,z,u:(p.x-ox)/image.displayWidth,v:(p.y-(pad?0:z)-oy)/image.displayHeight});
 
   }
   // Build 8x8-cell chunks once, then cull them before transforming any
@@ -36,9 +38,9 @@ export function groundMesh(image,width,height,relief){
   function refresh(){
     if(angle===cameraSettings.yaw)return;
     angle=cameraSettings.yaw;
+    const {c,s,tilt}=basis();
     for(const n of nodes){
-      const p=project(n.x,n.y);
-      n.px=p.x;n.py=p.y-n.z;
+      n.px=n.x*c-n.y*s;n.py=(n.x*s+n.y*c)*tilt-n.z;
     }
     for(const chunk of chunks){
       let left=Infinity,top=Infinity,right=-Infinity,bottom=-Infinity;

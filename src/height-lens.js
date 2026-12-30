@@ -63,14 +63,16 @@ class HeightLens extends Phaser.Renderer.WebGL.Pipelines.PostFXPipeline{
   }
 }
 
-export function enableHeightLens(scene,camera,position){
+export function enableHeightLens(scene,camera,position,relief=null){
   const manager=scene.game.renderer?.pipelines;
   if(!manager||!camera.setPostPipeline)return null;
   if(camera.heightLens)return camera.heightLens;
   const workspace={};
-  const make=()=>makeHeightField(2240,1920,12,true,workspace);
+  const key=relief?TEX+'-cave':TEX;
+  const ground=relief?.project??projectSurface;
+  const make=()=>makeHeightField(relief?.width??2240,relief?.heightUnits??1920,12,true,workspace,relief);
   let f=make();
-  const texture=scene.textures.exists(TEX)?scene.textures.get(TEX):scene.textures.createCanvas(TEX,f.w,f.h);
+  const texture=scene.textures.exists(key)?scene.textures.get(key):scene.textures.createCanvas(key,f.w,f.h);
   const ctx=texture.context,img=ctx.createImageData(f.w,f.h);
   for(let i=3;i<img.data.length;i+=4)img.data[i]=255;
   function upload(){
@@ -80,11 +82,11 @@ export function enableHeightLens(scene,camera,position){
   upload();
   manager.addPostPipeline(NAME,HeightLens);
   const original=camera.getWorldPoint;
-  const origin=projectSurface(position.x,position.y);
+  const origin=ground(position.x,position.y);
   const lens={field:f,texture,reference:f.heightAt(origin.x,origin.y),last:{x:position.x,y:position.y},original,
     rotate(){this.field=f=make();upload();},
     setPosition(p,delta=16,reset=false){
-      const point=projectSurface(p.x,p.y),target=f.heightAt(point.x,point.y);
+      const point=ground(p.x,p.y),target=f.heightAt(point.x,point.y);
       const jump=Math.hypot(p.x-this.last.x,p.y-this.last.y)>120;
       this.reference=reset||jump?target:this.reference+(target-this.reference)*(-Math.expm1(-Math.min(delta,100)/100));
       if(Math.abs(this.reference-target)<.08)this.reference=target;

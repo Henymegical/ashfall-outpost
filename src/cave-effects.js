@@ -20,7 +20,8 @@ export function caveAttackProgress(time,deadline,duration){
 export function caveAttackPath(layout,x,y,dx,dy,length){
   const d=norm(dx,dy);let range=0;
   for(let n=4;n<=length;n+=4){if(layout?.open&&!layout.open(x+d.x*n,y+d.y*n,3))break;range=n;}
-  return {a:project(x,y),b:project(x+d.x*range,y+d.y*range),range};
+  const ground=layout?.relief?.project??project;
+  return {a:ground(x,y),b:ground(x+d.x*range,y+d.y*range),range};
 }
 
 export function paintVentMouth(brush,p){
@@ -34,9 +35,9 @@ export function paintVentMouth(brush,p){
     brush.fillStyle(0x544852).fillRect(p.x+x,p.y+y,w,2);
   }
 }
-function radiusArc(g,x,y,r,start,end,color,alpha,width){
+function radiusArc(g,ground,x,y,r,start,end,color,alpha,width){
   const points=[];for(let i=0;i<=12;i++){
-    const a=lerp(start,end,i/12);points.push(project(x+Math.cos(a)*r,y+Math.sin(a)*r));
+    const a=lerp(start,end,i/12);points.push(ground(x+Math.cos(a)*r,y+Math.sin(a)*r));
   }
   g.lineStyle(width,color,alpha).strokePoints(points,false);
 }
@@ -55,8 +56,17 @@ function mote(g,x,y,size,color,alpha){
 const fract=n=>n-Math.floor(n);
 const rand=n=>fract(Math.sin(n*127.1+311.7)*43758.5453);
 
-export function drawCaveVent(g,vent,time){
-  const state=caveVentState(time,vent.offset),p=project(vent.x,vent.y);
+export function caveActorVisible(scene,view,p){
+  const camera=scene.cameras.main,focus=scene.cameraAnchor;
+  const visible=!focus||(Math.abs(p.x-focus.x)<camera.width/(2*camera.zoom)+100&&
+    Math.abs(p.y-focus.y)<camera.height/(2*camera.zoom)+100);
+  if(view.visible!==visible)view.setVisible(visible);
+  return visible;
+}
+
+export function drawCaveVent(g,vent,time,layout){
+  const ground=layout?.relief?.project??project;
+  const state=caveVentState(time,vent.offset),p=ground(vent.x,vent.y);
   const {hot,warning,buildup,eruption}=state;
   const intensity=hot?Math.min(1,.55+eruption*4):warning?.13+.28*buildup:.055;
   const tint=hot?0xe4b48a:0x9ca9a2;
@@ -72,7 +82,7 @@ export function drawCaveVent(g,vent,time){
   if(warning||hot){
     const pulse=.72+.28*Math.sin(time*.008);
     // Faint interrupted mineral-coloured footprint, exact damage radius.
-    for(let i=0;i<6;i++)radiusArc(g,vent.x,vent.y,42,i*Math.PI/3+.16,(i+1)*Math.PI/3-.16,
+    for(let i=0;i<6;i++)radiusArc(g,ground,vent.x,vent.y,42,i*Math.PI/3+.16,(i+1)*Math.PI/3-.16,
       0xc3a17a,hot?.42:.13+.2*buildup*pulse,1.35);
     g.fillStyle(0xc3a17a,hot?.075:.025+buildup*.023).fillEllipse(p.x,p.y,67,34);
   }
@@ -102,7 +112,12 @@ export function drawCaveAttack(g,layout,enemy,time,kind){
   const phase=caveAttackProgress(time,deadline,spore?850:520);
   const {a,b,range}=caveAttackPath(layout,x,y,dx,dy,spore?80:96);
   const u=norm(b.x-a.x,b.y-a.y),n={x:-u.y,y:u.x};
-  const p=(t,w,z=0)=>{const v=mix(a,b,t);return {x:v.x+n.x*w,y:v.y+n.y*w-z};};
+  const d=norm(dx,dy);
+  const p=(t,w,z=0)=>{
+    if(layout?.relief)return layout.relief.project(x+d.x*t*range-d.y*w,y+d.y*t*range+d.x*w,z);
+    const v=mix(a,b,t);
+    return {x:v.x+n.x*w,y:v.y+n.y*w-z};
+  };
   const tint=spore?0x9dc797:0xc79578,bright=spore?0xc8e9b5:0xf5c49a;
   if(time<deadline){
     const width=spore?5:12;
@@ -135,7 +150,8 @@ export function drawCaveAttack(g,layout,enemy,time,kind){
       const t=fract(time*.003+i*.618),back=5+t*29;
       if(layout?.open&&!layout.open(x-dx*back,y-dy*back,2))continue;
       const v=(rand(i+34)-.5)*18;
-      const q={x:a.x-u.x*back+n.x*v,y:a.y-u.y*back+n.y*v-t*5};
+      const q=layout?.relief?layout.relief.project(x-d.x*back-d.y*v,y-d.y*back+d.x*v,t*5):
+        {x:a.x-u.x*back+n.x*v,y:a.y-u.y*back+n.y*v-t*5};
       if(i%4===0)g.fillStyle(0x9e8d82,(1-t)*.15).fillEllipse(q.x,q.y,5+t*5,3+t*2);
       mote(g,q.x,q.y,1.6,0xc3ab95,(1-t)*.55);
     }
@@ -143,7 +159,7 @@ export function drawCaveAttack(g,layout,enemy,time,kind){
 }
 
 export function drawCaveSpore(g,spore,time,layout){
-  const p=project(spore.x,spore.y),d=norm(spore.dx??0,spore.dy??0),u=norm(project(d.x,d.y).x,project(d.x,d.y).y),
+  const p=(layout?.relief?.project??project)(spore.x,spore.y),d=norm(spore.dx??0,spore.dy??0),u=norm(project(d.x,d.y).x,project(d.x,d.y).y),
     n={x:-u.y,y:u.x};
   const age=Math.max(0,1700-(spore.until??time+1700)+time);
   // A compact luminous organic seed and separate, diminishing pollen motes.
@@ -152,7 +168,8 @@ export function drawCaveSpore(g,spore,time,layout){
     if(back>Math.max(4,age*.225))continue;
     if(layout?.open&&!layout.open(spore.x-d.x*back,spore.y-d.y*back,2))continue;
     const v=(rand(i+53)-.5)*(3+t*11)+Math.sin(time*.009+i)*1.5;
-    const x=p.x-u.x*back+n.x*v,y=p.y-10-u.y*back+n.y*v-t*3;
+    const trail=layout?.relief?.project(spore.x-d.x*back,spore.y-d.y*back);
+    const x=(trail?.x??p.x-u.x*back)+n.x*v,y=(trail?.y??p.y-u.y*back)-10+n.y*v-t*3;
     mote(g,x,y,i%5===0?2.8:1.6,i%3===0?0xc6e8aa:0x91b486,(1-t)*.62);
   }
   g.fillStyle(0x85e49e,.09).fillEllipse(p.x,p.y,31,13);
@@ -164,11 +181,11 @@ export function drawCaveSpore(g,spore,time,layout){
 }
 
 export function createCaveExit(scene,exit){
-  const floor=project(exit.x,exit.y-6);
+  const floor=(scene.layout?.relief?.project??project)(exit.x,exit.y-6);
   const glow=lightPool(scene,floor.x,floor.y+5,73,28,0xc3a17a,.29,-8.6);
   const label=scene.add.text(floor.x,floor.y-28,'[T]  НА ПОВЕРХНОСТЬ',{fontFamily:'monospace',fontSize:'12px',color:'#f9ce94',backgroundColor:'#221b20',padding:{x:5,y:3}}).setOrigin(.5).setDepth(20001).setVisible(false);
   glow.orbitAnchor=()=>{
-    const p=project(exit.x,exit.y-6);
+    const p=(scene.layout?.relief?.project??project)(exit.x,exit.y-6);
     glow.setPosition(p.x,p.y+5);label.setPosition(p.x,p.y-28);
   };
   return {glow,label,exit};

@@ -6,10 +6,10 @@ import { directions, outputs, items, outputPort } from './factory.js';
 import { PLAYER_SCALE } from './world.js';
 import { PixelBrush, pixelImage, PIXEL_SIZE } from './pixel-brush.js';
 import Phaser from 'phaser';
-import {lightPool} from './atmosphere.js';
+import {lightPool,fitGroundLight} from './atmosphere.js';
 import {groundMesh} from './ground-mesh.js';
 import { footprint, project, cameraSettings, withYaw, BASE_YAW } from './projection.js';
-import {activeTerrain,projectSurface,surfaceBounds} from '../shared/simulation/terrain.js';
+import {activeTerrain,terrainHeight,projectSurface,surfaceBounds} from '../shared/simulation/terrain.js';
 import {paintSurfaceRelief} from './terrain-visual.js';
 
 const C = {
@@ -587,11 +587,20 @@ export function paintEquipment(prop,angle=prop.aimAngle||0) {
       prop.lamp=pool;
       view.once('destroy',()=>{pool.destroy();if(prop.lamp===pool)prop.lamp=null;});
     }
+    if(kind==='lamp'&&view.scene.surfaceRelief){
+      fitGroundLight(prop.lamp,prop.x+prop.w/2,prop.y+prop.h/2,195,terrainHeight);
+    }
     const offset=kind==='lamp'?{x:0,y:0}:project(0,prop.h*.27),pulse=Math.sin((prop.animTime??0)*.005+prop.x);
-    prop.lamp.setPosition(view.x+offset.x,view.y+offset.y).setAlpha(kind==='lamp'?(prop.powered?.78:0):prop.powered?.5+.08*pulse:.025);
+    prop.lamp.setPosition(view.x+offset.x,view.y+offset.y).setAlpha(kind==='lamp'?(prop.powered?.67:0):prop.powered?.5+.08*pulse:.025);
   }
   const marker=prop.marker??=view.scene.add.graphics().setPosition(view.x,view.y-(kind==='turret'?18:0)).setDepth(view.depth+.1);
-  drawMechanism(new PixelBrush(marker.clear()),prop,angle);
+  if(kind==='crate'||kind==='lamp'){
+    const state=cameraSettings.yaw+':'+prop.powered+':'+(prop.pulse>0);
+    if(marker.staticState!==state){
+      drawMechanism(new PixelBrush(marker.clear()),prop,angle);
+      marker.staticState=state;
+    }
+  }else drawMechanism(new PixelBrush(marker.clear()),prop,angle);
   if(outputs.includes(kind)&&kind!=='belt'){
     const indicator=prop.portMarker??=view.scene.add.graphics().setPosition(view.x,view.y).setDepth(view.depth>19000?19999:19000);
     const state=cameraSettings.yaw+':'+prop.dir+':'+prop.portLane+':'+prop.powered;
@@ -627,9 +636,9 @@ function drawMechanism(g,prop,angle){
   const t=prop.frame||0, on=prop.powered;
   const phase=(prop.animTime ?? t*90)/620;
   if(on && kind!=='belt'){
-    const glow=kind==='furnace'?0xffaf69:C.teal;
+    const glow=kind==='furnace'||kind==='lamp'?0xffaf69:C.teal;
     const p=point(0,h*.36,4);
-    ellipse(g,p.x,p.y,Math.min(w*.82,42),8,glow,false,.07+.045*(1+Math.sin(phase)));
+    ellipse(g,p.x,p.y,Math.min(w*.82,42),8,glow,false,kind==='lamp'||kind==='crate'?.115:.07+.045*(1+Math.sin(phase)));
   }
   if(outputs.includes(kind)) transport(g,prop,t);
   if(kind==='lamp'){
@@ -813,12 +822,16 @@ function explorer(g,facing,{moving=false,time=0,moveFacing=facing,mining=0,equip
   arm(far,held?grips[far===-1?0:1]:null);
   if(!rear)backpack(g,packX,-26-bob);
   torso(g,facing,bob);
+  // A muzzle flash, tool tip or flying chip should not reveal a cave wall.
+  const bodyRows=g.opaqueRows;
+  if(g.bodyOnly)g.opaqueRows=null;
   if(held)held.part.paint(g,held.p,time);
   if(held&&equipment==='carbine'&&recoil>.4){
     const p=held.p,m=p(24,0);
     ellipse(g,m.x,m.y,23,19,0xffa65e,false,recoil*.2);
     poly(g,0xffd697,[p(22,-1),p(27,-4),p(26,-1),p(34,0),p(25,2),p(23,4)],false,recoil);
   }
+  g.opaqueRows=bodyRows;
   arm(near,held?grips[near===-1?0:1]:null);
   helmet(g,facing,bob);
   if(rear)backpack(g,packX,-25-bob);
@@ -827,7 +840,9 @@ function explorer(g,facing,{moving=false,time=0,moveFacing=facing,mining=0,equip
   g.fillStyle(C.teal,.9).fillRect(light.x-1,light.y-1,2,2);
   if(held&&equipment==='drill'&&mining>.17&&mining<.9){
     const tip=held.p(28,0);
+    if(g.bodyOnly)g.opaqueRows=null;
     chips(g,tip,Math.floor(time/45));
+    g.opaqueRows=bodyRows;
     ellipse(g,tip.x,tip.y+2,10,4,0xc1947b,false,.2);
   }
 }
@@ -906,7 +921,7 @@ export function placeActor(view,foot,facing,hit=false,options={}) {
   const visual=human?explorerVisualState(view,facing,options):null;
   view.setPosition(foot.x,foot.y).setDepth(10000+foot.y+.01).clear();
   const brush=new PixelBrush(view,PIXEL_SIZE,human?PLAYER_SCALE:1);
-  if(human)brush.opaqueRows=new Map();
+  if(human){brush.opaqueRows=new Map();brush.bodyOnly=options.occlusion;}
   if(visual){
     explorer(brush,visual.direction,visual.options);
   }

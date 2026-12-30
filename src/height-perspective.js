@@ -26,17 +26,18 @@ export function unprojectHeightLens(point,focus,reference,heightAt){
 }
 // A continuous encoded height raster in the original projected plane. The CPU
 // picker and the GPU lens use the identical bilinear height samples.
-export function makeHeightField(width=2240,height=1920,step=12,rotating=false,workspace={}){
+export function makeHeightField(width=2240,height=1920,step=12,rotating=false,workspace={},relief=null){
+  const terrain=relief??activeTerrain;
   const pad=rotating?40:850,diagonal=Math.hypot(width,height);
   let b,projected;
   if(rotating){
     const cols=width/32+1,rows=height/32+1,count=cols*rows;
-    if(workspace.terrain!==activeTerrain||workspace.width!==width||workspace.height!==height){
+    if(workspace.terrain!==terrain||workspace.width!==width||workspace.height!==height){
       const base=new Float64Array(count*3);
       for(let j=0,k=0;j<rows;j++)for(let i=0;i<cols;i++,k++){
-        const x=i*32,y=j*32;base[k*3]=x;base[k*3+1]=y;base[k*3+2]=terrainHeight(x,y);
+        const x=i*32,y=j*32;base[k*3]=x;base[k*3+1]=y;base[k*3+2]=(relief?.height??terrainHeight)(x,y);
       }
-      Object.assign(workspace,{terrain:activeTerrain,width,height,base});
+      Object.assign(workspace,{terrain,width,height,base});
     }
     projected=workspace.projected??=new Float64Array(count*2);
     if(projected.length!==count*2)projected=workspace.projected=new Float64Array(count*2);
