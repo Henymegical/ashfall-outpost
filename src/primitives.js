@@ -1,3 +1,4 @@
+import {frontierArtStyle} from './frontier-art.js';
 import {advanceDrillMotion,drillShake} from './drill-motion.js';
 import {graphicsSettings} from './graphics-settings.js';
 import {nearCamera} from './render-culling.js';
@@ -510,14 +511,14 @@ function lantern(g,w,h){
   box(g,-5,-5,10,10,29,11,[0x63535b,0x3e3341,0x302a37]);
   box(g,-6,-6,12,12,40,3,[0x988075,0x594a50,0x453944]);
 }
-function rock(g,w,h,r,crystal=false) {
+function rock(g,w,h,r,crystal=false,style='standard') {
   const n=crystal?5:3;
   const variant=Math.floor(r()*3);
-  const facets=[[0x789fc3,0x494871,0xc8e1ff],[0x70b0a7,0x3f777b,0xc0ebe1],[0x8c98c5,0x575886,0xded6fb]][variant];
+  const facets=style==='amethyst'?[0x9176be,0x574164,0xf2c5ff]:[[0x789fc3,0x494871,0xc8e1ff],[0x70b0a7,0x3f777b,0xc0ebe1],[0x8c98c5,0x575886,0xded6fb]][variant];
   const fragments=[];
   for(let i=0;i<n;i++){
     const p=point((r()-.5)*w*.6,(r()-.5)*h*.65);
-    const s=w*(.16+r()*.16),z=crystal?(12+r()*21):(6+r()*10);
+    const s=w*(.16+r()*.16),z=crystal?(12+r()*21):(style==='basalt'?10+r()*15:6+r()*10);
     fragments.push({p,s,z});
   }
   // The fragment positions vary within each cell. Shade their real contact
@@ -536,9 +537,37 @@ function rock(g,w,h,r,crystal=false) {
       line(g,facets[2],1,xy(p.x,p.y-z*.18),e,.38);
     }else{
       poly(g,0x473744,[a,b,c,d,e,f],true);
-      poly(g,0x82626d,[a,b,c,xy(p.x,p.y-z*.3)],true);
+      poly(g,style==='basalt'?0x9b806d:0x82626d,[a,b,c,xy(p.x,p.y-z*.3)],true);
       poly(g,0x5e4856,[a,xy(p.x,p.y-z*.3),c,d,e,f],true);
       line(g,0xa27e84,1,a,b,.6);
+    }
+  }
+}
+function frontierPlant(g,w,h,r,style){
+  shadow(g,w*.65,h*.44);
+  const z=Math.min(53,26+w*.43),lean=(r()-.5)*8;
+  if(style==='sail'){
+    const root=xy(0,0),tip=xy(lean,-z),middle=xy(lean*.5,-z*.48);
+    path(g,C.ink,6,[root,middle,tip]);path(g,0x777e70,3,[root,middle,tip]);
+    for(const sign of [-1,1]){
+      const a=xy(lean,-z*.87),b=xy(lean+sign*(w*.43),-z*.79),c=xy(lean+sign*w*.52,-z*.43),d=xy(lean+sign*w*.18,-z*.24);
+      poly(g,0x26373e,[a,b,c,d,xy(lean,-z*.48)],true);
+      poly(g,sign<0?0x628f80:0x456b66,[a,b,c,xy(lean+sign*w*.14,-z*.54)],true);
+      for(let j=1;j<=4;j++){const f=j/5;line(g,0x9dc6a1,1,xy(lean,-z*.84),xy(lean+sign*w*(.43+.09*f),-z*(.79-.36*f)),.66);}
+      line(g,0xb8caa0,1.3,a,b,.85);
+    }
+    poly(g,0x46534d,[xy(-8,1),xy(-2,-8),xy(2,-6),xy(9,1),xy(1,4)],true);
+    g.fillStyle(0xd0c782,.85).fillRect(lean-1,-z,3.2,3.2);
+  }else{
+    // Arched stems with suspended bioluminescent fruit; no detached shadow.
+    const palette=[0xa88daf,0x8db5a8,0xcaa88b];
+    for(let i=0;i<3;i++){
+      const f=i-1,x=lean+f*w*.28,y=-z*(i===1?1:.76),k=palette[i];
+      const a=xy(f*3,0),b=xy(f*w*.12,y*.5),c=xy(x,y-4),d=xy(x+f*3,y+4);
+      path(g,C.ink,6,[a,b,c,d]);path(g,0x706679,3,[a,b,c,d]);line(g,0xbca99e,1,b,c,.8);
+      poly(g,0x332d42,[xy(d.x-5,d.y-2),xy(d.x-7,d.y+4),xy(d.x-2,d.y+11),xy(d.x+5,d.y+8),xy(d.x+6,d.y+1)],true);
+      poly(g,k,[xy(d.x-3,d.y),xy(d.x-4,d.y+4),xy(d.x,d.y+9),xy(d.x+4,d.y+6),xy(d.x+3,d.y+1)]);
+      g.fillStyle(0xe9e9c8,.88).fillRect(d.x-1,d.y+2,3.2,3.2);
     }
   }
 }
@@ -618,19 +647,20 @@ export function createProp(scene,prop,forceSprite=false,reuse=null) {
   const seed=Math.round(x*193+y*513);
   const variation=['tree','rock','crystal','deposit'].includes(kind)?Math.abs(seed+Math.floor(x/32)*7+Math.floor(y/32)*13)%17:0;
   const margin=Math.max(...base.map(p=>p.x))+18,dy=Math.max(...base.map(p=>p.y));
+  const style=scene.surfaceRelief&&isSurfaceBillboard(kind)?frontierArtStyle(activeTerrain,prop,variation):'standard';
   const yaw=snapped;
-  const view=mesh?createBuildingMeshView(scene,kind,w,h,center.x,center.y,heights[kind]):pixelImage(scene,[kind==='relay'?'relay-v3':isSurfaceBillboard(kind)?kind+'-contact-v2':kind,w,h,variation,(yaw%360+360)%360].join('-'),center.x,center.y,
+  const view=mesh?createBuildingMeshView(scene,kind,w,h,center.x,center.y,heights[kind]):pixelImage(scene,[kind==='relay'?'relay-v3':isSurfaceBillboard(kind)?kind+'-contact-v2-'+style:kind,w,h,variation,(yaw%360+360)%360].join('-'),center.x,center.y,
     -margin,-dy-heights[kind]-18,margin,dy+18,g=>{
       const r=rnd(w*431+variation*7919);
       if(kind==='deposit') ore(g,w,h,r);
-      else if(kind==='rock'||kind==='crystal') rock(g,w,h,r,kind==='crystal');
-      else if(kind==='tree') tree(g,w,h,r);
+      else if(kind==='rock'||kind==='crystal') rock(g,w,h,r,kind==='crystal',style);
+      else if(kind==='tree') style==='standard'?tree(g,w,h,r):frontierPlant(g,w,h,r,style);
       else ({relay,machine,drill,turret,ruin,crate,belt,furnace,lamp:lantern,synth,medbay})[kind](g,w,h);
     },reuse,scene.surfaceRelief&&kind!=='deposit'&&kind!=='belt');
   prop.view=view;
   if(scene.surfaceRelief&&isSurfaceDecal(kind))groundDecal(view,yaw);
   if(scene.surfaceRelief&&kind==='crystal'){
-    const halo=lightPool(scene,center.x,center.y,2.6*w,1.8*w,0x78c6c2,.32,-1.85,'field');
+    const halo=lightPool(scene,center.x,center.y,2.6*w,1.8*w,style==='amethyst'?0xb48de0:0x78c6c2,.32,-1.85,'field');
     halo.lightRefresh=()=>{const p=projectSurface(x+w/2,y+h/2);halo.setPosition(p.x,p.y);fitGroundLight(halo,x+w/2,y+h/2,2.6*w,terrainHeight);};
     halo.orbitAnchor=()=>{if(halo.visible)halo.lightRefresh();};halo.orbitAnchor();
     view.on('destroy',()=>halo.destroy());

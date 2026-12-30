@@ -83,7 +83,7 @@ export function setupUI(scene,{bag=soloBag,dispatch}={}){
     for(const id of ['slots','cards']){
       const button=document.createElement('button');
       button.type='button';button.className='slot';button.dataset.item=kind;button.title=items[kind][0]+' — '+buildingProfile(kind).description;
-      button.innerHTML=(i<8?'<kbd>'+(i+1)+'</kbd>':'')+image(icons[kind])+'<small>'+items[kind][0]+'</small><b></b>';
+      button.innerHTML=(i<10?'<kbd>'+((i+1)%10)+'</kbd>':'')+image(icons[kind])+'<small>'+items[kind][0]+'</small><b></b>';
       button.onclick=()=>{
         scene.selected=kind;
         if(id==='slots'){scene.select(kind);button.blur();}
@@ -219,7 +219,7 @@ export function setupUI(scene,{bag=soloBag,dispatch}={}){
     if(machine)el('modal-icon').src=icons[scene.openUnit.kind];
     setText(el('modal-kicker'),machine?'АВАНПОСТ / ОБСЛУЖИВАНИЕ':'ПОЛЕВОЙ ТЕРМИНАЛ');
     setText(el('modal-subtitle'),machine?buildingProfile(scene.openUnit.kind).role:'Личные ресурсы и оборудование');
-    setText(el('modal-footer'),machine?'T / Esc — закрыть · R — ремонт ближайшей вне окна · Мир продолжает работать':'I / Esc — закрыть · 1–8 — быстрый выбор построек вне меню');
+    setText(el('modal-footer'),machine?'T / Esc — закрыть · R — ремонт ближайшей вне окна · Мир продолжает работать':'I / Esc — закрыть · 1–9, 0 — быстрый выбор построек вне меню');
     el('shade').hidden=false;el('inventory').scrollTop=0;
     el('bag').setAttribute('aria-expanded','true');
     feedback('');

@@ -1,3 +1,4 @@
+import {frontierTint} from './frontier-art.js';
 import {project as projectMaterial} from './projection.js';
 import { activeTerrain,TERRAIN_STEP, terrainHeight } from '../shared/simulation/terrain.js';
 const rgb=(r,g,b)=>(Math.max(0,Math.min(255,Math.round(r)))<<16)|(Math.max(0,Math.min(255,Math.round(g)))<<8)|Math.max(0,Math.min(255,Math.round(b)));
@@ -32,7 +33,8 @@ function materialAt(x,y){
   const moisture=clamp(.5+noise((x+offset)/380,y/295)*1.6-z/180,0,1);
   const mineral=clamp(.34+noise(x/240,(y-offset)/290)+z/160,0,1);
   const patina=[mineral*10-moisture*8,moisture*11+mineral*2,moisture*6-mineral*5];
-  return {slope,channels:flat.map((channel,i)=>mix(channel,shale[i],rock*.42)+lighting+variation+(activeTerrain.seed===null?0:patina[i]))};
+  const biome=frontierTint(activeTerrain,x,y);
+  return {slope,channels:flat.map((channel,i)=>mix(channel,shale[i],rock*.42)+lighting+variation+(activeTerrain.seed===null?0:patina[i])+biome[i])};
 }
 export function terrainMaterialColor(x,y,offset=0){
   return rgb(...materialAt(x,y).channels.map(v=>v+offset));
