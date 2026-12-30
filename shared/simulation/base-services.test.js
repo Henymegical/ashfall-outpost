@@ -24,13 +24,13 @@ test('medbay charges on power, heals at cost of one fiber and is never usable fr
  assert.equal(healAtStation(s,a).error,'full');
 });
 test('three assembly modules require installed analyzer, exact materials and cannot duplicate',()=>{
- const bag={metal:8,alloy:6,crystal:4};assert.equal(assembleRocketModule(0,{stage:'delivered'},bag).error,'analyzer-required');
+ const bag={metal:8,alloy:6,crystal:6};assert.equal(assembleRocketModule(0,{stage:'delivered'},bag).error,'analyzer-required');
  for(let stage=0;stage<3;stage++)assert.equal(assembleRocketModule(stage,{stage:'installed'},bag).moved,1);
  assert.deepEqual(bag,{metal:2,alloy:0,crystal:1});assert.equal(assembleRocketModule(3,{stage:'installed'},bag).error,'full');
 });
 test('shared base actions respect range, installed sample and ownership of personal ingredients',()=>{
  const m=createMatch(),a=addPlayer(m,'a'),b=addPlayer(m,'b'),core=m.units.find(p=>p.kind==='relay');
- const cmd={type:'rocket-module'};a.bag.alloy=6;a.bag.crystal=3;a.bag.metal=6;
+ const cmd={type:'rocket-module'};a.bag.alloy=6;a.bag.crystal=5;a.bag.metal=6;
  Object.assign(a,{x:core.x+core.w/2,y:core.y+core.h+10});assert.equal(applyCommand(m,a,cmd).error,'analyzer-required');m.expedition.stage='installed';
  Object.assign(b,{x:200,y:200});assert.equal(applyCommand(m,b,cmd).error,'out-of-range');
  for(let i=0;i<3;i++)assert.equal(applyCommand(m,a,cmd).error,null);
@@ -71,4 +71,12 @@ test('authoritative medgel action is personal across cave transitions and cannot
  const m=createMatch(),a=addPlayer(m,'a'),b=addPlayer(m,'b');const station=unit('medbay',a.x,a.y+16);station.id='qa-med';station.fiber=1;station.powered=true;station.elapsed=MED_READY;m.unitsById.set(station.id,station);
  assert.equal(applyCommand(m,a,{type:'medgel-pack',unitId:station.id}).moved,1);assert.equal(applyCommand(m,b,{type:'medgel-pack',unitId:station.id}).error,'not-ready');
  a.zone='cave';a.health=45;assert.equal(applyCommand(m,a,{type:'medgel-use'}).moved,25);assert.equal(a.health,70);assert.equal(applyCommand(m,a,{type:'medgel-use'}).error,'no-medgel');assert.equal(b.bag.medgel,0);
+});
+
+import {rocketModuleRecipe} from './base-services.js';
+test('three rocket stages have distinct requirements and a shortage cannot consume partial materials',()=>{
+ assert.deepEqual(rocketModuleRecipe(0).cost,{alloy:2,crystal:1,metal:2});
+ assert.deepEqual(rocketModuleRecipe(1).cost,{alloy:1,crystal:2,metal:3});
+ assert.deepEqual(rocketModuleRecipe(2).cost,{alloy:3,crystal:2,metal:1});
+ const bag={alloy:3,crystal:1,metal:4};assert.equal(assembleRocketModule(2,{stage:'installed'},bag).error,'materials');assert.deepEqual(bag,{alloy:3,crystal:1,metal:4});
 });

@@ -265,8 +265,8 @@ try{
       const before={metal:await bagNumber('metal'),crystal:await bagNumber('crystal'),alloy:await bagNumber('alloy')};
       for(let count=1;count<=3;count++){
         await click('#machine-rocket');
-        await waitFor(async()=>(await status()).modules===count&&await bagNumber('alloy')===before.alloy-2*count,'module '+count);
-        check(await bagNumber('metal')===before.metal-2*count&&await bagNumber('crystal')===before.crystal-count,'module cost mismatch');
+        await waitFor(async()=>(await status()).modules===count&&await bagNumber('alloy')===before.alloy-[0,2,3,6][count],'module '+count);
+        check(await bagNumber('metal')===before.metal-[0,2,5,6][count]&&await bagNumber('crystal')===before.crystal-[0,1,3,5][count],'module cost mismatch');
         feedback['rocket'+count]=await label('#modal-feedback');check(/модуль/i.test(feedback['rocket'+count]),'assembly feedback uses wrong quantity label');check(await exactProgress(),'rocket progress fill disagrees with percentage');await shot(name+'-rocket-'+count);
       }
       check(await evaluate("document.querySelector('#machine-rocket').disabled"),'complete rocket enabled');

@@ -8,7 +8,12 @@ export const REPAIR_TIME=5000;
 export const REPAIR_RANGE=224;
 export const REPAIR_AMOUNT=15;
 export const ROCKET_MODULES=3;
-export const ROCKET_COST=Object.freeze({alloy:2,crystal:1,metal:2});
+export const ROCKET_STAGES=Object.freeze([
+ Object.freeze({name:'Каркас',cost:Object.freeze({alloy:2,crystal:1,metal:2})}),
+ Object.freeze({name:'Резонансный контур',cost:Object.freeze({alloy:1,crystal:2,metal:3})}),
+ Object.freeze({name:'Теплозащитный сердечник',cost:Object.freeze({alloy:3,crystal:2,metal:1})}),
+]);
+export const rocketModuleRecipe=stage=>ROCKET_STAGES[stage]??null;
 export const synthesisReady=p=>p.powered&&p.metal>=2&&p.crystal>=1&&p.alloy<8;
 export function healAtStation(station,player){
  if(!station||station.kind!=='medbay')return {error:'no-target'};
@@ -21,8 +26,9 @@ export function healAtStation(station,player){
 export function assembleRocketModule(stage,expedition,bag){
  if(expedition?.stage!=='installed')return {error:'analyzer-required'};
  if(stage>=ROCKET_MODULES)return {error:'full'};
- if(Object.entries(ROCKET_COST).some(([k,n])=>(bag[k]??0)<n))return {error:'materials'};
- for(const [k,n] of Object.entries(ROCKET_COST))bag[k]-=n;
+ const recipe=rocketModuleRecipe(stage);if(!recipe)return {error:'unavailable'};
+ if(Object.entries(recipe.cost).some(([k,n])=>(bag[k]??0)<n))return {error:'materials'};
+ for(const [k,n] of Object.entries(recipe.cost))bag[k]-=n;
  return {error:null,moved:1};
 }
 
