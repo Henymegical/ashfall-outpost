@@ -1,3 +1,4 @@
+import {paintFieldFinds} from '../../../src/frontier-find-visual.js';
 import {baseRadio} from '../../../src/expedition-alert.js';
 import {initSurfaceSurvey,updateSurfaceSurvey,hideSurfaceSurvey} from '../../../src/surface-survey.js';
 import {chooseCavePassage,sectorTitle} from '../../../shared/simulation/cave-sector.js';
@@ -64,6 +65,7 @@ const errors = {
   'no-output': 'У постройки нет настраиваемого выхода',
   'active-wave': 'Ядро можно переносить между волнами',
   'wave-unavailable': 'Волна ещё не доступна',
+  'find-unavailable':'Находка уже собрана',
   'no-power':'Требуется питание',
   'not-ready':'Загрузи волокно и дождись готовности',
   'analyzer-required':'Сначала установи анализатор',
@@ -297,7 +299,7 @@ export class Coop extends SurfaceView {
     disableHeightLens(this.cameras.main);this.heightLens=null;
     this.cameraAnchor=null;this.surfaceCamera=null;
     this.wallPages?.return?.();
-    this.children.removeAll(true);this.sampleVisual=null;this.shaftVisual=null;hideExpeditionHUD();hideSurfaceSurvey(this);
+    this.children.removeAll(true);this.fieldFindViews=null;this.sampleVisual=null;this.shaftVisual=null;hideExpeditionHUD();hideSurfaceSurvey(this);
     resetWorldVfx(this);
     releaseCaveWallCache(this);
     this.caveDecor=[];this.caveVfx=null;this.layout=null;this.caveLayout=null;this.motion.relief=null;
@@ -595,7 +597,7 @@ export class Coop extends SurfaceView {
     this.captureMovementInput(now);
     this.renderPair=this.timeline.sample(now,delta);
     this.drawAvatars(time, delta);
-    if (this.zone === 'surface') {this.drawSurface(time, delta);surfaceExpeditionHUD(this,this.snapshot.cave.expedition,this.session.playerId,this.caveMouth);updateSurfaceSurvey(this,time);}
+    if (this.zone === 'surface') {this.drawSurface(time, delta);surfaceExpeditionHUD(this,this.snapshot.cave.expedition,this.session.playerId,this.caveMouth);updateSurfaceSurvey(this,time);paintFieldFinds(this,this.snapshot.cave.surfaceFinds);}
     else if(this.zone==='facility') {
       drawFacilityCreature(this.creature, this.renderPair?.time ?? this.snapshot.time);
       const view = this.avatars.get(this.session.playerId);

@@ -51,7 +51,7 @@ function paint(scene,survey){
  const core=scene.units?.find(u=>u.kind==='relay');if(core)marker({x:core.x+core.w/2,y:core.y+core.h/2},'#ffbc83','База',4);
  const mouth=activeTerrain.mouth;marker({x:mouth.x+mouth.w/2,y:mouth.y+mouth.h/2},'#95dfd1','Пещера',4);
  let found=0;
- for(const site of activeTerrain.frontier?.sites??[]){const id=Math.floor(site.y/CELL)*survey.cols+Math.floor(site.x/CELL);if(!survey.visited.has(id))continue;found++;marker(site,siteColors[site.kind],SITE_NAMES[site.kind]?.split(' ')[0],3);}
+ for(const site of activeTerrain.frontier?.sites??[]){const id=Math.floor(site.y/CELL)*survey.cols+Math.floor(site.x/CELL);if(!survey.visited.has(id))continue;found++;const find=(scene.snapshot?.cave?.surfaceFinds??scene.surfaceFinds)?.find(f=>f.site===site.id);marker(site,find?.collected?'#647d80':siteColors[site.kind],SITE_NAMES[site.kind]?.split(' ')[0],3);}
  if(scene.snapshot)for(const [id,p] of Object.entries(scene.snapshot.players))if(id!==scene.session?.playerId&&p.connected&&p.zone==='surface')marker(p,'#e1aae4','',3);
  marker(scene.motion?.position??scene.position,'#f5eedb','',4);
  const location=surfaceLocation(activeTerrain,scene.position),summary=`Разведано ${Math.round(survey.visited.size/(survey.cols*survey.rows)*100)}% · участков ${found}/${activeTerrain.frontier?.sites.length??0}${location?' · '+SITE_NAMES[location.kind]:''}`;

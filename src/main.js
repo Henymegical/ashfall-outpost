@@ -5,6 +5,8 @@ import {activeTerrain} from '../shared/simulation/terrain.js';
 import {summarizeFrames} from './frame-metrics.js';
 import {healAtStation,assembleRocketModule} from '../shared/simulation/base-services.js';
 import {selectCaveProgress} from './expedition-progress.js';
+import {fieldFinds,nearbyFieldFind,collectFieldFind} from '../shared/simulation/frontier-find.js';
+import {paintFieldFinds} from './frontier-find-visual.js';
 import {initSurfaceSurvey,updateSurfaceSurvey,hideSurfaceSurvey} from './surface-survey.js';
 import {surfaceExpeditionHUD,hideExpeditionHUD} from './expedition-visual.js';
 import {makeExpedition,installSample} from '../shared/simulation/expedition.js';
@@ -58,6 +60,7 @@ class Planet extends Phaser.Scene {
     useTerrain(createTerrain(seed));
     this.props = createProps();
     this.props.push({ ...caveMouth });
+    this.surfaceFinds=fieldFinds(activeTerrain,this.props,save?.surfaceFinds);
     this.depletedCaveVeins = new Set();
     this.expedition = {sector:1, scanner:0, kills:new Set(), visited:new Set(), sample:makeExpedition(),rocketModules:0};
     this.caveEnteredAt = null;
@@ -195,6 +198,8 @@ class Planet extends Phaser.Scene {
         return;
       }
 
+      const find=nearbyFieldFind(this.surfaceFinds,this.position);
+      if(find){const r=collectFieldFind(this.surfaceFinds,{...this.position,bag:gameState},find.id);if(!r.error){this.message(find.name+' · +'+r.moved);this.updateStatus();this.saveProgress?.();}return;}
       const hovered=this.pointerInGame?this.targetUnit():null;
       const near=inspectionTarget(this.position,this.units,hovered,INTERACT_RANGE);
       if(near)this.inspectMachine(near);
@@ -430,7 +435,7 @@ class Planet extends Phaser.Scene {
   }
   update(time, delta) {
     updateOrbit(this,delta);
-    surfaceExpeditionHUD(this,this.expedition.sample,'solo',caveMouth);updateSurfaceSurvey(this,time);
+    surfaceExpeditionHUD(this,this.expedition.sample,'solo',caveMouth);updateSurfaceSurvey(this,time);paintFieldFinds(this,this.surfaceFinds);
     if(this.inBag&&!this.openUnit){this.advanceBase(time,delta);this.updateSurfaceCamera(delta,false);this.dust(time);return;}
     if(this.openUnit&&!this.near(this.openUnit,INTERACT_RANGE))this.toggleBag(false);
     const keys = this.keys;
@@ -545,6 +550,7 @@ class Planet extends Phaser.Scene {
     }else if(this.atSurveyCore() && this.expedition.scanner<3 && gameState.metal>=2){
       hint='J — улучшить сканер · 4 кристалла + 2 слитка';
     }else hint='Q / E — камера · T — взаимодействие · Z — поворот выхода';
+    const find=nearbyFieldFind(this.surfaceFinds,this.position);if(find&&!this.building)hint='T — собрать '+find.name;
     if(this.mining)hint=(this.mining.target.kind==='deposit'?'Добыча руды':'Разбор препятствия')+' · '+Math.floor(this.mining.elapsed/11)+'%';
     if(this.grid.visible)hint+=' · Высота '+Math.round(terrainHeight((cell?.x??this.position.x)+ (cell?CELL/2:0),(cell?.y??this.position.y)+(cell?CELL/2:0)));
     if(this.time.now<this.until)hint=this.notice;

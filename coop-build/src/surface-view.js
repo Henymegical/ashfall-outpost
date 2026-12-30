@@ -1,3 +1,4 @@
+import {nearbyFieldFind} from '../../shared/simulation/frontier-find.js';
 import {canUpgradeScanner} from '../../shared/simulation/actions.js';
 import {outputArrow} from '../../src/projection.js';
 import Phaser from 'phaser';
@@ -130,6 +131,7 @@ export class SurfaceView extends Phaser.Scene {
     }else if(canUpgradeScanner(this.position,this.units) && this.snapshot?.cave?.scanner<3 && this.bag.metal>=2){
       hint='J — улучшить сканер · 4 кристалла + 2 слитка';
     }else hint='Q / E — камера · T — взаимодействие · Z — поворот выхода';
+    const find=nearbyFieldFind(this.snapshot?.cave?.surfaceFinds,this.motion?.position??this.position);if(find&&!this.building)hint='T — собрать '+find.name;
     if(this.mining)hint=(this.mining.target.kind==='deposit'?'Добыча руды':'Разбор препятствия')+' · '+Math.floor(this.mining.elapsed/11)+'%';
     if(this.grid.visible)hint+=' · Высота '+Math.round(terrainHeight((cell?.x??this.position.x)+(cell?CELL/2:0),(cell?.y??this.position.y)+(cell?CELL/2:0)));
     if(this.time.now<this.until)hint=this.notice;

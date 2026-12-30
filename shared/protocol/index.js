@@ -50,6 +50,8 @@ export function parseCommand(value) {
       return entityId(unitId) ? { type, id, unitId } : null;
     case 'fire':
       return point(x,y)?{type,id,x,y,...(value.world===true?{world:true}:{})}:null;
+    case 'field-collect':
+      return entityId(targetId)?{type,id,targetId}:null;
     case 'mine':
       return targetId === null || entityId(targetId) ? { type, id, targetId } : null;
     case 'power-override':

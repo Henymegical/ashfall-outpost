@@ -1,3 +1,4 @@
+import {fieldFinds,collectFieldFind} from './frontier-find.js';
 import {healAtStation,assembleRocketModule} from './base-services.js';
 import {caveOf,sectorOf} from './cave-sector.js';
 import {makeExpedition,claimSample,finishSampleTrip,installSample,sampleSite} from './expedition.js';
@@ -44,7 +45,7 @@ function initialize(epoch){
     natureById: new Map(props.filter(prop => naturalResources[prop.kind]).map(prop => [propId(prop), prop])),
     oreCells: props.filter(prop => prop.kind === 'deposit'),
     players: new Map(), enemies: [], rounds: [], visibleRounds: [], cave,caves:new Map([[1,cave]]), expedition:makeExpedition(),rocketModules:0,
-    ecology:createSurfaceEcology(activeTerrain),threatLevel:0,epoch, nextId: 0, time: 0, phase: 'prepare', wave: 0, nextWaveAt: FIRST_WAVE_DELAY, scanner:0,
+    surfaceFinds:fieldFinds(activeTerrain,props),ecology:createSurfaceEcology(activeTerrain),threatLevel:0,epoch, nextId: 0, time: 0, phase: 'prepare', wave: 0, nextWaveAt: FIRST_WAVE_DELAY, scanner:0,
     coreHealth: CORE_HEALTH, online: supply(units), powerOverride:false, hasCore: true,
   };
 }
@@ -309,6 +310,7 @@ function apply(match,player,command){
     return { error: null };
   }
   switch (command.type) {
+    case 'field-collect': return collectFieldFind(match.surfaceFinds,player,command.targetId);
     case 'heal': return healAtStation(match.unitsById.get(command.unitId),player);
     case 'rocket-module': {
       if(!canUpgradeScanner(player,match.units))return {error:'out-of-range'};

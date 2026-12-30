@@ -1,3 +1,4 @@
+import {nearbyFieldFind} from '../../../shared/simulation/frontier-find.js';
 import {chooseCavePassage} from '../../../shared/simulation/cave-sector.js';
 import {sampleSite,SAMPLE_RANGE} from '../../../shared/simulation/expedition.js';
 import {isPrimaryPress,isSecondaryPress} from '../../../src/fire-input.js';
@@ -64,6 +65,8 @@ export function bindControls(scene) {
     }
     if(surface() && canEnterSurfaceCave(scene.position,scene.caveMouth))return send('cave-door');
     if (!surface()) return;
+    const find=nearbyFieldFind(scene.snapshot.cave.surfaceFinds,scene.motion?.position??scene.position);
+    if(find)return scene.sendAction('field-collect',{targetId:find.id},moved=>find.name+' · +'+moved);
     const building=inspectionTarget(scene.position,scene.units,target(),INTERACT_RANGE);
     if(building)inspect(building);
     else scene.message('Подойди к постройке · T — открыть');
