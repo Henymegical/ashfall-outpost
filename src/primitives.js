@@ -468,6 +468,12 @@ function freight(g,w,h){
   box(g,-7,-13,14,24,48,8,[0x7b8886,0x4d6264,0x354752]);
   for(const x of [-14,-6,2,10])panel(g,x,23.5,4,10,7,0xb79a72,false);
 }
+function caveprobe(g,w,h){
+ chassis(g,w,h);box(g,-13,-13,26,26,3,7,[0x677c83,0x435865,0x333e49]);
+ box(g,-10,-10,20,20,10,9,[0xa4a69a,0x67777a,0x454e56]);
+ box(g,-9,-5,18,10,19,7,[0xa8886d,0x786357,0x4c494d]);
+ post(g,-8,0,19,9,3.8,0x8ba7a0);panel(g,-7,13.4,8,7,5,0xaec9b1);
+}
 function beacon(g,w,h){
   chassis(g,w,h);box(g,-10,-10,20,20,5,12,[0x808781,0x54666a,0x354550]);
   post(g,0,0,17,40,3.4,0x9b9790);for(const [x,y] of [[-8,-8],[8,-8],[8,8],[-8,8]]){path(g,C.ink,3.2,[point(x,y,9),point(0,0,30)]);path(g,0x837b79,1.6,[point(x,y,9),point(0,0,30)]);}
@@ -752,7 +758,7 @@ function tree(g,w,h,r) {
     poly(g,0x64364e,[xy(0,2),xy(x-4,-3),xy(x+j*5,-10),xy(x+5,-3)],true);
   }
 }
-const heights = {relay:100,machine:52,crate:36,belt:5,furnace:70,drill:63,turret:34,ruin:99,rock:24,tree:54,crystal:35,deposit:0,lamp:43,synth:62,medbay:47,repairbay:52,battery:54,dampener:74,feeder:34,workbench:64,fabricator:66,beacon:84,assembler:64,freight:68};
+const heights = {relay:100,machine:52,crate:36,belt:5,furnace:70,drill:63,turret:34,ruin:99,rock:24,tree:54,crystal:35,deposit:0,lamp:43,synth:62,medbay:47,repairbay:52,battery:54,dampener:74,feeder:34,workbench:64,fabricator:66,beacon:84,assembler:64,freight:68,caveprobe:36};
 const equipment = new Set(Object.keys(items));
 export const isEquipmentProp=kind=>equipment.has(kind);
 export function artAngle({kind,x,y}){
@@ -800,7 +806,7 @@ export function createProp(scene,prop,forceSprite=false,reuse=null,textureOnly=f
       if(kind==='deposit') ore(g,w,h,r);
       else if(kind==='rock'||kind==='crystal') rock(g,w,h,r,kind==='crystal',style);
       else if(kind==='tree') style==='standard'?tree(g,w,h,r):frontierPlant(g,w,h,r,style);
-      else ({relay,machine,drill,turret,ruin,crate,belt,furnace,lamp:lantern,synth,medbay,repairbay,battery,dampener,feeder,workbench,fabricator,beacon,assembler,freight})[kind](g,w,h);
+      else ({relay,machine,drill,turret,ruin,crate,belt,furnace,lamp:lantern,synth,medbay,repairbay,battery,dampener,feeder,workbench,fabricator,beacon,assembler,freight,caveprobe})[kind](g,w,h);
     },reuse,scene.surfaceRelief&&kind!=='deposit'&&kind!=='belt',textureOnly);
   if(textureOnly)return view;
   prop.view=view;

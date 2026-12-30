@@ -30,3 +30,9 @@ test('deep excavation and room state persist lazily without changing earlier sav
  const restored=loadCaveProgress({caveLevels:encodeCaveProgress(original.expedition.levels)});
  assert.deepEqual(Object.keys(restored),['1','17']);assert.ok(restored[1].depleted.has(9));assert.ok(restored[17].depleted.has(1234));assert.ok(restored[17].roomEvents.has('room-17-2'));assert.ok(restored[17].kills.has(7));
 });
+test('cable nodes and portable probe cargo/target persist with independent deep progress',()=>{
+ const base={expedition:{kills:new Set(),visited:new Set(),levels:loadCaveProgress({})}},progress=selectCaveProgress(base,4);
+ progress.geometryVersion=2;progress.industry.nodes.push({id:'cable:1',x:320,y:400});progress.industry.probes.push({id:'probe:2',x:350,y:400,targetId:123,faceX:355,faceY:400,elapsed:2300,completed:false,cargo:{hematite:2}});progress.industry.nextId=2;
+ const again=loadCaveProgress({caveLevels:encodeCaveProgress(base.expedition.levels)});
+ assert.equal(again[4].industry.nodes.length,1);assert.equal(again[4].industry.probes[0].targetId,123);assert.equal(again[4].industry.probes[0].elapsed,2300);assert.equal(again[4].industry.probes[0].cargo.hematite,2);assert.equal(again[1].industry.probes.length,0);
+});

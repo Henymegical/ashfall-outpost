@@ -28,6 +28,7 @@ export const recipes={
   beacon:{ingredients:{matrix:1,resonite:2,metal:3},yield:1},
   assembler:{ingredients:{iron:2,copper:2,alloy:2,stone:3},yield:1},
   freight:{ingredients:{mechanism:2,wire:2,metal:4,stone:4},yield:1},
+  caveprobe:{ingredients:{mechanism:1,wire:2,cell:1,alloy:1},yield:1},
 };
 export function craftLimit(kind,bag){
   const recipe=recipes[kind];

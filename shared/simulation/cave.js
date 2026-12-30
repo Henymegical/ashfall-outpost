@@ -1,3 +1,5 @@
+import {createCaveIndustry,stepCaveIndustry} from './cave-industry.js';
+import {freightStation} from './freight.js';
 import {surveyPassage,passageArrival,passageExitSide,PASSAGE_UPPER,PASSAGE_LOWER,PASSAGE_COOLDOWN,validPassageDepth} from './passage.js';
 import {mineableTime,rewardExcavation,caveMineTarget,wallMineCandidate} from './cave-excavation.js';
 import {createRoomTrial,stepRoomTrial} from './cave-events.js';
@@ -29,7 +31,7 @@ export function createCave(sector = 1) {
   }
   const enemies=caveCreatureSpawns(layout,sector).map(({home,id,species})=>createCaveCreature(home,id,species,sector));
   veins.push(...excavation);
-  return { sector, layout, veins, vents, enemies, spores:[], shots:[], claimedRoomEvents:new Set(),roomTrial:createRoomTrial() };
+  return { sector, layout, veins, vents, enemies, spores:[], shots:[], claimedRoomEvents:new Set(),roomTrial:createRoomTrial(),industry:createCaveIndustry() };
 }
 
 export const CAVE_APPROACH_RANGE=48;
@@ -169,6 +171,11 @@ function hurt(match,player,damage) {
 export function stepCave(match,dt) {
   const cave=match.cave;
   cave.shots=cave.shots.filter(shot=>shot.until>match.time);
+  if(cave.industry?.probes.length||cave.industry?.carriers?.length){
+    const removed=stepCaveIndustry(freightStation(match.units??[]),cave.layout,cave.industry,cave.veins,dt);
+    if(removed.length)cave.veins=cave.veins.filter(v=>!removed.includes(v.id));
+  }
+
   const players=[...match.players.values()].filter(p=>p.connected && p.zone==='cave' && sectorOf(p)===cave.sector);
   if(!players.length){
     if(cave.roomTrial)cave.roomTrial.active=null;

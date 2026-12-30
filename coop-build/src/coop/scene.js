@@ -1,3 +1,4 @@
+import {updateCaveIndustryVisual,hideCaveIndustry} from '../../../src/cave-industry-visual.js';
 import {updateCaveHud,hideCaveHud} from '../../../src/cave-hud.js';
 import {surveyPassage} from '../../../shared/simulation/passage.js';
 import {drawPassageTerrain,createPassageText,updatePassageVisual} from '../../../src/passage.js';
@@ -64,6 +65,10 @@ const statusText = {
 const errors = {
   'out-of-range': 'Подойди ближе',
   'freight-depth':'На этой глубине грузовая линия ещё не проведена',
+  'industry-unlinked':'Нужна связанная открытая кабельная линия',
+  'industry-limit':'Лимит оборудования на глубине',
+  'industry-occupied':'Эта жила уже разрабатывается',
+  'industry-carrier-active':'Сначала заберите груз капсулы',
   'freight-busy':'Груз в пути, дождись прибытия',
   'freight-full':'Буфер подъёмника заполнен',
   'unknown-storage': 'Постройка больше недоступна',
@@ -75,6 +80,7 @@ const errors = {
   'too-far': 'Слишком далеко',
   'no-ore': 'Нужна руда',
   occupied: 'Клетка занята',
+  'cave-only':'Разворачивается только в пещере',
   'freight-mouth':'Только рядом с входом в пещеру',
   'freight-exists':'Подъёмник уже установлен',
   'freight-clear':'Оставь подход к пещере свободным',
@@ -220,6 +226,7 @@ export class Coop extends SurfaceView {
         }
         if (message) {
           if (this.inBag) el('modal-feedback').textContent = message;
+          else if(this.zone==='cave'&&(/^cave-(?:cable|probe|carrier)-/.test(action.type)))this.industryNotice=message;
           else if(['medgel-use','room-event'].includes(action.type)&&this.zone==='cave'){this.medgelNotice=message;this.medgelNoticeAt=performance.now();}
           else this.message(message);
         }
@@ -270,7 +277,7 @@ export class Coop extends SurfaceView {
     if (type !== 'restart' && !this.canPlay()) return;
     if (this.connectionStatus !== 'connected') return;
     if (this.pending.size >= 60 && !['mine-stop','mine-cancel'].includes(type)) return;
-    if(['cave-door','sample-claim','field-collect','room-event','mine','freight-load'].includes(type)){
+    if(['cave-door','sample-claim','field-collect','room-event','mine','freight-load','cave-cable-place','cave-cable-remove','cave-probe-deploy','cave-probe-take','cave-probe-remove','cave-probe-auto','cave-carrier-take'].includes(type)){
       if([...this.pending.values()].some(a=>['cave-door','sample-claim','field-collect','room-event'].includes(a.type)))return;
       this.motion.halt(performance.now(),this.movementCollision(),frame=>this.sendMovement(frame));
       fields={...fields,zone:this.zone,epoch:this.epoch,caveSector:this.zone==='cave'?(this.caveSector??1):1,afterMoveSeq:this.motion.seq??0};
@@ -333,7 +340,7 @@ export class Coop extends SurfaceView {
     disableHeightLens(this.cameras.main);this.heightLens=null;
     this.cameraAnchor=null;this.surfaceCamera=null;
     this.wallPages?.return?.();
-    this.surfaceGroundStream?.dispose?.();this.farPropStream?.dispose?.();this.children.removeAll(true);this.roomEventViews=null;this.roomEventMarkers=[];this.fieldFindViews=null;this.sampleVisual=null;this.shaftVisual=null;hideExpeditionHUD();hideSurfaceSurvey(this);hideCaveFreight();hideCaveHud();this.freightLanding=null;this.passageText=null;this.passageMarkers=[];
+    this.surfaceGroundStream?.dispose?.();this.farPropStream?.dispose?.();this.children.removeAll(true);this.roomEventViews=null;this.roomEventMarkers=[];this.fieldFindViews=null;this.sampleVisual=null;this.shaftVisual=null;hideExpeditionHUD();hideSurfaceSurvey(this);hideCaveFreight();hideCaveHud();hideCaveIndustry();this.freightLanding=null;this.industryVisual=null;this.industryNotice='';this.industryTarget=null;this.passageText=null;this.passageMarkers=[];
     resetWorldVfx(this);
     releaseCaveWallCache(this);
     this.caveDecor=[];this.wardenSite=null;this.caveVfx=null;this.layout=null;this.caveLayout=null;this.motion.relief=null;
@@ -705,7 +712,12 @@ export class Coop extends SurfaceView {
     const near=(a,b)=>Math.hypot(a.x-b.x,a.y-b.y);
     let hint="F — добыть кристаллы · ЛКМ — стрелять";
     const pointer=this.input.activePointer,screen=this.cameras.main.getWorldPoint(pointer.x,pointer.y),at=this.motion.position??this.position;
-    const candidate=caveMineTarget(this.layout,cave.veins,at,caveMiningAim(this.layout,cave.veins,at,screen));
+    const targetId=caveMiningAim(this.layout,cave.veins,at,screen);
+    const candidate=caveMineTarget(this.layout,cave.veins,at,targetId);
+    updateCaveIndustryVisual(this,cave.industry,station,cave.veins,this.bag,this.stock,targetId,(type,fields,feedback)=>{
+      this.industryNotice='';this.sendAction(type,fields,moved=>{const message=type==='cave-probe-deploy'?'Модуль установлен':type==='cave-cable-place'?'Кабель подключён':'Операция выполнена';feedback(message);return message;});
+    },time);
+
     if(candidate)hint=candidate.excavation?(shaftSite(this.layout)?.gateId===candidate.id?'F — вскрыть трещину в породе':candidate.geology?'F — '+candidate.geology.name+' · месторождение':'F — копать базальт'):candidate.sealed?'F — вскрыть хрупкую породу':'F — добыть кристаллы';
     const visiblePosition=this.motion.position??this.position;
     const event=nearbyRoomEvent(events,visiblePosition);if(event)hint=roomEventHint(event,cave.enemies,this.health,trial);

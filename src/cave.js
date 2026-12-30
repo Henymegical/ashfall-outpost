@@ -1,3 +1,5 @@
+import {placeCaveCable,removeCaveCable,deployCaveProbe,takeCaveProbe,upgradeCaveProbe,takeCaveCarrier} from '../shared/simulation/cave-industry.js';
+import {updateCaveIndustryVisual,hideCaveIndustry} from './cave-industry-visual.js';
 import {updateCaveHud,hideCaveHud} from './cave-hud.js';
 import {caveWalkPassage,PASSAGE_COOLDOWN} from '../shared/simulation/passage.js';
 import {freightStation,loadFreight} from '../shared/simulation/freight.js';
@@ -105,12 +107,12 @@ export class Cave extends Phaser.Scene {
   }
 
   create({ depleted, expedition,sector=1,arrival='down' }) {
-    hideExpeditionHUD();hideCaveFreight();hideCaveHud();this.freightLanding=null;
-    this.events.once('shutdown',()=>{hideCaveFreight();hideCaveHud();});
+    hideExpeditionHUD();hideCaveFreight();hideCaveHud();hideCaveIndustry();this.freightLanding=null;this.industryVisual=null;this.industryTarget=null;
+    this.events.once('shutdown',()=>{hideCaveFreight();hideCaveHud();hideCaveIndustry();});
     this.viewAngle=undefined;
     this.expedition = expedition;
     this.base = this.scene.get('Planet');
-    const progress=selectCaveProgress(this.base,sector);
+    const progress=selectCaveProgress(this.base,sector);this.industry=progress.industry;
     this.layout = surveyCave(sector);
     migrateCaveProgress(progress,this.layout);
     this.sampleVisual=null;this.shaftVisual=null;this.roomEventViews=null;this.roomEventMarkers=[];this.roomEventNoticeAt=-Infinity;
@@ -431,6 +433,18 @@ export class Cave extends Phaser.Scene {
     const pointer=this.input.activePointer,screen=this.cameras.main.getWorldPoint(pointer.x,pointer.y);
     const targetId=caveMiningAim(this.layout,this.veins,this.position,screen);
     const selected=caveMineTarget(this.layout,this.veins,this.position,targetId);
+    updateCaveIndustryVisual(this,this.industry,freightStation(this.base.units),this.veins,gameState,this.base.stock,targetId,(type,fields,feedback)=>{
+      const player={...this.position,zone:'cave',bag:gameState,stock:this.base.stock},station=freightStation(this.base.units);let result;
+      if(type==='cave-cable-place')result=placeCaveCable(station,this.layout,this.industry,this.veins,player);
+      else if(type==='cave-cable-remove')result=removeCaveCable(this.layout,this.industry,player);
+      else if(type==='cave-probe-deploy')result=deployCaveProbe(station,this.layout,this.industry,this.veins,player,fields.targetId);
+      else if(type==='cave-probe-auto')result=upgradeCaveProbe(station,this.layout,this.industry,player,fields.targetId);
+      else if(type==='cave-carrier-take')result=takeCaveCarrier(this.industry,player,fields.targetId);
+      else result=takeCaveProbe(this.layout,this.industry,player,fields.targetId,type==='cave-probe-remove');
+      if(!result.error){this.base.saveProgress?.();feedback(type==='cave-probe-deploy'?'Модуль установлен':type==='cave-cable-place'?'Кабель подключён':'Операция выполнена');}
+      else feedback({'industry-unlinked':'Нет открытой связки с кабелем','industry-limit':'Лимит модулей','industry-occupied':'Грань уже занята','industry-carrier-active':'Сначала заберите груз капсулы','materials':'Не хватает деталей','no-resource':'Наведись на открытую грань','freight-depth':'Глубина не подключена'}[result.error]??'Действие недоступно');
+    },time);
+
     const vein=selected?(selected.center?selected:{...selected,center:{x:selected.x,y:selected.y}}):null;
     if(this.caveKeyPresses.delete('F'))this.mineIntentUntil=time+300;
     if (time<=this.mineIntentUntil && vein && (!actuallyMoving||vein.excavation) && !this.mining) {

@@ -1,3 +1,4 @@
+import {advanceSoloCaveIndustry} from './cave-industry-state.js';
 import {Passage} from './passage.js';
 import {surfaceWalkPassage,PASSAGE_COOLDOWN} from '../shared/simulation/passage.js';
 import {FREIGHT_MOUTH_RANGE,freightBlocksEntrance,upgradeFreight} from '../shared/simulation/freight.js';
@@ -610,6 +611,7 @@ class Planet extends Phaser.Scene {
     const { x, y } = cell;
     const {w,h,kind}=this.ghost;
     if(x+w>WIDTH||y+h>HEIGHT)return 'За границей';
+    if(kind==='caveprobe')return 'Разворачивается только в пещере';
     if(kind==='freight'){
       if(this.units.some(p=>p.kind==='freight'))return 'Подъёмник уже установлен';
       const dx=Math.max(0,caveMouth.x-(x+w/2),(x+w/2)-caveMouth.x-caveMouth.w),dy=Math.max(0,caveMouth.y-(y+h/2),(y+h/2)-caveMouth.y-caveMouth.h);
@@ -667,6 +669,7 @@ class Planet extends Phaser.Scene {
     this.lastBaseFrame=time;const dt=Math.min(delta,100);
     if(this.units.some(u=>u.kind==='battery')){const online=advanceEnergy(this.units,dt,this.powerOverride);if(online!==this.online)this.refreshPower();}
     if(this.hasCore()||this.powerOverride)tick(this.units,dt,this.oreCells,gameState,this.enemies);
+    advanceSoloCaveIndustry(this,dt);
     const info=advanceSurfaceEcology(this.ecology,{units:this.units,props:this.props,enemies:this.enemies,
       players:away?[]:[this.position],dt,hasCore:this.hasCore(),wave:this.wave});
     this.threatLevel=info.level;this.nextWaveIn=info.nextWaveIn;

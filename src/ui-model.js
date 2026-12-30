@@ -11,13 +11,13 @@ import {CORE_HEALTH,distanceToProp} from '../shared/simulation/world.js';
 const categoryNames={
   drill:'Добыча',belt:'Логистика',furnace:'Производство',crate:'Хранение',
   machine:'Энергия',turret:'Оборона',relay:'Штаб',lamp:'Освещение',
-  synth:'Производство',medbay:'Снабжение',repairbay:'Обслуживание',battery:'Энергия',dampener:'Оборона',feeder:'Логистика',workbench:'Исследования',fabricator:'Производство',beacon:'Разведка',assembler:'Производство',freight:'Логистика',
+  synth:'Производство',medbay:'Снабжение',repairbay:'Обслуживание',battery:'Энергия',dampener:'Оборона',feeder:'Логистика',workbench:'Исследования',fabricator:'Производство',beacon:'Разведка',assembler:'Производство',freight:'Логистика',caveprobe:'Подземное освоение',
 };
 const roles={
   drill:'Автоматическая добыча',belt:'Транспорт',furnace:'Переработка руды',
   crate:'Общее хранилище',machine:'Источник энергии',turret:'Автономная защита',
   relay:'Центр аванпоста',lamp:'Локальный свет',
-  synth:'Резонансный сплав',medbay:'Восстановление здоровья',repairbay:'Автономный ремонт базы',battery:'Резервное энергоснабжение',dampener:'Подавление фауны',feeder:'Автоматическая загрузка из склада',workbench:'Персональные модернизации',fabricator:'Углеродный композит',beacon:'Удалённая картография',assembler:'Сборка компонентов',freight:'Доставка из пещеры',
+  synth:'Резонансный сплав',medbay:'Восстановление здоровья',repairbay:'Автономный ремонт базы',battery:'Резервное энергоснабжение',dampener:'Подавление фауны',feeder:'Автоматическая загрузка из склада',workbench:'Персональные модернизации',fabricator:'Углеродный композит',beacon:'Удалённая картография',assembler:'Сборка компонентов',freight:'Доставка из пещеры',caveprobe:'Подземная добыча',
 };
 export const isInspectableBuilding=p=>Boolean(p&&Object.hasOwn(items,p.kind));
 export function buildingProfile(kind){

@@ -13,6 +13,7 @@ export function placementError(cell, unit, position, props, oreCells) {
   const { x, y } = cell;
   const { w, h, kind } = unit;
   if (x + w > WIDTH || y + h > HEIGHT) return 'outside-map';
+  if(kind==='caveprobe')return 'cave-only';
   if(kind==='freight'){
     if(props.some(p=>p.kind==='freight'))return 'freight-exists';
     if(distanceToProp({x:x+w/2,y:y+h/2},CAVE_MOUTH)>FREIGHT_MOUTH_RANGE)return 'freight-mouth';

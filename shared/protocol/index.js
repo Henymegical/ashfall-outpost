@@ -4,7 +4,7 @@ import {MAX_CAVE_SECTOR} from '../simulation/cave-sector.js';
 import { slots } from '../simulation/factory.js';
 import { resourceKeys,conveyorResources } from '../simulation/inventory.js';
 
-export const PROTOCOL_VERSION = 23;
+export const PROTOCOL_VERSION = 24;
 export const ROOM_NAME = 'outpost';
 export const COMMAND_MESSAGE = 'command';
 export const RESULT_MESSAGE = 'command-result';
@@ -47,6 +47,17 @@ export function parseCommand(value) {
       return slots.includes(kind) && integer(x, 0, 16384) && integer(y, 0, 16384) &&
         integer(dir, 0, 3) && integer(portLane, 0, 3) ? { type, id, kind, x, y, dir, portLane } : null;
     case 'gear-upgrade': return entityId(unitId)&&['suit','cutter'].includes(kind)?{type,id,unitId,kind}:null;
+    case 'cave-cable-place':
+    case 'cave-cable-remove':
+    case 'cave-probe-deploy':
+    case 'cave-probe-take':
+    case 'cave-probe-remove':
+    case 'cave-probe-auto':
+    case 'cave-carrier-take': {
+      const {zone,epoch,caveSector,afterMoveSeq}=value;
+      const needsTarget=type.startsWith('cave-probe')||type==='cave-carrier-take';
+      return (!needsTarget||entityId(targetId))&&zone==='cave'&&integer(epoch,0,Number.MAX_SAFE_INTEGER)&&integer(caveSector,1,MAX_CAVE_SECTOR)&&integer(afterMoveSeq,0,Number.MAX_SAFE_INTEGER)?{type,id,...(needsTarget?{targetId}:{}),zone,epoch,caveSector,afterMoveSeq}:null;
+    }
     case 'freight-load': {
       const {zone,epoch,caveSector,afterMoveSeq}=value;
       return entityId(unitId)&&freightResources.includes(resource)&&integer(quantity,1,FREIGHT_BATCH)&&zone==='cave'&&integer(epoch,0,Number.MAX_SAFE_INTEGER)&&integer(caveSector,1,MAX_CAVE_SECTOR)&&integer(afterMoveSeq,0,Number.MAX_SAFE_INTEGER)?{type,id,unitId,resource,quantity,zone,epoch,caveSector,afterMoveSeq}:null;

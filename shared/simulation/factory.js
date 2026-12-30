@@ -26,10 +26,11 @@ items.fabricator=['Композитный реактор',10,'Перерабат
 items.beacon=['Мачта разведки',8,'Питаемый полевой ретранслятор наносит на карту территорию в радиусе 9 клеток карты (576 ед.), даже когда исследователь далеко. Привлекает фауну как часть базы.'];
 items.assembler=['Сборочная мастерская',10,'Выбери технологическую операцию. Из металлов, кремния и других материалов производит проводники, контакты, механические узлы, платы и ячейки.'];
 items.freight=['Грузовой подъёмник',12,'Устанавливается рядом с природным входом. Принимает загруженное в пещере сырьё и физически доставляет его в поверхностный буфер; нужен источник питания. Глубина расширяется модернизациями.'];
+items.caveprobe=['Полевой экстрактор',11,'Переносной модуль только для пещеры. Подведи грузовую линию кабелем, установи на открытой грани и забери сырьё из его буфера.'];
 export const slots=Object.keys(items);
 export const directions=[[1,0],[0,1],[-1,0],[0,-1]];
 export const outputs=['drill','belt','furnace','synth','feeder','fabricator','assembler','freight'];
-export const footprints={belt:[1,1],crate:[2,1],drill:[2,2],furnace:[2,2],machine:[2,2],turret:[2,2],relay:[4,4],lamp:[1,1],synth:[2,2],medbay:[2,2],repairbay:[2,2],battery:[2,2],dampener:[2,2],feeder:[1,1],workbench:[2,2],fabricator:[2,2],beacon:[1,1],assembler:[2,2],freight:[2,2]};
+export const footprints={belt:[1,1],crate:[2,1],drill:[2,2],furnace:[2,2],machine:[2,2],turret:[2,2],relay:[4,4],lamp:[1,1],synth:[2,2],medbay:[2,2],repairbay:[2,2],battery:[2,2],dampener:[2,2],feeder:[1,1],workbench:[2,2],fabricator:[2,2],beacon:[1,1],assembler:[2,2],freight:[2,2],caveprobe:[1,1]};
 export function outputLanes(p){return (p.dir%2===0?p.h:p.w)/CELL;}
 function laneOf(p){return Math.max(0,Math.min(outputLanes(p)-1,p.portLane??0));}
 export function outputCell(p){

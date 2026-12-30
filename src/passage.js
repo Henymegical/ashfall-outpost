@@ -1,3 +1,4 @@
+import {hideCaveIndustry} from './cave-industry-visual.js';
 import {updateCaveHud,hideCaveHud} from './cave-hud.js';
 import {caveGarden} from './cave-garden.js';
 import {randomSource} from '../shared/simulation/geography.js';
@@ -50,7 +51,7 @@ export class Passage extends Phaser.Scene{
  create({depth,side}){
   this.base=this.scene.get('Planet');this.depth=depth;this.side=side;this.viewAngle=undefined;this.finished=false;
   this.layout=surveyPassage(activeTerrain.seed,depth);this.position=passageArrival(this.layout,side);this.facing={x:0,y:side===PASSAGE_UPPER?-1:1};
-  hideExpeditionHUD();hideCaveFreight();hideCaveHud();this.events.once('shutdown',hideCaveHud);
+  hideExpeditionHUD();hideCaveFreight();hideCaveHud();hideCaveIndustry();this.events.once('shutdown',hideCaveHud);
   drawPassageTerrain(this);this.dust=driftingDust(this,true);
   this.player=this.add.graphics();this.passageText=createPassageText(this);
   this.surfaceCamera=new SurfaceCameraRig(this.layout.relief);const frame=this.surfaceCamera.reset(this.position);
