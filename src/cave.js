@@ -121,13 +121,13 @@ export class Cave extends Phaser.Scene {
     this.health = this.base.health;
     this.time.addEvent({delay:5000,loop:true,callback:()=>this.base.saveProgress?.()});
     this.effects = this.add.graphics().setDepth(19500);
-    this.dust = driftingDust(this,true);
     this.radar = this.add.graphics().setScrollFactor(0).setDepth(20000);
     const firePress=p=>{if(isPrimaryPress(p))this.fire(p);};
     this.input.on('pointerdown',firePress);
     this.events.once('shutdown',()=>this.input.off('pointerdown',firePress));
     this.depleted = progress.depleted??depleted;
     excavationOpen(this.layout,this.depleted);
+    this.dust = driftingDust(this,true);
     this.position = caveArrival(this.layout,arrival==='up');
     this.facing = { x: 0, y: 1 };
     this.mining = null;

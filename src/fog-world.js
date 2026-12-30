@@ -1,3 +1,4 @@
+import {caveExcavationMap} from './cave-excavation-visual.js';
 import {basis} from '../shared/simulation/projection.js';
 // Lightweight deterministic world-space mist banks, independent of camera yaw.
 const clamp=(v,a,b)=>Math.max(a,Math.min(b,v));
@@ -80,4 +81,17 @@ export function mistBankQuad(bank,yaw,breath=1){
     const along=(i-.5)*2*major,across=(j-.5)*2*minor;
     return {x:along*u-across*v,y:along*v+across*u,u:i,v:j};
   });
+}
+
+// Fog and cave geometry must use the same materialized excavation map.
+// 'd' is a buried deposit, not air; an ordinary '#' only becomes air once dug.
+export function caveFogPolygons(layout,project,tile=64){
+  const map=caveExcavationMap(layout),polygons=[];
+  for(const [row,line] of map.entries())for(let col=0;col<line.length;col++){
+    if(line[col]==='#')continue;
+    const x=col*tile,y=row*tile,h=tile/2;
+    polygons.push({row,col,points:[project(x,y),project(x+h,y),project(x+tile,y),project(x+tile,y+h),
+      project(x+tile,y+tile),project(x+h,y+tile),project(x,y+tile),project(x,y+h)]});
+  }
+  return polygons;
 }

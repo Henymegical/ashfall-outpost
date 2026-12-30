@@ -38,13 +38,15 @@ test('prepared patch applies only for the exact opened cell and map version',()=
 });
 
 import {caveMaterialSampler} from './cave-visual.js';
-test('the unworked background remains exactly one dark tone beyond the wall contact rim',()=>{
+test('fractured basalt returns at the wall rim while deep bedrock stays dark',()=>{
  const l=surveyCave(1,10000),map=caveExcavationMap(l),distance=caveDistanceField(map,64),params={x0:0,y0:0,sampleStep:3.2,c:1,s:0,tilt:Math.SQRT1_2};
- const sample=caveMaterialSampler(l,map,64,params,distance),pixel=new Uint8ClampedArray(4);let checked=0;
+ const sample=caveMaterialSampler(l,map,64,params,distance),pixel=new Uint8ClampedArray(4),tones=new Set();let checked=0;
  for(let j=0;j<400;j+=7)for(let i=0;i<800;i+=7){
-  const x=(i+.5)*3.2,y=(j+.5)*3.2*Math.SQRT2;
-  if(distance(x,y)>-40)continue;
-  sample(i,j,pixel,0);assert.deepEqual([...pixel],[16,15,24,255]);checked++;
+  const x=(i+.5)*3.2,y=(j+.5)*3.2*Math.SQRT2,d=distance(x,y);
+  if(d>=-8)continue;
+  sample(i,j,pixel,0);
+  if(d<=-132){assert.deepEqual([...pixel],[16,15,24,255]);checked++;}
+  else if(d>=-65)tones.add(pixel[0]);
  }
- assert.ok(checked>1000);
+ assert.ok(checked>1000);assert.ok(tones.size>6,'rock relief should retain natural shades');
 });

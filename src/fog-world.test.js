@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {placeMistBanks,splitMistBank,mistBankAt,mistBankQuad} from './fog-world.js';
+import {placeMistBanks,splitMistBank,mistBankAt,mistBankQuad,caveFogPolygons} from './fog-world.js';
 import {surveyCave} from '../shared/simulation/cave-layout.js';
 
 test('world fog placement is deterministic, bounded and favours sheltered low ground',()=>{
@@ -56,4 +56,21 @@ test('airborne wisps have vertical thickness and room to float',()=>{
   const q=mistBankQuad(high,90);assert.ok(Math.abs(q[2].y-q[0].y)>15);
   assert.notEqual(mistBankAt(high,0).rise,mistBankAt(high,1000).rise);
   const blocked=splitMistBank(bank,(_x,_y,r)=>r<40);assert.ok(blocked.every(p=>!p.airborne));
+});
+
+test('cave fog mask never exposes buried deposits; actual excavation immediately becomes air',()=>{
+  for(const sector of [1,2,3])for(const seed of [54,10000,8237]){
+    const layout=surveyCave(sector,seed),cols=layout.grid[0].length;
+    const polygons=()=>caveFogPolygons(layout,(x,y)=>({x,y}));
+    const ids=()=>new Set(polygons().map(p=>p.row*cols+p.col));
+    const before=ids(),deposit=layout.digSites[0].ids[0];
+    assert.equal(before.has(deposit),false);
+    for(const [y,row] of layout.grid.entries())for(const [x,cell] of row.entries()){
+      assert.equal(before.has(y*cols+x),cell!=='#'&&cell!=='d');
+    }
+    const solid=layout.grid.flat().findIndex((c,id)=>c==='#'&&id>cols);
+    layout.dug.add(deposit);layout.dug.add(solid);
+    const after=ids();assert.equal(after.size,before.size+2);
+    assert.ok(after.has(deposit)&&after.has(solid));
+  }
 });

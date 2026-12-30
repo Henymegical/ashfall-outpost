@@ -8,7 +8,7 @@ import {CAVE_ENTRY,projectSurface,terrainHeight,activeTerrain} from '../shared/s
 import {terrainMaterialColor} from './terrain-visual.js';
 import { PixelBrush } from './pixel-brush.js';
 import { AtmosphereCameraMotion, atmosphereTransform, wrapPhase } from './atmosphere-motion.js';
-import {placeMistBanks,splitMistBank,mistBankAt,mistBankQuad} from './fog-world.js';
+import {placeMistBanks,splitMistBank,mistBankAt,mistBankQuad,caveFogPolygons} from './fog-world.js';
 
 // A single reusable radial texture per color, no per-frame re-painting.
 export function lightPool(scene,x,y,w,h,color,alpha=.72,depth=-1.9,profile='legacy'){
@@ -98,7 +98,7 @@ function fogTexture(scene,underground,variant){
 // Cache three soft, irregular ribbons per environment. No shaders, no
 // texture rebuilding, no flat rectangles when a local bank approaches.
 function fogBankTexture(scene,underground,variant){
-  const key='ashfall-wisp-v3-'+(underground?'cave':'surface')+'-'+variant;
+  const key='ashfall-wisp-v4-'+(underground?'cave':'surface')+'-'+variant;
   if(scene.textures.exists(key))return key;
   const w=192,h=96,texture=scene.textures.createCanvas(key,w,h),ctx=texture.context,pixels=ctx.createImageData(w,h);
   const random=randomSource((underground?122731:482731)+variant*997);
@@ -117,7 +117,7 @@ function fogBankTexture(scene,underground,variant){
     const warp=b+(coarse-.5)*.40+Math.sin(a*4+variant)*.13;
     let body=0;
     for(const l of lobes){const xx=(a-l.x)/l.rx,yy=(warp-l.y)/l.ry;body=Math.max(body,Math.exp(-xx*xx-yy*yy));}
-    const interior=smooth((body-.055)/.72),edge=smooth((1-Math.abs(a))*4)*smooth((1-Math.abs(b))*4);
+    const interior=smooth((body-.055)/.72),edge=smooth((.94-Math.abs(a))*4)*smooth((.94-Math.abs(b))*4);
     const density=interior*edge*smooth((coarse*.45+detail*.44+fine*.11-.14)/.68);
     const i=(y*w+x)*4;
     pixels.data[i]=color[0];pixels.data[i+1]=color[1];pixels.data[i+2]=color[2];pixels.data[i+3]=Math.round(density*99);
@@ -201,22 +201,19 @@ export function driftingDust(scene, underground) {
     ink.orbitAnchor=()=>{
     if(!fogState.enabled&&!graphicsSettings.enabled('particles'))return;
     maskShape.clear().fillStyle(0xffffff);
-    for(const [row,line] of scene.layout.grid.entries())for(let col=0;col<line.length;col++){
-      if(line[col]==='#')continue;
-      const x=col*64,y=row*64,p=scene.layout.relief?.project??project;
-      maskShape.fillPoints([p(x,y),p(x+32,y),p(x+64,y),p(x+64,y+32),
-        p(x+64,y+64),p(x+32,y+64),p(x,y+64),p(x,y+32)],true);
+    for(const {points} of caveFogPolygons(scene.layout,scene.layout.relief?.project??project)){
+      maskShape.fillPoints(points,true);
     }
     };
     ink.orbitAnchor();
     mistMask=maskShape.createGeometryMask();
     for(const {view} of layers)view.setMask(mistMask);
     mist.group?.setMask(mistMask);
-    // Elevated clouds only spawn with enough clearance to stay inside the
-    // room. Let regular world depth occlude them without another stencil pass.
+    // Airborne wisps retain their world depth but cannot reveal rock behind walls.
+    for(const bank of mist.banks)if(bank.airborne)bank.view.setMask(mistMask);
     ink.setMask(mistMask);
   }
-  refreshMask=()=>ink.orbitAnchor?.();
+  refreshMask=()=>ink.orbitAnchor?.();fogState.refreshMask=refreshMask;
   let particlesVisible=graphicsSettings.enabled('particles');
   const unsubscribeParticles=graphicsSettings.subscribe(state=>{const changed=particlesVisible!==state.particles;particlesVisible=state.particles;ink.setVisible(particlesVisible);if(changed&&particlesVisible)refreshMask();});
   const motes=Array.from({length:underground?16:68},()=>[random(),random(),random()]);
@@ -291,7 +288,7 @@ export function driftingDust(scene, underground) {
     }
   };
   camera.on('prerender',render);
-  ink.once('destroy',()=>{unsubscribeFog();unsubscribeParticles();camera.off('prerender',render);if(mist.group?.scene)mist.group.clearMask();mistMask?.destroy();maskShape?.destroy();});
+  ink.once('destroy',()=>{unsubscribeFog();unsubscribeParticles();camera.off('prerender',render);if(mist.group?.scene)mist.group.clearMask();for(const bank of mist.banks)if(bank.view?.scene)bank.view.clearMask();mistMask?.destroy();maskShape?.destroy();});
   return time=>{
     if(started===null)started=time;
     elapsed=time-started;

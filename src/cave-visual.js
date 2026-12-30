@@ -58,6 +58,34 @@ export function caveDistanceField(map,tile=64){
   };
   return sample;
 }
+// A field of fractured basalt beyond the walkable lip. Each slab has an
+// inclined face, chipped rim and dark joint. Sampling in world space keeps
+// the strata registered to the cave even when entering from a different yaw.
+function basaltField(width,height){
+  const pitch=68,cols=Math.ceil(width/pitch)+20,rows=Math.ceil(height/39)+20;
+  const sites=[];
+  for(let j=0;j<rows;j++)for(let i=0;i<cols;i++){
+    sites.push({x:i+.12+hash(i,j)*.76,y:j+.12+hash(i+43,j-8)*.76,
+      tone:hash(i-11,j+7)*9-4.5,tilt:hash(i+5,j+19)-.5});
+  }
+  return (x,y,fold,chip)=>{
+    const u=x/pitch+9+fold*.72+chip*.17,v=y/39+9+fold*.65-chip*.14;
+    if(u<1||v<1||u>=cols-1||v>=rows-1)return 0;
+    let first=Infinity,second=Infinity,site;
+    const k=Math.floor(u)+Math.floor(v)*cols;
+    for(let row=k-cols;row<=k+cols;row+=cols)for(let i=row-1;i<=row+1;i++){
+      const p=sites[i],dx=u-p.x,dy=v-p.y,d=dx*dx+dy*dy;
+      if(d<first){second=first;first=d;site=p;}
+      else if(d<second)second=d;
+    }
+    const gap=Math.sqrt(second)-Math.sqrt(first);
+    const dx=u-site.x,dy=v-site.y;
+    const plane=site.tone+dx*site.tilt*11-dy*5;
+    const bevel=gap<.042?-9:gap<.13?(dx+dy<0?5:-4):0;
+    return plane*.84+bevel*(.34+.66*smooth(.45+chip*2+fold));
+  };
+}
+
 // Cache the directional shade of the exact 32-unit surface triangles.
 // A facet only becomes visible on a genuine slope; level ground never
 // gains a decorative checkerboard or artificial elevation line.
@@ -80,15 +108,16 @@ const materialStatic=new WeakMap();
 export function caveMaterialSampler(layout,map,tile,params,distance=caveDistanceField(map,tile)){
  const height=layout.relief.height,sector=layout.sector??1;
  let cache=materialStatic.get(layout);
- if(!cache){cache={facet:caveSlopeFacets(layout.relief),habitat:sector>1?caveRoomPalette(layout):null};materialStatic.set(layout,cache);}
- const {facet,habitat}=cache;
+ if(!cache){cache={basalt:basaltField(map[0].length*tile,map.length*tile),facet:caveSlopeFacets(layout.relief),habitat:sector>1?caveRoomPalette(layout):null};materialStatic.set(layout,cache);}
+ const {basalt,facet,habitat}=cache;
  const {x0,y0,sampleStep,c:cos,s}=params,sin=-s,sqrt2=Math.SQRT2;
  return (i,j,pixels,k)=>{
     const sy=y0+(j+.5)*sampleStep,gy=sy*sqrt2,sx=x0+(i+.5)*sampleStep,x=sx*cos-gy*sin,y=sx*sin+gy*cos;
     const open=caveFloor(map,x,y,tile),d=Math.abs(distance(x,y));
-    // Past the small continuous wall-contact rim, solid bedrock is
-    // uniformly dark. No square tile or excavation-patch tint.
-    if(!open&&d>=36){
+    // The shell formula is exactly constant once its two attenuation
+    // ranges reach zero. The new outer bedrock envelope need not evaluate
+    // detailed height/noise for millions of dark texels.
+    if(!open&&d>=132){
       pixels[k]=16+(sector===2?12*.42:sector===3?-5*.45:0);
       pixels[k+1]=15+(sector===2?3*.42:sector===3?-2*.45:0);
       pixels[k+2]=24+(sector===2?-5*.42:sector===3?12*.45:0);
@@ -121,11 +150,18 @@ export function caveMaterialSampler(layout,map,tile,params,distance=caveDistance
           // the real world gradient, and striation vanishes on level ground.
           r=72-cool*13+tone+seams;g=63+cool*3+tone+seams;b=71+cool*6+tone+seams;
         }else{
-          // Keep the unexcavated shell dark and continuous. The old broad
-          // shell shading left geometric pale patches behind cut walls,
-          // particularly when the surrounding material was refreshed.
-          const rim=1-smooth(d/36);
-          r=16+rim*3;g=15+rim*3;b=24+rim*4;
+          // Outside is the solid, unwalkable shell, not a second floor.
+          // Only the fractured shoulders nearest the cliff rim catch light.
+          // Texture disappears into the solid mass instead of tiling the void.
+          const near=1-smooth((d-12+macro*25)/105);
+          const edge=Math.min(x,y,map[0].length*tile-x,map.length*tile-y);
+          const fade=smooth((edge+356)/260);
+          const rock=near>0?basalt(x,y,macro,stone):0;
+          const pressure=1-smooth((d-24+macro*20)/48);
+          const tone=near*(macro*4+stone*3+grain*2+rock*.54);
+          r=16+fade*(near*11+pressure*3+tone);
+          g=15+fade*(near*10+pressure*3+tone);
+          b=24+fade*(near*12+pressure*3+tone);
         }
         // Secondary strata have distinct mineral hues while retaining the same relief lightness.
         if(sector===2){const warmth=open?1:.42;r+=12*warmth;g+=3*warmth;b-=5*warmth;}
@@ -555,6 +591,7 @@ export function refreshExcavatedWalls(scene){
   scene.caveWallFocus={x:focus.x,y:focus.y,zoom:camera.zoom,width:camera.width,height:camera.height};
   scene.wallPages=wallPages(scene,map,loops);scene.lastMapKey='';
   for(const v of scene.veins??[])if(v.excavation&&v.view?.visible)v.view.orbitAnchor?.();
+  scene.fogState?.refreshMask?.();
   scene.lastExcavationRenderMs=performance.now()-started;
 }
 export function ensureCaveWallVisibility(scene){
