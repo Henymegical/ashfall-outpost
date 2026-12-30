@@ -5,7 +5,7 @@ import {MAX_CAVE_SECTOR} from '../simulation/cave-sector.js';
 import { slots } from '../simulation/factory.js';
 import { resourceKeys,conveyorResources } from '../simulation/inventory.js';
 
-export const PROTOCOL_VERSION = 28;
+export const PROTOCOL_VERSION = 29;
 export const ROOM_NAME = 'outpost';
 export const COMMAND_MESSAGE = 'command';
 export const RESULT_MESSAGE = 'command-result';
@@ -161,7 +161,7 @@ export function readSnapshot(state, playerId) {
     rounds: selectEntities(state.rounds, roundFields),
     natural: selectEntities(state.natural, naturalFields),
     reserves: { ...state.reserves },
-    cave,caveNeighbors,
+    cave,caveNeighbors,research:typeof state.research==='string'?JSON.parse(state.research||'null'):null,
     bag: personal ? selectFields(personal, resourceKeys) : null,
     stock: personal ? selectFields(personal.stock, slots) : null,
   };

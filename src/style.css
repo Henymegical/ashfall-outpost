@@ -494,3 +494,10 @@ button.primary kbd{color:#fff3d4}
 .resource-grid .resource-card strong{font-size:14px}
 .resource-grid .resource-card.empty{opacity:.55}
 #hud-cargo-summary{grid-column:1/-1;color:#accdc7;font:11px/1.35 Consolas,monospace;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;padding:3px 4px;background:#23333d;border-left:2px solid #78a99b}
+
+.research-checklist{margin-top:16px;border-top:1px solid #607c8070;padding-top:12px}
+.research-checklist header{display:flex;align-items:center;justify-content:space-between;margin-bottom:8px;color:#b8d5c6}.research-checklist header strong{font:600 12px Consolas,monospace}
+#research-list{display:grid;gap:4px}.research-requirement{display:grid;grid-template-columns:16px minmax(0,1fr) auto;gap:4px 8px;align-items:center;background:#21323b;border-left:2px solid #6c7880;padding:7px 8px;color:#d5dfe0;font-size:12px;line-height:1.3}
+.research-requirement>i{font-style:normal;color:#a49c8d}.research-requirement>b{font:600 11px Consolas,monospace;color:#c5c6b8;white-space:nowrap}.research-requirement.complete{border-color:#86c2ac;background:#28423f}.research-requirement.complete>i,.research-requirement.complete>b{color:#b4edcb}
+.research-meter{grid-column:2/-1;height:3px;background:#18262d}.research-meter>i{display:block;height:100%;background:#83b8a5}
+@media(max-height:700px){.research-checklist{margin-top:9px;padding-top:7px}.research-requirement{padding:5px 7px;font-size:11px;gap:3px 6px}}

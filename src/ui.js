@@ -2,6 +2,7 @@ import {freightUpgradeRecipe,freightReach} from '../shared/simulation/freight.js
 import {MAX_CAVE_SECTOR} from '../shared/simulation/cave-sector.js';
 import {MATERIALS,MATERIAL_GROUPS,SMELTING,smeltingPlan,ASSEMBLY,setAssemblyProcess} from '../shared/simulation/materials.js';
 import {journalState} from './expedition-journal.js';
+import {researchRequirements} from '../shared/simulation/ground-research.js';
 import {GEAR_UPGRADES,gearRecipe,createGear,MAX_GEAR_LEVEL} from '../shared/simulation/expedition-gear.js';
 import {outputArrow} from './projection.js';
 import {items,slots,unit,createStock,outputs,rotateOutput,outputLanes} from './factory.js';
@@ -320,7 +321,8 @@ export function setupUI(scene,{bag=soloBag,dispatch}={}){
       +'<span class="eyebrow">СОСТОЯНИЕ</span><span id="machine-power-state" class="status-badge"></span></div><strong id="machine-state"></strong><small id="machine-info"></small>'
       +'<div class="meter-block" id="machine-cycle"><div class="meter-label"><span id="machine-progress-label"></span><span id="machine-progress-value"></span></div><div class="progress-track"><div id="machine-progress"></div></div></div>'
       +'<div class="meter-block"><div class="meter-label"><span>Прочность</span><span id="machine-health-value"></span></div><div class="progress-track health-progress"><div id="machine-health"></div></div></div></div>'
-      +(p.kind==='furnace'?'<section class="smelting-plan"><span class="eyebrow">РЕЦЕПТЫ ПЕЧИ</span>'+SMELTING.map(r=>'<div class="smelting-row" data-smelting="'+r.id+'"><span></span><small></small></div>').join('')+'</section>':'')+'</div>'
+      +(p.kind==='furnace'?'<section class="smelting-plan"><span class="eyebrow">РЕЦЕПТЫ ПЕЧИ</span>'+SMELTING.map(r=>'<div class="smelting-row" data-smelting="'+r.id+'"><span></span><small></small></div>').join('')+'</section>':'')
+      +(p.kind==='relay'?'<section id="research-checklist" class="research-checklist" hidden><header><span class="eyebrow">НАЗЕМНАЯ ПРОГРАММА · ИСПЫТАНИЯ</span><strong id="research-tally"></strong></header><div id="research-list"></div></section>':'')+'</div>'
       +'<div class="machine-actions"><span class="eyebrow">УПРАВЛЕНИЕ</span><button id="machine-power"></button>'
       +(outputs.includes(p.kind)?'<button id="machine-output"></button>':'')
       +(p.kind==='freight'?'<button id="freight-upgrade" class="primary"></button><small id="freight-upgrade-hint" class="muted"></small>':'')
@@ -430,10 +432,20 @@ export function setupUI(scene,{bag=soloBag,dispatch}={}){
     if(el('machine-rocket')){
       const modules=rocketModules(),complete=modules>=ROCKET_MODULES,hasSample=['installed','open'].includes(sampleStage());
       const recipe=rocketModuleRecipe(modules),hasMaterials=Boolean(recipe)&&Object.entries(recipe.cost).every(([k,n])=>(bag[k]??0)>=n);
-      el('machine-rocket').disabled=!onCore||complete||!hasSample||!hasMaterials;
-      setText(el('machine-rocket'),complete?'Наземный комплекс подтверждён':'Ступень '+(modules+1)+'/'+ROCKET_MODULES+' · '+(recipe?.name??'Модуль'));
+      const research=scene.snapshot?scene.snapshot.research:scene.research,requirements=research?researchRequirements(modules,research,scene.units??[]):[];
+      const verified=requirements.every(r=>r.done);
+      el('machine-rocket').disabled=!onCore||complete||!hasSample||!hasMaterials||!verified;
+      setText(el('machine-rocket'),complete?'Наземный комплекс подтверждён':'Подтвердить '+(modules+1)+'/'+ROCKET_MODULES+' · '+(recipe?.name??'Модуль'));
       setText(el('rocket-hint'),complete?'Наземная подготовка завершена · ракета ещё не построена':!hasSample?(delivered?'Установи доставленный анализатор':'Сначала доставь и установи образец'):
         Object.entries(recipe?.cost??{}).map(([k,n])=>MATERIALS[k].short+' '+(bag[k]??0)+'/'+n).join(' · '));
+      const checklist=el('research-checklist');if(checklist){
+        checklist.hidden=!requirements.length||complete||!hasSample;
+        setText(el('research-tally'),requirements.filter(r=>r.done).length+' / '+requirements.length);
+        const key=JSON.stringify(requirements);if(checklist.dataset.key!==key){
+          checklist.dataset.key=key;
+          el('research-list').innerHTML=requirements.map(r=>'<div class="research-requirement '+(r.done?'complete':'')+'"><i>'+ (r.done?'✓':'○')+'</i><span>'+r.label+'</span><b>'+ (r.needed!==undefined?Math.min(r.value,r.needed)+' / '+r.needed:r.done?'Готово':'Нужно')+'</b>'+(r.needed!==undefined?'<div class="research-meter"><i style="width:'+Math.min(100,r.value/r.needed*100)+'%"></i></div>':'')+'</div>').join('');
+        }
+      }
     }
     if(el('machine-heal')){
       el('machine-heal').disabled=!s.canHeal;

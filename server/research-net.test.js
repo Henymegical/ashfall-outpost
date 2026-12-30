@@ -1,0 +1,37 @@
+import assert from 'node:assert/strict';
+import {test} from 'node:test';
+import {setTimeout as delay} from 'node:timers/promises';
+import {matchMaker} from '@colyseus/core';
+import {Client} from '@colyseus/sdk';
+import {createServer} from './server.js';
+import {COMMAND_MESSAGE,RESULT_MESSAGE,ROOM_NAME,PROTOCOL_VERSION,readSnapshot} from '../shared/protocol/index.js';
+async function until(fn,label,tries=500){for(let i=0;i<tries;i++){const value=fn();if(value)return value;await delay(50);}assert.fail('Timeout: '+label);}
+test('two actual SDK peers certify ground technology only after real powered production; ingredients and evidence are separate',{timeout:45000},async t=>{
+ const {server,transport}=createServer({gracefullyShutdown:false});await server.listen(0,'127.0.0.1');t.after(()=>server.gracefullyShutdown(false));
+ const endpoint='http://127.0.0.1:'+transport.server.address().port,opts={version:PROTOCOL_VERSION,seed:10000};
+ const a=await new Client(endpoint).create(ROOM_NAME,opts),b=await new Client(endpoint).joinById(a.roomId,opts),events=new Map([[a,[]],[b,[]]]);
+ for(const c of [a,b])c.onMessage(RESULT_MESSAGE,r=>events.get(c).push(r));let id=0;
+ const send=async(c,type,extra={})=>{const n=++id;c.send(COMMAND_MESSAGE,{type,id:n,...extra});return until(()=>events.get(c).find(r=>r.id===n),'command '+type);};
+ const snap=c=>readSnapshot(c.state.toJSON(),c.sessionId);
+ await until(()=>a.state?.players?.size===2&&b.state?.players?.size===2,'two peers');
+ const m=matchMaker.getLocalRoomById(a.roomId).match,pa=m.players.get(a.sessionId),pb=m.players.get(b.sessionId);
+ const core=m.units.find(p=>p.kind==='relay'),place=(p,x,y)=>Object.assign(p,{x,y});
+ place(pa,core.x+core.w/2,core.y+core.h+10);Object.assign(pa.bag,{alloy:6,crystal:5,metal:6,ore:4});
+ assert.equal((await send(a,'rocket-module',{research:{metal:99,alloy:99}})).error,'research-incomplete');
+ assert.equal(pa.bag.alloy,6);assert.equal(m.rocketModules,0);
+ place(pa,1320,1020);assert.equal((await send(a,'build',{kind:'machine',x:1344,y:960,dir:2,portLane:0})).error,null);
+ place(pa,1120,1010);assert.equal((await send(a,'build',{kind:'furnace',x:1088,y:1088,dir:0,portLane:0})).error,null);
+ assert.equal((await send(a,'build',{kind:'synth',x:1152,y:1088,dir:0,portLane:0})).error,null);
+ const ids=Object.fromEntries([...m.unitsById].map(([id,u])=>[u.kind,id]));
+ assert.equal((await send(a,'transfer',{unitId:ids.furnace,direction:'deposit',resource:'ore',quantity:4})).moved,4);
+ assert.equal((await send(a,'transfer',{unitId:ids.synth,direction:'deposit',resource:'crystal',quantity:2})).moved,2);
+ assert.equal(m.research.metal,0);
+ await until(()=>[a,b].every(c=>snap(c).research.metal>=4&&snap(c).research.alloy>=2),'real furnace and synth proof replicated',560);
+ assert.equal(m.research.exported,4);place(pa,core.x+core.w/2,core.y+core.h+10);
+ assert.equal((await send(a,'rocket-module')).moved,1);
+ await until(()=>[a,b].every(c=>snap(c).cave.rocketModules===1),'shared certified stage');
+ assert.equal(pa.bag.alloy,4);assert.equal(pb.bag.alloy,0);
+ assert.equal((await send(a,'rocket-module')).error,'research-incomplete');assert.equal(m.rocketModules,1);
+ for(const c of [a,b])assert.deepEqual([...c.state.bags.keys()],[c.sessionId]);
+ await a.leave();await b.leave();
+});

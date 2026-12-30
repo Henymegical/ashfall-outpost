@@ -26,6 +26,7 @@ export function projectMatch(match) {
     powerOverride: Boolean(match.powerOverride),
     hasCore: match.hasCore,
     threatLevel: match.threatLevel??0,
+    research:JSON.stringify(match.research??null),
     cave: JSON.stringify({
       seed:match.terrain.seed,generator:GENERATOR_VERSION,sector:match.cave.sector, scanner:match.scanner, expedition:match.expedition,expeditionSummary:{depths:[...(match.caves??new Map([[1,match.cave]])).keys()],roomClaims:[...(match.caves??new Map([[1,match.cave]])).values()].reduce((n,c)=>n+(c.claimedRoomEvents?.size??0),0)},rocketModules:match.rocketModules??0,sampleSite:match.expedition?.stage==='open'?null:sampleSite(match.cave.layout), veins:match.cave.veins,
       ...level(match.cave),

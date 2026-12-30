@@ -1,3 +1,4 @@
+import {createGroundResearch} from '../shared/simulation/ground-research.js';
 import {initSoloRemoteSurface,advanceSoloRemoteSurface} from './remote-surface-state.js';
 import {recordRemoteProp} from '../shared/simulation/remote-world.js';
 import {prepareSurfacePassage} from './underground-seams-visual.js';
@@ -76,7 +77,7 @@ class Planet extends Phaser.Scene {
     this.props.push({ ...caveMouth });registerPropIndex(this.props);
     this.surfaceFinds=fieldFinds(activeTerrain,this.props,save?.surfaceFinds);this.surfaceHazards=surfaceHazardSites(activeTerrain,this.props,this.surfaceFinds);this.baseSurfaceHazards=this.surfaceHazards;this.hazardHits=new Map();
     this.depletedCaveVeins = new Set();
-    this.gear=createGear();this.expedition = {sector:1, scanner:0, kills:new Set(), visited:new Set(), sample:makeExploration(),rocketModules:0};
+    this.gear=createGear();this.research=createGroundResearch();this.expedition = {sector:1, scanner:0, kills:new Set(), visited:new Set(), sample:makeExploration(),rocketModules:0};
     this.caveEnteredAt = null;this.portalCooldownUntil=0;
     const cavePreview=!returning&&new URLSearchParams(location.search).get("spawn")==="cave";
     this.position = { ...(position || (cavePreview?caveEntry:returning ? surfaceReturn : SPAWN)) };
@@ -295,9 +296,9 @@ class Planet extends Phaser.Scene {
   }
   assembleRocketCore(){
     if(!this.atSurveyCore()){this.message('Подойди к ядру');return {error:'out-of-range'};}
-    const result=assembleRocketModule(this.expedition.rocketModules??0,this.expedition.sample,gameState);
+    const result=assembleRocketModule(this.expedition.rocketModules??0,this.expedition.sample,gameState,{research:this.research,units:this.units});
     if(!result.error){this.expedition.rocketModules=(this.expedition.rocketModules??0)+result.moved;this.message('Выполнена ступень подготовки '+this.expedition.rocketModules+'/'+ROCKET_MODULES);this.saveProgress?.();}
-    else this.message(result.error==='analyzer-required'?'Сначала установи анализатор':result.error==='full'?'Все три модуля собраны':'Нужны 2 сплава, 1 кристалл и 2 слитка');
+    else this.message({'analyzer-required':'Сначала установи анализатор','full':'Наземная подготовка завершена','research-incomplete':'Сначала выполни технологические испытания','materials':'Не хватает материалов следующей ступени'}[result.error]??'Не удалось подтвердить ступень');
     this.updateStatus();return result;
   }
 
@@ -671,8 +672,8 @@ class Planet extends Phaser.Scene {
   advanceBase(time,delta,away=false){
     if(this.lastBaseFrame===time||this.phase==='lost'||this.phase==='won')return;
     this.lastBaseFrame=time;const dt=Math.min(delta,100);advanceSoloRemoteSurface(this,away);
-    if(this.units.some(u=>u.kind==='battery')){const online=advanceEnergy(this.units,dt,this.powerOverride);if(online!==this.online)this.refreshPower();}
-    if(this.hasCore()||this.powerOverride)tick(this.units,dt,this.oreCells,gameState,this.enemies);
+    if(this.units.some(u=>u.kind==='battery')){const online=advanceEnergy(this.units,dt,this.powerOverride,this.research);if(online!==this.online)this.refreshPower();}
+    if(this.hasCore()||this.powerOverride)tick(this.units,dt,this.oreCells,gameState,this.enemies,this.research);
     advanceSoloCaveIndustry(this,dt);
     const players=away?[]:[this.position],{sleep,awake}=reconcileSurfaceFauna(this.ecology,{units:this.units,props:this.props,enemies:this.enemies,players});
     if(sleep.length){const gone=new Set(sleep);for(const e of sleep)e.view?.destroy();this.enemies=this.enemies.filter(e=>!gone.has(e));}

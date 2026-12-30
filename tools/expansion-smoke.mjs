@@ -176,22 +176,22 @@ try{
     if(name==='solo'){
       const saved=await get("(()=>{s.saveProgress();const key=Object.keys(localStorage).find(k=>k.startsWith('ashfall.world.'));return {key,data:JSON.parse(localStorage.getItem(key))}})()");
       check(saved?.data?.seed===seed,'failed to read actual save structure');
-      const data={...saved.data,bag:{...saved.data.bag,...fixtureBag},health:70,sample:{stage:(process.env.GEOLOGY_ONLY||process.env.DEPTH_ONLY||process.env.ASSEMBLY_ONLY||process.env.FAR_ONLY||process.env.FREIGHT_ONLY||process.env.INDUSTRY_ONLY||process.env.DEEP_FAUNA_ONLY||process.env.MAP_ONLY||process.env.ANNEX_ONLY||process.env.REMOTE_ONLY||process.env.PASSAGE_ONLY)?'open':'delivered',carrier:null},rocketModules:0};
+      const data={...saved.data,bag:{...saved.data.bag,...fixtureBag},health:70,sample:{stage:(process.env.GEOLOGY_ONLY||process.env.DEPTH_ONLY||process.env.ASSEMBLY_ONLY||process.env.FAR_ONLY||process.env.FREIGHT_ONLY||process.env.INDUSTRY_ONLY||process.env.DEEP_FAUNA_ONLY||process.env.MAP_ONLY||process.env.ANNEX_ONLY||process.env.REMOTE_ONLY||process.env.RESEARCH_ONLY||process.env.PASSAGE_ONLY)?'open':'delivered',carrier:null},rocketModules:0};
       if(oldTunnel){data.depleted=oldTunnel.depleted;data.caveLevels={1:{geometryVersion:1,kills:[],visited:oldTunnel.depleted,depleted:oldTunnel.depleted,roomEvents:[],trialReady:[]}};}
       const script=await call('Page.addScriptToEvaluateOnNewDocument',{source:`if(location.origin===${JSON.stringify(base)})localStorage.setItem(${JSON.stringify(saved.key)},${JSON.stringify(JSON.stringify(data))});`});
       await call('Page.reload');
       await waitFor(async()=>await get('!!s.cameraAnchor&&s.health===70&&s.expedition?.sample?.stage==="open"')&&await bagNumber('metal')===fixtureBag.metal,'solo fixture loaded');
       await call('Page.removeScriptToEvaluateOnNewDocument',{identifier:script.identifier});
-      if(!process.env.GEOLOGY_ONLY&&!process.env.DEPTH_ONLY&&!process.env.ASSEMBLY_ONLY&&!process.env.FAR_ONLY&&!process.env.FREIGHT_ONLY&&!process.env.INDUSTRY_ONLY&&!process.env.DEEP_FAUNA_ONLY&&!process.env.MAP_ONLY&&!process.env.ANNEX_ONLY&&!process.env.REMOTE_ONLY&&!process.env.PASSAGE_ONLY)await get("(s.expedition.sample={stage:'delivered',carrier:null},true)");
+      if(!process.env.GEOLOGY_ONLY&&!process.env.DEPTH_ONLY&&!process.env.ASSEMBLY_ONLY&&!process.env.FAR_ONLY&&!process.env.FREIGHT_ONLY&&!process.env.INDUSTRY_ONLY&&!process.env.DEEP_FAUNA_ONLY&&!process.env.MAP_ONLY&&!process.env.ANNEX_ONLY&&!process.env.REMOTE_ONLY&&!process.env.RESEARCH_ONLY&&!process.env.PASSAGE_ONLY)await get("(s.expedition.sample={stage:'delivered',carrier:null},true)");
     }else if(name==='online'){
       const connected=await waitFor(()=>get("s.connectionStatus==='connected'&&s.session.roomId&&{room:s.session.roomId,id:s.session.playerId}"),'online room');
       room=matchMaker.getLocalRoomById(connected.room);playerId=connected.id;
       const player=room.match.players.get(playerId);
-      Object.assign(player.bag,fixtureBag);player.health=70;room.match.expedition={stage:(process.env.GEOLOGY_ONLY||process.env.DEPTH_ONLY||process.env.ASSEMBLY_ONLY||process.env.FAR_ONLY||process.env.FREIGHT_ONLY||process.env.INDUSTRY_ONLY||process.env.DEEP_FAUNA_ONLY||process.env.MAP_ONLY||process.env.ANNEX_ONLY||process.env.REMOTE_ONLY||process.env.PASSAGE_ONLY)?'open':'delivered',carrier:null};room.match.rocketModules=0;
+      Object.assign(player.bag,fixtureBag);player.health=70;room.match.expedition={stage:(process.env.GEOLOGY_ONLY||process.env.DEPTH_ONLY||process.env.ASSEMBLY_ONLY||process.env.FAR_ONLY||process.env.FREIGHT_ONLY||process.env.INDUSTRY_ONLY||process.env.DEEP_FAUNA_ONLY||process.env.MAP_ONLY||process.env.ANNEX_ONLY||process.env.REMOTE_ONLY||process.env.RESEARCH_ONLY||process.env.PASSAGE_ONLY)?'open':'delivered',carrier:null};room.match.rocketModules=0;
     }else{
-      await evaluate(`(()=>{const m=window.__ashTestLocalMatch;if(!m)throw Error('Local fixture instrumentation missing');const p=m.players.get('local');Object.assign(p.bag,${JSON.stringify(fixtureBag)});p.health=70;m.expedition={stage:${JSON.stringify((process.env.GEOLOGY_ONLY||process.env.DEPTH_ONLY||process.env.ASSEMBLY_ONLY||process.env.FAR_ONLY||process.env.FREIGHT_ONLY||process.env.INDUSTRY_ONLY||process.env.DEEP_FAUNA_ONLY||process.env.MAP_ONLY||process.env.ANNEX_ONLY||process.env.REMOTE_ONLY||process.env.PASSAGE_ONLY)?'open':'delivered')},carrier:null};m.rocketModules=0;return true})()`);
+      await evaluate(`(()=>{const m=window.__ashTestLocalMatch;if(!m)throw Error('Local fixture instrumentation missing');const p=m.players.get('local');Object.assign(p.bag,${JSON.stringify(fixtureBag)});p.health=70;m.expedition={stage:${JSON.stringify((process.env.GEOLOGY_ONLY||process.env.DEPTH_ONLY||process.env.ASSEMBLY_ONLY||process.env.FAR_ONLY||process.env.FREIGHT_ONLY||process.env.INDUSTRY_ONLY||process.env.DEEP_FAUNA_ONLY||process.env.MAP_ONLY||process.env.ANNEX_ONLY||process.env.REMOTE_ONLY||process.env.RESEARCH_ONLY||process.env.PASSAGE_ONLY)?'open':'delivered')},carrier:null};m.rocketModules=0;return true})()`);
     }
-    await waitFor(async()=>{const s=await status();return s.health===70&&s.stage===((process.env.GEOLOGY_ONLY||process.env.DEPTH_ONLY||process.env.ASSEMBLY_ONLY||process.env.FAR_ONLY||process.env.FREIGHT_ONLY||process.env.INDUSTRY_ONLY||process.env.DEEP_FAUNA_ONLY||process.env.MAP_ONLY||process.env.ANNEX_ONLY||process.env.REMOTE_ONLY||process.env.PASSAGE_ONLY)?'open':'delivered')&&await bagNumber('metal')===fixtureBag.metal;},name+' fixture applied');
+    await waitFor(async()=>{const s=await status();return s.health===70&&s.stage===((process.env.GEOLOGY_ONLY||process.env.DEPTH_ONLY||process.env.ASSEMBLY_ONLY||process.env.FAR_ONLY||process.env.FREIGHT_ONLY||process.env.INDUSTRY_ONLY||process.env.DEEP_FAUNA_ONLY||process.env.MAP_ONLY||process.env.ANNEX_ONLY||process.env.REMOTE_ONLY||process.env.RESEARCH_ONLY||process.env.PASSAGE_ONLY)?'open':'delivered')&&await bagNumber('metal')===fixtureBag.metal;},name+' fixture applied');
     check(await bagNumber('alloy')===fixtureBag.alloy&&await stock('workbench')===5&&await stock('battery')===5,'fixture preloaded new buildings');
     await wait(450);
   };
@@ -219,7 +219,7 @@ try{
   for(const [name,url] of scenarios){errors.length=0;const steps=[],screens=[];
     try{
       await prepare(name,url);console.log(name,'ready');
-      if(!process.env.WALL_ONLY&&!process.env.GEOLOGY_ONLY&&!process.env.DEPTH_ONLY&&!process.env.ASSEMBLY_ONLY&&!process.env.FAR_ONLY&&!process.env.FREIGHT_ONLY&&!process.env.INDUSTRY_ONLY&&!process.env.DEEP_FAUNA_ONLY&&!process.env.MAP_ONLY&&!process.env.ANNEX_ONLY&&!process.env.REMOTE_ONLY&&!process.env.PASSAGE_ONLY){
+      if(!process.env.WALL_ONLY&&!process.env.GEOLOGY_ONLY&&!process.env.DEPTH_ONLY&&!process.env.ASSEMBLY_ONLY&&!process.env.FAR_ONLY&&!process.env.FREIGHT_ONLY&&!process.env.INDUSTRY_ONLY&&!process.env.DEEP_FAUNA_ONLY&&!process.env.MAP_ONLY&&!process.env.ANNEX_ONLY&&!process.env.REMOTE_ONLY&&!process.env.RESEARCH_ONLY&&!process.env.PASSAGE_ONLY){
       await openTarget('relay');await click('#machine-scanner');await waitFor(async()=>(await status()).stage==='installed','actual analyzer installed');await close();
       await placeAt('machine',5,1344,960);await placeAt('turret',6,960,928);await placeAt('turret',6,1248,832);
       for(const [kind,x,y] of [['battery',1024,928],['dampener',1248,896],['workbench',1216,992],['feeder',1088,1088]]){
@@ -487,7 +487,10 @@ try{
         await press('m','KeyM',77);await waitFor(()=>evaluate("!document.querySelector('#surface-survey').hidden"),'global survey');await waitFor(()=>get("s.surfaceSurvey.terrain?.key==='world'"),'actual 65k overview painted');await shot(name+'-remote-map');
         await click('[data-survey-mode=region]');await waitFor(()=>get("s.surfaceSurvey.terrain?.key.startsWith('region:')"),'local regional overview');await shot(name+'-remote-region-map');
         await click('[data-survey-mode=local]');await waitFor(()=>get("s.surfaceSurvey.terrain?.key.startsWith('local:')"),'detailed local survey');await click('#surface-survey canvas');await waitFor(()=>get('!!s.surfaceSurvey.waypoint'),'map waypoint');await shot(name+'-remote-waypoint-map');await press('m','KeyM',77);
-        await setPosition(1120,1010);await waitFor(()=>get('s.remoteWorld.chunks.size===0'),'local client retired entire distant geography');
+        await setPosition(1120,1010);
+        // Solo is also the authority: the far lamp's actual neighbourhood
+        // remains simulated. Co-op rendering owns only the current player window.
+        await waitFor(()=>get(mode==='solo'?`s.remoteWorld.chunks.size<=9&&!s.props.some(p=>p.remote&&p.kind==='deposit'&&p.x===${a.x}&&p.y===${a.y})&&s.farPropStream.loaded===0`:'s.remoteWorld.chunks.size===0'),'retired unattended distant geography, preserving remote settlement simulation');
         if(mode==='solo'){await get("(s.saveProgress(),true)");await call('Page.reload');await waitFor(()=>get('!!s.cameraAnchor&&!!s.refreshUI'),'real save reload');}
         await setPosition(first.x,first.y);await waitFor(()=>get(`s.oreCells.find(p=>p.x===${a.x}&&p.y===${a.y})?.reserve===${reserve}`),'sparse reserve persists on regenerated chunk');
         await setPosition(second.x,second.y);await waitFor(()=>get(`s.units.some(p=>p.kind==='lamp'&&p.x===${b.x}&&p.y===${b.y})&&s.remoteWorld.chunks.size>0&&s.farPropStream.loaded>0`),'remote structure and natural chunk remain');await shot(name+'-remote-return');
@@ -521,6 +524,28 @@ try{
         await setPosition(at.x,at.y);await waitFor(()=>get(`s.units.some(p=>p.kind==='lamp'&&p.x===${deposit.x}&&p.y===${deposit.y})&&s.farPropStream.loaded>0`),'far building and terrain preserved after streaming out/back');await shot(name+'-far-return');
         steps.push('keyboard crosses old world boundary; distant fixture travel, real mining and lamp placement beyond x10000; four yaws, full map, far art retirement and persistent return');
         const gl=await get('s.game.renderer.gl?.getError()??0');result.push({name,steps,errors:[...errors],gl,metrics});console.log(JSON.stringify(result.at(-1)));
+        if(name!=='solo')await get("(async()=>{await s.session.close();return true})()");continue;
+      }
+      if(process.env.RESEARCH_ONLY){
+        const r=()=>get('s.snapshot?.research??s.research'),stage=()=>get('s.snapshot?.cave?.rocketModules??s.expedition?.rocketModules');
+        await openTarget('relay');check(await evaluate("document.querySelector('#machine-rocket').disabled&&document.querySelector('#research-checklist').textContent.includes('Произведено композита')"),'ingredients alone cannot certify ground technology');await shot(name+'-research-incomplete');await close();
+        await setPosition(1120,1010);await placeAt('machine',5,1344,960);await placeAt('furnace',3,1152,1088);await placeAt('synth',null,1088,1088);await placeAt('battery',null,1024,928);await placeAt('turret',6,1248,832);
+        const transferPart=async(key)=>{
+          const before=await bagNumber(key);for(let n=0;n<3;n++){await click('[data-resource='+key+'] [data-put]');for(let i=0;i<16;i++){if(await bagNumber(key)===before-1)return;await wait(150);}check(await bagNumber(key)===before,'unexpected input '+key);}
+          throw Error('Input transfer failed '+key);
+        };
+        await setPosition(1152,1040);await openTarget('furnace');for(let i=0;i<4;i++)await transferPart('ore');await close();
+        await setPosition(1100,1040);await openTarget('synth');for(let i=0;i<2;i++)await transferPart('crystal');await close();
+        await waitFor(async()=>{const v=await r();return v?.metal>=4&&v?.alloy>=2;},'actual furnace to synth operation recorded',500);
+        check(await unitRead('crate','alloy')===2,'real factory products reached storage');
+        await setPosition(1152,982);await openTarget('relay');await waitFor(()=>evaluate("!document.querySelector('#machine-rocket').disabled"),'first technology verified by actual production');await shot(name+'-research-complete');await click('#machine-rocket');await waitFor(async()=>await stage()===1,'first certification');await close();
+        await setPosition(1310,992);await openTarget('machine');await waitFor(()=>get("s.units.find(p=>p.kind==='battery')?.elapsed>=9000"),'actual reserve charged');await click('#machine-power');
+        await waitFor(async()=>{const v=await r();return v?.reserveSeconds>=8;},'real automatic reserve discharge proved',500);await click('#machine-power');await close();
+        await setPosition(1152,982);await openTarget('relay');await waitFor(()=>evaluate("!document.querySelector('#machine-rocket').disabled"),'reserve qualification after generator restored');await shot(name+'-research-reserve');await click('#machine-rocket');await waitFor(async()=>await stage()===2,'second certification');
+        await waitFor(()=>evaluate("document.querySelector('#machine-rocket').disabled&&document.querySelector('#research-checklist').textContent.includes('Выплавлено железа')"),'third certification gated by real metallurgy');await close();
+        if(mode==='solo'){await get("(s.saveProgress(),true)");await call('Page.reload');await waitFor(async()=>await get('!!s.cameraAnchor&&!!s.refreshUI')&&await stage()===2&&(await r())?.reserveSeconds>=8,'research certificate and actual evidence persisted in solo save');}
+        steps.push('stock alone blocked; actual furnace + synth output and battery discharge verified first two ground technologies; third remains gated by real metallurgy'+(mode==='solo'?'; solo persisted evidence':''));
+        const gl=await get('s.game.renderer.gl?.getError()??0');result.push({name,steps,errors:[...errors],gl,research:await r(),stage:await stage()});console.log(JSON.stringify(result.at(-1)));
         if(name!=='solo')await get("(async()=>{await s.session.close();return true})()");continue;
       }
       if(process.env.ASSEMBLY_ONLY){

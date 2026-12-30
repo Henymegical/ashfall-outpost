@@ -1,4 +1,5 @@
-import {ROCKET_MODULES} from '../shared/simulation/base-services.js';
+import {researchRequirements,researchLine} from '../shared/simulation/ground-research.js';
+import {ROCKET_MODULES,rocketModuleRecipe} from '../shared/simulation/base-services.js';
 import {MAX_CAVE_SECTOR} from '../shared/simulation/cave-sector.js';
 import {createGear,gearRecipe,MAX_GEAR_LEVEL} from '../shared/simulation/expedition-gear.js';
 
@@ -11,6 +12,7 @@ export function journalState(scene){
  const stage=cave?.expedition?.stage??exp.sample?.stage??'available',gear=createGear(scene.gear);
  const depths=remote?.depths??Object.keys(levels).map(Number),roomClaims=remote?.roomClaims??Object.values(levels).reduce((n,p)=>n+(p.roomEvents?.size??0),0);
  const installed=stage==='installed'||stage==='open',depth=Math.max(1,...depths),modules=cave?.rocketModules??exp.rocketModules??0;
+ const research=scene.snapshot?.research??scene.research,next=rocketModuleRecipe(modules),checks=research?researchRequirements(modules,research,units):[];
  return {stage,installed,depth,roomClaims,finds:finds.filter(f=>f.collected).length,sites:finds.length,modules,gear,
   goals:[
    {title:'Защитить аванпост',description:'Рабочая энергосеть и хотя бы одна активная турель',done:has('machine',p=>p.enabled)&&has('turret',p=>p.powered)},
@@ -25,6 +27,7 @@ export function journalState(scene){
    {title:'Вывоз добычи',description:'Поставь грузовой подъёмник возле природного входа и расширяй глубину линии',done:has('freight')},
    {title:'Промышленная сборка',description:'Собирай проводники, механизмы и платы из переработанных руд',done:has('assembler')},
    {title:'Разведывательный аванпост',description:'Установи мачту разведки в дальнем районе, чтобы открыть карту вокруг неё',done:has('beacon',p=>p.powered)},
-   {title:'Начальная техническая ступень',description:`Наземные технологии ${modules}/${ROCKET_MODULES}. Ракета — далёкая цель`,done:modules>=ROCKET_MODULES},
+   {title:'Наземная технологическая программа',description:`Подтверждено ${modules}/${ROCKET_MODULES}. Ракета — далёкая цель`,done:modules>=ROCKET_MODULES},
+   ...(next&&checks.length?[{title:'Следующий этап · '+next.name,description:checks.map(researchLine).join(' • '),done:checks.every(r=>r.done)}]:[]),
   ],nextGear:['suit','cutter'].map(kind=>({kind,...gearRecipe(kind,gear)}))};
 }

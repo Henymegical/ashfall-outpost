@@ -87,5 +87,5 @@ export function withdrawAll(p,bag){
 // which cannot fit: reject before moving any other material or building stock.
 export function recoverCargoForDismantle(p,bag){
   if((p.medgel??0)>Math.max(0,FIELD_MEDGEL_LIMIT-(bag.medgel??0)))return false;
-  withdrawAll(p,bag);if(p.kind==='freight'&&p.freightCount>0&&freightResources.includes(p.process)){bag[p.process]=(bag[p.process]??0)+p.freightCount;p.freightCount=0;p.freightDepth=0;p.process='';p.elapsed=0;}return true;
+  withdrawAll(p,bag);if(p.kind==='freight'&&p.freightCount>0&&freightResources.includes(p.process)){bag[p.process]=(bag[p.process]??0)+p.freightCount;p.freightCount=0;p.freightDepth=0;p.freightAutomatic=false;p.process='';p.elapsed=0;}return true;
 }

@@ -1,6 +1,7 @@
 import {advanceFreight,freightResources} from './freight.js';
+import {recordResearch,recordReserveUse} from './ground-research.js';
 import {emptyMaterials,smeltingJob,smeltingOutputs,assemblyState,assemblyOutputs} from './materials.js';
-import {advanceReserve,advanceDampener,hasPoweredCore,hasGenerator,hasReserve} from './base-energy.js';
+import {advanceReserve,advanceDampener,hasPoweredCore,hasGenerator,hasReserve,reserveTime} from './base-energy.js';
 import { CELL, oreAt } from './world.js';
 import {SYNTH_TIME,MED_READY,synthesisReady,advanceRepairStation} from './base-services.js';
 import { BUFFER_CAPACITY, freeCapacity, withdrawAll, conveyorResources, acceptsDeposit } from './inventory.js';
@@ -100,7 +101,7 @@ export function drillOre(p,cells){
 export function unit(kind,x,y,dir=2,portLane=0) {
   const [cols,rows]=footprints[kind];
   const rotated=kind==='crate' && dir%2===1;
-  const p={kind,x,y,w:(rotated?rows:cols)*CELL,h:(rotated?cols:rows)*CELL,dir,portLane,hp:100,maxHp:100,enabled:true,...emptyMaterials(),elapsed:0,filter:'ore',process:kind==='assembler'?'wire':'',freightLevel:0,freightDepth:0,freightCount:0};
+  const p={kind,x,y,w:(rotated?rows:cols)*CELL,h:(rotated?cols:rows)*CELL,dir,portLane,hp:100,maxHp:100,enabled:true,...emptyMaterials(),elapsed:0,filter:'ore',process:kind==='assembler'?'wire':'',freightLevel:0,freightDepth:0,freightCount:0,freightAutomatic:false};
   p.portLane=laneOf(p);
   return p;
 }
@@ -110,13 +111,15 @@ export function supply(units,powerOverride=false) {
   for(const p of units) p.powered=p.enabled && (online || p.kind==='machine' || p.kind==='lamp');
   return online;
 }
-export function advanceEnergy(units,dt,powerOverride=false){
-  advanceReserve(units,dt,powerOverride);return supply(units,powerOverride);
+export function advanceEnergy(units,dt,powerOverride=false,research=null){
+  const before=research?reserveTime(units):0;advanceReserve(units,dt,powerOverride);
+  if(research&&!powerOverride)recordReserveUse(research,before-reserveTime(units));
+  return supply(units,powerOverride);
 }
 export function take(p, bag) {
   return withdrawAll(p,bag);
 }
-export function tick(units,dt,oreCells=[],baseState=null,enemies=baseState?.enemies??[]) {
+export function tick(units,dt,oreCells=[],baseState=null,enemies=baseState?.enemies??[],research=baseState?.research) {
   const network=topology(units);applyHeadings(network);
   for(const p of units) {
     if(!p.powered) continue;
@@ -133,11 +136,11 @@ export function tick(units,dt,oreCells=[],baseState=null,enemies=baseState?.enem
         p.elapsed+=dt;
         if(p.elapsed>=job.ms){
           for(const [key,n] of Object.entries(job.input))p[key]-=n;
-          p[job.output]++;p.elapsed-=job.ms;p.pulse=6;
+          p[job.output]++;recordResearch(research,job.output);p.elapsed-=job.ms;p.pulse=6;
         }
       }
     }
-    if(p.kind==='freight')advanceFreight(p,dt);
+    if(p.kind==='freight')advanceFreight(p,dt,research);
     if(p.kind==='assembler'){
       const state=assemblyState(p),job=state.recipe;
       if(!state.ready)p.elapsed=0;
@@ -145,12 +148,12 @@ export function tick(units,dt,oreCells=[],baseState=null,enemies=baseState?.enem
         p.elapsed+=dt;
         if(p.elapsed>=job.ms){
           for(const [key,n] of Object.entries(job.input))p[key]-=n;
-          p[job.output]+=job.qty;p.elapsed-=job.ms;p.pulse=6;
+          p[job.output]+=job.qty;recordResearch(research,job.output,job.qty);p.elapsed-=job.ms;p.pulse=6;
         }
       }
     }
-    if(p.kind==='synth'&&synthesisReady(p)){p.elapsed+=dt;if(p.elapsed>=SYNTH_TIME){p.metal-=2;p.crystal--;p.alloy++;p.elapsed-=SYNTH_TIME;p.pulse=6;}}
-    if(p.kind==='fabricator'&&p.resonite>=1&&p.membrane>=2&&p.alloy>=1&&p.matrix<BUFFER_CAPACITY){p.elapsed+=dt;if(p.elapsed>=8000){p.resonite--;p.membrane-=2;p.alloy--;p.matrix++;p.elapsed-=8000;p.pulse=6;}}
+    if(p.kind==='synth'&&synthesisReady(p)){p.elapsed+=dt;if(p.elapsed>=SYNTH_TIME){p.metal-=2;p.crystal--;p.alloy++;recordResearch(research,'alloy');p.elapsed-=SYNTH_TIME;p.pulse=6;}}
+    if(p.kind==='fabricator'&&p.resonite>=1&&p.membrane>=2&&p.alloy>=1&&p.matrix<BUFFER_CAPACITY){p.elapsed+=dt;if(p.elapsed>=8000){p.resonite--;p.membrane-=2;p.alloy--;p.matrix++;recordResearch(research,'matrix');p.elapsed-=8000;p.pulse=6;}}
     if(p.kind==='medbay'&&p.fiber>0)p.elapsed=Math.min(MED_READY,p.elapsed+dt);
     if(p.kind==='repairbay')advanceRepairStation(p,units,dt,baseState);
     if(p.kind==='dampener')advanceDampener(p,enemies,dt);
@@ -169,6 +172,9 @@ export function tick(units,dt,oreCells=[],baseState=null,enemies=baseState?.enem
     if(cargo) {
       p[cargo]--;
       dest[cargo]++;
+      // These outputs cannot be manually deposited back into the producing
+      // station; switching assembler recipes must not recycle a witness.
+      if(['furnace','synth','fabricator'].includes(p.kind))recordResearch(research,'exported');
       if(['belt','feeder'].includes(p.kind)) p.elapsed=0;
       dest.pulse=6;
     }

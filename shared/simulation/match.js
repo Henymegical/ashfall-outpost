@@ -1,3 +1,4 @@
+import {createGroundResearch} from './ground-research.js';
 import {createRemoteWorld,reconcileRemoteWorld,recordRemoteProp,activeRemoteHazards} from './remote-world.js';
 import {registerPropIndex,invalidatePropIndex,somePropNear} from './prop-index.js';
 import {placeCaveCable,removeCaveCable,deployCaveProbe,takeCaveProbe,upgradeCaveProbe,takeCaveCarrier} from './cave-industry.js';
@@ -54,7 +55,7 @@ function initialize(epoch){
     unitsById: new Map(units.map(building => [propId(building), building])),
     natureById: new Map(props.filter(prop => naturalResources[prop.kind]).map(prop => [propId(prop), prop])),
     oreCells: props.filter(prop => prop.kind === 'deposit'),
-    players: new Map(), enemies: [], rounds: [], visibleRounds: [], cave,caves:new Map([[1,cave]]), expedition:activeTerrain.seed===null?makeExpedition():makeExploration(),rocketModules:0,
+    players: new Map(), enemies: [], rounds: [], visibleRounds: [], cave,caves:new Map([[1,cave]]), expedition:activeTerrain.seed===null?makeExpedition():makeExploration(),rocketModules:0,research:activeTerrain.seed===null?null:createGroundResearch(),
     surfaceFinds,surfaceHazards:baseSurfaceHazards,baseSurfaceHazards,ecology:createSurfaceEcology(activeTerrain),threatLevel:0,epoch, nextId: 0, time: 0, phase: 'prepare', wave: 0, nextWaveAt: FIRST_WAVE_DELAY, scanner:0,
     coreHealth: CORE_HEALTH, online: supply(units), powerOverride:false, hasCore: true,
   };
@@ -373,7 +374,7 @@ function apply(match,player,command){
     case 'heal': return healAtStation(match.unitsById.get(command.unitId),player);
     case 'rocket-module': {
       if(!canUpgradeScanner(player,match.units))return {error:'out-of-range'};
-      const result=assembleRocketModule(match.rocketModules,match.expedition,player.bag);if(!result.error)match.rocketModules+=result.moved;return result;
+      const result=assembleRocketModule(match.rocketModules,match.expedition,player.bag,match.research?{research:match.research,units:match.units}:null);if(!result.error)match.rocketModules+=result.moved;return result;
     }
     case 'transfer': return transferCargo(match, player, command);
     case 'craft': {
@@ -534,7 +535,7 @@ function advance(match,dt){
     if (player.zone === 'cave') stepCaveMining(match, player, dt);
   }
   syncRemoteSurface(match);
-  if(match.units.some(u=>u.kind==='battery'))match.online=advanceEnergy(match.units,dt,match.powerOverride);
+  if(match.units.some(u=>u.kind==='battery'))match.online=advanceEnergy(match.units,dt,match.powerOverride,match.research);
   if (match.hasCore||match.powerOverride) tick(match.units, dt, match.oreCells,match);
   if(match.ecology){
     const players=[...match.players.values()].filter(p=>p.connected&&p.zone==='surface');

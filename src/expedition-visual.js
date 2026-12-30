@@ -66,7 +66,7 @@ export function surfaceExpeditionHUD(scene,state,id,mouth){
   let head='Найди след глубинного образца',help='Пройди к входу в пещеру; T — спуститься';
   let target=null;
   if(state?.stage==='open'){
-    const objective=surfaceObjective({bag:scene.bag??gameState,units:scene.units??[],position:scene.position,mouth,modules:scene.snapshot?.cave?.rocketModules??scene.expedition?.rocketModules??0});
+    const objective=surfaceObjective({bag:scene.bag??gameState,units:scene.units??[],position:scene.position,mouth,modules:scene.snapshot?.cave?.rocketModules??scene.expedition?.rocketModules??0,research:scene.snapshot?.research??scene.research});
     head=objective.title;help=objective.detail;target=objective.target;
   }else if(state?.stage==='available'&&scene.position&&mouth){
     target={x:mouth.x+mouth.w/2,y:mouth.y+mouth.h/2};head='Пещера · глубинный образец';help='T у входа';

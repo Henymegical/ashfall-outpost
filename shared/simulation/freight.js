@@ -1,4 +1,5 @@
 import {MATERIALS} from './materials.js';
+import {recordFreightArrival} from './ground-research.js';
 const TILE=64;
 export const FREIGHT_BATCH=8,FREIGHT_RANGE=64,FREIGHT_MOUTH_RANGE=256;
 export const freightResources=Object.freeze(['ore','stone','crystal','fiber','resonite','membrane','hematite','cuprite','cassiterite','sulfur']);
@@ -35,7 +36,7 @@ export function caveFreightSite(layout){
  const site=candidates[0]??{x:exit.x,y:exit.y-TILE,id:(ey-1)*grid[0].length+ex};
  siteCache.set(layout,site);return site;
 }
-export function loadFreight(station,player,layout,resource,quantity){
+export function loadFreight(station,player,layout,resource,quantity,automatic=false){
  if(!station||station.kind!=='freight'||station.hp<=0)return {error:'no-target'};
  if(player.zone!=='cave'||distance(player,caveFreightSite(layout))>FREIGHT_RANGE)return {error:'out-of-range'};
  if(layout.sector>freightReach(station))return {error:'freight-depth'};
@@ -46,15 +47,16 @@ export function loadFreight(station,player,layout,resource,quantity){
  if((station[resource]??0)+quantity>FREIGHT_BATCH)return {error:'freight-full'};
  // Cargo leaves the personal bag exactly once and travels in the shared
  // station. It is not available on the other end until the lift arrives.
- player.bag[resource]-=quantity;station.freightDepth=layout.sector;station.freightCount=quantity;station.process=resource;station.elapsed=0;station.pulse=6;
+ player.bag[resource]-=quantity;station.freightDepth=layout.sector;station.freightCount=quantity;station.freightAutomatic=automatic===true;station.process=resource;station.elapsed=0;station.pulse=6;
  return {error:null,moved:quantity};
 }
-export function advanceFreight(station,dt){
+export function advanceFreight(station,dt,research=null){
  if(station.kind!=='freight'||!station.powered||station.freightCount<1)return false;
  const key=station.process,duration=freightDuration(station.freightDepth);
  station.elapsed=Math.min(duration,(station.elapsed??0)+dt);
  if(station.elapsed<duration||!freightResources.includes(key)||(station[key]??0)+station.freightCount>FREIGHT_BATCH)return false;
- station[key]=(station[key]??0)+station.freightCount;station.freightCount=0;station.freightDepth=0;station.process='';station.elapsed=0;station.pulse=6;return true;
+ recordFreightArrival(research,station.freightDepth,station.freightCount,station.freightAutomatic);
+ station[key]=(station[key]??0)+station.freightCount;station.freightCount=0;station.freightAutomatic=false;station.freightDepth=0;station.process='';station.elapsed=0;station.pulse=6;return true;
 }
 export function upgradeFreight(station,player){
  if(!station||station.kind!=='freight')return {error:'no-target'};

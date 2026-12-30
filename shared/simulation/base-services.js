@@ -1,4 +1,5 @@
 import {technologyOpen} from './expedition.js';
+import {researchReady} from './ground-research.js';
 import {distanceToProp,CORE_HEALTH} from './world.js';
 import {INTERACT_RANGE} from './actions.js';
 import {FIELD_MEDGEL_LIMIT} from './inventory.js';
@@ -9,15 +10,15 @@ export const REPAIR_TIME=5000;
 export const REPAIR_RANGE=224;
 export const REPAIR_AMOUNT=15;
 export const ROCKET_STAGES=Object.freeze([
- Object.freeze({name:'Каркас',cost:Object.freeze({alloy:2,crystal:1,metal:2})}),
- Object.freeze({name:'Резонансный контур',cost:Object.freeze({alloy:1,crystal:2,metal:3})}),
- Object.freeze({name:'Теплозащитный сердечник',cost:Object.freeze({alloy:3,crystal:2,metal:1})}),
- Object.freeze({name:'Опытная механическая линия',cost:Object.freeze({mechanism:2,wire:4,iron:3})}),
- Object.freeze({name:'Энергетическая лаборатория',cost:Object.freeze({cell:2,contact:4,copper:2})}),
- Object.freeze({name:'Испытательный контур автоматики',cost:Object.freeze({circuit:2,mechanism:2,silicon:2})}),
- Object.freeze({name:'Стенд композитных испытаний',cost:Object.freeze({matrix:4,wire:3,mechanism:2})}),
- Object.freeze({name:'Интеграционный наземный стенд',cost:Object.freeze({circuit:4,cell:4,matrix:3})}),
- Object.freeze({name:'Комплекс квалификации материалов',cost:Object.freeze({mechanism:4,circuit:4,contact:6,cell:4,matrix:5})}),
+ Object.freeze({name:'Материальная лаборатория',cost:Object.freeze({alloy:2,crystal:1,metal:2})}),
+ Object.freeze({name:'Резервный контур',cost:Object.freeze({alloy:1,crystal:2,metal:3})}),
+ Object.freeze({name:'Металлургическая линия',cost:Object.freeze({alloy:3,crystal:2,metal:1})}),
+ Object.freeze({name:'Механическая линия',cost:Object.freeze({mechanism:2,wire:4,iron:3})}),
+ Object.freeze({name:'Глубинный узел',cost:Object.freeze({cell:2,contact:4,copper:2})}),
+ Object.freeze({name:'Лаборатория автоматики',cost:Object.freeze({circuit:2,mechanism:2,silicon:2})}),
+ Object.freeze({name:'Композитная лаборатория',cost:Object.freeze({matrix:4,wire:3,mechanism:2})}),
+ Object.freeze({name:'Магистраль недр',cost:Object.freeze({circuit:4,cell:4,matrix:3})}),
+ Object.freeze({name:'Квалификационный комплекс',cost:Object.freeze({mechanism:4,circuit:4,contact:6,cell:4,matrix:5})}),
 
 ]);
 export const ROCKET_MODULES=ROCKET_STAGES.length;
@@ -31,10 +32,11 @@ export function healAtStation(station,player){
  if(!station.fiber||station.elapsed<MED_READY)return {error:'not-ready'};
  const moved=Math.min(40,100-player.health);station.fiber--;station.elapsed=0;player.health+=moved;station.pulse=6;return {error:null,moved};
 }
-export function assembleRocketModule(stage,expedition,bag){
+export function assembleRocketModule(stage,expedition,bag,qualification=null){
  if(!technologyOpen(expedition))return {error:'analyzer-required'};
  if(stage>=ROCKET_MODULES)return {error:'full'};
  const recipe=rocketModuleRecipe(stage);if(!recipe)return {error:'unavailable'};
+ if(qualification&&!researchReady(stage,qualification.research,qualification.units))return {error:'research-incomplete'};
  if(Object.entries(recipe.cost).some(([k,n])=>(bag[k]??0)<n))return {error:'materials'};
  for(const [k,n] of Object.entries(recipe.cost))bag[k]-=n;
  return {error:null,moved:1};

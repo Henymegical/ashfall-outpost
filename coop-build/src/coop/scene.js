@@ -103,6 +103,7 @@ const errors = {
   'medgel-cooldown':'Инъектор перезаряжается',
   'not-ready':'Загрузи волокно и дождись готовности',
   'analyzer-required':'Сначала установи анализатор',
+  'research-incomplete':'Сначала выполни технологические испытания',
   'gear-complete':'Снаряжение уже полностью модернизировано',
   'shaft-locked':'Нужен глубинный анализатор на базе',
   'sample-unavailable': 'Образец уже забран',
@@ -546,7 +547,7 @@ export class Coop extends SurfaceView {
     el('restart').disabled=this.connectionStatus !== 'connected';
     const machine=inspectionUIKey(this.openUnit);
     const key=JSON.stringify([this.health,this.gear,this.bag,this.stock,this.building,this.selected,this.inBag,machine,
-      snapshot.cave?.scanner,snapshot.cave?.rocketModules,snapshot.cave?.expedition?.stage,snapshot.cave?.expeditionSummary,snapshot.cave?.surfaceFinds?.filter(f=>f.collected).length,snapshot.online,snapshot.powerOverride,this.openUnit?this.units.filter(unit=>unit.powered).length:0]);
+      snapshot.cave?.scanner,snapshot.cave?.rocketModules,snapshot.research,snapshot.cave?.expedition?.stage,snapshot.cave?.expeditionSummary,snapshot.cave?.surfaceFinds?.filter(f=>f.collected).length,snapshot.online,snapshot.powerOverride,this.openUnit?.kind==='relay'?this.units.map(u=>[u.kind,u.x,u.y,u.powered,u.enabled]):this.openUnit?this.units.filter(unit=>unit.powered).length:0]);
     if(key!==this.lastUIKey){this.lastUIKey=key;this.refreshUI();}
   }
 

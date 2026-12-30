@@ -144,7 +144,7 @@ function advanceCarriers(station,layout,industry,veins,dt){
   }
   if(!carrier.route||carrier.route.length)continue;
   if(carrier.returning){industry.carriers.splice(industry.carriers.indexOf(carrier),1);continue;}
-  const payload={[carrier.resource]:carrier.count},result=loadFreight(station,{x:carrier.x,y:carrier.y,zone:'cave',bag:payload},layout,carrier.resource,carrier.count);
+  const payload={[carrier.resource]:carrier.count},result=loadFreight(station,{x:carrier.x,y:carrier.y,zone:'cave',bag:payload},layout,carrier.resource,carrier.count,true);
   if(result.error){carrier.status=result.error==='freight-busy'?'waiting-lift':result.error==='freight-full'?'waiting-buffer':'blocked';continue;}
   carrier.resource='';carrier.count=0;carrier.returning=true;carrier.route=null;carrier.status='returning';
  }
