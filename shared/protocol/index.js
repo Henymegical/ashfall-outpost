@@ -4,7 +4,7 @@ import {MAX_CAVE_SECTOR} from '../simulation/cave-sector.js';
 import { slots } from '../simulation/factory.js';
 import { resourceKeys,conveyorResources } from '../simulation/inventory.js';
 
-export const PROTOCOL_VERSION = 24;
+export const PROTOCOL_VERSION = 25;
 export const ROOM_NAME = 'outpost';
 export const COMMAND_MESSAGE = 'command';
 export const RESULT_MESSAGE = 'command-result';
@@ -124,6 +124,13 @@ const selectEntities = (source, fields) => Object.fromEntries(
   Object.entries(source).map(([id, entity]) => [id, selectFields(entity, fields)]),
 );
 
+// The legacy flat reader remains valid for offline fixtures and old snapshots.
+export function readCaveActivity(state,sector){
+ const raw=state.caveActivity?.[sector];
+ if(!raw)return null;
+ const order=JSON.parse(raw.order||'[]'),enemies=order.map(id=>raw.enemies?.[id]).filter(v=>typeof v==='string').map(v=>JSON.parse(v));
+ return {enemies,...JSON.parse(raw.events||'{}'),industry:JSON.parse(raw.industry||'{}')};
+}
 export function readSnapshot(state, playerId) {
   const personal = state.bags?.[playerId];
   const rawCave=JSON.parse(state.cave||'{}'),player=state.players?.[playerId];
@@ -134,7 +141,8 @@ export function readSnapshot(state, playerId) {
   // Legacy plain snapshots are still accepted for offline fixtures; the
   // live room protocol requires matching client and server versions.
   const selected=typeof encoded==='string'?JSON.parse(encoded):sector!==1?levels?.[sector]:null;
-  const cave=selected?{...baseCave,...surface,...selected}:{...baseCave,...surface};
+  const activity=readCaveActivity(state,sector);
+  const cave={...baseCave,...surface,...selected,...activity};
   return {
     version: state.version,
     ...selectFields(state, matchFields),

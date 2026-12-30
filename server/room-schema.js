@@ -41,10 +41,15 @@ defineTypes(RoundState, {
 class NaturalState extends Schema {}
 defineTypes(NaturalState, { hp: 'uint8', flashUntil: 'number' });
 
+class CaveActivityState extends Schema {
+ constructor(){super();this.enemies=new MapSchema();}
+}
+defineTypes(CaveActivityState,{order:'string',enemies:{map:'string'},events:'string',industry:'string'});
+
 export class RoomState extends Schema {
   constructor() {
     super();
-    for (const key of ['players', 'units', 'enemies', 'rounds', 'natural', 'reserves', 'bags', 'caveLevels']) {
+    for (const key of ['players', 'units', 'enemies', 'rounds', 'natural', 'reserves', 'bags', 'caveLevels','caveActivity']) {
       this[key] = new MapSchema();
     }
   }
@@ -54,7 +59,7 @@ defineTypes(RoomState, {
   version: 'uint16', epoch: 'number', time: 'number', phase: 'string', wave: 'uint16', nextWaveAt: 'number', cave:'string',surface:'string',
   coreHealth: 'uint8', online: 'boolean', powerOverride: 'boolean', hasCore: 'boolean',threatLevel:'uint8', players: { map: PlayerState },
   units: { map: UnitState }, enemies: { map: EnemyState }, rounds: { map: RoundState },
-  natural: { map: NaturalState }, reserves: { map: 'uint8' }, bags: { map: BagState }, caveLevels: { map: 'string' },
+  natural: { map: NaturalState }, reserves: { map: 'uint8' }, bags: { map: BagState }, caveLevels: { map: 'string' }, caveActivity:{map:CaveActivityState},
 });
 view()(RoomState.prototype, 'bags');
 
@@ -85,6 +90,13 @@ export function syncRoomState(state, match) {
   assignFields(state, source, ['version', 'cave','surface', ...matchFields]);
   for(const sector of state.caveLevels.keys())if(!Object.hasOwn(source.caveLevels,sector))state.caveLevels.delete(sector);
   for(const [sector,encoded] of Object.entries(source.caveLevels))if(state.caveLevels.get(sector)!==encoded)state.caveLevels.set(sector,encoded);
+  for(const sector of state.caveActivity.keys())if(!Object.hasOwn(source.caveActivity,sector))state.caveActivity.delete(sector);
+  for(const [sector,raw] of Object.entries(source.caveActivity)){
+    let floor=state.caveActivity.get(sector);if(!floor){floor=new CaveActivityState();state.caveActivity.set(sector,floor);}
+    for(const field of ['order','events','industry'])if(floor[field]!==raw[field])floor[field]=raw[field];
+    for(const id of floor.enemies.keys())if(!Object.hasOwn(raw.enemies,id))floor.enemies.delete(id);
+    for(const [id,value] of Object.entries(raw.enemies))if(floor.enemies.get(id)!==value)floor.enemies.set(id,value);
+  }
   syncEntities(state.players, source.players, PlayerState, playerFields);
   syncEntities(state.units, source.units, UnitState, unitFields);
   syncEntities(state.enemies, source.enemies, EnemyState, enemyFields);

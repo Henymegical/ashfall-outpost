@@ -5,9 +5,9 @@ import { ROOM_NAME } from '../shared/protocol/index.js';
 import { OutpostRoom } from './outpost-room.js';
 
 export function createServer({ gracefullyShutdown = true, devCaveSpawn=false } = {}) {
-  // All three caves plus expanded surface collections can exceed the default
-  // 8 KiB initial encoder buffer; avoid growth allocations during live play.
-  Encoder.BUFFER_SIZE=Math.max(Encoder.BUFFER_SIZE,64*1024);
+  // A generated 24-depth world measured ~172 KiB on a full late-join
+  // snapshot. Reserve enough to avoid growth and copy allocations.
+  Encoder.BUFFER_SIZE=Math.max(Encoder.BUFFER_SIZE,256*1024);
   const transport = new WebSocketTransport({ maxPayload: 4096 });
   const server = new Server({ transport, gracefullyShutdown, greet: false });
   const RoomClass=devCaveSpawn?class DevOutpostRoom extends OutpostRoom {static devCaveSpawn=true;}:OutpostRoom;

@@ -7,7 +7,13 @@ import { PROTOCOL_VERSION } from './index.js';
 import { naturalResources, propId } from '../simulation/world.js';
 
 export function projectMatch(match) {
-  const level=c=>({sector:c.sector,shaftSite:shaftSite(c.layout),veins:c.veins,excavated:[...(c.layout.dug??[])],excavationTargets:[...new Set([...match.players.values()].filter(p=>p.zone==='cave'&&(p.caveSector??1)===c.sector&&p.mining?.target.excavation).map(p=>p.mining.target.id))],vents:c.vents,enemies:c.enemies,spores:c.spores,shots:c.shots,roomEventClaims:[...(c.claimedRoomEvents??[])],roomTrial:trialSnapshot(c.roomTrial),industry:serializeCaveIndustry(c.industry)});
+  const caves=match.caves??new Map([[1,match.cave]]);
+  const players=[...match.players.values()];
+  const level=c=>({sector:c.sector,shaftSite:shaftSite(c.layout),veins:c.veins,excavated:[...(c.layout.dug??[])],excavationTargets:[...new Set(players.filter(p=>p.zone==='cave'&&(p.caveSector??1)===c.sector&&p.mining?.target.excavation).map(p=>p.mining.target.id))],vents:c.vents,roomEventClaims:[...(c.claimedRoomEvents??[])]});
+  // Actors move independently. Preserve their complete lossless JSON models
+  // (including optional species-specific fields), but patch each creature and
+  // each floor's transient combat and industry state separately.
+  const activity=c=>({order:JSON.stringify(c.enemies.map(e=>String(e.id))),enemies:Object.fromEntries(c.enemies.map(e=>[String(e.id),JSON.stringify(e)])),events:JSON.stringify({spores:c.spores,shots:c.shots,roomTrial:trialSnapshot(c.roomTrial)}),industry:JSON.stringify(serializeCaveIndustry(c.industry))});
   return {
     version: PROTOCOL_VERSION,
     epoch: match.epoch,
@@ -26,7 +32,8 @@ export function projectMatch(match) {
     }),
     // Independent schema map entries allow the encoder to patch only a floor
     // that changed instead of repeating all instantiated cave levels.
-    caveLevels:Object.fromEntries([...(match.caves??new Map([[1,match.cave]]))].filter(([n])=>n!==1).map(([n,c])=>[n,JSON.stringify(level(c))])),
+    caveLevels:Object.fromEntries([...caves].filter(([n])=>n!==1).map(([n,c])=>[n,JSON.stringify(level(c))])),
+    caveActivity:Object.fromEntries([...caves].map(([n,c])=>[n,activity(c)])),
     // Surface landmarks and hazards are independent from cave-floor movement.
     // More distant geography no longer inflates every combat or mining patch.
     surface:JSON.stringify({surfaceFinds:match.surfaceFinds??[],surfaceHazards:match.surfaceHazards??[],raidSignal:match.ecology?.raidSignal??'probe',raidKind:match.ecology?.lastRaidKind??'probe'}),

@@ -4,7 +4,7 @@
 // install any debug command or modify game saves; not a full expedition test.
 import { matchMaker } from '@colyseus/core';
 import {Client} from '@colyseus/sdk';
-import {PROTOCOL_VERSION} from '../shared/protocol/index.js';
+import {PROTOCOL_VERSION,readCaveActivity} from '../shared/protocol/index.js';
 import {createServer as createGameServer} from '../server/server.js';
 import {createServer} from 'node:http';
 import {readFile,mkdtemp,writeFile,mkdir,rm} from 'node:fs/promises';
@@ -32,7 +32,7 @@ const server=createServer(async(req,res)=>{
 });
 await new Promise(r=>server.listen(0,'127.0.0.1',r));
 const base='http://127.0.0.1:'+server.address().port;
-const browser=spawn('C:/Program Files/Google/Chrome/Application/chrome.exe',['--headless=new','--remote-debugging-port=0','--remote-debugging-address=127.0.0.1','--no-first-run','--no-default-browser-check','--disable-extensions','--disable-background-networking','--enable-unsafe-swiftshader','--user-data-dir='+profile,'--window-size=1280,800','about:blank'],{windowsHide:true,stdio:'ignore'});
+const browser=spawn(process.env.CHROME_PATH??'C:/Program Files/Google/Chrome/Application/chrome.exe',['--headless=new','--remote-debugging-port=0','--remote-debugging-address=127.0.0.1','--no-first-run','--no-default-browser-check','--disable-extensions','--disable-background-networking','--enable-unsafe-swiftshader','--user-data-dir='+profile,'--window-size=1280,800','about:blank'],{windowsHide:true,stdio:'ignore'});
 const wait=ms=>new Promise(r=>setTimeout(r,ms));
 let socket, result=[];
 try{
@@ -146,7 +146,7 @@ try{
     }
     if(await state())throw Error('failed to defeat Crusher through pointer combat');
     const reward=await waitFor(async()=>(await inventory())===crystals+10,name+' reward');await shot(name+'-felled');
-    const peerAgrees=solo||await waitFor(()=>peer.state?.caveLevels?.get('3')&&!JSON.parse(peer.state.caveLevels.get('3')).enemies.some(e=>e.id===boss.id)&&peer.state.bags.get(peer.sessionId).crystal===0,name+' peer sees defeat');
+    const peerAgrees=solo||await waitFor(()=>peer.state?.caveLevels?.get('3')&&!readCaveActivity(peer.state.toJSON(),3).enemies.some(e=>e.id===boss.id)&&peer.state.bags.get(peer.sessionId).crystal===0,name+' peer sees defeat');
     const gl=await get('s.game.renderer.gl?.getError()');
     const r={name,boss,den,angles,dodgeReports,standingDamage:100-hit.health,weakpoint:!!weak,double,damage,reward,peerAgrees,gl,errors:[...errors],valid:new Set(angles).size===4&&dodgeReports.length===4&&hit.health===75&&double&&damage&&reward&&peerAgrees&&!gl&&!errors.length};result.push(r);console.log(JSON.stringify(r));
     if(peer)await peer.leave();if(room)await get("(async()=>{await s.session.close();return true})()");

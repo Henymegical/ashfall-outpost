@@ -4,7 +4,7 @@
 // install any debug command or modify game saves; not a full expedition test.
 import { matchMaker } from '@colyseus/core';
 import {Client} from '@colyseus/sdk';
-import {PROTOCOL_VERSION} from '../shared/protocol/index.js';
+import {PROTOCOL_VERSION,readSnapshot} from '../shared/protocol/index.js';
 import {createServer as createGameServer} from '../server/server.js';
 import {createServer} from 'node:http';
 import {readFile,mkdtemp,writeFile,mkdir} from 'node:fs/promises';
@@ -32,7 +32,7 @@ const server=createServer(async(req,res)=>{
 });
 await new Promise(r=>server.listen(0,'127.0.0.1',r));
 const base='http://127.0.0.1:'+server.address().port;
-const browser=spawn('C:/Program Files/Google/Chrome/Application/chrome.exe',['--headless=new','--remote-debugging-port=0','--remote-debugging-address=127.0.0.1','--no-first-run','--no-default-browser-check','--disable-extensions','--disable-background-networking','--enable-unsafe-swiftshader','--user-data-dir='+profile,'--window-size=1280,800','about:blank'],{windowsHide:true,stdio:'ignore'});
+const browser=spawn(process.env.CHROME_PATH??'C:/Program Files/Google/Chrome/Application/chrome.exe',['--headless=new','--remote-debugging-port=0','--remote-debugging-address=127.0.0.1','--no-first-run','--no-default-browser-check','--disable-extensions','--disable-background-networking','--enable-unsafe-swiftshader','--user-data-dir='+profile,'--window-size=1280,800','about:blank'],{windowsHide:true,stdio:'ignore'});
 const wait=ms=>new Promise(r=>setTimeout(r,ms));
 let socket, result=[];
 try{
@@ -121,7 +121,7 @@ try{
       if(await inventory()!==crystalsBefore+4)throw Error('duplicate defeat reward');
       let persisted=true,peerAgrees=true;
       if(peer){
-        peerAgrees=await waitFor(()=>peer.state?.cave&&!JSON.parse(peer.state.cave).enemies.some(e=>e.species==='warden')&&peer.state.bags.get(peer.sessionId).crystal===0,name+' peer sees defeat and no duplicated reward');
+        peerAgrees=await waitFor(()=>peer.state?.cave&&!readSnapshot(peer.state.toJSON(),peer.sessionId).cave.enemies.some(e=>e.species==='warden')&&peer.state.bags.get(peer.sessionId).crystal===0,name+' peer sees defeat and no duplicated reward');
       }else if(solo){
         await call('Page.navigate',{url:base+'/?seed=8237&spawn=cave'});await waitFor(isCave,name+' saved cave');await waitFor(()=>get('!!(s.caveVfx?.exit&&s.cameraAnchor)'),name+' saved effects');
         persisted=await waitFor(async()=>!(await get(enemyExpr+'.some(e=>e.species==="warden")'))&&(await inventory())===crystalsBefore+4,name+' saved Warden defeat');
