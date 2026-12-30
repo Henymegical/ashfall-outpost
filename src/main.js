@@ -698,7 +698,7 @@ class Planet extends Phaser.Scene {
     }
     const player=away?null:{...this.position,mining:this.mining,aimUntil:this.nextShot};
     for(const enemy of [...this.enemies]){
-      const {dx,dy,moving,attack}=(enemy.kind?stepSurfaceEnemy:stepEnemy)(enemy,player,this.units,this.props,time,delta);
+      const {dx,dy,moving,attack}=(enemy.kind?stepSurfaceEnemy:stepEnemy)(enemy,player,this.units,this.props,time,delta,this.enemies);
       Object.assign(enemy,{dx,dy,moving});
       if(attack?.player&&player){
         const {health,respawn}=damagePlayer(this.health,attack.damage??10);

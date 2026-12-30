@@ -103,15 +103,20 @@ export function advanceSurfaceEcology(ecology,{units,props,enemies,players=[],dt
   }
   return {spawned,raidStarted,level,nextWaveIn:Math.max(0,interval-ecology.raidClock)};
 }
-function move(enemy,target,props,speed,dt,excluded){
+function move(enemy,target,props,speed,dt,excluded,neighbors=[]){
   const dx=target.x-enemy.x,dy=target.y-enemy.y,d=Math.hypot(dx,dy);
   if(d<1||speed<=0)return false;
   const amount=Math.min(speed*Math.min(dt,100)/1000,d);
   const radius=surfaceProfile(enemy.kind).bodyRadius;
   const relevant=props.filter(p=>p!==excluded&&p.x<enemy.x+amount+radius+2&&p.x+p.w>enemy.x-amount-radius-2&&p.y<enemy.y+amount+radius+2&&p.y+p.h>enemy.y-amount-radius-2);
+  const nearby=neighbors.filter(o=>o!==enemy&&Math.hypot(o.x-enemy.x,o.y-enemy.y)<radius+surfaceProfile(o.kind).bodyRadius+amount+10);
   for(const angle of [0,.5,-.5,1.05,-1.05,Math.PI/2,-Math.PI/2]){
     const vx=(dx*Math.cos(angle)-dy*Math.sin(angle))/d*amount,vy=(dx*Math.sin(angle)+dy*Math.cos(angle))/d*amount;
     if(!canStand(enemy.x+vx,enemy.y+vy,relevant,radius))continue;
+    if(nearby.some(o=>{
+      const min=.8*(radius+surfaceProfile(o.kind).bodyRadius),before=Math.hypot(o.x-enemy.x,o.y-enemy.y),after=Math.hypot(o.x-enemy.x-vx,o.y-enemy.y-vy);
+      return after<min&&after<before;
+    }))continue;
     enemy.x+=vx;enemy.y+=vy;enemy.dx=vx;enemy.dy=vy;return amount>.001;
   }
   return false;
@@ -130,7 +135,7 @@ function buildingTarget(enemy,units,profile){
 }
 // A windup locks facing; a player can move away or sidestep the bite. A
 // rooted bloom instead threatens a local radius and never slides around.
-export function stepSurfaceEnemy(enemy,player,units,props,time,dt){
+export function stepSurfaceEnemy(enemy,player,units,props,time,dt,neighbors=[]){
   const p=surfaceProfile(enemy.kind),home={x:enemy.homeX,y:enemy.homeY};
   const near=player?distance(enemy,player):Infinity;
   const building=buildingTarget(enemy,units,p);
@@ -164,7 +169,7 @@ export function stepSurfaceEnemy(enemy,player,units,props,time,dt){
       const stop=buildingProp?p.reach*.7:p.reach*.9;
       if(within>stop){
         const point={x:enemy.x+d.x*Math.max(0,within-stop),y:enemy.y+d.y*Math.max(0,within-stop)};
-        moving=move(enemy,point,props,p.speed,dt,buildingProp);
+        moving=move(enemy,point,props,p.speed,dt,buildingProp,neighbors);
       }
     }
   }else if(p.speed>0&&(!enemy.raid)&&player&&near<420){
@@ -173,7 +178,7 @@ export function stepSurfaceEnemy(enemy,player,units,props,time,dt){
       const k=enemy.patrolStep++,angle=(k*2.399963+home.x*.016+home.y*.011),r=48+(k%4)*19;
       enemy.patrolGoal=returning?home:{x:home.x+Math.cos(angle)*r,y:home.y+Math.sin(angle)*r};enemy.patrolUntil=time+3000;
     }
-    moving=move(enemy,enemy.patrolGoal,props,p.speed*.37,dt);
+    moving=move(enemy,enemy.patrolGoal,props,p.speed*.37,dt,null,neighbors);
   }
   enemy.moving=moving;
   return {dx:enemy.dx,dy:enemy.dy,moving,attack};

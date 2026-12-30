@@ -409,7 +409,7 @@ function updateCombat(match, dt) {
   for (const enemy of match.enemies) {
     const player = targets.reduce((nearest, candidate) =>
       !nearest || distance(enemy, candidate) < distance(enemy, nearest) ? candidate : nearest, null);
-    const { dx, dy, moving, attack } = (enemy.kind?stepSurfaceEnemy:stepEnemy)(enemy, player, match.units, match.props, match.time, dt);
+    const { dx, dy, moving, attack } = (enemy.kind?stepSurfaceEnemy:stepEnemy)(enemy, player, match.units, match.props, match.time, dt,match.enemies);
     Object.assign(enemy, { dx, dy, moving });
     if (attack?.player) {
       const { health, respawn } = damagePlayer(player.health,attack.damage??10);

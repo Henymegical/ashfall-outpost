@@ -71,3 +71,9 @@ test('saved surface enemies keep identity, species and health but reset transien
  assert.equal(restored.id,source.id);assert.equal(restored.kind,source.kind);assert.equal(restored.health,2);assert.equal(restored.raid,true);
  assert.equal(restored.homeX,42);assert.equal(restored.windupUntil,0);
 });
+
+test('swarm members steer around one another instead of stacking their bodies',()=>{
+ const a=sample('skitter',1100,980),b=sample('skitter',1110,980),target={x:1165,y:980};
+ for(let t=0;t<200;t+=50)stepSurfaceEnemy(a,target,[],[],t,50,[a,b]);
+ assert.ok(Math.hypot(a.x-b.x,a.y-b.y)>=10,'approaching swarm members remain separated');
+});

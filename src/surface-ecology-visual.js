@@ -22,8 +22,15 @@ function runner(g,p,time,moving,charge,hit){
     const a=p(u,s*3,5+bob),b=p(u+stride*.7,s*10,3+lift),c=p(u-3+stride,s*14,lift);
     stroke(g,a,b,INK,3.2);stroke(g,b,c,INK,3.2);stroke(g,a,b,0x697b7e,1.6);stroke(g,b,c,0xa0aea2,1.6);
   }
-  hull(g,p,-6,0,6+bob,16,12,hit?0xdf8e79:0x38585c,0x8db1a2,0x3e474f);
-  hull(g,p,5,0,7+bob,12,10,hit?0xe9a078:0x587269,0xabc4a8,0x354956);
+  const back=p(-5,0,6+bob),head=p(5,0,6+bob);
+  g.fillStyle(INK).fillEllipse(back.x,back.y,21,14);
+  g.fillStyle(hit?0xd39b83:0x405e60).fillEllipse(back.x,back.y-1.6,17,11);
+  g.fillStyle(INK).fillEllipse(head.x,head.y,15,12);
+  hull(g,p,-6,0,7+bob,18,14,hit?0xdf8e79:0x46656a,0x8db1a2,0x344c50);
+  hull(g,p,5,0,7+bob,14,12,hit?0xe9a078:0x587269,0xa0bca5,0x354956);
+  for(const u of [-9,-3,3]){
+    const a=p(u,0,10+bob);g.fillStyle(0x99ceab).fillRect(a.x-1.6,a.y-1.6,3.2,1.6);
+  }
   for(const v of [-1,1]){
     const eye=p(9,v*2.7,8+bob);
     g.fillStyle(charge?0xffba70:0xc2eed2).fillRect(eye.x-1,eye.y-1,2.4,2.4);
@@ -39,10 +46,14 @@ function shellback(g,p,time,moving,charge,hit){
     const a=p(u,s*5,9+bob),b=p(u+step,s*12,4),c=p(u+step+3,s*16,0);
     stroke(g,a,b,INK,5);stroke(g,b,c,INK,4);stroke(g,a,b,0x605164,3.2);stroke(g,b,c,0xa08c88,1.6);
   }
-  const palette=hit?0xdf947b:0x6a5565;
-  hull(g,p,-9,0,8+bob,17,19,palette,0xb0a09b,0x3f3d4c);
-  hull(g,p,-1,0,13+bob,19,21,palette,0xafa09d,0x4c3f4e);
-  hull(g,p,7,0,11+bob,15,16,palette,0xa88f87,0x4d3f4e);
+  const palette=hit?0xdf947b:0x6d5866,body=p(-1,0,9+bob);
+  g.fillStyle(INK).fillEllipse(body.x,body.y,37,26);
+  g.fillStyle(0x524656).fillEllipse(body.x,body.y-2,33,23);
+  g.fillStyle(0x735864).fillEllipse(body.x,body.y-6,29,18);
+  hull(g,p,-9,0,9+bob,18,21,palette,0xa78a88,0x403744);
+  hull(g,p,-1,0,14+bob,21,24,palette,0xa98f89,0x4c3f4e);
+  hull(g,p,7,0,11+bob,17,19,palette,0xa88f87,0x4d3f4e);
+  for(const u of [-7,0,7]){const a=p(u,0,17+bob);g.fillStyle(0x4d3c48).fillRect(a.x-2,a.y+1,5,2);g.fillStyle(charge?0xffbe70:0xd9a279).fillRect(a.x-1.6,a.y-1.6,3.2,1.6);}
   for(const u of [-8,-1,6]){
     const a=p(u-2,-5,15+bob),b=p(u+1,0,17+bob),c=p(u+3,4,13+bob);
     stroke(g,a,b,0xd6ac91);stroke(g,b,c,0x97706b);
@@ -61,17 +72,21 @@ function bloom(g,time,charge,hit){
     const a=i*2.39996,u=Math.cos(a),v=Math.sin(a)*.5;
     stroke(g,{x:0,y:-1},{x:u*12,y:v*10+2},INK,4.2);stroke(g,{x:0,y:-1},{x:u*12,y:v*10+2},0x685363,1.6);
   }
-  stroke(g,{x:0,y:0},{x:sway,y:-15},INK,7);stroke(g,{x:0,y:-2},{x:sway,y:-15},0x825c73,4.2);
+  g.fillStyle(INK).fillEllipse(0,-5,18,15);g.fillStyle(0x615263).fillEllipse(-1,-6,14,11);
+  g.fillStyle(0x9e7782).fillEllipse(-2,-8,7,6);
+  stroke(g,{x:0,y:0},{x:sway,y:-15},INK,8.5);stroke(g,{x:0,y:-2},{x:sway,y:-15},0x825c73,5.4);
   stroke(g,{x:-1,y:-3},{x:sway-1,y:-12},0xba9ca9,1.6);
-  const z=-18,open=1+charge*.55;
+  const z=-20,open=1+charge*.45;
+  g.fillStyle(INK).fillEllipse(sway,z,23,17);g.fillStyle(0x724457).fillEllipse(sway,z,19,13);
   for(let i=0;i<5;i++){
     const a=i*Math.PI*2/5+time*.00024,ux=Math.cos(a),uy=Math.sin(a)*.72,nx=-uy,ny=ux*.72;
-    const origin={x:sway,y:z},tip={x:sway+ux*14*open,y:z+uy*13*open-2};
-    const p=[origin,{x:sway+ux*5+nx*5,y:z+uy*5+ny*4},{x:tip.x+nx*3,y:tip.y+ny*3},tip,{x:tip.x-nx*3,y:tip.y-ny*3},{x:sway+ux*5-nx*5,y:z+uy*5-ny*4}];
+    const origin={x:sway,y:z},tip={x:sway+ux*15*open,y:z+uy*15*open-2};
+    const p=[origin,{x:sway+ux*5+nx*8,y:z+uy*5+ny*7},{x:tip.x+nx*5,y:tip.y+ny*5},tip,{x:tip.x-nx*5,y:tip.y-ny*5},{x:sway+ux*5-nx*8,y:z+uy*5-ny*7}];
     outline(g,p,hit?0xefaa92:0x95657b);g.fillStyle(0x603e59).fillPoints([origin,p[2],p[3],p[4]],true);
     stroke(g,origin,tip,charge?0xffac79:0xc38ca0);
   }
-  g.fillStyle(INK).fillEllipse(sway,z,11,8);
+  g.fillStyle(INK).fillEllipse(sway,z,14,10);
+  for(let i=0;i<5;i++){const a=i*Math.PI*2/5+.3;g.fillStyle(charge?0xf9cf94:0xc2a08f).fillRect(sway+Math.cos(a)*5.5-1,z+Math.sin(a)*3.9-1,2.4,2.4);}
   g.fillStyle(charge?0xffb56c:0xdb8296,.8).fillEllipse(sway,z,8,6);
   g.fillStyle(charge?0xffe6ad:0xf0bfb4).fillRect(sway-1.6,z-1.6,3.2,3.2);
 }
@@ -105,7 +120,7 @@ export function drawSurfaceTell(effects,enemy,clock){
   const count=radial?9:3,step=radial?Math.PI*2/count:.37,center=radial?0:heading-step;
   for(let i=0;i<count;i++){
     const a=center+i*step,b=a+step*.46,p=projectSurface(enemy.x+Math.cos(a)*radius,enemy.y+Math.sin(a)*radius,.3),q=projectSurface(enemy.x+Math.cos(b)*radius,enemy.y+Math.sin(b)*radius,.3);
-    g.lineStyle(3.2,0xe3725d,.17+.18*amount).lineBetween(p.x,p.y,q.x,q.y);
-    g.lineStyle(1.6,0xffb56d,.48+.4*amount).lineBetween(p.x,p.y,q.x,q.y);
+    g.lineStyle(3.2,0xc9644e,.12+.17*amount).lineBetween(p.x,p.y,q.x,q.y);
+    g.lineStyle(1.6,0xffbc82,.34+.43*amount).lineBetween(p.x,p.y,q.x,q.y);
   }
 }
