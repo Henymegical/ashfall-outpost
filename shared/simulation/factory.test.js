@@ -124,3 +124,12 @@ test('test power bypasses the generator and core, runs actual production, and pr
  const drill=nodes.find(p=>p.kind==='drill');drill.enabled=false;supply(nodes,true);assert.equal(drill.powered,false);
  supply(nodes,false);assert.ok(nodes.every(p=>!p.powered));assert.equal(drill.enabled,false);
 });
+
+test('cached topology reacts to rotation, moved cells, same-length replacement and power changes',()=>{
+ const a=unit('belt',0,0,0),b=unit('belt',32,0,0),c=unit('crate',64,0,0),units=[a,b,c];
+ const refresh=()=>supply(units,true);refresh();a.ore=1;tick(units,900);assert.equal(b.ore,1);tick(units,900);assert.equal(c.ore,1);
+ b.dir=1;c.x=32;c.y=32;a.ore=1;tick(units,900);assert.equal(b.ore,1);tick(units,900);assert.equal(c.ore,2);
+ const fresh=unit('crate',32,32,0);units[2]=fresh;refresh();a.ore=1;tick(units,900);tick(units,900);assert.equal(fresh.ore,1);assert.equal(c.ore,2);
+ fresh.enabled=false;supply(units,true);a.ore=1;tick(units,900);tick(units,900);assert.equal(fresh.ore,1);assert.equal(b.ore,1);
+ fresh.enabled=true;supply(units,true);tick(units,50);assert.equal(fresh.ore,2);
+});

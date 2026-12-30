@@ -48,18 +48,33 @@ export function beltInput(belt,units) {
     .filter(p=>{const out=outputCell(p);return out.x===belt.x && out.y===belt.y;});
   return inputs.find(p=>p.dir===belt.dir)?.dir ?? inputs[0]?.dir ?? belt.dir;
 }
-export function connectBelts(units) {
-  const incoming=new Map();
-  for(const p of units)if(outputs.includes(p.kind)){
-    const {x,y}=outputCell(p),key=x+','+y;
-    if(!incoming.has(key))incoming.set(key,[]);
-    incoming.get(key).push(p.dir);
+// Layout changes are infrequent compared with 20 Hz factory ticks. Cache only
+// topology, never cargo, power or health; verify every structural value to
+// handle placement, rotation, relocation, destruction and same-size replacement.
+const networkTopology=new WeakMap();
+const sameLayout=(record,p)=>record.unit===p&&record.kind===p.kind&&record.x===p.x&&record.y===p.y&&record.w===p.w&&record.h===p.h&&record.dir===p.dir&&record.lane===(p.portLane??0);
+function topology(units){
+  let cache=networkTopology.get(units);
+  if(cache&&cache.layout.length===units.length&&units.every((p,i)=>sameLayout(cache.layout[i],p)))return cache;
+  const incoming=new Map(),cells=new Map(),destinations=new Map(),headings=new Map();
+  for(const p of units){
+    for(let x=p.x;x<p.x+p.w;x+=CELL)for(let y=p.y;y<p.y+p.h;y+=CELL)cells.set(x+','+y,p);
+    if(outputs.includes(p.kind)){
+      const {x,y}=outputCell(p),key=x+','+y;
+      if(!incoming.has(key))incoming.set(key,[]);
+      incoming.get(key).push(p.dir);destinations.set(p,key);
+    }
   }
+  for(const [p,key] of destinations)destinations.set(p,cells.get(key));
   for(const p of units)if(p.kind==='belt'){
     const dirs=(incoming.get(p.x+','+p.y)||[]).filter(dir=>dir!==(p.dir+2)%4);
-    p.inDir=dirs.includes(p.dir)?p.dir:dirs[0]??p.dir;
+    headings.set(p,dirs.includes(p.dir)?p.dir:dirs[0]??p.dir);
   }
+  cache={layout:units.map(p=>({unit:p,kind:p.kind,x:p.x,y:p.y,w:p.w,h:p.h,dir:p.dir,lane:p.portLane??0})),destinations,headings};
+  networkTopology.set(units,cache);return cache;
 }
+function applyHeadings(network){for(const [belt,dir] of network.headings)belt.inDir=dir;}
+export function connectBelts(units){applyHeadings(topology(units));}
 export function drillContact(p) {return {x:p.x+p.w/2,y:p.y+p.h/2};}
 export function drillOre(p,cells){
   const {x,y}=drillContact(p);
@@ -87,9 +102,7 @@ export function take(p, bag) {
   return withdrawAll(p,bag);
 }
 export function tick(units,dt,oreCells=[],baseState=null) {
-  connectBelts(units);
-  const map=new Map();
-  for(const p of units) for(let x=p.x;x<p.x+p.w;x+=CELL) for(let y=p.y;y<p.y+p.h;y+=CELL) map.set(x+','+y,p);
+  const network=topology(units);applyHeadings(network);
   for(const p of units) {
     if(!p.powered) continue;
     if(p.kind==='drill')p.deposit=drillOre(p,oreCells);
@@ -110,8 +123,7 @@ export function tick(units,dt,oreCells=[],baseState=null) {
     if(!p.powered || !outputs.includes(p.kind) || (p.kind==='belt' && p.elapsed<900)) continue;
     const cargo=p.kind==='synth'?'alloy':p.kind==='furnace'?'metal':p.kind==='drill'?'ore':conveyorResources.find(k=>p[k]>0);
     if(!p[cargo]) continue;
-    const {x,y}=outputCell(p);
-    const dest=map.get(x+','+y);
+    const dest=network.destinations.get(p);
     if(!dest?.powered) continue;
     if((dest.kind==='belt'&&dest.inDir===p.dir&&freeCapacity(dest,cargo)>0)||(dest.kind!=='belt'&&acceptsDeposit(dest,cargo)&&freeCapacity(dest,cargo)>0)) {
       p[cargo]--;
