@@ -56,6 +56,13 @@ export function parseCommand(value) {
       return targetId === null || entityId(targetId) ? { type, id, targetId } : null;
     case 'power-override':
       return typeof value.enabled==='boolean'?{type,id,enabled:value.enabled}:null;
+    case 'cave-door':
+    case 'sample-claim': {
+      const {zone,epoch,caveSector,afterMoveSeq}=value;
+      if([zone,epoch,caveSector,afterMoveSeq].every(v=>v===undefined))return {type,id};
+      return ['surface','cave'].includes(zone)&&integer(epoch,0,Number.MAX_SAFE_INTEGER)&&integer(caveSector,1,3)&&integer(afterMoveSeq,0,Number.MAX_SAFE_INTEGER)
+        ?{type,id,zone,epoch,caveSector,afterMoveSeq}:null;
+    }
     case 'mine-stop':
     case 'mine-cancel':
     case 'equip':
@@ -63,8 +70,6 @@ export function parseCommand(value) {
     case 'power-all':
     case 'start-wave':
     case 'door':
-    case 'cave-door':
-    case 'sample-claim':
     case 'scanner':
     case 'rocket-module':
     case 'facility-reset':

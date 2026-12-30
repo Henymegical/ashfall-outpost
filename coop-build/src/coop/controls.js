@@ -57,13 +57,14 @@ export function bindControls(scene) {
   });
   bind('T', () => {
     if (scene.openUnit) return scene.toggleBag(false);
+    const visiblePosition=scene.motion.position??scene.position;
     if(scene.zone==='cave') {
-      if(chooseCavePassage(scene.caveLayout,scene.position,scene.snapshot.cave.expedition))return send('cave-door');
+      if(chooseCavePassage(scene.caveLayout,visiblePosition,scene.snapshot.cave.expedition))return send('cave-door');
       const site=sampleSite(scene.caveLayout);
-      if(scene.snapshot.cave.expedition?.stage==='available'&&site&&Phaser.Math.Distance.BetweenPoints(scene.position,site)<SAMPLE_RANGE)return send('sample-claim');
+      if(scene.snapshot.cave.expedition?.stage==='available'&&site&&Phaser.Math.Distance.BetweenPoints(visiblePosition,site)<SAMPLE_RANGE)return send('sample-claim');
       return;
     }
-    if(surface() && canEnterSurfaceCave(scene.position,scene.caveMouth))return send('cave-door');
+    if(surface() && canEnterSurfaceCave(visiblePosition,scene.caveMouth))return send('cave-door');
     if (!surface()) return;
     const find=nearbyFieldFind(scene.snapshot.cave.surfaceFinds,scene.motion?.position??scene.position);
     if(find)return scene.sendAction('field-collect',{targetId:find.id},moved=>find.name+' · +'+moved);

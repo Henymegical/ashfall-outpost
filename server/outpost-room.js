@@ -4,7 +4,7 @@ import {
   COMMAND_MESSAGE, MOVE, parseCommand, PROTOCOL_VERSION, RESULT_MESSAGE,
 } from '../shared/protocol/index.js';
 import {
-  addPlayer, applyCommand, createMatch, removePlayer, setConnected, STEP_MS, stepMatch,
+  addPlayer, applyCommand, createMatch, navigationPending, removePlayer, setConnected, STEP_MS, stepMatch,
 } from '../shared/simulation/match.js';
 import { addPlayerView, RoomState, syncRoomState } from './room-schema.js';
 
@@ -66,13 +66,15 @@ export class OutpostRoom extends Room {
   advance(delta) {
     this.accumulatedTime = Math.min(this.accumulatedTime + delta, STEP_MS * 5);
     while (this.accumulatedTime >= STEP_MS) {
+      const deferred=[];
       for (const { client, command } of this.commands) {
         const player = this.match.players.get(client.sessionId);
         if (!player?.connected) continue;
+        if(navigationPending(this.match,player,command)){deferred.push({client,command});continue;}
         const result = applyCommand(this.match, player, command);
         client.send(RESULT_MESSAGE, { id: command.id, ...result });
       }
-      this.commands = [];
+      this.commands = deferred;
       stepMatch(this.match);
       this.accumulatedTime -= STEP_MS;
     }

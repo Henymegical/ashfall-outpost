@@ -259,6 +259,13 @@ function changeZone(player) {
   return null;
 }
 
+const scopedNavigation=command=>['cave-door','sample-claim'].includes(command.type)&&command.afterMoveSeq!==undefined;
+const navigationOrigin=(match,player,command)=>command.zone===player.zone&&command.epoch===match.epoch&&command.caveSector===sectorOf(player);
+// An interaction initiated at the predicted position waits for the already
+// received movement packets. Never trust a client position or a future seq.
+export function navigationPending(match,player,command){
+  return scopedNavigation(command)&&navigationOrigin(match,player,command)&&command.afterMoveSeq>player.moveAck&&command.afterMoveSeq<=player.lastMoveSeq;
+}
 export function applyCommand(match,player,command){
   return withTerrain(match.terrain,()=>apply(match,player,command));
 }
@@ -270,6 +277,10 @@ function apply(match,player,command){
     return { error: null };
   }
   if (finished(match)) return { error: 'match-ended' };
+  if(scopedNavigation(command)){
+    if(!navigationOrigin(match,player,command))return {error:'wrong-zone'};
+    if(command.afterMoveSeq>player.moveAck)return {error:'out-of-range'};
+  }
   if (command.type === 'move') {
     // A sequenced input represents exactly one fixed simulation step. Never
     // trust a client position, elapsed time, or extra movement within a tick.

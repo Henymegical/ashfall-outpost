@@ -241,6 +241,11 @@ export class Coop extends SurfaceView {
     if (type !== 'restart' && !this.canPlay()) return;
     if (this.connectionStatus !== 'connected') return;
     if (this.pending.size >= 60) return;
+    if(type==='cave-door'||type==='sample-claim'){
+      if([...this.pending.values()].some(a=>a.type==='cave-door'||a.type==='sample-claim'))return;
+      this.motion.halt(performance.now(),this.movementCollision(),frame=>this.sendMovement(frame));
+      fields={...fields,zone:this.zone,epoch:this.epoch,caveSector:this.caveSector??1,afterMoveSeq:this.motion.seq??0};
+    }
     const id = ++this.commandId;
     this.pending.set(id, { type, fields, label });
     if(type==='fire'){
@@ -639,12 +644,13 @@ export class Coop extends SurfaceView {
     const near=(a,b)=>Math.hypot(a.x-b.x,a.y-b.y);
     let hint="F — добыть кристаллы · ЛКМ — стрелять";
     if(cave.veins.some(v=>near(v,this.position)<56))hint='F — добыть кристаллы';
-    const passage=chooseCavePassage(this.layout,this.position,cave.expedition);
+    const visiblePosition=this.motion.position??this.position;
+    const passage=chooseCavePassage(this.layout,visiblePosition,cave.expedition);
     if(passage==='surface')hint='T — вернуться на поверхность';
     if(passage==='ascend')hint='T — подняться на предыдущий уровень';
     if(passage==='descend')hint='T — спуститься глубже';
     if(passage==='locked')hint='Разлом заперт: нужен анализатор на базе';
-    if(cave.expedition?.stage==='available'&&sampleSite(this.layout)&&near(sampleSite(this.layout),this.position)<SAMPLE_RANGE)hint='T — забрать глубинный образец';
+    if(cave.expedition?.stage==='available'&&sampleSite(this.layout)&&near(sampleSite(this.layout),visiblePosition)<SAMPLE_RANGE)hint='T — забрать глубинный образец';
     if(this.mining)hint=`Добыча · ${Math.min(100,Math.floor(this.mining.elapsed/11))}%`;
     const aliveWarden=cave.enemies.some(e=>e.species==='warden'),wardenKey=this.snapshot.epoch+':'+cave.sector;
     if(this.wardenEncounter?.key!==wardenKey)this.wardenEncounter={key:wardenKey,alive:aliveWarden,defeatedAt:-Infinity};

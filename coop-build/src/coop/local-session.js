@@ -2,7 +2,7 @@ import {withYaw,BASE_YAW} from '../../../shared/simulation/projection.js';
 import { enterCave, CAVE_ENTRY } from '../../../shared/simulation/cave.js';
 import { MOVE, parseCommand, readSnapshot } from '../../../shared/protocol/index.js';
 import { projectMatch } from '../../../shared/protocol/match-state.js';
-import { addPlayer, applyCommand, createMatch, STEP_MS, stepMatch } from '../../../shared/simulation/match.js';
+import { addPlayer, applyCommand, createMatch, navigationPending, STEP_MS, stepMatch } from '../../../shared/simulation/match.js';
 
 export function connectLocal({ onSnapshot, onResult, seed=null,spawnCave=false }) {
   const match = createMatch(0,seed);
@@ -15,6 +15,7 @@ export function connectLocal({ onSnapshot, onResult, seed=null,spawnCave=false }
 
   const timer = setInterval(() => {
     for (const command of commands.splice(0)) {
+      if(navigationPending(match,player,command)){commands.push(command);continue;}
       onResult({ id: command.id, ...withYaw(BASE_YAW,()=>applyCommand(match, match.players.get(playerId), command)) });
     }
     withYaw(BASE_YAW,()=>stepMatch(match));
