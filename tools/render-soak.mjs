@@ -33,14 +33,14 @@ const server=createServer(async(req,res)=>{
       if(process.env.SOAK_MASK_VERIFY==='1'){
         const alpha=served.match(/function ([\w$]+)\(([\w$]+)\)\{const ([\w$]+)=new Uint8Array\(\2.length\/4\);for\(let ([\w$]+)=0;\4<\3.length;\4\+\+\)\3\[\4\]=\+\(\2\[\4\*4\+3\]>175\);return \3\}/);
         if(!alpha)throw Error('Coverage alpha hook missing');
-        const fn=served.match(/function ([\w$]+)\(([\w$]+),([\w$]+)\)\{const ([\w$]+)=([\w$]+)\(\3\);([\w$]+)\.set\(\2,\4\);return \4\}/g)?.find(m=>m.includes('='+alpha[1]+'('));
-        if(!fn)throw Error('Coverage cache hook missing');
-        const m=fn.match(/function ([\w$]+)\(([\w$]+),([\w$]+)\)\{const ([\w$]+)=/);
+        const m=[...served.matchAll(/function ([\w$]+)\(([\w$]+),([\w$]+)\)\{const ([\w$]+)=([\w$]+)\(\3\);/g)].find(m=>m[5]===alpha[1]);
+        if(!m)throw Error('Coverage cache hook missing');
         const [source,mask]=[m[2],m[4]];
-        const check=`const qa=window.__ashMaskVerification??={count:0,pixels:0,mismatches:0,examples:[]};qa.count++;qa.pixels+=${mask}.length;const real=${source}.getContext('2d').getImageData(0,0,${source}.width,${source}.height).data;let diffs=0;for(let i=0;i<${mask}.length;i++)diffs+=Number(${mask}[i]!==Number(real[i*4+3]>175));qa.mismatches+=diffs;if(diffs)qa.examples.push({width:${source}.width,height:${source}.height,diffs});`;
-        served=served.replace(fn,fn.replace('return '+mask+'}',check+'return '+mask+'}'));
+        const check=`const qa=window.__ashMaskVerification??={count:0,pixels:0,mismatches:0,maxAlphaDelta:0,examples:[]};qa.count++;qa.pixels+=${mask}.length;const real=${source}.getContext('2d').getImageData(0,0,${source}.width,${source}.height).data;let diffs=0;for(let i=0;i<${mask}.length;i++){const cpu=${m[3]}[i*4+3],gpu=real[i*4+3];qa.maxAlphaDelta=Math.max(qa.maxAlphaDelta,Math.abs(cpu-gpu));if(${mask}[i]!==Number(gpu>175)){diffs++;qa.examples.push({width:${source}.width,height:${source}.height,cpu,gpu});}}qa.mismatches+=diffs;`;
+        served=served.replace(m[0],m[0]+check);
       }
-      data=Buffer.from(served);
+      // The previous page can save on pagehide, after CDP storage clearing. Clear again synchronously when the fresh game module starts.
+      data=Buffer.from('try{localStorage.clear()}catch{};'+served);
     }
     if(/[/\\]assets[/\\]local-session-[^/\\]+\.js$/.test(f)){
       const source=data.toString('utf8');
@@ -125,10 +125,8 @@ try{
       const query=new URLSearchParams({seed:zone==='surface'?'8237':'123'});
       if(mode!=='solo')query.set('coop',mode);if(zone==='cave')query.set('spawn','cave');
       if(renderer!=='auto')query.set('render','2d');if(renderer==='canvas')query.set('qaCanvas','1');
-      const clean=await call('Page.addScriptToEvaluateOnNewDocument',{source:`if(location.origin===${JSON.stringify(base)})localStorage.clear()`});
       await call('Page.navigate',{url:base+'/?'+query});
       await waitFor(()=>get('!!(s.cameraAnchor&&s.worldVfx&&s.game.renderer)'),name+' ready');
-      await call('Page.removeScriptToEvaluateOnNewDocument',{identifier:clean.identifier});
       if(layout!=='none'&&mode==='solo')check(await get('s.units?.length')===2,'Persisted save leaked into fresh solo fixture');
       if(mode!=='solo')await waitFor(()=>get("s.connectionStatus==='connected'&&s.session.playerId"),name+' connected');
       if(mode==='online'){
