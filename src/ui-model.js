@@ -1,4 +1,4 @@
-import {smeltingJob,smeltingDescription} from '../shared/simulation/materials.js';
+import {smeltingPlan,smeltingDescription} from '../shared/simulation/materials.js';
 import {RESERVE_CAPACITY,DAMPENER_RANGE,DAMPENER_INTERVAL,hasGenerator,reserveTime} from '../shared/simulation/base-energy.js';
 import {REPAIR_AMOUNT,REPAIR_TIME,REPAIR_RANGE,repairStationTarget} from '../shared/simulation/base-services.js';
 import {items,footprints,outputs} from '../shared/simulation/factory.js';
@@ -69,8 +69,8 @@ export function buildingStatus(p,{coreHealth,scanner,health=100,rocketModules,sa
       progress=clamp(p.elapsed/4000);progressLabel='Цикл добычи';
       break;
     case 'furnace':
-      {const job=smeltingJob(p);detail=smeltingDescription(job);
-      if(connected){title=job?job.name:'Ожидает сырьё и свободный выход';}
+      {const plan=smeltingPlan(p),job=plan.running;detail=smeltingDescription(job);
+      if(connected){title=job?job.name:plan.blocked?'Выход заполнен':'Ожидает сырьё';}
       progress=clamp((p.elapsed??0)/(job?.ms??3000));progressLabel='Цикл переработки';}
       break;
     case 'synth':

@@ -42,4 +42,17 @@ export function smeltingJob(p){
  const running=SMELTING.find(r=>r.id===p.process);
  return smeltingReady(p,running)?running:SMELTING.find(r=>smeltingReady(p,r))??null;
 }
-export function smeltingDescription(recipe){return recipe?Object.entries(recipe.input).map(([k,n])=>n+' '+MATERIALS[k].short.toLowerCase()).join(' + ')+' → 1 '+MATERIALS[recipe.output].short.toLowerCase()+' · '+recipe.ms/1000+' с':'Реголит, гематит, куприт, касситерит, кварц';}
+const inputWords={ore:'реголита',hematite:'гематита',cuprite:'куприта',cassiterite:'касситерита',crystal:'кварца',resonite:'графита'};
+const outputWords={metal:'стеклокерамика',iron:'железо',copper:'медь',tin:'олово',silicon:'кремний'};
+export function smeltingDescription(recipe){return recipe?Object.entries(recipe.input).map(([k,n])=>n+' '+inputWords[k]).join(' + ')+' → 1 '+outputWords[recipe.output]+' · '+(recipe.ms/1000).toLocaleString('ru-RU')+' с':'Загрузите сырьё по одному из рецептов ниже';}
+export function smeltingPlan(p){
+ const running=smeltingJob(p);
+ const rows=SMELTING.map(recipe=>{
+  const missing=Object.entries(recipe.input).filter(([k,n])=>(p[k]??0)<n).map(([k,n])=>({key:k,count:n-(p[k]??0)}));
+  const full=(p[recipe.output]??0)>=8;
+  const state=missing.length?'missing':full?'full':running?.id===recipe.id?'active':'ready';
+  const status=state==='missing'?'Не хватает: '+missing.map(m=>m.count+' '+inputWords[m.key]).join(', '):state==='full'?'Выход заполнен':state==='active'?'Готово к обработке':'В очереди';
+  return {id:recipe.id,description:smeltingDescription(recipe),state,status};
+ });
+ return {running,rows,blocked:rows.some(r=>r.state==='full')};
+}

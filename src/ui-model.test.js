@@ -25,7 +25,7 @@ test('inspection status prioritizes lack of power and reports actual production,
   assert.equal(buildingStatus({...p,powered:true,ore:1}).title,'Добыча руды');
   assert.equal(buildingStatus({...p,powered:true,ore:1}).progress,0.25);
   const furnace={...unit('furnace',0,0),powered:true,ore:0};
-  assert.equal(buildingStatus(furnace).title,'Ожидает сырьё и свободный выход');
+  assert.equal(buildingStatus(furnace).title,'Ожидает сырьё');
   assert.equal(buildingStatus({...furnace,ore:1}).title,'Спекание реголита');
   assert.equal(buildingStatus(furnace).cargoCapacity,88);
   const crate=buildingStatus({...unit('crate',0,0),ore:27,metal:13});
@@ -99,4 +99,11 @@ test('current multiplayer expedition state overrides a stale local cave map afte
  const scene={expedition:{scanner:0,sample:{stage:'carried'},rocketModules:0},snapshot:{cave:{scanner:1,expedition:{stage:'installed'},rocketModules:2}}};
  assert.deepEqual(expeditionUIProgress(scene),{scanner:1,sampleStage:'installed',rocketModules:2});
  assert.deepEqual(expeditionUIProgress({expedition:scene.expedition}),{scanner:0,sampleStage:'carried',rocketModules:0});
+});
+test('furnace status distinguishes missing graphite from complete inputs with blocked output',async()=>{
+ const {smeltingPlan}=await import('../shared/simulation/materials.js');
+ const p={...unit('furnace',0,0),powered:true,enabled:true,hematite:2};
+ const missing=smeltingPlan(p).rows.find(r=>r.id==='iron');assert.equal(missing.state,'missing');assert.match(missing.description,/2 гематита \+ 1 графита → 1 железо/);assert.match(missing.status,/1 графита/);
+ const filled={...p,resonite:1,iron:8};assert.equal(buildingStatus(filled).title,'Выход заполнен');assert.equal(smeltingPlan(filled).rows.find(r=>r.id==='iron').state,'full');
+ const ready={...filled,iron:0};assert.equal(buildingStatus(ready).title,'Восстановление гематита');assert.equal(smeltingPlan(ready).rows.find(r=>r.id==='iron').state,'active');
 });

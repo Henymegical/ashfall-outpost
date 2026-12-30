@@ -8,7 +8,7 @@ import {roomEvents,nearbyRoomEvent,claimRoomEvent,roomEventHint,roomEventFeedbac
 import {paintRoomEvents,paintTrialPulse} from './cave-event-visual.js';
 import {useMedgel} from '../shared/simulation/base-services.js';
 import {baseRadio,defenseTelemetry} from './expedition-alert.js';
-import {caveArrival,chooseCavePassage,shaftSite,crystalYield,sectorTitle} from '../shared/simulation/cave-sector.js';
+import {caveArrival,chooseCavePassage,shaftSite,crystalYield,sectorTitle,caveStratum} from '../shared/simulation/cave-sector.js';
 import {selectCaveProgress,migrateCaveProgress} from './expedition-progress.js';
 import {paintCaveShaft} from './expedition-visual.js';
 import {sampleSite,claimSample,finishSampleTrip,scannerBonus,technologyOpen,SAMPLE_RANGE} from '../shared/simulation/expedition.js';
@@ -145,7 +145,7 @@ export class Cave extends Phaser.Scene {
     this.surfaceCamera=new SurfaceCameraRig(this.layout.relief);
     const frame=this.surfaceCamera.reset(this.position);
     this.cameraAnchor=this.add.zone(frame.x,frame.y,1,1);
-    this.cameras.main.setBackgroundColor(sector===2?'#191018':sector===3?'#100e1e':'#100f18').centerOn(frame.x,frame.y).startFollow(this.cameraAnchor,false,1,1);
+    this.cameras.main.setBackgroundColor(caveStratum(sector).background).centerOn(frame.x,frame.y).startFollow(this.cameraAnchor,false,1,1);
     this.zoom = this.base.zoom ?? 1.5;
     this.heightLens=enableHeightLens(this,this.cameras.main,this.position,this.layout.relief);
     this.cameras.main.setZoom(cameraRenderZoom(this.cameras.main,this.zoom));
@@ -428,7 +428,7 @@ export class Cave extends Phaser.Scene {
       this.mining = { vein, elapsed: 0 };
       if(vein.excavation)prepareCaveExcavation(this,vein.id);
     }
-    let hint = atExit ? (this.layout.sector>1?'T — подняться выше':'T — на поверхность') : vein ? vein.excavation?(vein.geology?'F — '+vein.geology.name+' · месторождение':'F — копать базальт'):vein.sealed?'F — вскрыть хрупкую породу':'F — добыть кристаллы' : 'Выход отмечен тёплым светом';
+    let hint = atExit ? (this.layout.sector>1?'T — подняться выше':'T — на поверхность') : vein ? vein.excavation?(shaftSite(this.layout)?.gateId===vein.id?'F — вскрыть трещину в породе':vein.geology?'F — '+vein.geology.name+' · месторождение':'F — копать базальт'):vein.sealed?'F — вскрыть хрупкую породу':'F — добыть кристаллы' : 'Выход отмечен тёплым светом';
     if (time - this.lastMinedAt < 1500) hint = this.lastExcavationReward??(this.lastMinedSealed?'Скрытый проход открыт · +3 камня':'Добыто '+gearCrystalYield(this.base.gear,this.layout.sector,crystalYield(this.layout.sector))+' кристалла');
     if (this.mining) {
       this.mining.elapsed += Math.min(delta, 50);
@@ -441,7 +441,7 @@ export class Cave extends Phaser.Scene {
         mined.view?.destroy();
         mined.glow?.destroy();
         this.lastMapKey='';this.lastExcavationReward=null;
-        if(mined.excavation){this.layout.dug.add(mined.id);refreshExcavatedWalls(this);const r=rewardExcavation(gameState,this.layout.sector,mined.id,this.layout);this.lastExcavationReward='Проход расширен · '+Object.entries(r).map(([k,n])=>'+'+n+' '+(materialNames[k]??k)).join(' · ');}else if(mined.sealed)gameState.stone+=3;else {gameState.crystal += gearCrystalYield(this.base.gear,this.layout.sector,crystalYield(this.layout.sector));if(this.layout.sector>1)gameState.resonite+=this.layout.sector-1;}this.lastMinedSealed=Boolean(mined.sealed);this.base.saveProgress?.();
+        if(mined.excavation){this.layout.dug.add(mined.id);refreshExcavatedWalls(this);const r=rewardExcavation(gameState,this.layout.sector,mined.id,this.layout);this.lastExcavationReward='Проход расширен · '+Object.entries(r).map(([k,n])=>'+'+n+' '+(materialNames[k]??k)).join(' · ');}else if(mined.sealed)gameState.stone+=3;else {gameState.crystal += gearCrystalYield(this.base.gear,this.layout.sector,crystalYield(this.layout.sector));if(this.layout.sector>1)gameState.resonite+=Math.min(5,this.layout.sector-1);}this.lastMinedSealed=Boolean(mined.sealed);this.base.saveProgress?.();
         this.lastMinedAt = time;
         this.mining = null;
         hint = this.lastExcavationReward??(this.lastMinedSealed?'Скрытый проход открыт · +3 камня':'Добыто '+gearCrystalYield(this.base.gear,this.layout.sector,crystalYield(this.layout.sector))+' кристалла');

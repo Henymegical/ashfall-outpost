@@ -26,7 +26,8 @@ export function roomEventSites(layout){
  const sector=layout.sector??1,spawns=caveCreatureSpawns(layout,sector),boss=spawns.find(isCaveBoss);
  const avoid=[layout.exit,sector===1?sampleSite(layout):null,shaftSite(layout)].filter(Boolean);
  const used=[],result=[];
- const rewardFor=kind=>kind==='clutch'?{fiber:3+sector,crystal:sector,membrane:sector+1}:kind==='seam'?{crystal:sector+1,metal:sector+1,...(sector>1?{resonite:sector-1}:{})}:kind==='heart'?{alloy:sector+1,membrane:2,...(sector>1?{resonite:sector-1}:{})}:kind==='anomaly'?{alloy:2,crystal:sector+2,resonite:sector}:null;
+ const richness=Math.min(6,sector);
+ const rewardFor=kind=>kind==='clutch'?{fiber:3+richness,crystal:richness,membrane:richness+1}:kind==='seam'?{crystal:richness+1,metal:richness+1,...(richness>1?{resonite:richness-1}:{})}:kind==='heart'?{alloy:richness+1,membrane:2,...(richness>1?{resonite:richness-1}:{})}:kind==='anomaly'?{alloy:2,crystal:richness+2,resonite:richness}:null;
  const rooms=layout.rooms;
  const choose=(roomIndex,kind)=>{
   const room=rooms[roomIndex];if(!room||used.includes(roomIndex))return false;
@@ -57,7 +58,7 @@ export function roomEventSites(layout){
  select('clutch','nest');select('seam','vault');
  if(boss)choose(boss.room,'heart');
  if(sector>1){const eligible=rooms.map((r,i)=>({r,i})).filter(({i,r})=>i>=4&&i!==boss?.room&&!used.includes(i));eligible.sort((a,b)=>Number(b.r.kind==='rift')-Number(a.r.kind==='rift')||b.r.rx*b.r.ry-a.r.rx*a.r.ry||a.i-b.i);for(const {i} of eligible)if(choose(i,'anomaly'))break;}
- for(const pocket of layout.pockets??[]){const {name,description,color}=profiles.pocket;result.push(Object.freeze({id:pocket.id,room:null,kind:'pocket',x:pocket.x,y:pocket.y,name,description,color,gateId:pocket.gateId,guardians:Object.freeze([]),reward:{alloy:sector-1,crystal:sector+1,resonite:sector}}));}
+ for(const pocket of layout.pockets??[]){const {name,description,color}=profiles.pocket;result.push(Object.freeze({id:pocket.id,room:null,kind:'pocket',x:pocket.x,y:pocket.y,name,description,color,gateId:pocket.gateId,guardians:Object.freeze([]),reward:{alloy:richness-1,crystal:richness+1,resonite:richness}}));}
  cache.set(layout,Object.freeze(result));return result;
 }
 export function pocketAccessible(layout,pocket,veins){

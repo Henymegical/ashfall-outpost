@@ -15,7 +15,7 @@ async function until(fn,label){for(let i=0;i<200;i++){if(fn())return;await delay
 test('mine preserves optional origin scope while accepting legacy surface input',()=>{
  const action={type:'mine',id:1,targetId:null,zone:'cave',epoch:0,caveSector:2,afterMoveSeq:9};
  assert.deepEqual(parseCommand(action),action);
- assert.equal(parseCommand({...action,afterMoveSeq:-1}),null);assert.equal(parseCommand({...action,caveSector:4}),null);
+ assert.equal(parseCommand({...action,afterMoveSeq:-1}),null);assert.equal(parseCommand({...action,caveSector:25}),null);
  assert.equal(parseCommand({...action,epoch:undefined}),null);
  assert.deepEqual(parseCommand({type:'mine',id:1,targetId:'ore:legacy'}),{type:'mine',id:1,targetId:'ore:legacy'});
 });

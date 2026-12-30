@@ -1,3 +1,4 @@
+import {MAX_CAVE_SECTOR} from '../shared/simulation/cave-sector.js';
 import {createGear,gearRecipe} from '../shared/simulation/expedition-gear.js';
 
 // Derive a journal from actual shared/solo state. No counters of completed
@@ -14,7 +15,7 @@ export function journalState(scene){
    {title:'Защитить аванпост',description:'Рабочая энергосеть и хотя бы одна активная турель',done:has('machine',p=>p.enabled)&&has('turret',p=>p.powered)},
    {title:stage==='open'?'Разработать породу в пещере':'Установить глубинный анализатор',description:stage==='open'?'Добывай сырьё для дальнейшего производства':stage==='delivered'?'J у ядра — применить находку':stage==='carried'?'Вернуться на поверхность с образцом':'Янтарный образец в первом гроте',done:stage==='open'?Object.values(levels).some(p=>p.depleted?.size>0)||roomClaims>0:installed},
    {title:'Обжить более дальние районы',description:`Уникальных находок: ${finds.filter(f=>f.collected).length}/${finds.length}`,done:finds.length>0&&finds.every(f=>f.collected)},
-   {title:'Подготовить страждущие глубины',description:`Достигнута глубина ${depth}/3 · использовано находок камер: ${roomClaims}`,done:depth>=3},
+   {title:'Освоить первые глубины',description:`Достигнута глубина ${depth}/${MAX_CAVE_SECTOR} · использовано находок камер: ${roomClaims}`,done:depth>=5},
    {title:'Надёжная энергосеть',description:'Установи резервный накопитель и подай на него питание',done:has('battery')},
    {title:'Автоматизировать снабжение',description:'Перегрузочный узел подаёт выбранный ресурс со склада на конвейер',done:has('feeder')},
    {title:'Усилить защиту',description:'Резонансный глушитель и ремонтный узел работают на материалах экспедиций',done:has('dampener')&&has('repairbay')},

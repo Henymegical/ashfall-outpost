@@ -1,4 +1,4 @@
-import {MATERIALS} from '../shared/simulation/materials.js';
+import {MATERIALS,SMELTING,smeltingPlan} from '../shared/simulation/materials.js';
 import {journalState} from './expedition-journal.js';
 import {GEAR_UPGRADES,gearRecipe,createGear} from '../shared/simulation/expedition-gear.js';
 import {outputArrow} from './projection.js';
@@ -278,7 +278,8 @@ export function setupUI(scene,{bag=soloBag,dispatch}={}){
     el('machine-summary').innerHTML='<div class="machine-condition"><div class="machine-state"><div class="machine-state-line">'
       +'<span class="eyebrow">СОСТОЯНИЕ</span><span id="machine-power-state" class="status-badge"></span></div><strong id="machine-state"></strong><small id="machine-info"></small>'
       +'<div class="meter-block" id="machine-cycle"><div class="meter-label"><span id="machine-progress-label"></span><span id="machine-progress-value"></span></div><div class="progress-track"><div id="machine-progress"></div></div></div>'
-      +'<div class="meter-block"><div class="meter-label"><span>Прочность</span><span id="machine-health-value"></span></div><div class="progress-track health-progress"><div id="machine-health"></div></div></div></div></div>'
+      +'<div class="meter-block"><div class="meter-label"><span>Прочность</span><span id="machine-health-value"></span></div><div class="progress-track health-progress"><div id="machine-health"></div></div></div></div>'
+      +(p.kind==='furnace'?'<section class="smelting-plan"><span class="eyebrow">РЕЦЕПТЫ ПЕЧИ</span>'+SMELTING.map(r=>'<div class="smelting-row" data-smelting="'+r.id+'"><span></span><small></small></div>').join('')+'</section>':'')+'</div>'
       +'<div class="machine-actions"><span class="eyebrow">УПРАВЛЕНИЕ</span><button id="machine-power"></button>'
       +(outputs.includes(p.kind)?'<button id="machine-output"></button>':'')
       +(p.kind==='feeder'?'<label class="machine-filter">Фильтр загрузки<select id="machine-filter">'+conveyorResources.map(k=>'<option value="'+k+'">'+resources[k]+'</option>').join('')+'</select></label>':'')
@@ -339,6 +340,10 @@ export function setupUI(scene,{bag=soloBag,dispatch}={}){
     if(!p||!el('machine-state'))return;
     const s=statusOf(p);
     setText(el('machine-state'),s.title);setText(el('machine-info'),s.detail);
+    if(p.kind==='furnace')for(const row of smeltingPlan(p).rows){
+      const node=el('machine-summary').querySelector('[data-smelting="'+row.id+'"]');if(!node)continue;
+      node.dataset.state=row.state;setText(node.querySelector('span'),row.description);setText(node.querySelector('small'),row.status);
+    }
     const power=el('machine-power-state');
     setText(power,s.powerText);power.dataset.tone=s.powerTone;
     el('machine-cycle').hidden=s.progress===null;

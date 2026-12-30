@@ -32,7 +32,7 @@ export function appendExcavation(grid,rooms,seed,sector){
  const first=candidates.sort((a,b)=>a.near-b.near||b.score-a.score)[0];
  candidates.sort((a,b)=>b.score-a.score);if(first)candidates.unshift(first);
  for(const c of candidates){
-  if(sites.length>=7+sector)break;
+  if(sites.length>=7+Math.min(6,sector))break;
   if(sites.some(s=>Math.hypot(s.x-c.x,s.y-c.y)<5))continue;
   if(!c.cells.every(p=>grid[p.y][p.x]==='#'&&dirs.every(([a,b])=>grid[p.y+b]?.[p.x+a]!=='d')))continue;
   // Some deposits fan out at the back into a small work chamber.

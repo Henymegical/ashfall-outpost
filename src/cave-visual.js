@@ -1,3 +1,4 @@
+import {caveStratum,shaftSite} from '../shared/simulation/cave-sector.js';
 import {caveOreAt} from '../shared/simulation/ore-geology.js';
 import {materialRegion,uploadOpaqueRegion} from './texture-region.js';
 import {caveExcavationMap} from './cave-excavation-visual.js';
@@ -8,6 +9,10 @@ import {groundMesh} from './ground-mesh.js';
 import {basis,cameraSettings,footprint,project} from './projection.js';
 import {PixelBrush,PIXEL_SIZE} from './pixel-brush.js';
 
+function wallGeology(layout,id){
+ const shaft=shaftSite(layout);
+ return shaft?.gateId===id?{key:'shaft-fissure',color:0x79c6be,grade:3,name:'Трещина в породе'}:caveOreAt(layout,id);
+}
 const clamp=(v,a,b)=>Math.max(a,Math.min(b,v));
 const lerp=(a,b,t)=>a+(b-a)*t;
 const smooth=t=>{t=clamp(t,0,1);return t*t*(3-2*t);};
@@ -107,7 +112,7 @@ export function caveSlopeFacets(relief,step=32){
 
 const materialStatic=new WeakMap();
 export function caveMaterialSampler(layout,map,tile,params,distance=caveDistanceField(map,tile)){
- const height=layout.relief.height,sector=layout.sector??1;
+ const height=layout.relief.height,sector=layout.sector??1,tint=caveStratum(sector).tint;
  let cache=materialStatic.get(layout);
  if(!cache){cache={basalt:basaltField(map[0].length*tile,map.length*tile),facet:caveSlopeFacets(layout.relief),habitat:sector>1?caveRoomPalette(layout):null};materialStatic.set(layout,cache);}
  const {basalt,facet,habitat}=cache;
@@ -119,9 +124,9 @@ export function caveMaterialSampler(layout,map,tile,params,distance=caveDistance
     // ranges reach zero. The new outer bedrock envelope need not evaluate
     // detailed height/noise for millions of dark texels.
     if(!open&&d>=132){
-      pixels[k]=16+(sector===2?12*.42:sector===3?-5*.45:0);
-      pixels[k+1]=15+(sector===2?3*.42:sector===3?-2*.45:0);
-      pixels[k+2]=24+(sector===2?-5*.42:sector===3?12*.45:0);
+      pixels[k]=16+tint[0]*.42;
+      pixels[k+1]=15+tint[1]*.42;
+      pixels[k+2]=24+tint[2]*.42;
       pixels[k+3]=255;return;
     }
         const macro=noise(x/132,y/119),stone=noise(x/35+13,y/30-9),grain=hash(i,j)-.5;
@@ -165,8 +170,7 @@ export function caveMaterialSampler(layout,map,tile,params,distance=caveDistance
           b=24+fade*(near*12+pressure*3+tone);
         }
         // Secondary strata have distinct mineral hues while retaining the same relief lightness.
-        if(sector===2){const warmth=open?1:.42;r+=12*warmth;g+=3*warmth;b-=5*warmth;}
-        if(sector===3){const depth=open?1:.45;r-=5*depth;g-=2*depth;b+=12*depth;}
+        if(sector>1){const amount=open?1:.44;r+=tint[0]*amount;g+=tint[1]*amount;b+=tint[2]*amount;}
         if(habitat&&open){const hx=Math.floor(x/habitat.step),hy=Math.floor(y/habitat.step);if(hx>=0&&hy>=0&&hx<habitat.cols&&hy<habitat.rows){const q=(hy*habitat.cols+hx)*3;r+=habitat.field[q];g+=habitat.field[q+1];b+=habitat.field[q+2];}}
     pixels[k]=r;pixels[k+1]=g;pixels[k+2]=b;pixels[k+3]=255;
  };
@@ -358,7 +362,7 @@ function wallStyle(edge){
   let style=wallStyles.get(edge.samples);if(style)return style;
   const vs=edge.samples,cold=vs.reduce((sum,v)=>sum+v.cold,0)/vs.length,light=edge.n[0]*3+edge.n[1]*5;
   const wx=edge.a[0]*64,wy=edge.a[1]*64,baseTone=noise(wx/95,wy/82)*7+vs[3].foot.z*.1;
-  const shift=edge.paletteSector===2?[8,2,-3]:edge.paletteSector===3?[-3,-1,9]:[0,0,0];
+  const shift=caveStratum(edge.paletteSector??1).tint.map(n=>Math.round(n*.72));
   const palette=shade=>rgb(53-cold*5+baseTone+light+shade+shift[0],49+cold*7+baseTone+light+shade+shift[1],62+cold*5+baseTone+light+shade+shift[2]);
   const planes=new Map(),details=[];
   for(const [shade,variance] of [[3,10],[-23,9],[-7,13],[8,17]])planes.set(shade,vs.slice(1).map((_,i)=>palette(shade+(hash(wx+i*13,wy+edge.d*71)-.5)*variance)));
@@ -504,7 +508,7 @@ function* wallPages(scene,map,loops,initial=false){
     for(const page of [...entry.pages.values(),...entry.pending.values()]){if(scene.textures.exists(page.key))scene.textures.remove(page.key);cache.textureBytes-=page.bytes;}
     cache.angles.delete(key);
   }
-  const edges=loops.flatMap((loop,li)=>loop.map((edge,ei)=>({edge:{...edge,geology:map[edge.rockRow]?.[edge.rockCol]?caveOreAt(scene.layout,edge.rockRow*map[0].length+edge.rockCol):null,paletteSector:scene.layout.sector??1,portal:edge.d===2&&map[edge.a[1]-1]?.[edge.b[0]]==="e"},li,ei,loopLength:loop.length})));
+  const edges=loops.flatMap((loop,li)=>loop.map((edge,ei)=>({edge:{...edge,geology:map[edge.rockRow]?.[edge.rockCol]?wallGeology(scene.layout,edge.rockRow*map[0].length+edge.rockCol):null,paletteSector:scene.layout.sector??1,portal:edge.d===2&&map[edge.a[1]-1]?.[edge.b[0]]==="e"},li,ei,loopLength:loop.length})));
   const capacity=32,serial=scene.caveAtlasSerial=(scene.caveAtlasSerial??0)+1;
   const pageOrder=Array.from({length:Math.ceil(edges.length/capacity)},(_,i)=>i);
   if(!initial&&scene.cameraAnchor){
@@ -565,7 +569,7 @@ function wallNearCamera(camera,focus,edge){
 }
 function paintWallPreview(scene,wall,edge){
   edge.paletteSector=scene.layout.sector??1;
-  edge.geology=scene.layout.grid[edge.rockRow]?.[edge.rockCol]?caveOreAt(scene.layout,edge.rockRow*scene.layout.grid[0].length+edge.rockCol):null;
+  edge.geology=scene.layout.grid[edge.rockRow]?.[edge.rockCol]?wallGeology(scene.layout,edge.rockRow*scene.layout.grid[0].length+edge.rockCol):null;
   edge.portal=edge.d===2&&scene.layout.grid[edge.a[1]-1]?.[edge.b[0]]==='e';
   wall.image.setVisible(true);
   const pts=edge.samples.flatMap(s=>[s.foot,s.lower,s.mid,s.ledge,s.cap]),footline=edge.samples.map(s=>s.foot);

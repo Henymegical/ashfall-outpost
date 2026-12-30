@@ -20,7 +20,7 @@ const snapshot=c=>readSnapshot(c.state.toJSON(),c.sessionId);
 test('scoped cave navigation validates the movement acknowledgement and origin',()=>{
  const action={type:'cave-door',id:1,zone:'cave',epoch:0,caveSector:2,afterMoveSeq:9};
  assert.deepEqual(parseCommand(action),action);
- assert.equal(parseCommand({...action,caveSector:4}),null);
+ assert.equal(parseCommand({...action,caveSector:25}),null);
  assert.equal(parseCommand({...action,afterMoveSeq:-1}),null);
  assert.equal(parseCommand({...action,zone:undefined}),null);
  assert.deepEqual(parseCommand({type:'cave-door',id:1}),{type:'cave-door',id:1});

@@ -1,6 +1,6 @@
 import {gameState} from './world.js';
 import {baseRadio,preparationHint,defenseTelemetry} from './expedition-alert.js';
-import {shaftSite,MAX_CAVE_SECTOR} from '../shared/simulation/cave-sector.js';
+import {shaftSite,shaftDiscovered,MAX_CAVE_SECTOR} from '../shared/simulation/cave-sector.js';
 import {PixelBrush} from './pixel-brush.js';
 import {lightPool} from './atmosphere.js';
 import {sampleSite,technologyOpen} from '../shared/simulation/expedition.js';
@@ -77,7 +77,7 @@ export function hideExpeditionHUD(){const panel=document.getElementById('expedit
 // The depth passage is a fractured opening in the rock, projected on the exact
 // terrain. Only the small seam emits light after the analyzer is installed.
 export function paintCaveShaft(scene,state){
-  const site=shaftSite(scene.layout);if(!site)return;
+  const site=shaftSite(scene.layout);if(!shaftDiscovered(scene.layout,site))return;
   if(!scene.shaftVisual?.view?.scene)scene.shaftVisual={view:scene.add.graphics(),light:lightPool(scene,0,0,34,25,0x6abfb6,.28,0,'source'),key:''};
   const {view,light}=scene.shaftVisual,open=technologyOpen(state),key=cameraSettings.yaw+':'+open;
   if(key===scene.shaftVisual.key)return;scene.shaftVisual.key=key;

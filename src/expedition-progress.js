@@ -1,11 +1,12 @@
 import {remapLegacyCaveId,CAVE_GEOMETRY_VERSION} from '../shared/simulation/cave-layout.js';
+import {MAX_CAVE_SECTOR} from '../shared/simulation/cave-sector.js';
 import {createRoomTrial} from '../shared/simulation/cave-events.js';
 // Each depth keeps its own mined veins, map and defeated creatures. Older saves
 // store only the original level; normalize them to the new structure in place.
 function decode(raw={}){return {geometryVersion:raw.geometryVersion??1,kills:new Set(raw.kills??[]),visited:new Set(raw.visited??[]),depleted:new Set(raw.depleted??[]),roomEvents:new Set(Array.isArray(raw.roomEvents)?raw.roomEvents:[]),roomTrial:createRoomTrial(Array.isArray(raw.trialReady)?raw.trialReady:[])};}
 export function loadCaveProgress(data={}){
  const levels={};
- for(const n of [1,2,3])if(data.caveLevels?.[n])levels[n]=decode(data.caveLevels[n]);
+ for(let n=1;n<=MAX_CAVE_SECTOR;n++)if(data.caveLevels?.[n])levels[n]=decode(data.caveLevels[n]);
  if(!levels[1])levels[1]=decode(data);
  return levels;
 }

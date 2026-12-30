@@ -8,7 +8,7 @@ import {paintRoomEvents,paintTrialPulse} from '../../../src/cave-event-visual.js
 import {paintFieldFinds} from '../../../src/frontier-find-visual.js';
 import {baseRadio,defenseTelemetry} from '../../../src/expedition-alert.js';
 import {initSurfaceSurvey,updateSurfaceSurvey,hideSurfaceSurvey} from '../../../src/surface-survey.js';
-import {chooseCavePassage,sectorTitle} from '../../../shared/simulation/cave-sector.js';
+import {chooseCavePassage,sectorTitle,caveStratum,shaftSite} from '../../../shared/simulation/cave-sector.js';
 import {paintCaveShaft,paintExpeditionSample,sampleHint,surfaceExpeditionHUD,hideExpeditionHUD} from '../../../src/expedition-visual.js';
 import {sampleSite,SAMPLE_RANGE} from '../../../shared/simulation/expedition.js';
 import {isRaidEnemy,surfaceLocation,SITE_NAMES,RAID_NAMES} from '../../../shared/simulation/surface-ecology.js';
@@ -400,7 +400,7 @@ export class Coop extends SurfaceView {
     const corners = footprint(0, 0, surface ? WIDTH : zone==='cave' ? this.caveLayout.relief.width : FACILITY.width, surface ? HEIGHT : zone==='cave' ? this.caveLayout.relief.heightUnits : FACILITY.length);
     const xs=corners.map(p=>p.x),ys=corners.map(p=>p.y);
     const bounds=surface?surfaceBounds(WIDTH,HEIGHT):{left:Math.min(...xs),right:Math.max(...xs),top:Math.min(...ys),bottom:Math.max(...ys)};
-    this.cameras.main.setBackgroundColor(surface ? '#17111d' : zone==='cave'?(this.caveSector===2?'#191018':this.caveSector===3?'#100e1e':'#100f18'):'#18121f')
+    this.cameras.main.setBackgroundColor(surface ? '#17111d' : zone==='cave'?(caveStratum(this.caveSector).background):'#18121f')
       .setBounds(bounds.left,bounds.top-145,bounds.right-bounds.left,bounds.bottom-bounds.top+145);
   }
 
@@ -680,7 +680,7 @@ export class Coop extends SurfaceView {
     let hint="F — добыть кристаллы · ЛКМ — стрелять";
     const pointer=this.input.activePointer,screen=this.cameras.main.getWorldPoint(pointer.x,pointer.y),at=this.motion.position??this.position;
     const candidate=caveMineTarget(this.layout,cave.veins,at,caveMiningAim(this.layout,cave.veins,at,screen));
-    if(candidate)hint=candidate.excavation?(candidate.geology?'F — '+candidate.geology.name+' · месторождение':'F — копать базальт'):candidate.sealed?'F — вскрыть хрупкую породу':'F — добыть кристаллы';
+    if(candidate)hint=candidate.excavation?(shaftSite(this.layout)?.gateId===candidate.id?'F — вскрыть трещину в породе':candidate.geology?'F — '+candidate.geology.name+' · месторождение':'F — копать базальт'):candidate.sealed?'F — вскрыть хрупкую породу':'F — добыть кристаллы';
     const visiblePosition=this.motion.position??this.position;
     const event=nearbyRoomEvent(events,visiblePosition);if(event)hint=roomEventHint(event,cave.enemies,this.health,trial);
     const passage=chooseCavePassage(this.layout,visiblePosition,cave.expedition);

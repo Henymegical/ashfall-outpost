@@ -1,7 +1,8 @@
+import {MAX_CAVE_SECTOR} from '../simulation/cave-sector.js';
 import { slots } from '../simulation/factory.js';
 import { resourceKeys,conveyorResources } from '../simulation/inventory.js';
 
-export const PROTOCOL_VERSION = 18;
+export const PROTOCOL_VERSION = 19;
 export const ROOM_NAME = 'outpost';
 export const COMMAND_MESSAGE = 'command';
 export const RESULT_MESSAGE = 'command-result';
@@ -18,7 +19,7 @@ export function parseCommand(value) {
   if (type === MOVE && integer(x, -1, 1) && integer(y, -1, 1)) {
     const {seq,zone,epoch,caveSector}=value;
     const level=caveSector===undefined?{}:{caveSector};
-    if(caveSector!==undefined&&!integer(caveSector,1,3))return null;
+    if(caveSector!==undefined&&!integer(caveSector,1,MAX_CAVE_SECTOR))return null;
     if(seq===undefined)return {type,x,y};
     if(integer(seq,1,Number.MAX_SAFE_INTEGER)&&['surface','facility','cave'].includes(zone)&&integer(epoch,0,Number.MAX_SAFE_INTEGER)){
       if(value.segments===undefined)return {type,x,y,seq,zone,epoch,...level};
@@ -65,7 +66,7 @@ export function parseCommand(value) {
       const target=['field-collect','room-event','mine'].includes(type)?{targetId}:{};
       const {zone,epoch,caveSector,afterMoveSeq}=value;
       if([zone,epoch,caveSector,afterMoveSeq].every(v=>v===undefined))return {type,id,...target};
-      return ['surface','cave'].includes(zone)&&integer(epoch,0,Number.MAX_SAFE_INTEGER)&&integer(caveSector,1,3)&&integer(afterMoveSeq,0,Number.MAX_SAFE_INTEGER)
+      return ['surface','cave'].includes(zone)&&integer(epoch,0,Number.MAX_SAFE_INTEGER)&&integer(caveSector,1,MAX_CAVE_SECTOR)&&integer(afterMoveSeq,0,Number.MAX_SAFE_INTEGER)
         ?{type,id,zone,epoch,caveSector,afterMoveSeq,...target}:null;
     }
     case 'mine-stop':

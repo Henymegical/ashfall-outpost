@@ -24,3 +24,9 @@ test('larger rock envelope migrates exact old tile IDs once without changing kil
  assert.equal(p.geometryVersion,CAVE_GEOMETRY_VERSION);assert.equal(migrateCaveProgress(p,layout),false);
  const restored=loadCaveProgress({caveLevels:encodeCaveProgress(levels)})[1];assert.equal(migrateCaveProgress(restored,layout),false);assert.deepEqual([...restored.depleted],[...p.depleted]);
 });
+test('deep excavation and room state persist lazily without changing earlier saved floors',()=>{
+ const original={expedition:{kills:new Set(),visited:new Set(),levels:loadCaveProgress({depleted:[9]})}};
+ const deep=selectCaveProgress(original,17);deep.geometryVersion=2;deep.depleted.add(1234);deep.roomEvents.add('room-17-2');deep.kills.add(7);
+ const restored=loadCaveProgress({caveLevels:encodeCaveProgress(original.expedition.levels)});
+ assert.deepEqual(Object.keys(restored),['1','17']);assert.ok(restored[1].depleted.has(9));assert.ok(restored[17].depleted.has(1234));assert.ok(restored[17].roomEvents.has('room-17-2'));assert.ok(restored[17].kills.has(7));
+});

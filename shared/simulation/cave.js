@@ -83,7 +83,7 @@ export function stepCaveMining(match,player,dt) {
   }else{
     const index=cave.veins.findIndex(v=>v.id===target.id);
     if(index>=0&&distance(player,target)<56){const mined=cave.veins[index];cave.veins.splice(index,1);
-      if(mined.sealed)player.bag.stone+=3;else{player.bag.crystal+=gearCrystalYield(player.gear,cave.sector,crystalYield(cave.sector));if(cave.sector>1)player.bag.resonite=(player.bag.resonite??0)+cave.sector-1;}
+      if(mined.sealed)player.bag.stone+=3;else{player.bag.crystal+=gearCrystalYield(player.gear,cave.sector,crystalYield(cave.sector));if(cave.sector>1)player.bag.resonite=(player.bag.resonite??0)+Math.min(5,cave.sector-1);}
     }
   }
   player.mining=null;

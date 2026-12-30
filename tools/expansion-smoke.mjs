@@ -1,7 +1,7 @@
 import {isExcavatable} from '../shared/simulation/cave-excavation.js';
 import {surveyCave} from '../shared/simulation/cave-layout.js';
 import {roomEventSites} from '../shared/simulation/cave-events.js';
-import {shaftSite} from '../shared/simulation/cave-sector.js';
+import {shaftSite,shaftDiscovered} from '../shared/simulation/cave-sector.js';
 import {matchMaker} from '@colyseus/core';
 import {createTerrain,withTerrain,projectSurface} from '../shared/simulation/terrain.js';
 import {withYaw} from '../shared/simulation/projection.js';
@@ -176,22 +176,22 @@ try{
     if(name==='solo'){
       const saved=await get("(()=>{s.saveProgress();const key=Object.keys(localStorage).find(k=>k.startsWith('ashfall.world.'));return {key,data:JSON.parse(localStorage.getItem(key))}})()");
       check(saved?.data?.seed===seed,'failed to read actual save structure');
-      const data={...saved.data,bag:{...saved.data.bag,...fixtureBag},health:70,sample:{stage:process.env.GEOLOGY_ONLY?'open':'delivered',carrier:null},rocketModules:0};
+      const data={...saved.data,bag:{...saved.data.bag,...fixtureBag},health:70,sample:{stage:(process.env.GEOLOGY_ONLY||process.env.DEPTH_ONLY)?'open':'delivered',carrier:null},rocketModules:0};
       if(oldTunnel){data.depleted=oldTunnel.depleted;data.caveLevels={1:{geometryVersion:1,kills:[],visited:oldTunnel.depleted,depleted:oldTunnel.depleted,roomEvents:[],trialReady:[]}};}
       const script=await call('Page.addScriptToEvaluateOnNewDocument',{source:`if(location.origin===${JSON.stringify(base)})localStorage.setItem(${JSON.stringify(saved.key)},${JSON.stringify(JSON.stringify(data))});`});
       await call('Page.reload');
       await waitFor(async()=>await get('!!s.cameraAnchor&&s.health===70&&s.expedition?.sample?.stage==="open"')&&await bagNumber('metal')===fixtureBag.metal,'solo fixture loaded');
       await call('Page.removeScriptToEvaluateOnNewDocument',{identifier:script.identifier});
-      if(!process.env.GEOLOGY_ONLY)await get("(s.expedition.sample={stage:'delivered',carrier:null},true)");
+      if(!process.env.GEOLOGY_ONLY&&!process.env.DEPTH_ONLY)await get("(s.expedition.sample={stage:'delivered',carrier:null},true)");
     }else if(name==='online'){
       const connected=await waitFor(()=>get("s.connectionStatus==='connected'&&s.session.roomId&&{room:s.session.roomId,id:s.session.playerId}"),'online room');
       room=matchMaker.getLocalRoomById(connected.room);playerId=connected.id;
       const player=room.match.players.get(playerId);
-      Object.assign(player.bag,fixtureBag);player.health=70;room.match.expedition={stage:process.env.GEOLOGY_ONLY?'open':'delivered',carrier:null};room.match.rocketModules=0;
+      Object.assign(player.bag,fixtureBag);player.health=70;room.match.expedition={stage:(process.env.GEOLOGY_ONLY||process.env.DEPTH_ONLY)?'open':'delivered',carrier:null};room.match.rocketModules=0;
     }else{
-      await evaluate(`(()=>{const m=window.__ashTestLocalMatch;if(!m)throw Error('Local fixture instrumentation missing');const p=m.players.get('local');Object.assign(p.bag,${JSON.stringify(fixtureBag)});p.health=70;m.expedition={stage:${JSON.stringify(process.env.GEOLOGY_ONLY?'open':'delivered')},carrier:null};m.rocketModules=0;return true})()`);
+      await evaluate(`(()=>{const m=window.__ashTestLocalMatch;if(!m)throw Error('Local fixture instrumentation missing');const p=m.players.get('local');Object.assign(p.bag,${JSON.stringify(fixtureBag)});p.health=70;m.expedition={stage:${JSON.stringify((process.env.GEOLOGY_ONLY||process.env.DEPTH_ONLY)?'open':'delivered')},carrier:null};m.rocketModules=0;return true})()`);
     }
-    await waitFor(async()=>{const s=await status();return s.health===70&&s.stage===(process.env.GEOLOGY_ONLY?'open':'delivered')&&await bagNumber('metal')===fixtureBag.metal;},name+' fixture applied');
+    await waitFor(async()=>{const s=await status();return s.health===70&&s.stage===((process.env.GEOLOGY_ONLY||process.env.DEPTH_ONLY)?'open':'delivered')&&await bagNumber('metal')===fixtureBag.metal;},name+' fixture applied');
     check(await bagNumber('alloy')===fixtureBag.alloy&&await stock('workbench')===5&&await stock('battery')===5,'fixture preloaded new buildings');
     await wait(450);
   };
@@ -219,7 +219,7 @@ try{
   for(const [name,url] of scenarios){errors.length=0;const steps=[],screens=[];
     try{
       await prepare(name,url);console.log(name,'ready');
-      if(!process.env.WALL_ONLY&&!process.env.GEOLOGY_ONLY){
+      if(!process.env.WALL_ONLY&&!process.env.GEOLOGY_ONLY&&!process.env.DEPTH_ONLY){
       await openTarget('relay');await click('#machine-scanner');await waitFor(async()=>(await status()).stage==='installed','actual analyzer installed');await close();
       await placeAt('machine',5,1344,960);await placeAt('turret',6,960,928);await placeAt('turret',6,1248,832);
       for(const [kind,x,y] of [['battery',1024,928],['dampener',1248,896],['workbench',1216,992],['feeder',1088,1088]]){
@@ -247,6 +247,29 @@ try{
       // approach positions are fixtures to isolate the new room mechanics.
       await setPosition(terrain.entry.x,terrain.entry.y);await press('t','KeyT',84);await waitFor(activeCave,'cave entrance');await waitFor(async()=>await floor()===1,'first floor');await clearRoomDanger(1);
       const l1=surveyCave(1,seed),pool=roomEventSites(l1).find(e=>e.kind==='pool');
+      if(process.env.DEPTH_ONLY){
+        for(let n=1;n<4;n++){
+          const layout=surveyCave(n,seed),shaft=shaftSite(layout);
+          await setPosition(shaft.x,shaft.y);await press('t','KeyT',84);await waitFor(async()=>await floor()===n+1,'depth '+(n+1));await clearRoomDanger(n+1);await shot(name+'-depth-'+(n+1));
+        }
+        const layout=surveyCave(4,seed),gate=shaftSite(layout);check(gate.gateId!==undefined&&!shaftDiscovered(layout,gate),'fourth floor has a genuinely buried descent');
+        const {wallMineCandidate}=await import('../shared/simulation/cave-excavation.js');
+        const p=[[1,0],[-1,0],[0,1],[0,-1]].map(([dx,dy])=>({x:gate.x+dx*48,y:gate.y+dy*48})).find(p=>wallMineCandidate(layout,p,gate.gateId));check(Boolean(p),'exposed fissure face');
+        await setPosition(p.x,p.y);await press('t','KeyT',84);await wait(250);check(await floor()===4,'cannot descend through intact rock');
+        let aimed=false;const dx=Math.sign(p.x-gate.x),dy=Math.sign(p.y-gate.y);
+        for(let angle=0;angle<4&&!aimed;angle++){
+          const points=await get(`(()=>{const cam=s.cameras.main,a=cam.getWorldPoint(0,0),b=cam.getWorldPoint(1,1),points=[];for(const z of [20,30,12,38])for(const offset of [0,10,-10,20,-20]){const p=s.layout.relief.project(${gate.x}+(${dx})*29-(${dy})*offset,${gate.y}+(${dy})*29+(${dx})*offset,z);points.push({x:(p.x-a.x)/(b.x-a.x),y:(p.y-a.y)/(b.y-a.y)});}return points;})()`);
+          for(const point of points){await mouse('mouseMoved',point.x,point.y);await wait(100);if(await get("(s.caveText?.text??s.prompt?.text??'').includes('F — вскрыть трещину')")){aimed=true;break;}}
+          if(!aimed){const yaw=await get('s.viewAngle');await press('e','KeyE',69);await waitFor(()=>get(`Math.abs(s.viewAngle-(${yaw}+90))<.2`),'rotate to fissure');}
+        }
+        check(aimed,'real cursor identifies the buried descent');await shot(name+'-fissure-before');await press('f','KeyF',70);
+        await waitFor(()=>get(`s.layout.dug.has(${gate.gateId})&&s.layout.open(${gate.x},${gate.y})`),'solid fissure excavated');await shot(name+'-fissure-open');
+        await setPosition(gate.x,gate.y);await press('t','KeyT',84);await waitFor(async()=>await floor()===5,'fifth stratum');await clearRoomDanger(5);await shot(name+'-depth-5');
+        const fifth=surveyCave(5,seed);await setPosition(fifth.exit.x,fifth.exit.y);await press('t','KeyT',84);await waitFor(async()=>await floor()===4,'return to fourth');await waitFor(()=>get(`s.layout.dug.has(${gate.gateId})`),'opened gate persisted');await shot(name+'-fissure-return');
+        steps.push('real T through floors 1–4, T blocked by intact rock, real F on fissure, T to fifth and back, excavation remains open');
+        const gl=await get('s.game.renderer.gl?.getError()??0');result.push({name,steps,errors:[...errors],gl});console.log(JSON.stringify(result.at(-1)));
+        if(name!=='solo')await get("(async()=>{await s.session.close();return true})()");continue;
+      }
       if(process.env.GEOLOGY_ONLY){
         const {caveOreAt}=await import('../shared/simulation/ore-geology.js'),cols=l1.grid[0].length;
         for(const key of ['hematite','resonite','cuprite']){
