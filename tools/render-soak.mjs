@@ -154,6 +154,7 @@ try{
       await get(`(()=>{let prev=performance.now(),start=0,rs=0;s.bench={phase:'idle',frames:[],update:[],render:[]};s.events.on('preupdate',()=>start=performance.now());s.events.on('postupdate',()=>s.bench.update.push({phase:s.bench.phase,ms:performance.now()-start,yaw:s.viewAngle}));s.game.events.on('prerender',()=>rs=performance.now());s.game.events.on('postrender',()=>{const now=performance.now();s.bench.frames.push({phase:s.bench.phase,ms:now-prev,yaw:s.viewAngle});s.bench.render.push({phase:s.bench.phase,ms:now-rs});prev=now;});return true})()`);
       const phase=p=>get(`s.bench.phase=${JSON.stringify(p)}`);
       await wait(1000);
+      report.beforeCold=await resource();
       if(peer)peer.send(COMMAND_MESSAGE,{type:'move',x:1,y:0});
       if(profiling)await call('Profiler.start');
       await phase('cold');for(let i=0;i<4;i++){await turn();report.samples.push(await resource());}
@@ -175,6 +176,7 @@ try{
       report.final=await resource();report.samples.push(report.final);
       await phase('walk');await call('Input.dispatchKeyEvent',{type:'keyDown',key:'d',code:'KeyD',windowsVirtualKeyCode:68});await wait(900);await call('Input.dispatchKeyEvent',{type:'keyUp',key:'d',code:'KeyD',windowsVirtualKeyCode:68});await wait(250);
       const data=await get('s.bench');report.phases={};for(const p of [...new Set(data.frames.map(f=>f.phase))])report.phases[p]=Object.fromEntries(['frames','update','render'].map(k=>[k,summary(data[k].filter(f=>f.phase===p).map(f=>f.ms))]));
+      report.coldTurns=Array.from({length:4},(_,i)=>{const a=report.beforeCold.yaw+i*90,b=a+90,selected=f=>f.phase==='cold'&&(i===0?f.yaw>=a-1e-6:f.yaw>a+1e-6)&&f.yaw<=b+1e-6;return {yawStart:a,yawEnd:b,frames:summary(data.frames.filter(selected).map(f=>f.ms)),update:summary(data.update.filter(selected).map(f=>f.ms)),newTexturesAfterSettle:report.samples[i].textures-(i?report.samples[i-1].textures:report.beforeCold.textures)};});
       report.worstUpdates=data.update.filter(f=>f.phase==='cold').sort((a,b)=>b.ms-a.ms).slice(0,12);
       report.maxResources=Object.fromEntries(['textures','texturePixels','largestTexturePixels','children','particles','particlePeak','lights'].map(k=>[k,Math.max(...report.samples.map(v=>v[k]))]));
       // Compare after the same orbit cycles have already warmed all four yaws and both effects states.
