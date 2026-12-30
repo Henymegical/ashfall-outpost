@@ -1,6 +1,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {drawSurfaceMimic,mimicPose} from './surface-mimic-art.js';
+import {drawSurfaceMimic,mimicPose,mimicLashPoint,mimicTellSegments} from './surface-mimic-art.js';
+import {createTerrain,withTerrain,projectSurface} from '../shared/simulation/terrain.js';
+import {surfaceProfile} from '../shared/simulation/surface-ecology.js';
 import {PixelBrush} from './pixel-brush.js';
 import {project,withYaw} from './projection.js';
 function paint(enemy,at){
@@ -21,4 +23,21 @@ test('native mimic has original finite dormant, charging and striking shapes at 
   assert.equal(striking,paint({...enemy,lastAttackAt:950,dx:0,dy:1},1000));
 
  });
+});
+
+test('mimic lash tip and symmetric warning endpoints match actual world reach at all four yaws',()=>{
+ const terrain=createTerrain(54),site=terrain.frontier.sites.find(s=>s.kind==='basalt'),profile=surfaceProfile('mimic');
+ const enemy={x:site.x,y:site.y,dx:1,dy:0,aimX:1,aimY:0,lastAttackAt:1000,windupUntil:0};
+ const pose=mimicPose(enemy,1000);assert.equal(pose.attack,1);assert.equal(mimicPose(enemy,999).attack,0);
+ const segments=mimicTellSegments(enemy),half=Math.acos(profile.arc);assert.equal(segments.length,5);
+ assert.ok(Math.abs(segments[0].a+half)<1e-10&&Math.abs(segments.at(-1).b-half)<1e-10);
+ assert.ok(segments.every((s,i)=>s.radius===profile.reach&&Math.abs(s.a+segments[4-i].b)<1e-10));
+ withTerrain(terrain,()=>{for(const yaw of [-30,60,150,240])withYaw(yaw,()=>{
+  const foot=projectSurface(enemy.x,enemy.y),expected=projectSurface(enemy.x+profile.reach,enemy.y,3);
+  const tip=mimicLashPoint(enemy,pose,profile.reach,3,foot);
+  assert.ok(Math.hypot(tip.x+foot.x-expected.x,tip.y+foot.y-expected.y)<1e-9);
+  const distances=[];const g=new Proxy({}, {get(){return ()=>g;}}),p=(u,v,z)=>({x:u,y:v-z});
+  drawSurfaceMimic(g,p,1000,false,0,1,false,(u,z)=>{distances.push(u);return mimicLashPoint(enemy,pose,u,z,foot);});
+  assert.deepEqual(distances,[profile.reach]);
+ });});
 });
