@@ -73,3 +73,10 @@ export function withdrawResource(p,bag,key,n=Infinity){
 export function withdrawAll(p,bag){
   return resourceKeys.reduce((n,key)=>n+withdrawResource(p,bag,key),0);
 }
+
+// Dismantling returns cargo to the backpack. Never silently discard medicine
+// which cannot fit: reject before moving any other material or building stock.
+export function recoverCargoForDismantle(p,bag){
+  if((p.medgel??0)>Math.max(0,FIELD_MEDGEL_LIMIT-(bag.medgel??0)))return false;
+  withdrawAll(p,bag);return true;
+}

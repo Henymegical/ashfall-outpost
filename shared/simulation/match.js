@@ -15,7 +15,7 @@ import {
 import { canMoveInFacility, FACILITY } from './facility.js';
 import { createCave, enterCave, caveCanStand, startCaveMining, stepCaveMining, caveFire, stepCave } from './cave.js';
 import { createStartingUnits, createStock, outputs, rotateOutput, supply, tick, unit } from './factory.js';
-import { craft, depositResource, machineResources, withdrawAll, withdrawResource } from './inventory.js';
+import { craft, depositResource, machineResources, withdrawAll, withdrawResource, recoverCargoForDismantle } from './inventory.js';
 import {caveDirection} from './cave-relief.js';
 import { project, unproject } from './projection.js';
 import { createTerrain,withTerrain,activeTerrain,CAVE_MOUTH,projectSurface,surfaceDirection } from './terrain.js';
@@ -168,7 +168,7 @@ function interact(match, player, command) {
   }
   if (command.type === 'demolish') {
     if (building.kind === 'relay' && match.phase === 'wave') return 'active-wave';
-    withdrawAll(building, player.bag);
+    if(!recoverCargoForDismantle(building,player.bag))return 'cargo-wont-fit';
     (player.savedHp[building.kind] ??= []).push(building.hp);
     player.stock[building.kind]++;
     if (building.kind === 'relay') match.lastCore = building;

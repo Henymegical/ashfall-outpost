@@ -25,7 +25,7 @@ import {enableHeightLens,cameraRenderZoom} from './height-lens.js';
 import {SurfaceCameraRig,applyCameraFrame} from './surface-camera.js';
 import { unit, items, slots, outputs, supply, tick, take, beltInput, drillOre, outputCell, rotateOutput, outputLanes } from './factory.js';
 import { setupUI } from './ui.js';
-import { machineResources, depositResource, totalCargo } from './inventory.js';
+import { machineResources, depositResource, totalCargo, recoverCargoForDismantle } from './inventory.js';
 import { inspectionTarget, isInspectableBuilding } from './ui-model.js';
 import Phaser from 'phaser';
 import { WIDTH, HEIGHT, CELL, SPAWN, createProps, canStand, gameState, naturalResources } from './world.js';
@@ -356,7 +356,8 @@ class Planet extends Phaser.Scene {
     }
     if(key==='C'||key==='X'){
       if(key==='X'&&p.kind==='relay'&&this.phase==='wave'){this.message('Перенос ядра доступен между волнами');return}
-      take(p);
+      if(key==='X'&&!recoverCargoForDismantle(p,gameState)){this.message('Сначала освободи место для биогеля или перенеси его на склад');return}
+      if(key==='C')take(p);
       if(key==='X'){
         (this.savedHp??={})[p.kind]??=[];
         this.savedHp[p.kind].push(p.hp);

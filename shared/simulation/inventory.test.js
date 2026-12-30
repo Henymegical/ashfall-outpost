@@ -1,7 +1,7 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import {unit,supply,tick} from './factory.js';
-import {craft,craftLimit,depositResource,withdrawResource,withdrawAll,totalCargo,STORAGE_CAPACITY} from './inventory.js';
+import {craft,craftLimit,depositResource,withdrawResource,withdrawAll,recoverCargoForDismantle,totalCargo,STORAGE_CAPACITY} from './inventory.js';
 
 const bag=()=>({ore:10,metal:10,stone:10,fiber:10,crystal:10});
 test('crafting uses exact ingredients, quantities and output stacks',()=>{
@@ -62,4 +62,10 @@ test('factory stops at full storage and resumes after taking cargo',()=>{
   const b=bag();withdrawResource(crate,b,'stone',1);
   tick(units,50);assert.equal(belt.ore,0);assert.equal(crate.ore,1);
   assert.equal(totalCargo(crate),STORAGE_CAPACITY);
+});
+
+test('dismantling cannot erase capped medgel or partly empty a blocked warehouse',()=>{
+ const p=unit('crate',0,0),b={medgel:2,ore:4};p.medgel=2;p.ore=6;
+ assert.equal(recoverCargoForDismantle(p,b),false);assert.deepEqual(b,{medgel:2,ore:4});assert.equal(p.medgel,2);assert.equal(p.ore,6);
+ b.medgel=1;assert.equal(recoverCargoForDismantle(p,b),true);assert.deepEqual(b,{medgel:3,ore:10});assert.equal(totalCargo(p),0);
 });

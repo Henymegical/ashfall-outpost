@@ -227,3 +227,18 @@ test('permanent departure releases a carried sample for another explorer',()=>{
  assert.equal(applyCommand(m,a,{type:'sample-claim'}).error,null);removePlayer(m,'a');
  assert.equal(m.expedition.stage,'available');assert.equal(applyCommand(m,b,{type:'sample-claim'}).error,null);
 });
+
+test('server rejects dismantling before cargo or equipment loss when biogel does not fit',()=>{
+ const m=createMatch();const p=addPlayer(m,'carrier');const c=m.units.find(u=>u.kind==='crate');const id=propId(c);
+ c.medgel=2;c.ore=6;p.bag.medgel=2;const stock=p.stock.crate,ore=p.bag.ore;
+ const command={type:'demolish',unitId:id};
+ assert.equal(applyCommand(m,p,command).error,'cargo-wont-fit');
+ assert.equal(m.unitsById.get(id),c);assert.equal(c.medgel,2);assert.equal(c.ore,6);assert.equal(p.stock.crate,stock);assert.equal(p.bag.ore,ore);assert.equal(p.bag.medgel,2);assert.equal(p.savedHp.crate,undefined);
+ p.bag.medgel=1;assert.equal(applyCommand(m,p,command).error,null);assert.equal(p.stock.crate,stock+1);assert.equal(p.bag.medgel,3);assert.equal(p.bag.ore,ore+6);assert.equal(m.unitsById.has(id),false);
+});
+
+test('full biogel backpack does not affect dismantling a crate holding only ordinary materials',()=>{
+ const m=createMatch();const p=addPlayer(m,'carrier');const c=m.units.find(u=>u.kind==='crate');const id=propId(c);
+ p.bag.medgel=3;c.ore=8;c.metal=4;const stock=p.stock.crate,ore=p.bag.ore;
+ assert.equal(applyCommand(m,p,{type:'demolish',unitId:id}).error,null);assert.equal(p.bag.ore,ore+8);assert.equal(p.bag.metal,4);assert.equal(p.bag.medgel,3);assert.equal(p.stock.crate,stock+1);assert.equal(m.unitsById.has(id),false);
+});
