@@ -111,7 +111,7 @@ export function buildingStatus(p,{coreHealth,scanner,health=100,rocketModules,sa
       title='Управление аванпостом';detail='Сканер: '+(scanner??0)+' / 3';
       if(Number.isFinite(rocketModules)){
         detail+=' · '+(sampleStage==='installed'?'Образец установлен':sampleStage==='delivered'?'Образец доставлен · установи анализатор':sampleStage==='carried'?'Образец ещё в экспедиции':'Нужен образец из пещеры');
-        progress=clamp(rocketModules/3);progressLabel='Ракетный узел '+rocketModules+' / 3';
+        progress=clamp(rocketModules/3);progressLabel='Экспериментальный узел '+rocketModules+' / 3';
       }else{progress=clamp((scanner??0)/3);progressLabel='Сканер';}
       break;
     case 'lamp':
@@ -138,12 +138,12 @@ export function inspectionUIKey(p){
 // actions, including restored health and assembled modules. Only transfers
 // should be presented as moved cargo.
 export function baseServiceFeedback(type,result){
-  if(result.error==='full')return {heal:'Здоровье полное','medgel-use':'Здоровье полное','rocket-module':'Все три модуля ракетного ядра собраны',scanner:'Сканер полностью настроен'}[type]??null;
+  if(result.error==='full')return {heal:'Здоровье полное','medgel-use':'Здоровье полное','rocket-module':'Все три модуля первой ступени собраны',scanner:'Сканер полностью настроен'}[type]??null;
   if(result.error)return null;
   if(type==='heal')return Number.isFinite(result.moved)?'Медстанция: +'+result.moved+' здоровья':'Здоровье восстановлено';
   if(type==='medgel-pack')return 'Биогель упакован: K — использовать в походе';
   if(type==='medgel-use')return 'Биогель: +'+result.moved+' здоровья';
-  if(type==='rocket-module')return 'Модуль ракетного ядра собран';
+  if(type==='rocket-module')return 'Экспериментальный модуль собран';
   return null;
 }
 

@@ -76,7 +76,7 @@ test('expedition machines show synthesis, charged healing and rocket progress wi
   assert.equal(buildingStatus({...med,fiber:0},{health:40}).canHeal,false);
   const relay=buildingStatus(unit('relay',0,0),{scanner:2,rocketModules:1,sampleStage:'installed'});
   assert.equal(relay.progress,1/3);
-  assert.equal(relay.progressLabel,'Ракетный узел 1 / 3');
+  assert.equal(relay.progressLabel,'Экспериментальный узел 1 / 3');
   assert.match(relay.detail,/Образец установлен/);
 });
 
@@ -88,7 +88,7 @@ test('delivered sample status, capped heal estimate and authoritative service fe
   assert.equal(med.canHeal,true);assert.equal(med.healAmount,20);
   assert.equal(baseServiceFeedback('heal',{error:null,moved:20}),'Медстанция: +20 здоровья');
   assert.equal(baseServiceFeedback('heal',{error:'full'}),'Здоровье полное');
-  assert.equal(baseServiceFeedback('rocket-module',{error:null,moved:1}),'Модуль ракетного ядра собран');
+  assert.equal(baseServiceFeedback('rocket-module',{error:null,moved:1}),'Экспериментальный модуль собран');
   assert.match(baseServiceFeedback('rocket-module',{error:'full'}),/три модуля/);
   assert.equal(baseServiceFeedback('transfer',{error:null,moved:1}),null);
   assert.equal(baseServiceFeedback('heal',{error:'out-of-range'}),null);

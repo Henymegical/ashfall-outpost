@@ -276,7 +276,7 @@ class Planet extends Phaser.Scene {
   assembleRocketCore(){
     if(!this.atSurveyCore()){this.message('Подойди к ядру');return {error:'out-of-range'};}
     const result=assembleRocketModule(this.expedition.rocketModules??0,this.expedition.sample,gameState);
-    if(!result.error){this.expedition.rocketModules=(this.expedition.rocketModules??0)+result.moved;this.message('Собран модуль ракетного ядра '+this.expedition.rocketModules+'/3');this.saveProgress?.();}
+    if(!result.error){this.expedition.rocketModules=(this.expedition.rocketModules??0)+result.moved;this.message('Собран экспериментальный модуль '+this.expedition.rocketModules+'/3');this.saveProgress?.();}
     else this.message(result.error==='analyzer-required'?'Сначала установи анализатор':result.error==='full'?'Все три модуля собраны':'Нужны 2 сплава, 1 кристалл и 2 слитка');
     this.updateStatus();return result;
   }
