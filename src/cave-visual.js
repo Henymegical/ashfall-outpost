@@ -277,7 +277,8 @@ function wallStyle(edge){
   let style=wallStyles.get(edge.samples);if(style)return style;
   const vs=edge.samples,cold=vs.reduce((sum,v)=>sum+v.cold,0)/vs.length,light=edge.n[0]*3+edge.n[1]*5;
   const wx=edge.a[0]*64,wy=edge.a[1]*64,baseTone=noise(wx/95,wy/82)*7+vs[3].foot.z*.1;
-  const palette=shade=>rgb(53-cold*5+baseTone+light+shade,49+cold*7+baseTone+light+shade,62+cold*5+baseTone+light+shade);
+  const shift=edge.paletteSector===2?[8,2,-3]:edge.paletteSector===3?[-3,-1,9]:[0,0,0];
+  const palette=shade=>rgb(53-cold*5+baseTone+light+shade+shift[0],49+cold*7+baseTone+light+shade+shift[1],62+cold*5+baseTone+light+shade+shift[2]);
   const planes=new Map(),details=[];
   for(const [shade,variance] of [[3,10],[-23,9],[-7,13],[8,17]])planes.set(shade,vs.slice(1).map((_,i)=>palette(shade+(hash(wx+i*13,wy+edge.d*71)-.5)*variance)));
   for(let i=0;i<vs.length-1;i++){
@@ -406,7 +407,7 @@ function* wallPages(scene,map,loops,initial=false){
     for(const page of [...entry.pages.values(),...entry.pending.values()]){if(scene.textures.exists(page.key))scene.textures.remove(page.key);cache.textureBytes-=page.bytes;}
     cache.angles.delete(key);
   }
-  const edges=loops.flatMap((loop,li)=>loop.map((edge,ei)=>({edge:{...edge,portal:edge.d===2&&map[edge.a[1]-1]?.[edge.b[0]]==="e"},li,ei,loopLength:loop.length})));
+  const edges=loops.flatMap((loop,li)=>loop.map((edge,ei)=>({edge:{...edge,paletteSector:scene.layout.sector??1,portal:edge.d===2&&map[edge.a[1]-1]?.[edge.b[0]]==="e"},li,ei,loopLength:loop.length})));
   const capacity=32,serial=scene.caveAtlasSerial=(scene.caveAtlasSerial??0)+1;
   const pageOrder=Array.from({length:Math.ceil(edges.length/capacity)},(_,i)=>i);
   if(!initial&&scene.cameraAnchor){
@@ -466,6 +467,7 @@ function wallNearCamera(camera,focus,edge){
  return Math.abs(mid.x-focus.x)<=camera.width/(2*camera.zoom)+165&&Math.abs(mid.y-focus.y)<=camera.height/(2*camera.zoom)+180;
 }
 function paintWallPreview(scene,wall,edge){
+  edge.paletteSector=scene.layout.sector??1;
   edge.portal=edge.d===2&&scene.layout.grid[edge.a[1]-1]?.[edge.b[0]]==='e';
   wall.image.setVisible(true);
   const pts=edge.samples.flatMap(s=>[s.foot,s.lower,s.mid,s.ledge,s.cap]),footline=edge.samples.map(s=>s.foot);
