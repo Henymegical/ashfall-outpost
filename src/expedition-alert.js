@@ -21,5 +21,8 @@ export function preparationHint(units){
  const generator=units.some(u=>u.kind==='machine'&&u.enabled),turrets=units.filter(u=>u.kind==='turret'&&u.powered).length;
  if(!generator)return 'Перед вылазкой: 5 — генератор, 6 — турель';
  if(!turrets)return 'Подключи турель (6), чтобы база защищалась сама';
- return `Защита: ${turrets} активн. · F — добыча, T — взаимодействие`;
+ if(!units.some(u=>u.kind==='drill'&&u.powered))return `Защита: ${turrets} активн. · Бур (1) на руду`;
+ if(!units.some(u=>u.kind==='furnace'&&u.powered))return 'Соедини бур и плавильню (3) конвейером (2)';
+ if(!units.some(u=>u.kind==='belt'))return 'Конвейер (2) переносит материал между машинами';
+ return `Защита: ${turrets} активн. · Проверь выход слитков на склад (T)`;
 }

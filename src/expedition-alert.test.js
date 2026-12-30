@@ -8,7 +8,7 @@ test('radio warns only early enough to decide, prioritizes active attack and los
  assert.match(baseRadio({phase:'lost',coreHealth:0}),/разрушено/);
  assert.equal(raidCountdown(Infinity),'');
  assert.match(preparationHint([]),/генератор/);assert.match(preparationHint([{kind:'machine',enabled:true}]),/турель/);
- assert.match(preparationHint([{kind:'machine',enabled:true},{kind:'turret',powered:true}]),/1/);
+ assert.match(preparationHint([{kind:'machine',enabled:true},{kind:'turret',powered:true}]),/Бур/);assert.match(preparationHint([{kind:'machine',enabled:true},{kind:'turret',powered:true},{kind:'drill',powered:true}]),/плавильню/);
 });
 
 import {defenseTelemetry} from './expedition-alert.js';
