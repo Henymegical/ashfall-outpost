@@ -5,7 +5,7 @@ import {equipmentIcon} from './primitives.js';
 import {resources,resourceKeys,recipes,craftLimit,craft,machineResources,capacity,freeCapacity,acceptsDeposit,
   depositResource,withdrawResource,withdrawAll,totalCargo,FIELD_MEDGEL_LIMIT} from './inventory.js';
 import {canUpgradeScanner} from '../shared/simulation/actions.js';
-import {buildingProfile,buildingStatus,isInspectableBuilding,recipeState} from './ui-model.js';
+import {buildingProfile,buildingStatus,isInspectableBuilding,recipeState,expeditionUIProgress} from './ui-model.js';
 
 const el=id=>document.getElementById(id);
 const setText=(node,value)=>{const text=String(value);if(node&&node.textContent!==text)node.textContent=text;};
@@ -69,9 +69,9 @@ export function setupUI(scene,{bag=soloBag,dispatch}={}){
     else if(result===0)feedback('Недостаточно материалов или свободного места');
     scene.updateStatus();
   };
-  const scanner=()=>scene.expedition?.scanner??scene.snapshot?.cave?.scanner??0;
-  const rocketModules=()=>scene.expedition?.rocketModules??scene.snapshot?.cave?.rocketModules;
-  const sampleStage=()=>scene.expedition?.sample?.stage??scene.snapshot?.cave?.expedition?.stage;
+  const scanner=()=>expeditionUIProgress(scene).scanner;
+  const rocketModules=()=>expeditionUIProgress(scene).rocketModules;
+  const sampleStage=()=>expeditionUIProgress(scene).sampleStage;
   const statusOf=p=>buildingStatus(p,{coreHealth:bag.coreHealth,health:scene.health,scanner:scanner(),
     rocketModules:rocketModules(),sampleStage:sampleStage(),
     units:scene.units??[],online:scene.snapshot?.online??scene.online,powerOverride:scene.powerOverride});

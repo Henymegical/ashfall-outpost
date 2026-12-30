@@ -93,3 +93,10 @@ test('delivered sample status, capped heal estimate and authoritative service fe
   assert.equal(baseServiceFeedback('transfer',{error:null,moved:1}),null);
   assert.equal(baseServiceFeedback('heal',{error:'out-of-range'}),null);
 });
+
+import {expeditionUIProgress} from './ui-model.js';
+test('current multiplayer expedition state overrides a stale local cave map after returning to the base',()=>{
+ const scene={expedition:{scanner:0,sample:{stage:'carried'},rocketModules:0},snapshot:{cave:{scanner:1,expedition:{stage:'installed'},rocketModules:2}}};
+ assert.deepEqual(expeditionUIProgress(scene),{scanner:1,sampleStage:'installed',rocketModules:2});
+ assert.deepEqual(expeditionUIProgress({expedition:scene.expedition}),{scanner:0,sampleStage:'carried',rocketModules:0});
+});

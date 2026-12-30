@@ -146,3 +146,10 @@ export function baseServiceFeedback(type,result){
   if(type==='rocket-module')return 'Модуль ракетного ядра собран';
   return null;
 }
+
+// Online progression always comes from the current authoritative snapshot.
+// A local cave map cache can outlive the scene after returning to the base.
+export function expeditionUIProgress(scene){
+  const network=scene.snapshot?.cave,local=scene.expedition;
+  return {scanner:network?.scanner??local?.scanner??0,rocketModules:network?.rocketModules??local?.rocketModules,sampleStage:network?.expedition?.stage??local?.sample?.stage};
+}
