@@ -1,5 +1,6 @@
 // Optional long real-SDK stress test (not included in npm test).
 // CLOUD_STRESS_MINUTES=30 node --test tools/cloud-network-soak.mjs
+// REMOTE_STRESS=1 adds two separated 40k/60k surface windows while the two cave peers and base stay active.
 // Fixture supplies approach positions, advanced raw ingredients, and the analyzer unlock.
 // Building, crafting, movement, transitions, power and transfers use the live protocol.
 import assert from 'node:assert/strict';
@@ -79,7 +80,9 @@ test('four real peers: max capacity, isolated deep sectors, concurrent movement,
  assert.equal((await command(c,'cave-door')).error,null);assert.equal((await command(d,'cave-door')).error,null);
  place(pd,shaftSite(m.caves.get(2).layout));assert.equal((await command(d,'cave-door')).error,null);
  await until(()=>snap(c).cave.sector===2&&snap(d).cave.sector===3&&snap(a).cave.sector===1&&snap(b).cave.sector===1,'distinct zones');
- const anchors=[surfaceAnchor(m,{x:1050,y:1005}),surfaceAnchor(m,{x:1400,y:1070}),caveAnchor(m.caves.get(2)),caveAnchor(m.caves.get(3))];
+ const remote=process.env.REMOTE_STRESS==='1',preferred=remote?[{x:42100,y:31800},{x:61000,y:41400}]:[{x:1050,y:1005},{x:1400,y:1070}];
+ if(remote){place(pa,preferred[0]);place(pb,preferred[1]);await until(()=>m.remoteWorld.chunks.size>=10,'separated distant windows');}
+ const anchors=[surfaceAnchor(m,preferred[0]),surfaceAnchor(m,preferred[1]),caveAnchor(m.caves.get(2)),caveAnchor(m.caves.get(3))];
  for(let i=0;i<4;i++){assert.ok(anchors[i],'stress anchor '+i);place(players[i],anchors[i]);}
  await delay(150);
  const frames=peers.map(()=>[]),wrapped=new WeakSet();
@@ -93,11 +96,16 @@ test('four real peers: max capacity, isolated deep sectors, concurrent movement,
   if(p.moveAck>lastAck[i]){const now=performance.now();for(let n=lastAck[i]+1;n<=p.moveAck;n++){const time=sentAt[i].get(n);if(time!==undefined){latency[i].push(now-time);sentAt[i].delete(n);}}lastAck[i]=p.moveAck;}
  });
  const start=performance.now(),duration=Number(process.env.CLOUD_STRESS_MINUTES??30)*60000,oreBefore=drill.ore,reserveBefore=m.oreCells.reduce((n,x)=>n+x.reserve,0),simBefore=m.time;
- const keys=[[1,0],[0,1],[-1,0],[0,-1]];let turn=0,lastReport=start,rescues=0;
+ const keys=[[1,0],[0,1],[-1,0],[0,-1]];let turn=0,lastReport=start,rescues=0,remoteRescues=0,maxRemoteChunks=0;
  while(performance.now()-start<duration){
   observeRaw();if(!dropped&&performance.now()-start>=duration/2){dropped=true;connected[3]=false;d.connection.close(CloseCode.MAY_TRY_RECONNECT);}
   if(dropped&&!a.state.players.get(d.sessionId)?.connected)seenDrop=true;
   if(m.phase==='lost')throw Error('maintained base lost at '+m.time);
+  if(remote){maxRemoteChunks=Math.max(maxRemoteChunks,m.remoteWorld.chunks.size);for(let i=0;i<2;i++)if(connected[i]&&dist(players[i],anchors[i])>3000){
+   // Normal damage can send an explorer home. Resume the stress fixture at
+   // the original distant approach; never suppress live fauna or hazards.
+   remoteRescues++;place(players[i],anchors[i]);
+  }}
   for(let i=2;i<4;i++)if(connected[i]&&players[i].zone==='surface'){
    rescues++;const p=players[i];place(p,m.terrain.entry);p.moveQueue.length=0;assert.equal((await command(peers[i],'cave-door')).error,null);place(p,shaftSite(m.cave.layout));assert.equal((await command(peers[i],'cave-door')).error,null);if(i===3){place(p,shaftSite(m.caves.get(2).layout));assert.equal((await command(peers[i],'cave-door')).error,null);}place(p,anchors[i]);
   }
@@ -108,7 +116,7 @@ test('four real peers: max capacity, isolated deep sectors, concurrent movement,
    const n=++seq[i];sentAt[i].set(n,performance.now());peers[i].send(COMMAND_MESSAGE,{type:'move',x,y,seq:n,zone:p.zone,caveSector:p.caveSector,epoch:m.epoch,segments:[{x,y,ms:25,world},{x:0,y:0,ms:25}]});
   }
   turn++;await delay(Math.max(0,start+turn*50-performance.now()));
-  if(performance.now()-lastReport>=60000){const checkpoint={elapsedMs:Math.round(performance.now()-start),simulationMs:m.time-simBefore,core:m.coreHealth,wave:m.wave,units:m.units.length,rescues,heapUsed:process.memoryUsage().heapUsed,sent:seq.slice(),acked:lastAck.slice(),maxQueue:maxQueue.slice(),p95Ack:latency.map(v=>percentile(v,.95)),patchMean:frames.map(mean)};console.log('CLOUD_CHECKPOINT '+JSON.stringify(checkpoint));lastReport=performance.now();}
+  if(performance.now()-lastReport>=60000){const checkpoint={elapsedMs:Math.round(performance.now()-start),simulationMs:m.time-simBefore,core:m.coreHealth,wave:m.wave,units:m.units.length,rescues,remoteRescues,maxRemoteChunks,heapUsed:process.memoryUsage().heapUsed,sent:seq.slice(),acked:lastAck.slice(),maxQueue:maxQueue.slice(),p95Ack:latency.map(v=>percentile(v,.95)),patchMean:frames.map(mean)};console.log('CLOUD_CHECKPOINT '+JSON.stringify(checkpoint));lastReport=performance.now();}
 
  }
  await until(()=>resumed&&peers.every(p=>players.every((actor,i)=>p.state.players.get(actor.id)?.moveAck===seq[i])),'all 16 ack observations');
@@ -121,7 +129,8 @@ test('four real peers: max capacity, isolated deep sectors, concurrent movement,
  }
  await until(()=>peers.every(p=>p.state.units.get(drillId).ore===drill.ore&&p.state.online&&!p.state.powerOverride),'all see final production');
  assert.ok(crate.metal>0);assert.ok(m.oreCells.reduce((n,x)=>n+x.reserve,0)<reserveBefore);
- const metrics={elapsedMs:Math.round(performance.now()-start),simulationMs:m.time-simBefore,producedMetal:crate.metal,core:m.coreHealth,wave:m.wave,rescues,heapUsed:process.memoryUsage().heapUsed,peers:peers.map((_,i)=>({sent:seq[i],acked:lastAck[i],samples:latency[i].length,p95AckMs:percentile(latency[i],.95),maxAckMs:Math.round(Math.max(...latency[i])),maxQueue:maxQueue[i],travel:Math.round(travel[i]),patches:frames[i].length,meanPatchBytes:mean(frames[i]),p95PatchBytes:percentile(frames[i],.95),maxPatchBytes:Math.max(...frames[i])}))};
+ if(remote){assert.ok(maxRemoteChunks>=10&&maxRemoteChunks<=64,JSON.stringify({maxRemoteChunks}));assert.ok(pa.x>40000&&pb.x>60000);assert.ok(Object.values(snap(a).players).some(p=>p.x>60000));}
+ const metrics={elapsedMs:Math.round(performance.now()-start),simulationMs:m.time-simBefore,producedMetal:crate.metal,core:m.coreHealth,wave:m.wave,rescues,remoteRescues,maxRemoteChunks,heapUsed:process.memoryUsage().heapUsed,peers:peers.map((_,i)=>({sent:seq[i],acked:lastAck[i],samples:latency[i].length,p95AckMs:percentile(latency[i],.95),maxAckMs:Math.round(Math.max(...latency[i])),maxQueue:maxQueue[i],travel:Math.round(travel[i]),patches:frames[i].length,meanPatchBytes:mean(frames[i]),p95PatchBytes:percentile(frames[i],.95),maxPatchBytes:Math.max(...frames[i])}))};
  t.diagnostic(JSON.stringify(metrics));
  // A controlled departure frees a slot, removes the avatar and does not leak
  // private state to a fresh fourth client.

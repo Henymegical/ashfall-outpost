@@ -57,8 +57,7 @@ export function projectMatch(match) {
       x: round.origin.x, y: round.origin.y, endX: round.end.x, endY: round.end.y,
       time: round.time, duration: round.duration, source: round.source, ownerId:round.ownerId??'',commandId:round.commandId??0,
     }])),
-    natural: Object.fromEntries([...match.natureById].filter(([, prop]) => prop.hp !== naturalResources[prop.kind].hp)
-      .map(([id, prop]) => [id, { hp: prop.hp, flashUntil: prop.flashUntil ?? 0 }])),
-    reserves: Object.fromEntries(match.oreCells.map(cell => [propId(cell), cell.reserve])),
+    natural: {...Object.fromEntries(Object.entries(match.remoteWorld?.natural??{}).map(([id,hp])=>[id,{hp,flashUntil:0}])),...Object.fromEntries([...match.natureById].filter(([, prop]) => prop.hp !== naturalResources[prop.kind].hp).map(([id, prop]) => [id, { hp: prop.hp, flashUntil: prop.flashUntil ?? 0 }]))},
+    reserves: {...(match.remoteWorld?.reserves??{}),...Object.fromEntries(match.oreCells.map(cell => [propId(cell), cell.reserve]))},
   };
 }

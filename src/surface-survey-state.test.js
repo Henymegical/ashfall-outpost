@@ -23,3 +23,8 @@ test('the default surface survey opens every cell even on the expanded world',()
  assert.equal(seen.size,5600);assert.ok(seen.has(0)&&seen.has(5599));
  assert.equal(revealSurvey(seen,{x:10,y:12},cols,rows),0);
 });
+test('the 65k overview remains exactly 256 by 256 samples instead of allocating a million survey cells',()=>{
+ const {cell,cols,rows}=surveyGrid(65536,65536),seen=fullSurfaceSurvey(cols,rows);
+ assert.equal(cell,256);assert.equal(cols,256);assert.equal(rows,256);assert.equal(seen.size,65536);
+ assert.equal(revealSurvey(seen,{x:65500,y:65500},cols,rows,3.3,cell),0);
+});

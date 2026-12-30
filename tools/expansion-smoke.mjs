@@ -176,22 +176,22 @@ try{
     if(name==='solo'){
       const saved=await get("(()=>{s.saveProgress();const key=Object.keys(localStorage).find(k=>k.startsWith('ashfall.world.'));return {key,data:JSON.parse(localStorage.getItem(key))}})()");
       check(saved?.data?.seed===seed,'failed to read actual save structure');
-      const data={...saved.data,bag:{...saved.data.bag,...fixtureBag},health:70,sample:{stage:(process.env.GEOLOGY_ONLY||process.env.DEPTH_ONLY||process.env.ASSEMBLY_ONLY||process.env.FAR_ONLY||process.env.FREIGHT_ONLY||process.env.INDUSTRY_ONLY||process.env.DEEP_FAUNA_ONLY||process.env.MAP_ONLY||process.env.ANNEX_ONLY||process.env.PASSAGE_ONLY)?'open':'delivered',carrier:null},rocketModules:0};
+      const data={...saved.data,bag:{...saved.data.bag,...fixtureBag},health:70,sample:{stage:(process.env.GEOLOGY_ONLY||process.env.DEPTH_ONLY||process.env.ASSEMBLY_ONLY||process.env.FAR_ONLY||process.env.FREIGHT_ONLY||process.env.INDUSTRY_ONLY||process.env.DEEP_FAUNA_ONLY||process.env.MAP_ONLY||process.env.ANNEX_ONLY||process.env.REMOTE_ONLY||process.env.PASSAGE_ONLY)?'open':'delivered',carrier:null},rocketModules:0};
       if(oldTunnel){data.depleted=oldTunnel.depleted;data.caveLevels={1:{geometryVersion:1,kills:[],visited:oldTunnel.depleted,depleted:oldTunnel.depleted,roomEvents:[],trialReady:[]}};}
       const script=await call('Page.addScriptToEvaluateOnNewDocument',{source:`if(location.origin===${JSON.stringify(base)})localStorage.setItem(${JSON.stringify(saved.key)},${JSON.stringify(JSON.stringify(data))});`});
       await call('Page.reload');
       await waitFor(async()=>await get('!!s.cameraAnchor&&s.health===70&&s.expedition?.sample?.stage==="open"')&&await bagNumber('metal')===fixtureBag.metal,'solo fixture loaded');
       await call('Page.removeScriptToEvaluateOnNewDocument',{identifier:script.identifier});
-      if(!process.env.GEOLOGY_ONLY&&!process.env.DEPTH_ONLY&&!process.env.ASSEMBLY_ONLY&&!process.env.FAR_ONLY&&!process.env.FREIGHT_ONLY&&!process.env.INDUSTRY_ONLY&&!process.env.DEEP_FAUNA_ONLY&&!process.env.MAP_ONLY&&!process.env.ANNEX_ONLY&&!process.env.PASSAGE_ONLY)await get("(s.expedition.sample={stage:'delivered',carrier:null},true)");
+      if(!process.env.GEOLOGY_ONLY&&!process.env.DEPTH_ONLY&&!process.env.ASSEMBLY_ONLY&&!process.env.FAR_ONLY&&!process.env.FREIGHT_ONLY&&!process.env.INDUSTRY_ONLY&&!process.env.DEEP_FAUNA_ONLY&&!process.env.MAP_ONLY&&!process.env.ANNEX_ONLY&&!process.env.REMOTE_ONLY&&!process.env.PASSAGE_ONLY)await get("(s.expedition.sample={stage:'delivered',carrier:null},true)");
     }else if(name==='online'){
       const connected=await waitFor(()=>get("s.connectionStatus==='connected'&&s.session.roomId&&{room:s.session.roomId,id:s.session.playerId}"),'online room');
       room=matchMaker.getLocalRoomById(connected.room);playerId=connected.id;
       const player=room.match.players.get(playerId);
-      Object.assign(player.bag,fixtureBag);player.health=70;room.match.expedition={stage:(process.env.GEOLOGY_ONLY||process.env.DEPTH_ONLY||process.env.ASSEMBLY_ONLY||process.env.FAR_ONLY||process.env.FREIGHT_ONLY||process.env.INDUSTRY_ONLY||process.env.DEEP_FAUNA_ONLY||process.env.MAP_ONLY||process.env.ANNEX_ONLY||process.env.PASSAGE_ONLY)?'open':'delivered',carrier:null};room.match.rocketModules=0;
+      Object.assign(player.bag,fixtureBag);player.health=70;room.match.expedition={stage:(process.env.GEOLOGY_ONLY||process.env.DEPTH_ONLY||process.env.ASSEMBLY_ONLY||process.env.FAR_ONLY||process.env.FREIGHT_ONLY||process.env.INDUSTRY_ONLY||process.env.DEEP_FAUNA_ONLY||process.env.MAP_ONLY||process.env.ANNEX_ONLY||process.env.REMOTE_ONLY||process.env.PASSAGE_ONLY)?'open':'delivered',carrier:null};room.match.rocketModules=0;
     }else{
-      await evaluate(`(()=>{const m=window.__ashTestLocalMatch;if(!m)throw Error('Local fixture instrumentation missing');const p=m.players.get('local');Object.assign(p.bag,${JSON.stringify(fixtureBag)});p.health=70;m.expedition={stage:${JSON.stringify((process.env.GEOLOGY_ONLY||process.env.DEPTH_ONLY||process.env.ASSEMBLY_ONLY||process.env.FAR_ONLY||process.env.FREIGHT_ONLY||process.env.INDUSTRY_ONLY||process.env.DEEP_FAUNA_ONLY||process.env.MAP_ONLY||process.env.ANNEX_ONLY||process.env.PASSAGE_ONLY)?'open':'delivered')},carrier:null};m.rocketModules=0;return true})()`);
+      await evaluate(`(()=>{const m=window.__ashTestLocalMatch;if(!m)throw Error('Local fixture instrumentation missing');const p=m.players.get('local');Object.assign(p.bag,${JSON.stringify(fixtureBag)});p.health=70;m.expedition={stage:${JSON.stringify((process.env.GEOLOGY_ONLY||process.env.DEPTH_ONLY||process.env.ASSEMBLY_ONLY||process.env.FAR_ONLY||process.env.FREIGHT_ONLY||process.env.INDUSTRY_ONLY||process.env.DEEP_FAUNA_ONLY||process.env.MAP_ONLY||process.env.ANNEX_ONLY||process.env.REMOTE_ONLY||process.env.PASSAGE_ONLY)?'open':'delivered')},carrier:null};m.rocketModules=0;return true})()`);
     }
-    await waitFor(async()=>{const s=await status();return s.health===70&&s.stage===((process.env.GEOLOGY_ONLY||process.env.DEPTH_ONLY||process.env.ASSEMBLY_ONLY||process.env.FAR_ONLY||process.env.FREIGHT_ONLY||process.env.INDUSTRY_ONLY||process.env.DEEP_FAUNA_ONLY||process.env.MAP_ONLY||process.env.ANNEX_ONLY||process.env.PASSAGE_ONLY)?'open':'delivered')&&await bagNumber('metal')===fixtureBag.metal;},name+' fixture applied');
+    await waitFor(async()=>{const s=await status();return s.health===70&&s.stage===((process.env.GEOLOGY_ONLY||process.env.DEPTH_ONLY||process.env.ASSEMBLY_ONLY||process.env.FAR_ONLY||process.env.FREIGHT_ONLY||process.env.INDUSTRY_ONLY||process.env.DEEP_FAUNA_ONLY||process.env.MAP_ONLY||process.env.ANNEX_ONLY||process.env.REMOTE_ONLY||process.env.PASSAGE_ONLY)?'open':'delivered')&&await bagNumber('metal')===fixtureBag.metal;},name+' fixture applied');
     check(await bagNumber('alloy')===fixtureBag.alloy&&await stock('workbench')===5&&await stock('battery')===5,'fixture preloaded new buildings');
     await wait(450);
   };
@@ -219,7 +219,7 @@ try{
   for(const [name,url] of scenarios){errors.length=0;const steps=[],screens=[];
     try{
       await prepare(name,url);console.log(name,'ready');
-      if(!process.env.WALL_ONLY&&!process.env.GEOLOGY_ONLY&&!process.env.DEPTH_ONLY&&!process.env.ASSEMBLY_ONLY&&!process.env.FAR_ONLY&&!process.env.FREIGHT_ONLY&&!process.env.INDUSTRY_ONLY&&!process.env.DEEP_FAUNA_ONLY&&!process.env.MAP_ONLY&&!process.env.ANNEX_ONLY&&!process.env.PASSAGE_ONLY){
+      if(!process.env.WALL_ONLY&&!process.env.GEOLOGY_ONLY&&!process.env.DEPTH_ONLY&&!process.env.ASSEMBLY_ONLY&&!process.env.FAR_ONLY&&!process.env.FREIGHT_ONLY&&!process.env.INDUSTRY_ONLY&&!process.env.DEEP_FAUNA_ONLY&&!process.env.MAP_ONLY&&!process.env.ANNEX_ONLY&&!process.env.REMOTE_ONLY&&!process.env.PASSAGE_ONLY){
       await openTarget('relay');await click('#machine-scanner');await waitFor(async()=>(await status()).stage==='installed','actual analyzer installed');await close();
       await placeAt('machine',5,1344,960);await placeAt('turret',6,960,928);await placeAt('turret',6,1248,832);
       for(const [kind,x,y] of [['battery',1024,928],['dampener',1248,896],['workbench',1216,992],['feeder',1088,1088]]){
@@ -461,6 +461,39 @@ try{
         await click('#freight-upgrade');await waitFor(async()=>await unitRead('freight','freightLevel')===1,'actual line upgrade');await shot(name+'-lift-upgraded');await close();
         steps.push('real freight lift built at natural mouth; actual F mined hematite, selected shipment in cave, real delayed surface delivery, withdrew once, manufactured-parts line upgrade');
         const gl=await get('s.game.renderer.gl?.getError()??0');result.push({name,steps,errors:[...errors],gl});console.log(JSON.stringify(result.at(-1)));
+        if(name!=='solo')await get("(async()=>{await s.session.close();return true})()");continue;
+      }
+      if(process.env.REMOTE_ONLY){
+        const {canStand,createProps,propId}=await import('../shared/simulation/world.js'),{surfaceDirection}=await import('../shared/simulation/terrain.js'),{createRemoteWorld,reconcileRemoteWorld}=await import('../shared/simulation/remote-world.js');
+        check(terrain.width===65536&&terrain.height===65536,'actual 65k contour');
+        if(mode==='online'){room.match.ecology.groups=[];room.match.enemies=[];room.match.surfaceHazards=[];}
+        else if(mode==='local')await evaluate("(()=>{const m=window.__ashTestLocalMatch;m.ecology.groups=[];m.enemies=[];m.surfaceHazards=[];return true})()");
+        else await get("(()=>{s.ecology.groups=[];s.enemies=[];s.surfaceHazards=[];return true})()");
+        const props=withTerrain(terrain,createProps),yaw=await get('s.viewAngle'),direction=withTerrain(terrain,()=>withYaw(yaw,()=>surfaceDirection(16320,7000,1,0)));let start;
+        withTerrain(terrain,()=>{for(let y=1500;y<14800&&!start;y+=128){const p={x:16320,y},chunk=reconcileRemoteWorld(createRemoteWorld(terrain),[p]).added,all=props.concat(chunk);if(Array.from({length:20},(_,i)=>i*12).every(d=>canStand(p.x+direction.x*d,p.y+direction.y*d,all,12)))start=p;}});
+        check(start,'clear physical approach to previous world boundary');await setPosition(start.x,start.y);await shot(name+'-legacy-edge');
+        const fields={key:'d',code:'KeyD',windowsVirtualKeyCode:68};await call('Input.dispatchKeyEvent',{type:'keyDown',...fields});
+        await waitFor(()=>get('s.position.x>16460'),'ordinary walk crosses prior 16k boundary',220);await call('Input.dispatchKeyEvent',{type:'keyUp',...fields});
+        await waitFor(()=>get('s.remoteWorld?.chunks.size>0'),'real neighbouring chunks populated');await shot(name+'-new-continent');
+        const a=terrain.remoteDeposits.find(d=>d.x>40000&&d.y>30000),b=terrain.remoteDeposits.find(d=>d.x>27000&&d.y>16000&&Math.hypot(d.x-a.x,d.y-a.y)>8000);
+        const first={x:a.x+16,y:a.y+16},second={x:b.x+48,y:b.y+48},oreId=propId({kind:'deposit',x:a.x,y:a.y});
+        await setPosition(first.x,first.y);await waitFor(()=>get(`s.props.some(p=>p.remote&&p.kind==='deposit'&&p.x===${a.x}&&p.y===${a.y})&&s.farPropStream.loaded>0`),'far mineral and natural art actually loaded');
+        const before=await bagNumber('ore');await press('f','KeyF',70);await waitFor(async()=>await bagNumber('ore')>before,'real mining beyond x40000');
+        const reserve=await get(`s.oreCells.find(p=>p.x===${a.x}&&p.y===${a.y})?.reserve`);check(reserve<48,'real physical reserve depleted');await shot(name+'-remote-mined');
+        await setPosition(second.x,second.y);await waitFor(()=>get(`!s.props.some(p=>p.remote&&p.kind==='deposit'&&p.x===${a.x}&&p.y===${a.y})&&s.remoteWorld.chunks.size>0`),'previous dynamic chunk retired');
+        if(mode==='online')check(room.match.remoteWorld.reserves[oreId]===reserve,'server retained mined reserve after unloading');
+        await placeAt('lamp',8,b.x,b.y);await waitFor(()=>get(`s.units.some(p=>p.kind==='lamp'&&p.x===${b.x}&&p.y===${b.y})`),'actual remote structure');await shot(name+'-remote-build');
+        for(let i=0;i<4;i++){const angle=await get('s.viewAngle');await press('e','KeyE',69);await waitFor(()=>get(`Math.abs(s.viewAngle-(${angle}+90))<.2`),'remote actual four-angle orbit');await shot(name+'-remote-yaw-'+i);}
+        await press('m','KeyM',77);await waitFor(()=>evaluate("!document.querySelector('#surface-survey').hidden"),'global survey');await waitFor(()=>get("s.surfaceSurvey.terrain?.key==='world'"),'actual 65k overview painted');await shot(name+'-remote-map');
+        await click('[data-survey-mode=region]');await waitFor(()=>get("s.surfaceSurvey.terrain?.key.startsWith('region:')"),'local regional overview');await shot(name+'-remote-region-map');
+        await click('[data-survey-mode=local]');await waitFor(()=>get("s.surfaceSurvey.terrain?.key.startsWith('local:')"),'detailed local survey');await click('#surface-survey canvas');await waitFor(()=>get('!!s.surfaceSurvey.waypoint'),'map waypoint');await shot(name+'-remote-waypoint-map');await press('m','KeyM',77);
+        await setPosition(1120,1010);await waitFor(()=>get('s.remoteWorld.chunks.size===0'),'local client retired entire distant geography');
+        if(mode==='solo'){await get("(s.saveProgress(),true)");await call('Page.reload');await waitFor(()=>get('!!s.cameraAnchor&&!!s.refreshUI'),'real save reload');}
+        await setPosition(first.x,first.y);await waitFor(()=>get(`s.oreCells.find(p=>p.x===${a.x}&&p.y===${a.y})?.reserve===${reserve}`),'sparse reserve persists on regenerated chunk');
+        await setPosition(second.x,second.y);await waitFor(()=>get(`s.units.some(p=>p.kind==='lamp'&&p.x===${b.x}&&p.y===${b.y})&&s.remoteWorld.chunks.size>0&&s.farPropStream.loaded>0`),'remote structure and natural chunk remain');await shot(name+'-remote-return');
+        const metrics=await get('({chunks:s.remoteWorld.chunks.size,props:s.props.filter(p=>p.remote).length,loadedTerrain:s.surfaceGroundStream.loaded.size,loadedArt:s.farPropStream.loaded})');
+        steps.push('keyboard crossed old 16k boundary; actual remote mining beyond x40000, construction, four yaws, full and regional map, waypoint, local chunk unload and persistent return; solo reload if applicable');
+        const gl=await get('s.game.renderer.gl?.getError()??0');result.push({name,steps,errors:[...errors],gl,metrics,reserve,oreId});console.log(JSON.stringify(result.at(-1)));
         if(name!=='solo')await get("(async()=>{await s.session.close();return true})()");continue;
       }
       if(process.env.FAR_ONLY){

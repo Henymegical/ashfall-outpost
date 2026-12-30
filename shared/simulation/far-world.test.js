@@ -9,7 +9,7 @@ import {withYaw} from './projection.js';
 import {parseCommand} from '../protocol/index.js';
 test('the large continent preserves every existing terrain vertex, natural prop and landmark while appending deterministic distant geography',()=>{
  for(const seed of [0,54,8237,10000]){
-  const old=createTerrain(seed,{extended:false}),far=createTerrain(seed),clone=createTerrain(seed);
+  const old=createTerrain(seed,{extended:false}),far=createTerrain(seed,{remote:false}),clone=createTerrain(seed,{remote:false});
   assert.equal(far.width,EXTENDED_WIDTH);assert.equal(far.height,EXTENDED_HEIGHT);assert.deepEqual(far.heights,old.heights);
   const oldProps=withTerrain(old,createProps),props=withTerrain(far,createProps),again=withTerrain(clone,createProps);
   assert.deepEqual(props.filter(p=>!isFarFrontier(p.x,p.y)),oldProps);assert.deepEqual(props,again);
@@ -21,7 +21,7 @@ test('the large continent preserves every existing terrain vertex, natural prop 
 });
 test('lazy far relief is deterministic, continuous over chunk seams, slope bounded and picking invertible at all four azimuths',()=>{
  for(let seed=0;seed<16;seed++){
-  const t=createTerrain(seed);withTerrain(t,()=>{
+  const t=createTerrain(seed,{remote:false});withTerrain(t,()=>{
    const height=(x,y)=>terrainHeight(x,y);
    for(let x=FRONTIER_WIDTH-96;x<FRONTIER_WIDTH+1700;x+=32)for(let y=0;y<EXTENDED_HEIGHT;y+=256){
     const z=height(x,y);assert.ok(Math.abs(height(x+32,y)-z)<=13.0001,`seam x ${seed} ${x} ${y}: ${height(x+32,y)-z}`);
@@ -39,5 +39,5 @@ test('lazy far relief is deterministic, continuous over chunk seams, slope bound
    assert.ok(farCacheCount(t)<=96);
   });
  }
- assert.ok(parseCommand({type:'build',id:1,kind:'lamp',x:14080,y:15872,dir:0,portLane:0}));assert.equal(parseCommand({type:'build',id:1,kind:'lamp',x:17000,y:0,dir:0,portLane:0}),null);
+ assert.ok(parseCommand({type:'build',id:1,kind:'lamp',x:14080,y:15872,dir:0,portLane:0}));assert.ok(parseCommand({type:'build',id:1,kind:'lamp',x:17000,y:0,dir:0,portLane:0}));assert.equal(parseCommand({type:'build',id:1,kind:'lamp',x:65536,y:0,dir:0,portLane:0}),null);
 });

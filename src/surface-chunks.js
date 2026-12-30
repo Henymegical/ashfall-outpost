@@ -23,8 +23,8 @@ export function chunkDistance(chunk,position){const dx=Math.max(0,chunk.x-positi
 export function groundViewRadius(width,height,zoom){return Math.hypot(width/2,height/Math.SQRT2)/Math.max(.65,zoom||1)+320;}
 export function chunksToPrepare(chunks,loaded,position,radius,initial=false){
  if(!position)return [];
- const list=chunks.filter(c=>!loaded.has(c.id)).map(c=>({...c,distance:chunkDistance(c,position)})).sort((a,b)=>a.distance-b.distance);
- return initial?list.filter(c=>!c.outer||c.distance<=radius):list.filter(c=>c.distance<=radius+620);
+ const list=[];for(const c of chunks){if(loaded.has(c.id))continue;const distance=chunkDistance(c,position);if(initial?(!c.outer||distance<=radius):distance<=radius+620)list.push({...c,distance});}
+ return list.sort((a,b)=>a.distance-b.distance);
 }
 // Hysteresis keeps texture upload work away from the visible edge. Never
 // retire a visible chunk, and keep the original camp's four materials cached

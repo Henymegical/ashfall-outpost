@@ -10,7 +10,7 @@ const TYPES={
 export const FIELD_FIND_RANGE=52;
 export function fieldFinds(terrain,initialProps,collected=[]){
  const taken=new Set(collected),result=[];
- for(const [i,site] of (terrain.frontier?.sites??[]).entries()){
+ for(const [i,site] of (terrain.frontier?.sites??[]).filter(s=>!s.remote).entries()){
   const type=TYPES[site.kind];if(!type)continue;
   let point=null;
   // Fixed candidates, not random restarts. Determine once from original

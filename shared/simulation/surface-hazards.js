@@ -11,7 +11,7 @@ const distance=(a,b)=>Math.hypot(a.x-b.x,a.y-b.y);
 export function surfaceHazardSites(terrain,props,finds=[]){
  if(terrain.seed===null)return [];
  const r=randomSource(mixSeed(terrain.seed^0x2a95701c)),sites=[];
- for(const site of terrain.frontier.sites.filter(s=>['spire','marsh'].includes(s.kind))){
+ for(const site of terrain.frontier.sites.filter(s=>!s.remote&&['spire','marsh'].includes(s.kind))){
   const kind=site.kind==='spire'?'discharge':'plume',profile=profiles[kind],start=r()*Math.PI*2;
   for(let i=0;i<2;i++){
    let point=null;for(let n=0;n<40;n++){

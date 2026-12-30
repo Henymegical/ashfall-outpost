@@ -102,6 +102,7 @@ export function syncRoomState(state, match) {
   syncEntities(state.enemies, source.enemies, EnemyState, enemyFields);
   syncEntities(state.rounds, source.rounds, RoundState, roundFields);
   syncEntities(state.natural, source.natural, NaturalState, naturalFields);
+  for(const id of state.reserves.keys())if(!Object.hasOwn(source.reserves,id))state.reserves.delete(id);
   for (const [id, reserve] of Object.entries(source.reserves)) state.reserves.set(id, reserve);
   for (const [id, personal] of Object.entries(source.bags)) {
     const bag = state.bags.get(id);

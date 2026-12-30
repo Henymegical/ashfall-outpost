@@ -7,6 +7,37 @@ export const FRONTIER_WIDTH=5120,FRONTIER_HEIGHT=4480;
 // The previous ring is the fixed save-compatible inhabited continent. New
 // coordinate-addressed outer sectors extend it without rerolling old props.
 export const EXTENDED_WIDTH=16384,EXTENDED_HEIGHT=16384;
+// The 16k continent is an immutable compatibility island. Beyond it terrain
+// and resource-bearing natural chunks are addressable on demand across a
+// 65k continent, without generating a giant vertex or prop array.
+export const CONTINENT_WIDTH=65536,CONTINENT_HEIGHT=65536,REMOTE_CHUNK=1024;
+export const isRemoteFrontier=(x,y)=>x>=EXTENDED_WIDTH||y>=EXTENDED_HEIGHT;
+export const REMOTE_FAMILIES=['basalt','grove','shard','marsh','spire','basin'];
+export const remoteHabitat=(seed,cx,cy)=>REMOTE_FAMILIES[mixSeed(seed^Math.imul(cx+1,0x6ab8f3cd)^Math.imul(cy+1,0x27d4eb2d))%REMOTE_FAMILIES.length];
+export function remoteGeography(seed){
+ const sites=[],deposits=[];
+ for(let row=0;row<Math.ceil(CONTINENT_HEIGHT/2560);row++)for(let col=0;col<Math.ceil(CONTINENT_WIDTH/2560);col++){
+  const ax=col*2560+1280,ay=row*2560+1280;if(ax>CONTINENT_WIDTH-400||ay>CONTINENT_HEIGHT-400||ax<EXTENDED_WIDTH+900&&ay<EXTENDED_HEIGHT+900)continue;
+  const r=randomSource(mixSeed(seed^Math.imul(col+1,0x1ac32411)^Math.imul(row+1,0x3fc5b41d)));
+  if(r()<.18)continue;
+  const kind=REMOTE_FAMILIES[Math.floor(r()*REMOTE_FAMILIES.length)],x=ax+Math.floor((r()-.5)*16)*32,y=ay+Math.floor((r()-.5)*16)*32,radius=kind==='marsh'?380:kind==='grove'?350:300;
+  sites.push({id:`remote:${col}:${row}`,kind,x,y,radius,far:true,remote:true});
+  if(['basalt','shard','spire','basin'].includes(kind))deposits.push({kind:'deposit',x:Math.floor(x/32)*32-32,y:Math.floor(y/32)*32-32,w:128,h:128,far:true,remote:true});
+ }
+ // Additional mundane regolith seams do not require a distant landmark or
+ // quest. Stable coordinates and flat pads are generated independently.
+ for(let cy=0;cy<CONTINENT_HEIGHT/REMOTE_CHUNK;cy++)for(let cx=0;cx<CONTINENT_WIDTH/REMOTE_CHUNK;cx++){
+  if(cx<EXTENDED_WIDTH/REMOTE_CHUNK&&cy<EXTENDED_HEIGHT/REMOTE_CHUNK)continue;
+  const r=randomSource(mixSeed(seed^Math.imul(cx+1,0x3b81f92b)^Math.imul(cy+1,0x5ca7d819)));
+  if(r()<.84)continue;
+  const x=cx*REMOTE_CHUNK+Math.floor((128+r()*640)/32)*32,y=cy*REMOTE_CHUNK+Math.floor((128+r()*640)/32)*32,w=r()<.5?96:128;
+  if(x<EXTENDED_WIDTH+544&&y<EXTENDED_HEIGHT+544)continue;
+  if(deposits.some(d=>Math.hypot(d.x-x,d.y-y)<640))continue;
+  deposits.push({kind:'deposit',x,y,w,h:w,far:true,remote:true});
+ }
+ return {sites,deposits};
+}
+
 export const isFarFrontier=(x,y)=>x>=FRONTIER_WIDTH||y>=FRONTIER_HEIGHT;
 export const FAR_SECTOR=1280;
 export const isOuterFrontier=(x,y)=>x>=FIRST_FRONTIER_WIDTH||y>=FIRST_FRONTIER_HEIGHT;
@@ -93,7 +124,7 @@ export function populate(terrain,ores,resources){
   function place(x,y,w,kind,frontier=false){
     const h=Math.round(w*.77);
     if(frontier==='far'){
-      if(!isFarFrontier(x,y)||x<40||y<40||x+w>terrain.width-40||y+h>terrain.height-40)return;
+      if(!isFarFrontier(x,y)||x<40||y<40||x+w>Math.min(terrain.width,EXTENDED_WIDTH)-40||y+h>Math.min(terrain.height,EXTENDED_HEIGHT)-40)return;
       if(x<FRONTIER_WIDTH+64&&y<FRONTIER_HEIGHT+64)return;
     }else if(frontier==='outer'){
       if((x<FIRST_FRONTIER_WIDTH+40&&y<FIRST_FRONTIER_HEIGHT+40)||x<40||y<40||x+w>FRONTIER_WIDTH-40||y+h>FRONTIER_HEIGHT-40)return;
@@ -156,7 +187,7 @@ export function populate(terrain,ores,resources){
     if(terrain.width>FRONTIER_WIDTH){
       // Independent, coordinate-addressed natural groups. Empty sectors remain
       // genuinely traversable. Existing sites and their RNG are not touched.
-      for(let row=0;row<Math.ceil(terrain.height/FAR_SECTOR);row++)for(let col=0;col<Math.ceil(terrain.width/FAR_SECTOR);col++){
+      for(let row=0;row<Math.ceil(Math.min(terrain.height,EXTENDED_HEIGHT)/FAR_SECTOR);row++)for(let col=0;col<Math.ceil(Math.min(terrain.width,EXTENDED_WIDTH)/FAR_SECTOR);col++){
         const left=col*FAR_SECTOR,top=row*FAR_SECTOR;
         if(left+FAR_SECTOR<=FRONTIER_WIDTH&&top+FAR_SECTOR<=FRONTIER_HEIGHT)continue;
         const rr=randomSource(mixSeed(seed^Math.imul(col+1,0x25a3fa91)^Math.imul(row+1,0x1746b2cf)));
@@ -168,7 +199,7 @@ export function populate(terrain,ores,resources){
           }
         }
       }
-      for(const site of frontier.sites.filter(s=>s.far)){
+      for(const site of frontier.sites.filter(s=>s.far&&!s.remote)){
         const rr=randomSource(mixSeed(seed^Math.imul(site.x,173)^Math.imul(site.y,191))),kind=site.kind==='grove'||site.kind==='marsh'?'tree':site.kind==='shard'||site.kind==='spire'?'crystal':'rock';
         for(let n=0;n<50;n++){const a=rr()*Math.PI*2,d=site.radius*Math.sqrt(rr());place(Math.round(site.x+Math.cos(a)*d),Math.round(site.y+Math.sin(a)*d),30+Math.floor(rr()*7)*4,rr()<.84?kind:'rock','far');}
       }

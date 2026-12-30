@@ -1,3 +1,4 @@
+import {initClientRemoteSurface,advanceClientRemoteSurface} from '../../../src/remote-surface-state.js';
 import {updateUndergroundSeams,disposeUndergroundSeams,prepareSurfacePassage} from '../../../src/underground-seams-visual.js';
 import {annexVisible} from '../../../shared/simulation/cave-annexes.js';
 import {initCaveSurvey,updateCaveSurvey,hideCaveSurvey} from '../../../src/cave-survey.js';
@@ -358,7 +359,7 @@ export class Coop extends SurfaceView {
     this.avatars = new Map();
     this.unitViews = new Map();
     this.enemyViews = new Map();
-    this.staticProps = new Map();
+    this.staticProps = new Map();this.remoteWorld=null;
     this.units = [];
     this.props = [];
     this.surfacePropsDirty = true;
@@ -386,7 +387,7 @@ export class Coop extends SurfaceView {
         this.staticProps.set(propId(prop), prop);
         if (prop.kind === 'deposit') this.oreCells.push(prop);
       }
-      initFarPropStream(this,()=>[...this.staticProps.values()],p=>createProp(this,p));
+      initClientRemoteSurface(this);initFarPropStream(this,()=>[...this.staticProps.values()],p=>createProp(this,p));
     } else if(zone==='facility') {
       this.grid = this.add.graphics().setVisible(false);
       this.cover = drawFacility(this);
@@ -488,7 +489,7 @@ export class Coop extends SurfaceView {
 
   applySurfaceSnapshot() {
     const {snapshot}=this;
-    let propsDirty=this.surfacePropsDirty,unitsDirty=this.surfacePropsDirty,reservesDirty=this.surfacePropsDirty;
+    advanceClientRemoteSurface(this);let propsDirty=this.surfacePropsDirty,unitsDirty=this.surfacePropsDirty,reservesDirty=this.surfacePropsDirty;
     for(const [id,prop] of this.staticProps){
       const state=snapshot.natural[id];
       const wasAlive=prop.kind==='deposit'||prop.hp>0;
@@ -499,7 +500,7 @@ export class Coop extends SurfaceView {
         prop.view.setVisible(visible);prop.crystalLight?.setLightActive(visible);
       }
       if(prop.kind==='deposit'){
-        const reserve=snapshot.reserves[id];
+        const reserve=snapshot.reserves[id]??(prop.remote?48:prop.reserve);
         if(prop.reserve!==reserve||prop.lastReserveVisual!==reserve){
           prop.reserve=reserve;prop.lastReserveVisual=reserve;reservesDirty=true;
           prop.view?.setAlpha(reserve?0.38+reserve/48*0.62:0);

@@ -31,6 +31,6 @@ export function initFarPropStream(scene,props,draw){
   for(const p of load){draw(p);loaded++;if(p.kind==='deposit')p.view.setAlpha(p.reserve>0?.38+p.reserve/48*.62:0);}
  };
  const dispose=()=>{scene.events.off('preupdate',stream);scene.events.off('shutdown',dispose);for(const p of props())if(isFarNatural(p)&&p.view?.scene)discard(p);if(scene.farPropStream?.dispose===dispose)scene.farPropStream=null;};
- scene.farPropStream={dispose,get loaded(){return loaded;}};scene.events.on('preupdate',stream);scene.events.once('shutdown',dispose);stream();
+ scene.farPropStream={dispose,invalidate(){lastCell='';},retire(props){for(const p of props)if(p.view?.scene)discard(p);lastCell='';},get loaded(){return loaded;}};scene.events.on('preupdate',stream);scene.events.once('shutdown',dispose);stream();
  return scene.farPropStream;
 }

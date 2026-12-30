@@ -42,9 +42,10 @@ export function createSurfaceEcology(terrain,saved){
     ...(terrain.frontier?.sites??[]).map(site=>({...site,kinds:site.kind==='grove'?['bloom','skitter','skitter']:site.kind==='shard'?['shellback','skitter']:site.kind==='basalt'?['shellback','mimic']:site.kind==='spire'?['glider','glider','glider','shellback']:site.kind==='marsh'?['roottrap','bloom','glider','glider']:['bloom','bloom']})),
   ].map(g=>({...g,phase:r()*Math.PI*2}));
   const rest=Object.fromEntries(groups.map(g=>[g.id,clamp(Number(saved?.rest?.[g.id])||0,0,TERRITORY_RECOVERY)]));
-  return {seed:terrain.seed,groups,rest,activated:new Set(saved?.activated??[]),raidClock:clamp(Number(saved?.raidClock)||0,0,180000),noise:clamp(Number(saved?.noise)||0,0,25),level:0,raidSignal:saved?.raidSignal??'probe',lastRaidKind:saved?.lastRaidKind??'probe'};
+  const sleeping=new Map((Array.isArray(saved?.sleeping)?saved.sleeping:[]).filter(e=>e&&typeof e.id==='string'&&SURFACE_SPECIES[e.kind]&&e.raid===false&&Number.isFinite(e.x)&&Number.isFinite(e.y)&&e.health>0).map(e=>[e.id,e]));
+  return {seed:terrain.seed,groups,rest,sleeping,activated:new Set(saved?.activated??[]),raidClock:clamp(Number(saved?.raidClock)||0,0,180000),noise:clamp(Number(saved?.noise)||0,0,25),level:0,raidSignal:saved?.raidSignal??'probe',lastRaidKind:saved?.lastRaidKind??'probe'};
 }
-export function saveSurfaceEcology(ecology){return ecology?{activated:[...ecology.activated],rest:{...ecology.rest},raidClock:ecology.raidClock,noise:ecology.noise,raidSignal:ecology.raidSignal,lastRaidKind:ecology.lastRaidKind}:null;}
+export function saveSurfaceEcology(ecology){return ecology?{activated:[...ecology.activated],rest:{...ecology.rest},sleeping:[...(ecology.sleeping?.values()??[])],raidClock:ecology.raidClock,noise:ecology.noise,raidSignal:ecology.raidSignal,lastRaidKind:ecology.lastRaidKind}:null;}
 export function surfaceNoise(ecology,amount){if(ecology)ecology.noise=clamp(ecology.noise+amount,0,25);}
 export function baseThreat(units,noise=0){
   const infrastructure=units.filter(u=>u.kind!=='belt'&&u.kind!=='crate'&&u.kind!=='relay');
@@ -77,6 +78,27 @@ export function restoreSurfaceEnemy(e){
   return {...creature(e.kind,e,e.id,e.raid),...e,moving:false,attackAt:0,windupUntil:0,windupStart:0,lastAttackAt:0,flashUntil:0};
 }
 export const persistedSurfaceEnemy=e=>Object.fromEntries(['id','kind','raid','x','y','homeX','homeY','health','maxHealth','dx','dy','aimX','aimY','patrolStep'].map(k=>[k,e[k]]));
+// Only nearby native colonies are simulated. Retire a distant living
+// creature with its exact HP and territory; wake that same creature on return
+// rather than filling the global cap permanently or awarding free respawns.
+export function reconcileSurfaceFauna(ecology,{enemies,players=[],units=[],props}){
+ if(!ecology)return {sleep:[],awake:[]};ecology.sleeping??=new Map();
+ const anchors=[...players,...units.map(u=>({x:u.x+u.w/2,y:u.y+u.h/2}))];
+ const near=(e,d)=>anchors.some(p=>Math.hypot(p.x-e.x,p.y-e.y)<d||Math.hypot(p.x-(e.homeX??e.x),p.y-(e.homeY??e.y))<d);
+ const sleep=enemies.filter(e=>!isRaidEnemy(e)&&!near(e,1500));
+ for(const e of sleep)ecology.sleeping.set(e.id,persistedSurfaceEnemy(e));
+ const awake=[],native=enemies.filter(e=>!isRaidEnemy(e)).length-sleep.length;
+ for(const [id,saved] of ecology.sleeping){
+  if(native+awake.length>=MAX_NATIVE||!near(saved,900))continue;
+  const r=surfaceProfile(saved.kind).bodyRadius;let p={x:saved.x,y:saved.y};
+  if(!canStand(p.x,p.y,props,r)){
+   p=openPoint({x:saved.homeX,y:saved.homeY},saved.patrolStep*.619,16,props,[...enemies,...awake],32,players);
+   if(!p)continue;
+  }
+  awake.push(restoreSurfaceEnemy({...saved,...p}));ecology.sleeping.delete(id);
+ }
+ return {sleep,awake};
+}
 function openPoint(anchor,angle,radius,props,others=[],minPlayerDistance=0,players=[]){
   // Deterministic retries around a nest or base. Never place inside a prop,
   // on another creature, or directly on a player.
@@ -121,11 +143,12 @@ export function advanceSurfaceEcology(ecology,{units,props,enemies,players=[],dt
   ecology.noise=Math.max(0,ecology.noise-dt*.000075);
   const {level,interval}=baseThreat(units,ecology.noise);ecology.level=level;ecology.raidSignal=raidPlan(ecology,units,wave,false).kind;
   const spawned=[];let natives=enemies.filter(e=>!isRaidEnemy(e)).length;
+  const livingGroups=new Set([...enemies.filter(e=>!isRaidEnemy(e)).map(e=>String(e.id)),...(ecology.sleeping?.keys()??[])].map(id=>id.slice(0,id.lastIndexOf(':'))));
   for(const g of ecology.groups){
     // A cleared colony regrows only after the area has been left alone for
     // five minutes. It cannot pop back in while an explorer camps the site.
     if(ecology.activated.has(g.id)){
-      const alive=enemies.some(e=>!isRaidEnemy(e)&&e.id.startsWith(g.id+':'));
+      const alive=livingGroups.has(g.id);
       if(alive||players.some(p=>distance(p,g)<REST_DISTANCE))ecology.rest[g.id]=0;
       else ecology.rest[g.id]=Math.min(TERRITORY_RECOVERY,(ecology.rest[g.id]??0)+dt);
       if(ecology.rest[g.id]<TERRITORY_RECOVERY)continue;

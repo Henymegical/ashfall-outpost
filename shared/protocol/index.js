@@ -1,10 +1,11 @@
+import {CONTINENT_WIDTH,CONTINENT_HEIGHT} from '../simulation/geography.js';
 import {freightResources,FREIGHT_BATCH} from '../simulation/freight.js';
 import {assemblyRecipe} from '../simulation/materials.js';
 import {MAX_CAVE_SECTOR} from '../simulation/cave-sector.js';
 import { slots } from '../simulation/factory.js';
 import { resourceKeys,conveyorResources } from '../simulation/inventory.js';
 
-export const PROTOCOL_VERSION = 27;
+export const PROTOCOL_VERSION = 28;
 export const ROOM_NAME = 'outpost';
 export const COMMAND_MESSAGE = 'command';
 export const RESULT_MESSAGE = 'command-result';
@@ -13,7 +14,7 @@ export const TRANSFER = 'transfer';
 
 const integer = (value, min, max) => Number.isSafeInteger(value) && value >= min && value <= max;
 const entityId = value => typeof value === 'string' && value.length > 0 && value.length <= 64;
-const point = (x, y) => [x, y].every(n => Number.isFinite(n) && Math.abs(n) <= 32768);
+const point = (x, y) => [x, y].every(n => Number.isFinite(n) && Math.abs(n) <= 2*Math.max(CONTINENT_WIDTH,CONTINENT_HEIGHT));
 
 export function parseCommand(value) {
   if (!value || typeof value !== 'object') return null;
@@ -44,7 +45,7 @@ export function parseCommand(value) {
     case 'craft':
       return slots.includes(kind) && integer(quantity, 1, 999) ? { type, id, kind, quantity } : null;
     case 'build':
-      return slots.includes(kind) && integer(x, 0, 16384) && integer(y, 0, 16384) &&
+      return slots.includes(kind) && integer(x, 0, CONTINENT_WIDTH-1) && integer(y, 0, CONTINENT_HEIGHT-1) &&
         integer(dir, 0, 3) && integer(portLane, 0, 3) ? { type, id, kind, x, y, dir, portLane } : null;
     case 'gear-upgrade': return entityId(unitId)&&['suit','cutter'].includes(kind)?{type,id,unitId,kind}:null;
     case 'cave-cable-place':

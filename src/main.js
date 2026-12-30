@@ -1,3 +1,5 @@
+import {initSoloRemoteSurface,advanceSoloRemoteSurface} from './remote-surface-state.js';
+import {recordRemoteProp} from '../shared/simulation/remote-world.js';
 import {prepareSurfacePassage} from './underground-seams-visual.js';
 import {registerPropIndex,invalidatePropIndex,somePropNear} from '../shared/simulation/prop-index.js';
 import {advanceSoloCaveIndustry} from './cave-industry-state.js';
@@ -10,7 +12,7 @@ import {surfaceHazardSites,surfaceHazardHit} from '../shared/simulation/surface-
 import {paintSurfaceHazards} from './surface-hazard-visual.js';
 import {createGear,upgradeGear,gearDamage,gearMiningTime} from '../shared/simulation/expedition-gear.js';
 import {advanceEnergy} from '../shared/simulation/factory.js';
-import {createSurfaceEcology,advanceSurfaceEcology,createRaid,isRaidEnemy,stepSurfaceEnemy,restoreSurfaceEnemy,surfaceNoise,surfaceProfile,surfaceLoot,surfaceLocation,SITE_NAMES,RAID_NAMES} from '../shared/simulation/surface-ecology.js';
+import {createSurfaceEcology,advanceSurfaceEcology,reconcileSurfaceFauna,createRaid,isRaidEnemy,stepSurfaceEnemy,restoreSurfaceEnemy,surfaceNoise,surfaceProfile,surfaceLoot,surfaceLocation,SITE_NAMES,RAID_NAMES} from '../shared/simulation/surface-ecology.js';
 import {stepEnemy,damagePlayer,damageBuilding,damageCreature,advanceRounds,fireTurret,turretTarget} from '../shared/simulation/combat.js';
 import {renderSurfaceCreature,drawSurfaceTell} from './surface-ecology-visual.js';
 import {activeTerrain} from '../shared/simulation/terrain.js';
@@ -72,7 +74,7 @@ class Planet extends Phaser.Scene {
     useTerrain(createTerrain(seed));
     this.props = createProps();
     this.props.push({ ...caveMouth });registerPropIndex(this.props);
-    this.surfaceFinds=fieldFinds(activeTerrain,this.props,save?.surfaceFinds);this.surfaceHazards=surfaceHazardSites(activeTerrain,this.props,this.surfaceFinds);this.hazardHits=new Map();
+    this.surfaceFinds=fieldFinds(activeTerrain,this.props,save?.surfaceFinds);this.surfaceHazards=surfaceHazardSites(activeTerrain,this.props,this.surfaceFinds);this.baseSurfaceHazards=this.surfaceHazards;this.hazardHits=new Map();
     this.depletedCaveVeins = new Set();
     this.gear=createGear();this.expedition = {sector:1, scanner:0, kills:new Set(), visited:new Set(), sample:makeExploration(),rocketModules:0};
     this.caveEnteredAt = null;this.portalCooldownUntil=0;
@@ -90,7 +92,7 @@ class Planet extends Phaser.Scene {
     this.units=[unit('relay',1088,832),unit('crate',1024,1088)];
     if(save)restoreWorld(this,save,cavePreview);
     this.props.push(...this.units);registerPropIndex(this.props);
-    this.oreCells=this.props.filter(p=>p.kind==='deposit');
+    this.oreCells=this.props.filter(p=>p.kind==='deposit');initSoloRemoteSurface(this,save);
     this.debris=[];
     ground(this, WIDTH, HEIGHT);
     this.dust=driftingDust(this,false);
@@ -411,7 +413,7 @@ class Planet extends Phaser.Scene {
 
   damageNatural(p,time){
     if(!this.props.includes(p))return;
-    p.hp--;
+    p.hp--;recordRemoteProp(this.remoteWorld,p);
     p.flashUntil=time+120;
     const center=projectSurface(p.x+p.w/2,p.y+p.h/2);
     const color=p.kind==='tree'?0xa95d72:p.kind==='crystal'?0xc16e8a:0x9a8182;
@@ -668,12 +670,15 @@ class Planet extends Phaser.Scene {
   // Away from the surface tick the same systems, not their hidden rendering.
   advanceBase(time,delta,away=false){
     if(this.lastBaseFrame===time||this.phase==='lost'||this.phase==='won')return;
-    this.lastBaseFrame=time;const dt=Math.min(delta,100);
+    this.lastBaseFrame=time;const dt=Math.min(delta,100);advanceSoloRemoteSurface(this,away);
     if(this.units.some(u=>u.kind==='battery')){const online=advanceEnergy(this.units,dt,this.powerOverride);if(online!==this.online)this.refreshPower();}
     if(this.hasCore()||this.powerOverride)tick(this.units,dt,this.oreCells,gameState,this.enemies);
     advanceSoloCaveIndustry(this,dt);
+    const players=away?[]:[this.position],{sleep,awake}=reconcileSurfaceFauna(this.ecology,{units:this.units,props:this.props,enemies:this.enemies,players});
+    if(sleep.length){const gone=new Set(sleep);for(const e of sleep)e.view?.destroy();this.enemies=this.enemies.filter(e=>!gone.has(e));}
+    this.enemies.push(...awake.map(e=>({...e,view:this.add.graphics()})));advanceSoloRemoteSurface(this,away);
     const info=advanceSurfaceEcology(this.ecology,{units:this.units,props:this.props,enemies:this.enemies,
-      players:away?[]:[this.position],dt,hasCore:this.hasCore(),wave:this.wave});
+      players,dt,hasCore:this.hasCore(),wave:this.wave});
     this.threatLevel=info.level;this.nextWaveIn=info.nextWaveIn;
     this.enemies.push(...info.spawned.map(enemy=>({...enemy,view:this.add.graphics()})));
     if(info.raidStarted){

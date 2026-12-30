@@ -1,12 +1,12 @@
-import {farVertex} from './far-relief.js';
+import {farVertex,farSampleVertex} from './far-relief.js';
 import {shapeSurfaceRelief} from './surface-relief.js';
-import {geography,INNER_WIDTH,INNER_HEIGHT,FRONTIER_WIDTH,FRONTIER_HEIGHT,FIRST_FRONTIER_WIDTH,FIRST_FRONTIER_HEIGHT,EXTENDED_WIDTH,EXTENDED_HEIGHT,extendedGeography} from './geography.js';
+import {geography,INNER_WIDTH,INNER_HEIGHT,FRONTIER_WIDTH,FRONTIER_HEIGHT,FIRST_FRONTIER_WIDTH,FIRST_FRONTIER_HEIGHT,EXTENDED_WIDTH,EXTENDED_HEIGHT,CONTINENT_WIDTH,CONTINENT_HEIGHT,extendedGeography,remoteGeography} from './geography.js';
 import { basis, project, unproject } from './projection.js';
 
 // One deterministic surface, used by server, solo and cooperative renderer.
 // Coordinates x/y stay horizontal world coordinates; z is ground elevation.
 export const TERRAIN_STEP=32;
-export const MIN_HEIGHT=-72,MAX_HEIGHT=96;
+export const MIN_HEIGHT=-112,MAX_HEIGHT=136;
 export let CAVE_MOUTH=Object.freeze({x:768,y:736,w:64,h:32,kind:'cave'});
 export const RELIEF_DEPOSITS=Object.freeze([{x:1856,y:288,w:96,h:96,kind:'deposit'},{x:384,y:1536,w:96,h:96,kind:'deposit'}]);
 export const RELIEF_REGIONS=Object.freeze([
@@ -39,7 +39,7 @@ function nodeElevation(x,y,regions=RELIEF_REGIONS){
 // Precompute vertex heights once; geometry is piecewise planar over the
 // same triangles that the renderer draws, so picking and height agree.
 const columns=INNER_WIDTH/TERRAIN_STEP+1,rows=INNER_HEIGHT/TERRAIN_STEP+1;
-export function createTerrain(seed=null,{classicRelief=false,extended=!classicRelief}={}){
+export function createTerrain(seed=null,{classicRelief=false,extended=!classicRelief,remote=true}={}){
   const world=seed===null?{seed,regions:RELIEF_REGIONS,mouth:legacyMouth,entry:{x:800,y:800},deposits:RELIEF_DEPOSITS}:geography(seed);
   const heights=Array.from({length:rows},(_,j)=>Array.from({length:columns},(_,i)=>{
     const x=i*32,y=j*32;
@@ -121,8 +121,9 @@ export function createTerrain(seed=null,{classicRelief=false,extended=!classicRe
   const complete={...world,deposits:[...world.deposits,...world.frontier.deposits],width:FRONTIER_WIDTH,height:FRONTIER_HEIGHT};
   const shaped={...complete,heights:classicRelief?full:shapeSurfaceRelief(complete,full)};
   if(!extended)return shaped;
-  const far=extendedGeography(seed);
-  return {...shaped,width:EXTENDED_WIDTH,height:EXTENDED_HEIGHT,farDeposits:far.deposits,deposits:[...shaped.deposits,...far.deposits],frontier:{...shaped.frontier,sites:[...shaped.frontier.sites,...far.sites],deposits:[...shaped.frontier.deposits,...far.deposits]}};
+  const far=extendedGeography(seed),distant=remote?remoteGeography(seed):{sites:[],deposits:[]};
+  return {...shaped,width:remote?CONTINENT_WIDTH:EXTENDED_WIDTH,height:remote?CONTINENT_HEIGHT:EXTENDED_HEIGHT,farDeposits:[...far.deposits,...distant.deposits],remoteDeposits:distant.deposits,
+    deposits:[...shaped.deposits,...far.deposits],frontier:{...shaped.frontier,sites:[...shaped.frontier.sites,...far.sites,...distant.sites],deposits:[...shaped.frontier.deposits,...far.deposits,...distant.deposits]}};
 
 }
 const legacyMouth=CAVE_MOUTH;
@@ -145,6 +146,12 @@ export function terrainHeight(x,y){
   const a=at(i,j),b=at(i+1,j),c=at(i+1,j+1),d=at(i,j+1);
   // Diagonal runs from top-left a to bottom-right c.
   return fx>=fy?a+(b-a)*fx+(c-b)*fy:a+(d-a)*fy+(c-d)*fx;
+}
+export function terrainOverviewHeight(x,y){
+ if(!activeTerrain.farDeposits)return terrainHeight(x,y);
+ const u=x/TERRAIN_STEP,v=y/TERRAIN_STEP,i=Math.floor(u),j=Math.floor(v),fx=u-i,fy=v-j;
+ const a=farSampleVertex(activeTerrain,i,j),b=farSampleVertex(activeTerrain,i+1,j),c=farSampleVertex(activeTerrain,i+1,j+1),d=farSampleVertex(activeTerrain,i,j+1);
+ return fx>=fy?a+(b-a)*fx+(c-b)*fy:a+(d-a)*fy+(c-d)*fx;
 }
 export function projectSurface(x,y,above=0){
   const p=project(x,y);

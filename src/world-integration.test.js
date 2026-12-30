@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {withYaw,project} from './projection.js';
-import {createTerrain,withTerrain,projectSurface,unprojectSurface} from '../shared/simulation/terrain.js';
+import {createTerrain,withTerrain,projectSurface,unprojectSurface,activeTerrain} from '../shared/simulation/terrain.js';
 import {projectHeightLens,unprojectHeightLens,makeHeightField} from './height-perspective.js';
 import {createProps,gameState,propId} from './world.js';
 import {unit} from './factory.js';
@@ -149,3 +149,15 @@ test('adjacent relief mesh projects its actual world translation, with unchanged
   });
  });
 });
+
+import {createRemoteWorld,reconcileRemoteWorld} from '../shared/simulation/remote-world.js';
+import {initSoloRemoteSurface} from './remote-surface-state.js';
+test('the 65k solo save stores sparse remote tombstones and reserves, not the untouched streamed geography',()=>withTerrain(createTerrain(10000),()=>{
+ const terrain=activeTerrain,deposit=terrain.remoteDeposits.find(d=>d.x>40000),p={x:deposit.x+16,y:deposit.y+16},world=createRemoteWorld(terrain),remote=reconcileRemoteWorld(world,[p]).added;
+ const natural=remote.find(q=>q.kind!=='deposit'),ore=remote.find(q=>q.kind==='deposit');assert.ok(natural&&ore);natural.hp=0;ore.reserve=11;
+ const scene={seed:10000,position:p,props:createProps().concat(remote),units:[],enemies:[],stock:{},remoteWorld:world,depletedCaveVeins:new Set(),expedition:{sector:1,kills:new Set(),visited:new Set()}};
+ const data=JSON.parse(JSON.stringify(serializeWorld(scene))),nid=propId(natural),oid=propId(ore);
+ assert.equal(data.remoteState.natural[nid],0);assert.equal(data.remoteState.reserves[oid],11);assert.ok(!Object.hasOwn(data.resources,nid)&&!Object.hasOwn(data.resources,oid));assert.equal(data.surfaceSurveyCell,256);
+ const restored={seed:10000,props:createProps(),units:[],enemies:[],oreCells:[]};restoreWorld(restored,data,false);restored.oreCells=restored.props.filter(q=>q.kind==='deposit');initSoloRemoteSurface(restored,data);
+ assert.ok(!restored.props.some(q=>propId(q)===nid));assert.equal(restored.oreCells.find(q=>propId(q)===oid).reserve,11);
+}));

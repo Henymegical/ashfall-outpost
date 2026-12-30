@@ -73,8 +73,9 @@ export function makeHeightField(width=2240,height=1920,step=12,rotating=false,wo
   }else b=surfaceBounds(width,height);
   const x=Math.floor((b.left-pad)/step)*step,y=Math.floor((b.top-pad)/step)*step;
   const w=rotating?Math.ceil((diagonal+2*pad)/step)+2:Math.ceil((b.right+pad-x)/step)+1;
-  const h=rotating?Math.ceil((diagonal*Math.SQRT1_2+192+2*pad)/step)+2:Math.ceil((b.bottom+pad-y)/step)+1;
-  const size=w*h,minimum=-96,range=224;
+  const remote=!relief&&(origin.x+width>16384||origin.y+height>16384),heightSpan=remote?288:192;
+  const h=rotating?Math.ceil((diagonal*Math.SQRT1_2+heightSpan+2*pad)/step)+2:Math.ceil((b.bottom+pad-y)/step)+1;
+  const size=w*h,minimum=remote?-128:-96,range=remote?288:224;
   const data=workspace.data?.length===size?workspace.data:(workspace.data=new Uint8Array(size));
   if(rotating){
     data.fill(Math.round(-minimum*255/range));

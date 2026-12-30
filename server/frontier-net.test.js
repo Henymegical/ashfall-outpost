@@ -24,7 +24,7 @@ test('real co-op field finds: move-ack interaction, competition, reconnect, coll
  async function command(c,type,extra){return reply(c,transmit(c,type,extra));}
  await until(()=>a.state?.players?.size===2&&b.state?.players?.size===2,'two players');
  const m=matchMaker.getLocalRoomById(a.roomId).match,pa=m.players.get(a.sessionId),pb=m.players.get(b.sessionId),finds=m.surfaceFinds;
- assert.equal(finds.length,m.terrain.frontier.sites.length);assert.ok(finds.length>=24);const [first,second,...rest]=finds;
+ assert.equal(finds.length,m.terrain.frontier.sites.filter(s=>!s.remote).length);assert.ok(finds.length>=24);const [first,second,...rest]=finds;
  assert.equal((await command(a,'field-collect',{targetId:first.id,...scope(pa,m)})).error,'out-of-range');
  // Start just outside the interaction range; only the queued, real movement
  // can make this valid. A competing claim/duplicate must not award twice.

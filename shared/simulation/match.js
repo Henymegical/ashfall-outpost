@@ -1,3 +1,4 @@
+import {createRemoteWorld,reconcileRemoteWorld,recordRemoteProp,activeRemoteHazards} from './remote-world.js';
 import {registerPropIndex,invalidatePropIndex,somePropNear} from './prop-index.js';
 import {placeCaveCable,removeCaveCable,deployCaveProbe,takeCaveProbe,upgradeCaveProbe,takeCaveCarrier} from './cave-industry.js';
 import {freightStation} from './freight.js';
@@ -11,7 +12,7 @@ import {fieldFinds,collectFieldFind} from './frontier-find.js';
 import {healAtStation,assembleRocketModule,packMedgel,useMedgel} from './base-services.js';
 import {caveOf,sectorOf} from './cave-sector.js';
 import {makeExpedition,makeExploration,claimSample,finishSampleTrip,installSample,sampleSite} from './expedition.js';
-import {createSurfaceEcology,advanceSurfaceEcology,createRaid,isRaidEnemy,stepSurfaceEnemy,surfaceNoise,surfaceProfile,surfaceLoot} from './surface-ecology.js';
+import {createSurfaceEcology,advanceSurfaceEcology,reconcileSurfaceFauna,createRaid,isRaidEnemy,stepSurfaceEnemy,surfaceNoise,surfaceProfile,surfaceLoot} from './surface-ecology.js';
 import {canUpgradeScanner} from './actions.js';
 import {
   BUILD_RANGE, INTERACT_RANGE, damageNaturalResource, mineOre, MINE_DURATION,
@@ -47,14 +48,14 @@ function initialize(epoch){
   const props = createProps();
   props.push({...CAVE_MOUTH});registerPropIndex(props);
   const units = createStartingUnits().filter(building => ['relay','crate'].includes(building.kind));
-  const cave=createCave();
+  const cave=createCave(),surfaceFinds=fieldFinds(activeTerrain,props),baseSurfaceHazards=surfaceHazardSites(activeTerrain,props,surfaceFinds);
   return {
-    terrain:activeTerrain,props: registerPropIndex([...props, ...units]), units,
+    terrain:activeTerrain,remoteWorld:createRemoteWorld(activeTerrain),props: registerPropIndex([...props, ...units]), units,
     unitsById: new Map(units.map(building => [propId(building), building])),
     natureById: new Map(props.filter(prop => naturalResources[prop.kind]).map(prop => [propId(prop), prop])),
     oreCells: props.filter(prop => prop.kind === 'deposit'),
     players: new Map(), enemies: [], rounds: [], visibleRounds: [], cave,caves:new Map([[1,cave]]), expedition:activeTerrain.seed===null?makeExpedition():makeExploration(),rocketModules:0,
-    surfaceFinds:fieldFinds(activeTerrain,props),surfaceHazards:surfaceHazardSites(activeTerrain,props,fieldFinds(activeTerrain,props)),ecology:createSurfaceEcology(activeTerrain),threatLevel:0,epoch, nextId: 0, time: 0, phase: 'prepare', wave: 0, nextWaveAt: FIRST_WAVE_DELAY, scanner:0,
+    surfaceFinds,surfaceHazards:baseSurfaceHazards,baseSurfaceHazards,ecology:createSurfaceEcology(activeTerrain),threatLevel:0,epoch, nextId: 0, time: 0, phase: 'prepare', wave: 0, nextWaveAt: FIRST_WAVE_DELAY, scanner:0,
     coreHealth: CORE_HEALTH, online: supply(units), powerOverride:false, hasCore: true,
   };
 }
@@ -216,7 +217,7 @@ function startMining(match, player, aimed = null, continuing = null) {
 function damageNature(match, target, bag) {
   if (!match.props.includes(target)) return;
   target.flashUntil = match.time + 120;
-  if (damageNaturalResource(target, bag)){match.props.splice(match.props.indexOf(target), 1);invalidatePropIndex(match.props);}
+  if (damageNaturalResource(target, bag)){match.props.splice(match.props.indexOf(target), 1);invalidatePropIndex(match.props);}recordRemoteProp(match.remoteWorld,target);
 }
 
 function updateMining(match, player, dt) {
@@ -284,8 +285,22 @@ const navigationOrigin=(match,player,command)=>command.zone===player.zone&&comma
 export function navigationPending(match,player,command){
   return scopedNavigation(command)&&navigationOrigin(match,player,command)&&command.afterMoveSeq>player.moveAck&&command.afterMoveSeq<=player.lastMoveSeq;
 }
+export function syncRemoteSurface(match,extra=[]){
+ const world=match.remoteWorld;if(!world||!match.terrain.remoteDeposits?.length)return;
+ const points=[...match.players.values()].filter(p=>p.connected&&p.zone==='surface').concat(match.units,match.enemies,extra);
+ const {added,removed,changed}=reconcileRemoteWorld(world,points);if(!changed)return;
+ if(removed.length){
+  const gone=new Set(removed);match.props=registerPropIndex(match.props.filter(p=>!gone.has(p)));match.oreCells=match.oreCells.filter(p=>!gone.has(p));
+  for(const p of removed)if(naturalResources[p.kind]&&match.natureById.get(propId(p))===p)match.natureById.delete(propId(p));
+ }
+ for(const p of added){
+  if(p.kind==='deposit'){match.props.push(p);match.oreCells.push(p);}
+  else{match.natureById.set(propId(p),p);if(p.hp>0)match.props.push(p);}
+ }
+ invalidatePropIndex(match.props);match.surfaceHazards=[...(match.baseSurfaceHazards??[]),...activeRemoteHazards(world)];
+}
 export function applyCommand(match,player,command){
-  return withTerrain(match.terrain,()=>apply(match,player,command));
+  return withTerrain(match.terrain,()=>{if(player.zone==='surface'&&['build','mine','fire','repair','field-collect'].includes(command.type))syncRemoteSurface(match,[player]);return apply(match,player,command);});
 }
 function apply(match,player,command){
   if(match.terrain.seed!==null&&command.type==='door')return {error:'wrong-zone'};
@@ -473,7 +488,7 @@ export function stepMatch(match,dt=STEP_MS){
 }
 function advance(match,dt){
   if (finished(match)) return;
-  match.time += dt;
+  match.time += dt;syncRemoteSurface(match);
   const zones=new Map();
   for (const player of match.players.values()) {
     zones.set(player,player.zone);
@@ -518,10 +533,13 @@ function advance(match,dt){
     }
     if (player.zone === 'cave') stepCaveMining(match, player, dt);
   }
+  syncRemoteSurface(match);
   if(match.units.some(u=>u.kind==='battery'))match.online=advanceEnergy(match.units,dt,match.powerOverride);
   if (match.hasCore||match.powerOverride) tick(match.units, dt, match.oreCells,match);
   if(match.ecology){
     const players=[...match.players.values()].filter(p=>p.connected&&p.zone==='surface');
+    const {sleep,awake}=reconcileSurfaceFauna(match.ecology,{units:match.units,props:match.props,enemies:match.enemies,players});
+    if(sleep.length){const gone=new Set(sleep);match.enemies=match.enemies.filter(e=>!gone.has(e));}match.enemies.push(...awake);syncRemoteSurface(match);
     const ecology=advanceSurfaceEcology(match.ecology,{units:match.units,props:match.props,enemies:match.enemies,players,dt,hasCore:match.hasCore,wave:match.wave});
     match.enemies.push(...ecology.spawned);match.threatLevel=ecology.level;match.nextWaveAt=match.time+ecology.nextWaveIn;
     if(ecology.raidStarted){match.phase='wave';match.wave++;}
