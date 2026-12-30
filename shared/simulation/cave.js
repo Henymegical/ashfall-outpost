@@ -1,3 +1,4 @@
+import {caveOf,sectorOf,chooseCavePassage,caveArrival,crystalYield,MAX_CAVE_SECTOR} from './cave-sector.js';
 import {finishSampleTrip} from './expedition.js';
 import {worldShot} from './shot.js';
 import { surveyCave, centerOf, TILE } from './cave-layout.js';
@@ -126,23 +127,31 @@ export const CAVE_APPROACH_RANGE=48;
 export const caveMouthDistance=(position,mouth=CAVE_MOUTH)=>distanceToProp(position,mouth);
 export const canEnterSurfaceCave=(position,mouth=CAVE_MOUTH)=>caveMouthDistance(position,mouth)<=CAVE_APPROACH_RANGE;
 
-export function enterCave(match, player) {
-  if (player.zone === 'surface') {
+function ensureCave(match,sector){
+  if(!match.caves)match.caves=new Map([[1,match.cave]]);
+  if(!match.caves.has(sector))match.caves.set(sector,createCave(sector));
+  return match.caves.get(sector);
+}
+export function enterCave(match,player){
+  const reset={input:{x:0,y:0},moving:false,mining:null,mineHeld:false};
+  if(player.zone==='surface'){
     if(!canEnterSurfaceCave(player,match.terrain?.mouth??CAVE_MOUTH))return 'out-of-range';
-    const start={x:match.cave.layout.exit.x,y:match.cave.layout.exit.y-TILE};
-    const occupied=[...match.players.values()].filter(other=>other!==player && other.zone==='cave');
-    const spawn=[[0,0],[24,0],[-24,0],[0,-24]]
-      .map(([x,y])=>({x:start.x+x,y:start.y+y}))
-      .find(point=>match.cave.layout.open(point.x,point.y) && occupied.every(other=>distance(point,other)>=20)) ?? start;
-    Object.assign(player, { ...spawn,
-      zone:'cave',input:{x:0,y:0},moving:false,mining:null,mineHeld:false});
+    const cave=ensureCave(match,1),occupied=[...match.players.values()].filter(p=>p!==player&&p.zone==='cave'&&sectorOf(p)===1);
+    Object.assign(player,caveArrival(cave.layout,false,occupied,(x,y)=>caveCanStand(cave.layout,cave.veins,x,y)),reset,{zone:'cave',caveSector:1});
     return null;
   }
-  if(player.zone !== 'cave' || distance(player,match.cave.layout.exit)>=55)return 'out-of-range';
-  if(match.expedition)finishSampleTrip(match.expedition,player.id,true);
-  Object.assign(player, { ...(match.terrain?.entry??CAVE_ENTRY), zone:'surface', health:Math.min(100,player.health+25),
-    input:{x:0,y:0},moving:false,mining:null,mineHeld:false });
-  return null;
+  if(player.zone!=='cave')return 'out-of-range';
+  const current=sectorOf(player),cave=caveOf(match,player),passage=chooseCavePassage(cave.layout,player,match.expedition);
+  if(!passage)return 'out-of-range';
+  if(passage==='locked')return 'shaft-locked';
+  if(passage==='surface'){
+    if(match.expedition)finishSampleTrip(match.expedition,player.id,true);
+    Object.assign(player,match.terrain?.entry??CAVE_ENTRY,reset,{zone:'surface',caveSector:1,health:Math.min(100,player.health+25)});return null;
+  }
+  const sector=current+(passage==='descend'?1:-1);
+  if(sector<1||sector>MAX_CAVE_SECTOR)return 'out-of-range';
+  const next=ensureCave(match,sector),occupied=[...match.players.values()].filter(p=>p!==player&&p.zone==='cave'&&sectorOf(p)===sector);
+  Object.assign(player,caveArrival(next.layout,passage==='ascend',occupied,(x,y)=>caveCanStand(next.layout,next.veins,x,y)),reset,{zone:'cave',caveSector:sector});return null;
 }
 
 export function caveCanStand(layout,veins,x,y,r=RADIUS){
@@ -154,7 +163,7 @@ export function caveCanStand(layout,veins,x,y,r=RADIUS){
   });
 }
 export function startCaveMining(match,player) {
-  const vein=match.cave.veins.filter(v=>distance(v,player)<56)
+  const vein=caveOf(match,player).veins.filter(v=>distance(v,player)<56)
     .sort((a,b)=>distance(a,player)-distance(b,player))[0];
   if(!vein)return 'no-resource';
   player.mining={elapsed:0,target:{...vein,kind:'crystal'}};
@@ -167,8 +176,9 @@ export function stepCaveMining(match,player,dt) {
   player.mining.elapsed+=dt;
   if(player.mining.elapsed<1100)return;
   const target=player.mining.target;
-  const index=match.cave.veins.findIndex(v=>v.id===target.id);
-  if(index>=0 && distance(player,target)<56){match.cave.veins.splice(index,1);player.bag.crystal+=2;}
+  const cave=caveOf(match,player);
+  const index=cave.veins.findIndex(v=>v.id===target.id);
+  if(index>=0 && distance(player,target)<56){cave.veins.splice(index,1);player.bag.crystal+=crystalYield(cave.sector);}
   player.mining=null;
 }
 
@@ -198,15 +208,15 @@ export function caveFire(match,player,command) {
   if(!player.equipped)return 'weapon-stowed';
   if(match.time<player.aimUntil)return 'cooldown';
   player.mining=null;
-  const {round,facing}=describeCaveShot(match.cave,player,command,match.time);
+  const {round,facing}=describeCaveShot(caveOf(match,player),player,command,match.time);
   Object.assign(player,{aimUntil:match.time+carbine.cooldown,aimX:facing.x,aimY:facing.y});
   const enemy=round.enemy;
   if(enemy){
     enemy.hp--;
     enemy.flash=match.time+180;
-    if(enemy.hp<=0)match.cave.enemies.splice(match.cave.enemies.indexOf(enemy),1);
+    if(enemy.hp<=0)caveOf(match,player).enemies.splice(caveOf(match,player).enemies.indexOf(enemy),1);
   }
-  match.cave.shots.push({x:round.origin.x,y:round.origin.y,endX:round.end.x,endY:round.end.y,
+  caveOf(match,player).shots.push({x:round.origin.x,y:round.origin.y,endX:round.end.x,endY:round.end.y,
     time:round.time,duration:round.duration,source:'player',ownerId:player.id,commandId:command.id??0,
     until:round.time+round.duration+150});
   return null;
@@ -219,14 +229,14 @@ function hurt(match,player,damage) {
   player.mining=null;
   if(!player.health){
     if(match.expedition)finishSampleTrip(match.expedition,player.id,false);
-    Object.assign(player,{...SPAWN,zone:'surface',health:55,input:{x:0,y:0},moving:false});
+    Object.assign(player,{...SPAWN,zone:'surface',caveSector:1,health:55,input:{x:0,y:0},moving:false});
   }
 }
 
 export function stepCave(match,dt) {
   const cave=match.cave;
   cave.shots=cave.shots.filter(shot=>shot.until>match.time);
-  const players=[...match.players.values()].filter(p=>p.connected && p.zone==='cave');
+  const players=[...match.players.values()].filter(p=>p.connected && p.zone==='cave' && sectorOf(p)===cave.sector);
   if(!players.length)return;
   for(const vent of cave.vents) {
     const hot=((match.time+vent.offset)%4500)/4500>.72;

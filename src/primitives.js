@@ -319,6 +319,36 @@ function crate(g,w,h){
   panel(g,-5,b+2,10,12,8,C.ink);
   line(g,0x536064,2,point(-6,0,32),point(6,0,32));
 }
+// Two smaller machines use the same authored 2.5D primitives and pixel grid.
+function synth(g,w,h){
+  chassis(g,w,h);
+  box(g,-25,-22,50,44,6,22,[0x826472,0x554650,0x393440]);
+  box(g,-24,-21,48,42,28,5,[0xbb9182,0x70515d,0x4c3b48]);
+  box(g,-12,-12,24,24,33,5,[0x584b61,0x3e3548,0x292a37]);
+  // Recessed resonant core with four heavy contact posts.
+  for(const [x,y] of [[-12,-12],[-12,8],[8,-12],[8,8]])post(g,x,y,37,8,2.4,0xb38b75);
+  post(g,0,0,36,14,7,0x6a556f);
+  const p=point(0,0,48);
+  poly(g,0x302a3b,[xy(p.x-8,p.y),xy(p.x-4,p.y-11),xy(p.x+5,p.y-9),xy(p.x+9,p.y),xy(p.x+1,p.y+4)],true);
+  poly(g,0xb18cab,[xy(p.x-6,p.y-1),xy(p.x-3,p.y-9),xy(p.x+4,p.y-7),xy(p.x+6,p.y),xy(p.x+1,p.y+2)]);
+  line(g,0xe3c4d2,1.6,xy(p.x-3,p.y-7),xy(p.x+1,p.y-8));
+  panel(g,-19,22.7,15,12,10,C.ink);panel(g,-17,23,11,14,6,0x575766,false);
+  for(let i=0;i<4;i++)panel(g,5+i*4,22.8,2,13,12,0x2d2834,false);
+  for(const y of [-16,13])box(g,23,y,5,7,10,14,[0x9c7d72,0x6f5058,0x493744]);
+}
+function medbay(g,w,h){
+  chassis(g,w,h);
+  box(g,-25,-22,50,44,6,24,[0x738a89,0x4b6065,0x33404e]);
+  box(g,-26,-23,52,46,30,4,[0xb0afa1,0x697b7e,0x4b5964]);
+  // Clear angled medical display and a recessed field-kit cartridge.
+  box(g,-19,-13,28,23,34,4,[0x36505b,0x293844,0x222b37]);
+  box(g,13,-13,8,25,34,7,[0x8c9996,0x54636e,0x343b4a]);
+  for(const y of [-9,-3,3])box(g,14,y,6,2,41,1,[0xa2b4a8,0x5d6668,0x394751]);
+  panel(g,-18,22.8,18,11,13,0x303744);
+  panel(g,-16,23,14,13,9,0x5e7977,false);
+  panel(g,8,22.8,13,12,12,0x374957);
+  panel(g,13,23.1,3,14,8,0xdcbd89,false);panel(g,10,23.1,9,17,3,0xdcbd89,false);
+}
 function belt(g){
   // The actual strip is drawn dynamically, including its curved chassis.
 }
@@ -350,10 +380,10 @@ function beltTrack(g,p,t){
     path(g,v<0?0xbaa098:0x81706e,1.3,edge(v,6));
   }
   // Conveyed ore follows the same curved centreline as the moving slats.
-  if(p.metal||p.ore){
+  if(p.metal||p.ore||p.crystal||p.fiber||p.alloy){
     const a=sample(Math.min(1,p.elapsed/900),0,8);
     poly(g,0x302932,[xy(a.x-4,a.y),xy(a.x-2,a.y-4),xy(a.x+3,a.y-3),xy(a.x+5,a.y),xy(a.x+1,a.y+2)]);
-    poly(g,p.metal?0xe5a16f:0x79a89d,[xy(a.x-2,a.y-3),xy(a.x+2,a.y-4),xy(a.x+4,a.y-1),xy(a.x-2,a.y+1)]);
+    poly(g,p.alloy?0xe6bcef:p.crystal?0x8ae1cf:p.fiber?0xd4b68f:p.metal?0xe5a16f:0x79a89d,[xy(a.x-2,a.y-3),xy(a.x+2,a.y-4),xy(a.x+4,a.y-1),xy(a.x-2,a.y+1)]);
   }
 }
 function transport(g,p,t){
@@ -554,7 +584,7 @@ function tree(g,w,h,r) {
     poly(g,0x64364e,[xy(0,2),xy(x-4,-3),xy(x+j*5,-10),xy(x+5,-3)],true);
   }
 }
-const heights = {relay:100,machine:52,crate:36,belt:5,furnace:70,drill:63,turret:34,ruin:99,rock:24,tree:54,crystal:35,deposit:0,lamp:43};
+const heights = {relay:100,machine:52,crate:36,belt:5,furnace:70,drill:63,turret:34,ruin:99,rock:24,tree:54,crystal:35,deposit:0,lamp:43,synth:62,medbay:47};
 const equipment = new Set(Object.keys(items));
 export const isEquipmentProp=kind=>equipment.has(kind);
 export function artAngle({kind,x,y}){
@@ -595,7 +625,7 @@ export function createProp(scene,prop,forceSprite=false,reuse=null) {
       if(kind==='deposit') ore(g,w,h,r);
       else if(kind==='rock'||kind==='crystal') rock(g,w,h,r,kind==='crystal');
       else if(kind==='tree') tree(g,w,h,r);
-      else ({relay,machine,drill,turret,ruin,crate,belt,furnace,lamp:lantern})[kind](g,w,h);
+      else ({relay,machine,drill,turret,ruin,crate,belt,furnace,lamp:lantern,synth,medbay})[kind](g,w,h);
     },reuse,scene.surfaceRelief&&kind!=='deposit'&&kind!=='belt');
   prop.view=view;
   if(scene.surfaceRelief&&isSurfaceDecal(kind))groundDecal(view,yaw);
@@ -731,6 +761,20 @@ function drawMechanism(g,prop,angle){
     paintRelayBeacon(g,beacon,on && t%14<5);
     faceLamp(g,-11,h*.28+1.25,22,32,4,on,0xc68a55,0xffdb9c);
     lamp(g,point(-w*.23,h*.05,78),prop.powered,5,13,0xce9059,0xffd69f);
+  }else if(kind==='synth'){
+    const active=on&&prop.metal>=2&&prop.crystal>0&&prop.alloy<8;
+    const p=point(0,0,48),a=active?0xffd7a2:0xb68baf;
+    poly(g,a,[xy(p.x-2,p.y-8),xy(p.x+3,p.y-7),xy(p.x+5,p.y-1),xy(p.x,p.y+1)]);
+    if(active)for(let i=0;i<3;i++){const u=(t+i)%3;lamp(g,point(-12+i*11,0,38),u!==0,3.2,3.2,0xf5b777,0xffe6bc);}
+    faceLamp(g,-15,23.2,8,15,4,on);
+  }else if(kind==='medbay'){
+    const ready=on&&prop.fiber>0&&prop.elapsed>=4500;
+    const p=point(-5,-1,39);
+    poly(g,0x20333b,[xy(p.x-9,p.y-4),xy(p.x+5,p.y-7),xy(p.x+9,p.y+1),xy(p.x-4,p.y+5)]);
+    line(g,on?0x8ed3c3:0x49666c,1.6,xy(p.x-6,p.y-2),xy(p.x-2,p.y-2));
+    line(g,ready?0xf9d39a:0x718c89,1.6,xy(p.x-2,p.y-2),xy(p.x,p.y-5));
+    line(g,ready?0xf9d39a:0x718c89,1.6,xy(p.x,p.y-5),xy(p.x+3,p.y));
+    faceLamp(g,-14,23.1,8,16,5,on,ready?0xe9b26e:0x91b3a5,0xffde9b);
   }else if(kind==='machine'){
     const p=point(-7,-2,31);
     for(let i=0;i<4;i++){

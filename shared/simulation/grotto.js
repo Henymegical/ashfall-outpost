@@ -6,9 +6,17 @@ export function generateGrotto(seed,sector){
   const grid=Array.from({length:28},()=>Array(36).fill('#'));
   const rooms=[{x:int(4,8),y:22,rx:3,ry:3}];
   const distance=(a,b)=>Math.hypot(a.x-b.x,a.y-b.y);
-  const target=int(7,11);
+  const target=sector===1?int(7,11):sector===2?int(8,12):int(9,13);
+  const roomKinds=sector===2?['gallery','rift','vault','nest']:['nest','gallery','vault','rift'];
   for(let n=0;n<400&&rooms.length<target;n++){
     const room={x:int(4,31),y:int(4,22),rx:int(2,5),ry:int(2,4)};
+    if(sector>1){
+      room.kind=roomKinds[(rooms.length-1)%roomKinds.length];
+      if(room.kind==='gallery'){room.rx=Math.max(4,room.rx);room.ry=2;}
+      if(room.kind==='rift'){room.rx=2;room.ry=4;}
+      if(room.kind==='vault'){room.rx=5;room.ry=3;}
+      if(room.kind==='nest'){room.rx=3;room.ry=4;}
+    }
     if(rooms.every(r=>distance(r,room)>=(r===rooms[0]?9:6)))rooms.push(room);
   }
   function carve(x,y){
@@ -55,11 +63,16 @@ export function generateGrotto(seed,sector){
   const entry=rooms[0];
   const exitRow=grid.findLastIndex(row=>row[entry.x]!== '#');
   for(let j=entry.y;j<=exitRow;j++)for(let i=-1;i<=1;i++)carve(entry.x+i,j);
-  rooms.forEach(({x,y},i)=>{
+  rooms.forEach(({x,y,kind},i)=>{
     if(i===0)return;
     grid[y+1][x+1]='c';
     if(i>1&&(i===2||rand()<.42))grid[y][x]='h';
     if(i>1&&rand()<.4)grid[y-1][x-1]='c';
+    if(sector>1&&i>1){
+      if(kind==='rift'&&grid[y][x+1]==='.')grid[y][x+1]='h';
+      if(kind==='vault'&&grid[y-1][x+2]==='.')grid[y-1][x+2]='c';
+      if(sector===3&&kind==='nest'&&grid[y+2][x-1]==='.')grid[y+2][x-1]='h';
+    }
   });
   return {grid,rooms};
 }

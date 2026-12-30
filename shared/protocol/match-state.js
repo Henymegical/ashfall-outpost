@@ -1,9 +1,11 @@
+import {shaftSite} from '../simulation/cave-sector.js';
 import {sampleSite} from '../simulation/expedition.js';
 import {GENERATOR_VERSION} from '../simulation/geography.js';
 import { PROTOCOL_VERSION } from './index.js';
 import { naturalResources, propId } from '../simulation/world.js';
 
 export function projectMatch(match) {
+  const level=c=>({sector:c.sector,shaftSite:shaftSite(c.layout),veins:c.veins,vents:c.vents,enemies:c.enemies,spores:c.spores,shots:c.shots});
   return {
     version: PROTOCOL_VERSION,
     epoch: match.epoch,
@@ -16,8 +18,8 @@ export function projectMatch(match) {
     powerOverride: Boolean(match.powerOverride),
     hasCore: match.hasCore,
     cave: JSON.stringify({
-      seed:match.terrain.seed,generator:GENERATOR_VERSION,sector:match.cave.sector, scanner:match.scanner, expedition:match.expedition, sampleSite:sampleSite(match.cave.layout), veins:match.cave.veins,
-      vents:match.cave.vents, enemies:match.cave.enemies, spores:match.cave.spores, shots:match.cave.shots,
+      seed:match.terrain.seed,generator:GENERATOR_VERSION,sector:match.cave.sector, scanner:match.scanner, expedition:match.expedition,rocketModules:match.rocketModules??0, sampleSite:sampleSite(match.cave.layout), veins:match.cave.veins,
+      ...level(match.cave),levels:Object.fromEntries([...(match.caves??new Map([[1,match.cave]]))].filter(([n])=>n!==1).map(([n,c])=>[n,level(c)])),
     }),
     players: Object.fromEntries([...match.players].map(([id, player]) => [id, {
       ...player,

@@ -23,11 +23,15 @@ const PROFILES={
    S('indicator',0xffc58a,14,13,.22,.35,15,.10,.28,true),
  ],
  turret:[S('status',0x8bc4af,14,12,0,0,18,.08,.17)],
+ synth:[S('reactor',0xf3b786,25,23,0,0,48,.09,.43)],
+ medbay:[S('monitor',0x9fd9c0,18,13,-.08,-.02,39,.06,.22)],
  crate:[S('transfer',0x9fd9c0,13,10,0,.43,17,0,.21,true)],
 };
 export function equipmentLightState(p){
  if(p.enabled===false||!p.powered)return 'off';
  switch(p.kind){
+  case 'synth':return p.metal>=2&&p.crystal>0&&p.alloy<8?'working':'idle';
+  case 'medbay':return p.fiber>0&&p.elapsed>=4500?'working':'idle';
   case 'furnace':return p.ore>0&&p.metal<8?'working':'idle';
   case 'drill':return p.ore<8&&p.deposit?.reserve>0?'working':'idle';
   case 'crate':return p.pulse>0?'working':'idle';

@@ -16,16 +16,18 @@ export function parseCommand(value) {
   if (!value || typeof value !== 'object') return null;
   const { type, id, x, y, unitId, direction, resource, quantity, kind, dir, portLane, targetId } = value;
   if (type === MOVE && integer(x, -1, 1) && integer(y, -1, 1)) {
-    const {seq,zone,epoch}=value;
+    const {seq,zone,epoch,caveSector}=value;
+    const level=caveSector===undefined?{}:{caveSector};
+    if(caveSector!==undefined&&!integer(caveSector,1,3))return null;
     if(seq===undefined)return {type,x,y};
     if(integer(seq,1,Number.MAX_SAFE_INTEGER)&&['surface','facility','cave'].includes(zone)&&integer(epoch,0,Number.MAX_SAFE_INTEGER)){
-      if(value.segments===undefined)return {type,x,y,seq,zone,epoch};
+      if(value.segments===undefined)return {type,x,y,seq,zone,epoch,...level};
       const segments=value.segments;
       if(!Array.isArray(segments)||segments.length<1||segments.length>50)return null;
       if(!segments.every(s=>s&&integer(s.x,-1,1)&&integer(s.y,-1,1)&&integer(s.ms,1,50)&&
         (s.world===undefined||point(s.world?.x,s.world?.y)&&Math.hypot(s.world.x,s.world.y)<=1.95))||
         segments.reduce((total,s)=>total+s.ms,0)!==50)return null;
-      return {type,x,y,seq,zone,epoch,segments:segments.map(({x,y,ms,world})=>world?{x,y,ms,world:{x:world.x,y:world.y}}:{x,y,ms})};
+      return {type,x,y,seq,zone,epoch,...level,segments:segments.map(({x,y,ms,world})=>world?{x,y,ms,world:{x:world.x,y:world.y}}:{x,y,ms})};
     }
     return null;
   }
@@ -44,6 +46,7 @@ export function parseCommand(value) {
     case 'rotate':
     case 'demolish':
     case 'power':
+    case 'heal':
       return entityId(unitId) ? { type, id, unitId } : null;
     case 'fire':
       return point(x,y)?{type,id,x,y,...(value.world===true?{world:true}:{})}:null;
@@ -61,6 +64,7 @@ export function parseCommand(value) {
     case 'cave-door':
     case 'sample-claim':
     case 'scanner':
+    case 'rocket-module':
     case 'facility-reset':
     case 'restart':
       return { type, id };
@@ -70,7 +74,7 @@ export function parseCommand(value) {
 }
 
 export const playerFields = [
-  'x', 'y', 'facingX', 'facingY', 'moving', 'connected', 'zone', 'health', 'equipped',
+  'x', 'y', 'facingX', 'facingY', 'moving', 'connected', 'zone', 'caveSector', 'health', 'equipped',
   'miningElapsed', 'miningKind', 'aimUntil', 'flashUntil', 'aimX', 'aimY', 'moveAck',
 ];
 export const unitFields = [
@@ -89,6 +93,10 @@ const selectEntities = (source, fields) => Object.fromEntries(
 
 export function readSnapshot(state, playerId) {
   const personal = state.bags?.[playerId];
+  const rawCave=JSON.parse(state.cave||'{}'),player=state.players?.[playerId];
+  const {levels,...baseCave}=rawCave;
+  const selected=player?.zone==='cave'?levels?.[player.caveSector??1]:null;
+  const cave=selected?{...baseCave,...selected}:baseCave;
   return {
     version: state.version,
     ...selectFields(state, matchFields),
@@ -98,7 +106,7 @@ export function readSnapshot(state, playerId) {
     rounds: selectEntities(state.rounds, roundFields),
     natural: selectEntities(state.natural, naturalFields),
     reserves: { ...state.reserves },
-    cave: JSON.parse(state.cave || '{}'),
+    cave,
     bag: personal ? selectFields(personal, resourceKeys) : null,
     stock: personal ? selectFields(personal.stock, slots) : null,
   };

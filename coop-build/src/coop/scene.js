@@ -1,4 +1,5 @@
-import {paintExpeditionSample,sampleHint,surfaceExpeditionHUD,hideExpeditionHUD} from '../../../src/expedition-visual.js';
+import {chooseCavePassage,sectorTitle} from '../../../shared/simulation/cave-sector.js';
+import {paintCaveShaft,paintExpeditionSample,sampleHint,surfaceExpeditionHUD,hideExpeditionHUD} from '../../../src/expedition-visual.js';
 import {sampleSite,SAMPLE_RANGE} from '../../../shared/simulation/expedition.js';
 import {actorVfx,updateWorldVfx,resetWorldVfx} from '../../../src/world-vfx.js';
 import {releaseCaveWallCache} from '../../../src/cave-visual.js';
@@ -57,6 +58,10 @@ const errors = {
   'no-output': 'У постройки нет настраиваемого выхода',
   'active-wave': 'Ядро можно переносить между волнами',
   'wave-unavailable': 'Волна ещё не доступна',
+  'no-power':'Требуется питание',
+  'not-ready':'Загрузи волокно и дождись готовности',
+  'analyzer-required':'Сначала установи анализатор',
+  'shaft-locked':'Нужен глубинный анализатор на базе',
   'sample-unavailable': 'Образец уже забран',
   'no-resource': 'Подойди к руде, камню или растению',
   'weapon-stowed': 'H — экипировать карабин',
@@ -70,6 +75,8 @@ const actionMessages = {
   'start-wave': 'Существа атакуют! Защити ядро',
   scanner: 'Сканер улучшен',
   'sample-claim': 'Глубинный образец получен. Вернись к выходу!',
+  'rocket-module':'Модуль ракетного ядра собран',
+  heal:'Здоровье восстановлено',
 };
 
 function destroyProp(prop) {
@@ -236,7 +243,7 @@ export class Coop extends SurfaceView {
   }
 
   sendMovement(frame){
-    this.session?.send({type:MOVE,...frame,zone:this.zone,epoch:this.epoch});
+    this.session?.send({type:MOVE,...frame,zone:this.zone,epoch:this.epoch,...(this.zone==='cave'?{caveSector:this.caveSector}:{})});
   }
 
   predictShot(id,fields){
@@ -284,7 +291,7 @@ export class Coop extends SurfaceView {
     disableHeightLens(this.cameras.main);this.heightLens=null;
     this.cameraAnchor=null;this.surfaceCamera=null;
     this.wallPages?.return?.();
-    this.children.removeAll(true);this.sampleVisual=null;hideExpeditionHUD();
+    this.children.removeAll(true);this.sampleVisual=null;this.shaftVisual=null;hideExpeditionHUD();
     resetWorldVfx(this);
     releaseCaveWallCache(this);
     this.caveDecor=[];this.caveVfx=null;this.layout=null;this.caveLayout=null;this.motion.relief=null;
@@ -335,7 +342,10 @@ export class Coop extends SurfaceView {
       this.caveSector=this.snapshot.cave.sector;
       this.caveLayout=surveyCave(this.snapshot.cave.sector);
       this.layout=this.caveLayout;this.motion.relief=this.caveLayout.relief;
-      if(this.mapSector!==this.caveSector){this.mapSector=this.caveSector;this.visitedCave=new Set();}
+      if(this.mapEpoch!==epoch){this.mapEpoch=epoch;this.visitedCaves=new Map();}
+      this.visitedCaves??=new Map();
+      if(!this.visitedCaves.has(this.caveSector))this.visitedCaves.set(this.caveSector,new Set());
+      this.visitedCave=this.visitedCaves.get(this.caveSector);
       this.expedition={kills:new Set(this.layout.rooms.keys()),visited:this.visitedCave,scanner:0,sample:this.snapshot.cave.expedition};
       const active=new Set(this.snapshot.cave.veins.map(v=>v.id));
       this.depleted=new Set();
@@ -355,7 +365,7 @@ export class Coop extends SurfaceView {
     const corners = footprint(0, 0, surface ? WIDTH : zone==='cave' ? 36*64 : FACILITY.width, surface ? HEIGHT : zone==='cave' ? 28*64 : FACILITY.length);
     const xs=corners.map(p=>p.x),ys=corners.map(p=>p.y);
     const bounds=surface?surfaceBounds(WIDTH,HEIGHT):{left:Math.min(...xs),right:Math.max(...xs),top:Math.min(...ys),bottom:Math.max(...ys)};
-    this.cameras.main.setBackgroundColor(surface ? '#17111d' : zone==='cave'?'#100f18':'#18121f')
+    this.cameras.main.setBackgroundColor(surface ? '#17111d' : zone==='cave'?(this.caveSector===2?'#191018':this.caveSector===3?'#100e1e':'#100f18'):'#18121f')
       .setBounds(bounds.left,bounds.top-145,bounds.right-bounds.left,bounds.bottom-bounds.top+145);
   }
 
@@ -453,13 +463,13 @@ export class Coop extends SurfaceView {
     if(el('power').getAttribute('aria-pressed')!==pressed)el('power').setAttribute('aria-pressed',pressed);
     el('restart').disabled=this.connectionStatus !== 'connected';
     const u=this.openUnit;
-    const machine=u?[u.id,u.enabled,u.powered,u.dir,u.portLane,u.ore,u.metal,u.stone,u.fiber,u.crystal,Math.floor(u.elapsed/100),u.deposit?.reserve]:[];
+    const machine=u?[u.id,u.enabled,u.powered,u.dir,u.portLane,u.ore,u.metal,u.stone,u.fiber,u.crystal,u.alloy,Math.floor(u.elapsed/100),u.deposit?.reserve]:[];
     const key=JSON.stringify([this.health,this.bag,this.stock,this.building,this.selected,this.inBag,machine]);
     if(key!==this.lastUIKey){this.lastUIKey=key;this.refreshUI();}
   }
 
   drawAvatars(time, delta) {
-    const players = Object.entries(this.snapshot.players).filter(([, player]) => player.zone === this.zone);
+    const players = Object.entries(this.snapshot.players).filter(([, player]) => player.zone === this.zone&&(this.zone!=='cave'||(player.caveSector??1)===this.caveSector));
     const present = new Set(players.map(([id]) => id));
     for (const [id, view] of this.avatars) {
       if (!present.has(id)) { view.destroy(); this.avatars.delete(id); }
@@ -591,7 +601,7 @@ export class Coop extends SurfaceView {
 
   drawCave(time) {
     const cave=this.snapshot.cave,clock=this.renderPair?.time??this.snapshot.time;
-    this.expedition.sample=cave.expedition;paintExpeditionSample(this,cave.expedition);
+    this.expedition.sample=cave.expedition;paintExpeditionSample(this,cave.expedition);paintCaveShaft(this,cave.expedition);
     this.effects.clear();
     for(const enemy of cave.enemies){
       if(!this.caveCreatures.has(enemy.id))this.caveCreatures.set(enemy.id,this.add.graphics());
@@ -612,10 +622,14 @@ export class Coop extends SurfaceView {
     const near=(a,b)=>Math.hypot(a.x-b.x,a.y-b.y);
     let hint="F — добыть кристаллы · ЛКМ — стрелять";
     if(cave.veins.some(v=>near(v,this.position)<56))hint='F — добыть кристаллы';
-    if(near(this.layout.exit,this.position)<55)hint='T — вернуться на поверхность';
+    const passage=chooseCavePassage(this.layout,this.position,cave.expedition);
+    if(passage==='surface')hint='T — вернуться на поверхность';
+    if(passage==='ascend')hint='T — подняться на предыдущий уровень';
+    if(passage==='descend')hint='T — спуститься глубже';
+    if(passage==='locked')hint='Разлом заперт: нужен анализатор на базе';
     if(cave.expedition?.stage==='available'&&sampleSite(this.layout)&&near(sampleSite(this.layout),this.position)<SAMPLE_RANGE)hint='T — забрать глубинный образец';
     if(this.mining)hint=`Добыча · ${Math.min(100,Math.floor(this.mining.elapsed/11))}%`;
-    const caveHint="Сектор "+cave.sector+" · Здоровье "+this.health+"\nКристаллы "+this.bag.crystal+"\n"+sampleHint(cave.expedition,this.session.playerId)+"\n"+hint;
+    const caveHint=sectorTitle(cave.sector)+" · уровень "+cave.sector+" · Здоровье "+this.health+"\nКристаллы "+this.bag.crystal+"\n"+sampleHint(cave.expedition,this.session.playerId)+"\n"+hint;
     if(this.caveText.text!==caveHint)this.caveText.setText(caveHint);
     const camera=this.cameras.main, z=cameraRenderZoom(camera,1)/camera.zoom;
     this.caveText.setScale(z).setPosition(camera.width/2+(16-camera.width/2)*z,camera.height/2+(16-camera.height/2)*z);

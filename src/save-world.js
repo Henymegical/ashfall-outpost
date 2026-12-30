@@ -1,3 +1,4 @@
+import {loadCaveProgress,encodeCaveProgress,selectCaveProgress} from './expedition-progress.js';
 import {restoreExpedition} from '../shared/simulation/expedition.js';
 import {GENERATOR_VERSION,isFrontier} from '../shared/simulation/geography.js';
 import {gameState,propId,naturalResources} from './world.js';
@@ -38,7 +39,7 @@ export function serializeWorld(s){
   return {generator:GENERATOR_VERSION,surfaceFrontier:1,seed:s.seed,resources,units,bag:{...gameState},
     position:{...s.position},health:s.health,stock:s.stock,savedHp:s.savedHp,equipped:s.equipped,
     wave:s.wave,phase:s.phase,enemies:s.enemies.map(({x,y,health})=>({x,y,health})),
-    sector,scanner,kills:[...kills],visited:[...visited],depleted:[...s.depletedCaveVeins],sample:s.expedition.sample};
+    sector,scanner,kills:[...kills],visited:[...visited],depleted:[...s.depletedCaveVeins],sample:s.expedition.sample,rocketModules:s.expedition.rocketModules??0,caveLevels:encodeCaveProgress(s.expedition.levels??{1:{kills,visited,depleted:s.depletedCaveVeins}})};
 }
 export function restoreWorld(s,data,preview){
   Object.assign(gameState,data.bag);
@@ -54,7 +55,8 @@ export function restoreWorld(s,data,preview){
   s.equipped=data.equipped;
   if(!preview)s.position={...data.position};
   s.depletedCaveVeins=new Set(data.depleted);
-  s.expedition={sector:data.sector,scanner:data.scanner,kills:new Set(data.kills),visited:new Set(data.visited),sample:restoreExpedition(data.sample)};
+  s.expedition={sector:1,scanner:data.scanner??0,kills:new Set(),visited:new Set(),sample:restoreExpedition(data.sample),rocketModules:Math.max(0,Math.min(3,Number(data.rocketModules)||0)),levels:loadCaveProgress(data)};
+  selectCaveProgress(s,1);
 }
 export function autosave(scene){
   function store(){

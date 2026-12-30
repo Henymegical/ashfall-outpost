@@ -1,3 +1,5 @@
+import {healAtStation,assembleRocketModule} from './base-services.js';
+import {caveOf,sectorOf} from './cave-sector.js';
 import {makeExpedition,claimSample,finishSampleTrip,installSample,sampleSite} from './expedition.js';
 import {canUpgradeScanner} from './actions.js';
 import {
@@ -34,12 +36,13 @@ function initialize(epoch){
   const props = createProps();
   props.push({...CAVE_MOUTH});
   const units = createStartingUnits().filter(building => ['relay','crate'].includes(building.kind));
+  const cave=createCave();
   return {
     terrain:activeTerrain,props: [...props, ...units], units,
     unitsById: new Map(units.map(building => [propId(building), building])),
     natureById: new Map(props.filter(prop => naturalResources[prop.kind]).map(prop => [propId(prop), prop])),
     oreCells: props.filter(prop => prop.kind === 'deposit'),
-    players: new Map(), enemies: [], rounds: [], visibleRounds: [], cave:createCave(), expedition:makeExpedition(),
+    players: new Map(), enemies: [], rounds: [], visibleRounds: [], cave,caves:new Map([[1,cave]]), expedition:makeExpedition(),rocketModules:0,
     epoch, nextId: 0, time: 0, phase: 'prepare', wave: 0, nextWaveAt: FIRST_WAVE_DELAY, scanner:0,
     coreHealth: CORE_HEALTH, online: supply(units), powerOverride:false, hasCore: true,
   };
@@ -53,7 +56,7 @@ export function addPlayer(match, id) {
   const player = {
     ...(spawn ?? SPAWN), id, bag: createBag(), stock: createStock(), savedHp: {}, input: stopped(),
     moveQueue:[], moveAck:0, lastMoveSeq:0, sequencedMovement:false,
-    facingX: 1, facingY: 0, moving: false, connected: true, zone: 'surface', health: 100,
+    facingX: 1, facingY: 0, moving: false, connected: true, zone: 'surface', caveSector:1, health: 100,
     equipped: true, aimUntil: 0, aimX: 1, aimY: 0, flashUntil: 0, mining: null, mineHeld: false,
   };
   match.players.set(id, player);
@@ -264,7 +267,7 @@ function apply(match,player,command){
       if(command.seq<=player.lastMoveSeq)return {error:null};
       player.sequencedMovement=true;
       player.lastMoveSeq=command.seq;
-      if(command.zone!==player.zone||command.epoch!==match.epoch){
+      if(command.zone!==player.zone||command.epoch!==match.epoch||(player.zone==='cave'&&(command.caveSector??1)!==sectorOf(player))){
         clearMovement(player);return {error:'wrong-zone'};
       }
       if(player.moveQueue.length>=12){
@@ -281,7 +284,7 @@ function apply(match,player,command){
   }
   if (player.zone === 'cave') {
     switch(command.type) {
-      case 'sample-claim': return {error:claimSample(match.expedition,player,sampleSite(match.cave.layout))};
+      case 'sample-claim': return {error:sectorOf(player)===1?claimSample(match.expedition,player,sampleSite(match.cave.layout)):'wrong-zone'};
       case 'mine': return { error:player.mining ? null : startCaveMining(match,player) };
       case 'mine-cancel': player.mining=null; return {error:null};
       case 'mine-stop': return {error:null};
@@ -297,6 +300,11 @@ function apply(match,player,command){
     return { error: null };
   }
   switch (command.type) {
+    case 'heal': return healAtStation(match.unitsById.get(command.unitId),player);
+    case 'rocket-module': {
+      if(!canUpgradeScanner(player,match.units))return {error:'out-of-range'};
+      const result=assembleRocketModule(match.rocketModules,match.expedition,player.bag);if(!result.error)match.rocketModules+=result.moved;return result;
+    }
     case 'transfer': return transferCargo(match, player, command);
     case 'craft': {
       const moved = craft(command.kind, command.quantity, player.bag, player.stock);
@@ -416,7 +424,8 @@ function advance(match,dt){
       segments=input?.segments??[{x:0,y:0,ms:STEP_MS}];
       if(input)player.moveAck=input.seq;
     }
-    const canMove=player.zone==='cave'?(x,y)=>caveCanStand(match.cave.layout,match.cave.veins,x,y):
+    const cave=caveOf(match,player);
+    const canMove=player.zone==='cave'?(x,y)=>caveCanStand(cave.layout,cave.veins,x,y):
       player.zone==='facility'?canMoveInFacility:(x,y)=>canStand(x,y,match.props);
     let moved=false;
     for(const {x,y,ms,world} of segments){
@@ -425,7 +434,7 @@ function advance(match,dt){
       if(!player.connected||!length)continue;
       player.facingX=x/length;player.facingY=y/length;
       const lastX=player.x,lastY=player.y;
-      const direction=world??(player.zone==='surface'?surfaceDirection(player.x,player.y,player.facingX,player.facingY):player.zone==='cave'?caveDirection(match.cave.layout.relief,player.x,player.y,player.facingX,player.facingY):unproject(player.facingX,player.facingY));
+      const direction=world??(player.zone==='surface'?surfaceDirection(player.x,player.y,player.facingX,player.facingY):player.zone==='cave'?caveDirection(cave.layout.relief,player.x,player.y,player.facingX,player.facingY):unproject(player.facingX,player.facingY));
       if(world){
         const p=project(world.x,world.y),n=Math.hypot(p.x,p.y)||1;
         player.facingX=p.x/n;player.facingY=p.y/n;
@@ -440,7 +449,7 @@ function advance(match,dt){
   if (match.hasCore||match.powerOverride) tick(match.units, dt, match.oreCells);
   if(!match.hasCore)match.nextWaveAt += dt;
   updateCombat(match, dt);
-  stepCave(match,dt);
+  for(const cave of match.caves?.values()??[match.cave])stepCave({...match,cave},dt);
   for(const [player,zone] of zones)if(player.zone!==zone)clearMovement(player);
   match.visibleRounds = match.visibleRounds.filter(round => match.time - round.time < round.duration + STEP_MS * 2);
 }

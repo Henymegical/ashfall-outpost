@@ -52,5 +52,5 @@ export function surveyCave(sector,seed=activeTerrain.seed){
       }
     return true;
   }
-  return { grid, rooms, exit, open, relief:createCaveRelief(grid,rooms,exit,seed,sector) };
+  return { sector, grid, rooms, exit, open, relief:createCaveRelief(grid,rooms,exit,seed,sector) };
 }

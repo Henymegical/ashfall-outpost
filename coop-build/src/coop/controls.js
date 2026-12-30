@@ -1,3 +1,4 @@
+import {chooseCavePassage} from '../../../shared/simulation/cave-sector.js';
 import {sampleSite,SAMPLE_RANGE} from '../../../shared/simulation/expedition.js';
 import {isPrimaryPress,isSecondaryPress} from '../../../src/fire-input.js';
 import Phaser from 'phaser';
@@ -7,7 +8,7 @@ import { outputs, rotateOutput, slots } from '../../../shared/simulation/factory
 import { machineKinds } from '../../../shared/simulation/inventory.js';
 import { propId } from '../../../shared/simulation/world.js';
 
-const shortcutKeys = ['ONE', 'TWO', 'THREE', 'FOUR', 'FIVE', 'SIX', 'SEVEN', 'EIGHT'];
+const shortcutKeys = ['ONE', 'TWO', 'THREE', 'FOUR', 'FIVE', 'SIX', 'SEVEN', 'EIGHT','NINE','ZERO'];
 
 export function bindControls(scene) {
   const keys = scene.input.keyboard.addKeys([
@@ -55,7 +56,7 @@ export function bindControls(scene) {
   bind('T', () => {
     if (scene.openUnit) return scene.toggleBag(false);
     if(scene.zone==='cave') {
-      if(Phaser.Math.Distance.BetweenPoints(scene.position,scene.caveLayout.exit)<55)return send('cave-door');
+      if(chooseCavePassage(scene.caveLayout,scene.position,scene.snapshot.cave.expedition))return send('cave-door');
       const site=sampleSite(scene.caveLayout);
       if(scene.snapshot.cave.expedition?.stage==='available'&&site&&Phaser.Math.Distance.BetweenPoints(scene.position,site)<SAMPLE_RANGE)return send('sample-claim');
       return;

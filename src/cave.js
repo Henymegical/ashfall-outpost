@@ -1,3 +1,6 @@
+import {caveArrival,chooseCavePassage,shaftSite,crystalYield,sectorTitle} from '../shared/simulation/cave-sector.js';
+import {selectCaveProgress} from './expedition-progress.js';
+import {paintCaveShaft} from './expedition-visual.js';
 import {sampleSite,claimSample,finishSampleTrip,scannerBonus,SAMPLE_RANGE} from '../shared/simulation/expedition.js';
 import {paintExpeditionSample,sampleHint,hideExpeditionHUD} from './expedition-visual.js';
 import {actorVfx,updateWorldVfx} from './world-vfx.js';
@@ -86,12 +89,14 @@ export class Cave extends Phaser.Scene {
     super('Cave');
   }
 
-  create({ depleted, expedition }) {
+  create({ depleted, expedition,sector=1,arrival='down' }) {
     hideExpeditionHUD();
     this.viewAngle=undefined;
     this.expedition = expedition;
     this.base = this.scene.get('Planet');
-    this.layout = surveyCave(expedition.sector);
+    const progress=selectCaveProgress(this.base,sector);
+    this.layout = surveyCave(sector);
+    this.sampleVisual=null;this.shaftVisual=null;
     this.lastMapKey='';
     this.enemies = [];
     this.vents = [];
@@ -110,13 +115,14 @@ export class Cave extends Phaser.Scene {
     const firePress=p=>{if(isPrimaryPress(p))this.fire(p);};
     this.input.on('pointerdown',firePress);
     this.events.once('shutdown',()=>this.input.off('pointerdown',firePress));
-    this.depleted = depleted;
-    this.position = { x:this.layout.exit.x, y:this.layout.exit.y-tile };
+    this.depleted = progress.depleted??depleted;
+    this.position = caveArrival(this.layout,arrival==='up');
     this.facing = { x: 0, y: 1 };
     this.mining = null;
     this.lastMinedAt = -Infinity;
     this.veins = [];
     this.drawTerrain();
+    this.position=caveArrival(this.layout,arrival==='up',[],(x,y)=>caveCanStand(this.layout,this.veins,x,y));
 
     this.player = this.add.graphics();
     const foot = this.layout.relief.project(this.position.x, this.position.y);
@@ -124,7 +130,7 @@ export class Cave extends Phaser.Scene {
     this.surfaceCamera=new SurfaceCameraRig(this.layout.relief);
     const frame=this.surfaceCamera.reset(this.position);
     this.cameraAnchor=this.add.zone(frame.x,frame.y,1,1);
-    this.cameras.main.setBackgroundColor('#100f18').centerOn(frame.x,frame.y).startFollow(this.cameraAnchor,false,1,1);
+    this.cameras.main.setBackgroundColor(sector===2?'#191018':sector===3?'#100e1e':'#100f18').centerOn(frame.x,frame.y).startFollow(this.cameraAnchor,false,1,1);
     this.zoom = this.base.zoom ?? 1.5;
     this.heightLens=enableHeightLens(this,this.cameras.main,this.position,this.layout.relief);
     this.cameras.main.setZoom(cameraRenderZoom(this.cameras.main,this.zoom));
@@ -195,6 +201,7 @@ export class Cave extends Phaser.Scene {
     this.base.health=rescue?55:Math.min(100,this.health+25);
     if(rescue)this.base.position={...SPAWN};
     this.base.zoom=this.zoom;
+    selectCaveProgress(this.base,1);
     const delivered=finishSampleTrip(this.expedition.sample,'solo',!rescue);
     this.base.caveReport=delivered?(rescue?'Образец потерян. Его можно забрать снова.':'Образец доставлен. J рядом с ядром — установить анализатор.'):report;
     this.scene.stop();
@@ -271,7 +278,7 @@ export class Cave extends Phaser.Scene {
     const offsetX=68-origin.x,offsetY=10-origin.y;
     radar.fillStyle(0x15141d,.9).fillRect(left-4,top-39,144,99);
     const range=4.5+this.expedition.scanner*1.5+scannerBonus(this.expedition.sample)*1.5;
-    const site=sampleSite(this.layout);
+    const site=this.layout.sector===1?sampleSite(this.layout):null,shaft=shaftSite(this.layout);
     for(let y=0;y<map.length;y++)for(let x=0;x<map[y].length;x++){
       if(map[y][x]==='#')continue;
       const id=y*map[y].length+x;
@@ -281,6 +288,7 @@ export class Cave extends Phaser.Scene {
       let color=0x465059;
       if(cell==='e')color=0xffbc78;
       if(site?.id===id&&this.expedition.sample?.stage==='available')color=0xffd18c;
+      if(shaft?.id===id)color=this.expedition.sample?.stage==='installed'?0x8de4da:0x9f846f;
       const p=project(x*3,y*3);
       radar.fillStyle(color).fillRect(left+offsetX+p.x,top+offsetY+p.y,3,3);
     }
@@ -326,18 +334,22 @@ export class Cave extends Phaser.Scene {
     const distance = point => Math.hypot(point.x - this.position.x, point.y - this.position.y);
     const atExit = distance(this.layout.exit) < 55;
     const interact=Phaser.Input.Keyboard.JustDown(k.T);
-    const site=sampleSite(this.layout);
+    const site=this.layout.sector===1?sampleSite(this.layout):null;
+    const passage=chooseCavePassage(this.layout,this.position,this.expedition.sample);
     const nearSample=this.expedition.sample.stage==='available'&&site&&distance(site)<SAMPLE_RANGE;
     if(interact&&nearSample){claimSample(this.expedition.sample,{...this.position,zone:'cave',id:'solo'},site);this.mining=null;this.base.saveProgress?.();}
-    paintExpeditionSample(this,this.expedition.sample);
+    paintExpeditionSample(this,this.expedition.sample);paintCaveShaft(this,this.expedition.sample);
     this.effects.clear();
     this.dust(time);
     this.wildlife(time,Math.min(delta,50)/1000);
     if(this.returning)return;
     this.drawMap();
-    if (interact && atExit) {
-      this.leave(false);
-      return;
+    if(interact&&passage==='surface'){this.leave(false);return;}
+    if(interact&&(passage==='descend'||passage==='ascend')){
+      this.returning=true;this.base.health=this.health;this.base.zoom=this.zoom;
+      const sector=this.layout.sector+(passage==='descend'?1:-1);
+      this.base.saveProgress?.();
+      this.scene.restart({expedition:this.expedition,sector,arrival:passage==='ascend'?'up':'down'});return;
     }
 
     const vein = this.veins
@@ -351,7 +363,7 @@ export class Cave extends Phaser.Scene {
       this.mining = { vein, elapsed: 0 };
     }
     let hint = atExit ? 'T — на поверхность' : vein ? 'F — добыть кристаллы' : 'Выход отмечен тёплым светом';
-    if (time - this.lastMinedAt < 1500) hint = 'Добыто 2 кристалла';
+    if (time - this.lastMinedAt < 1500) hint = 'Добыто '+crystalYield(this.layout.sector)+' кристалла';
     if (this.mining) {
       this.mining.elapsed += Math.min(delta, 50);
       const progress = this.mining.elapsed / mineDuration;
@@ -362,16 +374,19 @@ export class Cave extends Phaser.Scene {
         this.veins = this.veins.filter(candidate => candidate !== mined);
         mined.view.destroy();
         mined.glow.destroy();
-        gameState.crystal += 2;
+        gameState.crystal += crystalYield(this.layout.sector);
         this.lastMinedAt = time;
         this.mining = null;
         hint = 'Добыто 2 кристалла';
       }
     }
     if(nearSample&&this.expedition.sample.stage==='available')hint='T — забрать глубинный образец';
-    if(atExit)hint='T — вернуться в лагерь';
+    if(passage==='locked')hint='Разлом заперт: нужен глубинный анализатор на базе';
+    if(passage==='descend')hint='T — спуститься глубже';
+    if(passage==='ascend')hint='T — подняться на предыдущий уровень';
+    if(passage==='surface')hint='T — вернуться к базе';
     const radio=this.base.phase==='wave'?' · База под атакой':'';
-    this.prompt.setText("Сектор "+this.expedition.sector+" · Здоровье "+this.health+radio+"\nКристаллы "+gameState.crystal+"\n"+sampleHint(this.expedition.sample,'solo')+"\n"+hint);
+    this.prompt.setText(sectorTitle(this.layout.sector)+" · уровень "+this.layout.sector+" · Здоровье "+this.health+radio+"\nКристаллы "+gameState.crystal+"\n"+sampleHint(this.expedition.sample,'solo')+"\n"+hint);
     const pose=shotPose(this.facing,this.shotFacing,time,this.playerShotAt,carbine.cooldown,Boolean(this.mining));
     placeActor(this.player, this.layout.relief.project(this.position.x, this.position.y), pose.facing, false, {
       occlusion:true,recoil:pose.recoil,equipment: this.mining ? 'drill' : 'carbine', aiming:pose.aiming,

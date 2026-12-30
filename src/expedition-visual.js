@@ -1,3 +1,4 @@
+import {shaftSite} from '../shared/simulation/cave-sector.js';
 import {PixelBrush} from './pixel-brush.js';
 import {lightPool} from './atmosphere.js';
 import {sampleSite} from '../shared/simulation/expedition.js';
@@ -8,7 +9,7 @@ import './expedition-visual.css';
 // A world-anchored amber mineral, distinct from the ordinary teal veins.
 // Cache the brush geometry and move/reproject only when orbit changes.
 export function paintExpeditionSample(scene,state){
-  const site=sampleSite(scene.layout);
+  const site=scene.layout.sector===1?sampleSite(scene.layout):null;
   if(!site)return;
   if(!scene.sampleVisual?.view?.scene){
     const view=scene.add.graphics();
@@ -40,7 +41,7 @@ export function sampleHint(state,id){
   switch(state?.stage){
     case 'carried':return state.carrier===id?'Образец у тебя • вернись живым к выходу':'Образец несёт союзник • прикрой его';
     case 'delivered':return 'Образец доставлен • J рядом с ядром: установить анализатор';
-    case 'installed':return 'Анализатор активен • карта пещеры показывает больше';
+    case 'installed':return 'Анализатор активен • ищи бирюзовый разлом на карте';
     default:return 'Найди янтарный глубинный образец за второй камерой';
   }
 }
@@ -59,8 +60,27 @@ export function surfaceExpeditionHUD(scene,state,id,mouth){
     head=dir+' Пещера · глубинный образец';help=`${Math.round(Math.hypot(mouth.x+mouth.w/2-scene.position.x,mouth.y+mouth.h/2-scene.position.y)/32)} кл. • T у входа`;
   }else if(state?.stage==='carried'){head='Экспедиция в процессе';help=sampleHint(state,id);}
   else if(state?.stage==='delivered'){head='Образец на базе';help='J у ядра — установить глубинный анализатор';}
-  else if(state?.stage==='installed'){head='Анализатор установлен';help='Радиус разведки пещеры увеличен';}
+  else if(state?.stage==='installed'){const modules=scene.snapshot?.cave?.rocketModules??scene.expedition?.rocketModules??0;head=modules>=3?'Прототип ядра ракеты собран':'Ядро ракеты · модули '+modules+'/3';help=modules>=3?'Экспедиции и развитие базы продолжаются':'Синтезируй сплав • сборка у ядра; в пещере открыты разломы';}
   if(title.textContent!==head)title.textContent=head;if(detail.textContent!==help)detail.textContent=help;
   panel.dataset.complete=String(state?.stage==='installed');
 }
 export function hideExpeditionHUD(){const panel=document.getElementById('expedition-objective');if(panel)panel.hidden=true;}
+
+// The depth passage is a fractured opening in the rock, projected on the exact
+// terrain. Only the small seam emits light after the analyzer is installed.
+export function paintCaveShaft(scene,state){
+  const site=shaftSite(scene.layout);if(!site)return;
+  if(!scene.shaftVisual?.view?.scene)scene.shaftVisual={view:scene.add.graphics(),light:lightPool(scene,0,0,34,25,0x6abfb6,.28,0,'source'),key:''};
+  const {view,light}=scene.shaftVisual,open=state?.stage==='installed',key=cameraSettings.yaw+':'+open;
+  if(key===scene.shaftVisual.key)return;scene.shaftVisual.key=key;
+  const p=scene.layout.relief.project(site.x,site.y),g=new PixelBrush(view.clear().setPosition(p.x,p.y));
+  const pt=(x,y,z=0)=>{const a=scene.layout.relief.project(site.x+x,site.y+y,z);return {x:a.x-p.x,y:a.y-p.y};};
+  const ring=[[-24,-8],[-15,-19],[-5,-15],[8,-21],[21,-8],[25,3],[15,15],[-1,19],[-16,12],[-26,3]],rim=ring.map(([x,y])=>pt(x,y)),inner=ring.map(([x,y])=>pt(x*.62,y*.58,-2)),deep=ring.map(([x,y])=>pt(x*.54,y*.50,-5));
+  g.fillStyle(0x282630).fillPoints(rim);
+  for(let i=0;i<rim.length;i++){const j=(i+1)%rim.length;g.fillStyle(i%3===0?0x61535f:i%3===1?0x494654:0x3c3b48).fillPoints([rim[i],rim[j],inner[j],inner[i]]);}
+  g.fillStyle(0x12141c).fillPoints(inner);g.fillStyle(0x0d111a).fillPoints(deep);
+  for(const [[a,b],[c,d]] of [[[-14,-12],[-6,-8]],[[7,-15],[10,-7]],[[13,9],[7,6]],[[-13,8],[-8,4]]]){
+    const u=pt(a,b),v=pt(c,d);g.lineStyle(2,open?0x77c8b7:0x92745c).lineBetween(u.x,u.y,v.x,v.y);
+  }
+  view.setDepth(10000+p.y-.15);light.setPosition(p.x,p.y-2).setDepth(view.depth+.05);light.setLightActive(open);
+}

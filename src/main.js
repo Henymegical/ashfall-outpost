@@ -1,4 +1,6 @@
 import {summarizeFrames} from './frame-metrics.js';
+import {healAtStation,assembleRocketModule} from '../shared/simulation/base-services.js';
+import {selectCaveProgress} from './expedition-progress.js';
 import {surfaceExpeditionHUD,hideExpeditionHUD} from './expedition-visual.js';
 import {makeExpedition,installSample} from '../shared/simulation/expedition.js';
 import {actorVfx,updateWorldVfx} from './world-vfx.js';
@@ -52,7 +54,7 @@ class Planet extends Phaser.Scene {
     this.props = createProps();
     this.props.push({ ...caveMouth });
     this.depletedCaveVeins = new Set();
-    this.expedition = {sector:1, scanner:0, kills:new Set(), visited:new Set(), sample:makeExpedition()};
+    this.expedition = {sector:1, scanner:0, kills:new Set(), visited:new Set(), sample:makeExpedition(),rocketModules:0};
     this.caveEnteredAt = null;
     const cavePreview=!returning&&new URLSearchParams(location.search).get("spawn")==="cave";
     this.position = { ...(position || (cavePreview?caveEntry:returning ? surfaceReturn : SPAWN)) };
@@ -132,7 +134,7 @@ class Planet extends Phaser.Scene {
     this.nextShot = 0;
 
 
-    this.keys = this.input.keyboard.addKeys('W,A,S,D,UP,LEFT,DOWN,RIGHT,G,R,T,F,B,N,ESC,SPACE,I,X,Z,C,V,H,ONE,TWO,THREE,FOUR,FIVE,SIX,SEVEN,EIGHT');
+    this.keys = this.input.keyboard.addKeys('W,A,S,D,UP,LEFT,DOWN,RIGHT,G,R,T,F,B,N,ESC,SPACE,I,X,Z,C,V,H,ONE,TWO,THREE,FOUR,FIVE,SIX,SEVEN,EIGHT,NINE,ZERO');
     this.input.keyboard.addCapture(['UP', 'LEFT', 'DOWN', 'RIGHT']);
     bindOrbit(this);
     this.keys.G.on('down', (_, event) => {
@@ -179,7 +181,8 @@ class Planet extends Phaser.Scene {
         this.select(false);
         this.mining=null;
         this.caveEnteredAt=this.game.loop.time;
-        this.scene.launch('Cave',{depleted:this.depletedCaveVeins,expedition:this.expedition});
+        selectCaveProgress(this,1);
+        this.scene.launch('Cave',{depleted:this.depletedCaveVeins,expedition:this.expedition,sector:1});
         this.scene.pause();
         return;
       }
@@ -195,7 +198,7 @@ class Planet extends Phaser.Scene {
     bind('SPACE',()=>{if(this.phase==='prepare' && this.hasCore())this.startWave()});
     bind('B',()=>this.select('turret'));
     bind('N',()=>this.select('drill'));
-    ['ONE','TWO','THREE','FOUR','FIVE','SIX','SEVEN','EIGHT'].forEach((key,i)=>bind(key,()=>this.select(slots[i])));
+    ['ONE','TWO','THREE','FOUR','FIVE','SIX','SEVEN','EIGHT','NINE','ZERO'].forEach((key,i)=>bind(key,()=>this.select(slots[i])));
     bind('F',()=>this.mine());
     bind('H',()=>{this.equipped=!this.equipped;this.message(this.equipped?'Карабин экипирован':'Оружие убрано')});
     for(const key of ['X','Z','C','V']) bind(key,()=>this.interact(key));
@@ -241,6 +244,19 @@ class Planet extends Phaser.Scene {
   setPowerOverride(enabled){this.powerOverride=Boolean(enabled);this.refreshPower?.();}
 
   atSurveyCore(){ return canUpgradeScanner(this.position,this.units); }
+  healAt(p){
+    const patient={...this.position,zone:'surface',health:this.health};
+    const result=healAtStation(p,patient);if(!result.error){this.health=patient.health;this.message('Медстанция: +'+result.moved+' здоровья');this.saveProgress?.();}
+    else this.message({'no-power':'Нужно питание','not-ready':'Загрузи волокно и дождись готовности','out-of-range':'Подойди к медстанции','full':'Здоровье полное'}[result.error]??'Лечение недоступно');
+    this.updateStatus();return result;
+  }
+  assembleRocketCore(){
+    if(!this.atSurveyCore()){this.message('Подойди к ядру');return {error:'out-of-range'};}
+    const result=assembleRocketModule(this.expedition.rocketModules??0,this.expedition.sample,gameState);
+    if(!result.error){this.expedition.rocketModules=(this.expedition.rocketModules??0)+result.moved;this.message('Собран модуль ракетного ядра '+this.expedition.rocketModules+'/3');this.saveProgress?.();}
+    else this.message(result.error==='analyzer-required'?'Сначала установи анализатор':result.error==='full'?'Все три модуля собраны':'Нужны 2 сплава, 1 кристалл и 2 слитка');
+    this.updateStatus();return result;
+  }
 
   inspectMachine(p){
     if(!this.units.includes(p)||!machineKinds.includes(p.kind))return;

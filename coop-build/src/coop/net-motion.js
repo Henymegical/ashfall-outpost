@@ -35,7 +35,7 @@ export class LocalMotion{
     this.accumulator=0;this.dirty=false;this.moving=false;this.reconciliationError=0;
   }
   receive(player,now){
-    if(!this.position||this.server.zone!==player.zone||distance(this.server,player)>120){
+    if(!this.position||this.server.zone!==player.zone||this.server.caveSector!==player.caveSector||distance(this.server,player)>120){
       this.reset(player,now);return;
     }
     this.server={...player};this.receivedAt=now;
@@ -166,7 +166,7 @@ export class SnapshotTimeline{
 export function interpolatedEntity(pair,latest,read){
   if(!pair)return latest;
   const a=read(pair.a),b=read(pair.b);
-  if(!a||!b||a.zone!==b.zone||(latest.zone!==undefined&&b.zone!==latest.zone)||
+  if(!a||!b||a.zone!==b.zone||a.caveSector!==b.caveSector||(latest.caveSector!==undefined&&b.caveSector!==latest.caveSector)||(latest.zone!==undefined&&b.zone!==latest.zone)||
      a.connected!==b.connected||distance(a,b)>120)return latest;
   const t=pair.amount,discrete=t<.5?a:b;
   return {...latest,...discrete,x:a.x+(b.x-a.x)*t,y:a.y+(b.y-a.y)*t};

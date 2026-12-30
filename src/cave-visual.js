@@ -88,7 +88,7 @@ export function caveSlopeFacets(relief,step=32){
 }
 
 export function paintCaveMaterial(scene,map,tile){
-  const height=scene.layout.relief.height;
+  const height=scene.layout.relief.height,sector=scene.layout.sector??1;
   const corners=footprint(0,0,map[0].length*tile,map.length*tile);
   const x0=Math.floor(Math.min(...corners.map(p=>p.x)))-850,y0=Math.floor(Math.min(...corners.map(p=>p.y)))-700;
   const x1=Math.ceil(Math.max(...corners.map(p=>p.x)))+850,y1=Math.ceil(Math.max(...corners.map(p=>p.y)))+700;
@@ -98,7 +98,7 @@ export function paintCaveMaterial(scene,map,tile){
   const step=PIXEL_SIZE,sampleStep=3.2,w=Math.ceil((x1-x0)/step),h=Math.ceil((y1-y0)/step);
   const bw=Math.ceil((x1-x0)/sampleStep),bh=Math.ceil((y1-y0)/sampleStep);
   let seed=0;for(const row of map)for(const ch of row)seed=(Math.imul(seed,31)+ch.charCodeAt(0))|0;
-  const key='ash-cave-material-v20-'+scene.sys.settings.key+'-'+seed+'-'+cameraSettings.yaw;
+  const key='ash-cave-material-v21-'+scene.sys.settings.key+'-'+seed+'-'+cameraSettings.yaw;
   if(!scene.textures.exists(key)){
     const tex=scene.textures.createCanvas(key,w,h),ctx=tex.context;
     const low=document.createElement('canvas');low.width=bw;low.height=bh;
@@ -151,6 +151,9 @@ export function paintCaveMaterial(scene,map,tile){
           g=15+fade*(near*10+pressure*3+tone);
           b=24+fade*(near*12+pressure*3+tone);
         }
+        // Secondary strata have distinct mineral hues while retaining the same relief lightness.
+        if(sector===2){const warmth=open?1:.42;r+=12*warmth;g+=3*warmth;b-=5*warmth;}
+        if(sector===3){const depth=open?1:.45;r-=5*depth;g-=2*depth;b+=12*depth;}
         const k=(j*bw+i)*4;
         pixels[k]=r;pixels[k+1]=g;pixels[k+2]=b;pixels[k+3]=255;
       }
