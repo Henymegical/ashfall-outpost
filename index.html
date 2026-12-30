@@ -7,19 +7,36 @@
 <button id="fog-toggle" type="button" aria-pressed="true">Туман</button>
 <section id="hud">
   <div id="vitals" class="panel"><div id="stats"></div><div id="game-status"></div></div>
-  <div id="right"><button id="world" hidden></button><a href="?coop=online" class="coop-link coop-entry">Кооп</a><button id="power"></button><button id="bag">Инвентарь <kbd>I</kbd></button></div>
+  <div id="right"><button id="world" hidden></button><a href="?coop=online" class="coop-link coop-entry">Кооп</a><button id="power"></button><button id="bag" aria-haspopup="dialog" aria-controls="inventory" aria-expanded="false">Инвентарь <kbd>I</kbd></button></div>
   <div id="dock"><div id="hint"></div><details id="build-kit"><summary>Строительство · 1–8</summary><div id="slots"></div></details></div>
   <div id="shade" hidden><section id="inventory" class="panel" role="dialog" aria-modal="true" aria-labelledby="modal-title">
-    <header class="modal-header"><div class="modal-heading"><img id="modal-icon" alt="" hidden><div><h2 id="modal-title">Инвентарь</h2><p id="modal-subtitle"></p></div></div><button id="close" aria-label="Закрыть">×</button></header>
-    <nav id="menu-tabs" class="menu-tabs" role="tablist"><button role="tab" data-tab="bag">Рюкзак</button><button role="tab" data-tab="craft">Крафт</button></nav>
-    <div id="resources"></div>
-    <section id="bag-page"><h3 class="section-title">Постройки</h3><div id="cards"></div><div id="detail"></div></section>
-    <section id="craft-page" hidden><div id="recipe-list" class="recipe-list"></div><div id="recipe-detail" class="recipe-detail"></div></section>
+    <header class="modal-header"><div class="modal-heading"><img id="modal-icon" alt="" hidden><div><div id="modal-kicker" class="eyebrow">ПОЛЕВОЙ ТЕРМИНАЛ</div><h2 id="modal-title">Инвентарь</h2><p id="modal-subtitle"></p></div></div><button id="close" aria-label="Закрыть">×</button></header>
+    <nav id="menu-tabs" class="menu-tabs" role="tablist" aria-label="Инвентарь">
+      <button id="bag-tab" role="tab" data-tab="bag" aria-controls="bag-page" aria-selected="true">Рюкзак <span>01</span></button>
+      <button id="craft-tab" role="tab" data-tab="craft" aria-controls="craft-page" aria-selected="false" tabindex="-1">Крафт <span>02</span></button>
+    </nav>
+    <div id="resources" aria-label="Ресурсы"></div>
+    <section id="bag-page" role="tabpanel" aria-labelledby="bag-tab">
+      <div class="section-bar"><h3 class="section-title">Постройки</h3><span class="muted">Выбери для установки или рецепта</span></div>
+      <div id="cards"></div><div id="detail"></div>
+    </section>
+    <section id="craft-page" role="tabpanel" aria-labelledby="craft-tab" hidden>
+      <div class="craft-catalog">
+        <div class="section-bar"><h3 class="section-title">Рецепты</h3><span id="recipe-count" class="muted"></span></div>
+        <div id="recipe-filters" class="segmented" aria-label="Фильтр рецептов"><button data-filter="all" aria-pressed="true">Все</button><button data-filter="available" aria-pressed="false">Доступные</button></div>
+        <div id="recipe-list" class="recipe-list"></div><p id="recipe-empty" class="muted empty-message" hidden>Пока не хватает сырья. Добудь ресурсы и возвращайся.</p>
+      </div>
+      <div id="recipe-detail" class="recipe-detail"></div>
+    </section>
     <section id="machine-page" hidden>
+      <div class="machine-intro"><span id="machine-class" class="eyebrow"></span><p id="machine-description"></p></div>
       <div id="machine-summary"></div>
-      <div id="transfer-amount"></div>
-      <div id="transfer-table"></div>
-      <div class="machine-footer"><button id="take-all" class="primary">Забрать всё</button></div>
+      <section id="machine-cargo" aria-label="Материалы устройства">
+        <div class="section-bar"><h3 class="section-title">Материалы устройства</h3><strong id="cargo-capacity" class="muted"></strong></div>
+        <div id="transfer-amount"></div>
+        <div id="transfer-table"></div>
+        <div class="machine-footer"><button id="take-all" class="primary">Забрать всё <kbd>C</kbd></button></div>
+      </section>
     </section>
     <div id="modal-feedback" role="status" aria-live="polite"></div>
     <footer id="modal-footer"></footer>

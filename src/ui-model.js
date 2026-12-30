@@ -1,0 +1,126 @@
+import {items,footprints,outputs} from '../shared/simulation/factory.js';
+import {capacity,craftLimit,machineResources,recipes,resourceKeys,STORAGE_CAPACITY,BUFFER_CAPACITY,totalCargo} from '../shared/simulation/inventory.js';
+import {INTERACT_RANGE} from '../shared/simulation/actions.js';
+import {CORE_HEALTH,distanceToProp} from '../shared/simulation/world.js';
+
+// Presentation only: simulation and the authoritative server still control resources.
+const categoryNames={
+  drill:'Добыча',belt:'Логистика',furnace:'Производство',crate:'Хранение',
+  machine:'Энергия',turret:'Оборона',relay:'Штаб',lamp:'Освещение',
+  synth:'Производство',medbay:'Снабжение',
+};
+const roles={
+  drill:'Автоматическая добыча',belt:'Транспорт',furnace:'Переработка руды',
+  crate:'Общее хранилище',machine:'Источник энергии',turret:'Автономная защита',
+  relay:'Центр аванпоста',lamp:'Локальный свет',
+  synth:'Резонансный сплав',medbay:'Восстановление здоровья',
+};
+export const isInspectableBuilding=p=>Boolean(p&&Object.hasOwn(items,p.kind));
+export function buildingProfile(kind){
+  const [name,,original]=items[kind]??[kind,0,''];
+  const description=kind==='crate'?'Общее хранилище для любых материалов. Принимает груз от конвейеров и вручную.':
+    kind==='lamp'?'Автономный кристаллический светильник без топлива. Включается и выключается в панели устройства.':original;
+  const size=footprints[kind];
+  return {name,description,category:categoryNames[kind]??'Оборудование',
+    role:roles[kind]??'Устройство аванпоста',size:size?size.join(' × ')+' кл.':'',hasOutput:outputs.includes(kind)};
+}
+export function inspectionTarget(position,units=[],hovered=null,range=INTERACT_RANGE){
+  if(!position)return null;
+  const eligible=p=>isInspectableBuilding(p)&&distanceToProp(position,p)<=range;
+  if(hovered&&units.includes(hovered)&&eligible(hovered))return hovered;
+  let nearest=null,best=Infinity;
+  for(const p of units){
+    if(!eligible(p))continue;
+    const d=Math.hypot(position.x-p.x-p.w/2,position.y-p.y-p.h/2);
+    if(d<best){best=d;nearest=p;}
+  }
+  return nearest;
+}
+export function recipeState(kind,quantity,bag={},stock={}){
+  const recipe=recipes[kind];
+  if(!recipe)return null;
+  const batches=Math.max(1,Math.min(999,Math.floor(Number(quantity)||1)));
+  const max=craftLimit(kind,bag);
+  return {batches,max,count:recipe.yield*batches,owned:stock[kind]??0,canCraft:batches<=max,
+    missing:Object.entries(recipe.ingredients).map(([key,amount])=>{
+      const need=amount*batches,have=bag[key]??0;
+      return {key,need,have,missing:Math.max(0,need-have)};
+    })};
+}
+const clamp=v=>Math.max(0,Math.min(1,Number(v)||0));
+export function buildingStatus(p,{coreHealth,scanner,health=100,rocketModules,sampleStage,units=[],online,powerOverride}={}){
+  const connected=Boolean(p.powered),switched=Boolean(p.enabled);
+  const local=p.kind==='machine'||p.kind==='lamp';
+  const powerText=!switched?'Отключено':!connected?'Нет питания':local?'Автономно':'В сети';
+  const powerTone=!switched?'offline':!connected?'warning':'positive';
+  const powerState=!switched?'Выключено вручную':!connected?'Требуется питание сети':local?'Не требует питания сети':'Получает питание';
+  const hpMax=p.kind==='relay'?CORE_HEALTH:(p.maxHp??100);
+  const hp=Math.max(0,Math.min(hpMax,p.kind==='relay'?(coreHealth??p.hp??hpMax):(p.hp??hpMax)));
+  const cargo=totalCargo(p),resourceList=machineResources(p),sharedCargo=p.kind==='crate'||p.kind==='belt';
+  const cargoCapacity=sharedCargo?(p.kind==='crate'?STORAGE_CAPACITY:1):resourceList.reduce((n,k)=>n+capacity(p,k),0);
+  let title=powerText,detail=powerState,progress=null,progressLabel='';
+  switch(p.kind){
+    case 'drill':
+      detail='Запас жилы: '+(p.deposit?.reserve??0)+' · цикл 4 с';
+      if(connected){title=p.ore>=BUFFER_CAPACITY?'Выход заполнен':!(p.deposit?.reserve>0)?'Залежь истощена':'Добыча руды';}
+      progress=clamp(p.elapsed/4000);progressLabel='Цикл добычи';
+      break;
+    case 'furnace':
+      detail='1 руда → 1 слиток · цикл 3 с';
+      if(connected){title=p.metal>=BUFFER_CAPACITY?'Выход заполнен':p.ore>0?'Переплавка':'Ожидает руду';}
+      progress=clamp(p.elapsed/3000);progressLabel='Цикл плавки';
+      break;
+    case 'synth':
+      detail='2 слитка + 1 кристалл → 1 сплав · цикл 5 с';
+      if(connected){title=(p.alloy??0)>=(capacity(p,'alloy')||BUFFER_CAPACITY)?'Выход заполнен':p.metal>=2&&p.crystal>=1?'Синтез сплава':'Ожидает материалы';}
+      progress=clamp(p.elapsed/5000);progressLabel='Цикл синтеза';
+      break;
+    case 'medbay':
+      detail='1 волокно → +40 HP · заряд 4,5 с';
+      if(connected){title=!p.fiber?'Нужны волокна':p.elapsed>=4500?'Готова к лечению':'Заряд медстанции';}
+      progress=clamp(p.elapsed/4500);progressLabel='Заряд';
+      break;
+    case 'belt':
+      detail='Буфер: '+cargo+' / 1 · цикл 0,9 с';
+      if(connected)title=cargo?'Перенос груза':'Ожидает груз';
+      progress=clamp(p.elapsed/900);progressLabel='Цикл передачи';
+      break;
+    case 'crate':
+      title='Запасы аванпоста';detail='Общая ёмкость: '+cargo+' / '+STORAGE_CAPACITY+' ед.';
+      progress=clamp(cargo/STORAGE_CAPACITY);progressLabel='Заполненность';
+      break;
+    case 'machine': {
+      title=connected?(online?'Энергосеть активна':'Генератор готов'):'Генератор отключён';
+      const n=units.filter(u=>u.powered).length;
+      detail=powerOverride?'Принудительное питание включено':online?'Устройств в сети: '+n+' / '+units.length:
+        'Для питания базы нужны включённые генератор и ядро';
+      break;
+    }
+    case 'turret':
+      title=connected?'Охрана периметра':powerText;
+      detail='Автоматический огонь · радиус 300 ед.';
+      break;
+    case 'relay':
+      title='Управление аванпостом';detail='Сканер: '+(scanner??0)+' / 3';
+      if(Number.isFinite(rocketModules)){
+        detail+=' · '+(sampleStage==='installed'?'Образец установлен':'Нужен образец из пещеры');
+        progress=clamp(rocketModules/3);progressLabel='Ракетный узел '+rocketModules+' / 3';
+      }else{progress=clamp((scanner??0)/3);progressLabel='Сканер';}
+      break;
+    case 'lamp':
+      title=connected?'Местность освещена':'Свет отключён';detail='Кристаллический свет · без топлива';
+      break;
+    default:
+      if(cargoCapacity){detail='Буфер: '+cargo+' / '+cargoCapacity;progress=clamp(cargo/cargoCapacity);progressLabel='Заполненность';}
+  }
+  return {connected,switched,powerText,powerTone,powerState,hp,hpMax,healthFraction:clamp(hp/hpMax),
+    title,detail,progress,progressLabel,cargo,cargoCapacity,sharedCargo,resourceList,
+    canHeal:p.kind==='medbay'&&connected&&health<100&&p.fiber>0&&p.elapsed>=4500};
+}
+
+// Only fields visible on the inspection panel invalidate it. Include dynamic
+// resources so a future resource or building recipe doesn't require a UI fork.
+export function inspectionUIKey(p){
+  return p?[p.id,p.kind,p.enabled,p.powered,p.dir,p.portLane,p.hp,p.maxHp,
+    ...resourceKeys.map(k=>p[k]??0),Math.floor((p.elapsed??0)/100),p.deposit?.reserve]:[];
+}

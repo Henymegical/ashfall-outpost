@@ -1,11 +1,15 @@
 import {outputArrow} from './projection.js';
-import { items,slots,unit,footprints,createStock,outputs,rotateOutput,outputLanes } from './factory.js';
-import { gameState as bag } from './world.js';
-import { equipmentIcon } from './primitives.js';
-import { resources,resourceKeys,recipes,craftLimit,craft,machineResources,capacity,freeCapacity,acceptsDeposit,
-  depositResource,withdrawResource,withdrawAll,totalCargo,STORAGE_CAPACITY,BUFFER_CAPACITY } from './inventory.js';
+import {items,slots,unit,createStock,outputs,rotateOutput,outputLanes} from './factory.js';
+import {CELL,gameState as soloBag} from './world.js';
+import {equipmentIcon} from './primitives.js';
+import {resources,resourceKeys,recipes,craftLimit,craft,machineResources,capacity,freeCapacity,acceptsDeposit,
+  depositResource,withdrawResource,withdrawAll,totalCargo} from './inventory.js';
+import {canUpgradeScanner} from '../shared/simulation/actions.js';
+import {buildingProfile,buildingStatus,isInspectableBuilding,recipeState} from './ui-model.js';
 
 const el=id=>document.getElementById(id);
+const setText=(node,value)=>{const text=String(value);if(node&&node.textContent!==text)node.textContent=text;};
+
 function resourceIcon(key){
   const c=document.createElement('canvas');c.width=c.height=24;
   const ctx=c.getContext('2d');
@@ -23,6 +27,13 @@ function resourceIcon(key){
     poly('#f2c99e',[[5,11],[13,7],[19,10],[11,14]]);
     poly('#93654f',[[11,16],[21,11],[21,14],[11,20]]);
     poly('#6a4e4b',[[3,12],[11,16],[11,20],[3,16]]);
+  }else if(key==='alloy'){
+    poly('#24313d',[[2,11],[8,5],[19,4],[22,9],[22,15],[15,21],[4,20],[2,16]]);
+    poly('#748e91',[[4,11],[9,6],[19,5],[21,9],[14,15],[4,16]]);
+    poly('#baf0d7',[[6,10],[10,7],[18,6],[19,8],[13,13],[6,14]]);
+    poly('#446676',[[4,16],[14,15],[14,20],[5,19]]);
+    poly('#bca58b',[[15,15],[21,10],[21,14],[15,19]]);
+    poly('#efd0a0',[[10,7],[13,7],[9,12],[6,13]]);
   }else if(key==='fiber'){
     ctx.strokeStyle='#493646';ctx.lineWidth=5;ctx.beginPath();ctx.moveTo(6,19);ctx.lineTo(15,4);ctx.moveTo(10,20);ctx.lineTo(20,8);ctx.stroke();
     ctx.strokeStyle='#b78475';ctx.lineWidth=2;ctx.stroke();
@@ -36,193 +47,339 @@ function resourceIcon(key){
   return c.toDataURL();
 }
 
-export function setupUI(scene){
-  scene.stock=createStock();
-  scene.selected='drill';
-  let tab='bag',recipeKind='belt',batch=1,transferAmount=1;
+export function setupUI(scene,{bag=soloBag,dispatch}={}){
+  scene.stock ??= createStock();
+  scene.selected=slots.includes('drill')?'drill':slots[0];
+  const recipeKinds=slots.filter(k=>recipes[k]);
+  let tab='bag',recipeKind=recipeKinds.includes('belt')?'belt':recipeKinds[0],batch=1,transferAmount=1;
+  let filter='all',returnFocus=null;
   const icons=Object.fromEntries(slots.map(k=>[k,equipmentIcon(scene,unit(k,0,0))]));
   const resourceIcons=Object.fromEntries(resourceKeys.map(k=>[k,resourceIcon(k)]));
   const image=(src)=>'<img src="'+src+'" alt="">';
-  const feedback=msg=>{el('modal-feedback').textContent=msg||'';};
-  const resourceCards=Object.entries(resources).map(([k,name])=>
-    '<div class="resource-card">'+image(resourceIcons[k])+'<div><span>'+name+'</span><strong data-bag="'+k+'">0</strong></div></div>').join('');
-  el('resources').innerHTML=resourceCards;
+  const feedback=msg=>setText(el('modal-feedback'),msg||'');
+  const action=(type,fields,local,label)=>{
+    if(dispatch){dispatch(type,fields,label);return}
+    const result=local();
+    if(result&&label)feedback(label(result));
+    else if(result===0)feedback('Недостаточно материалов или свободного места');
+    scene.updateStatus();
+  };
+  const scanner=()=>scene.expedition?.scanner??scene.snapshot?.cave?.scanner??0;
+  const rocketModules=()=>scene.expedition?.rocketModules??scene.snapshot?.cave?.rocketModules;
+  const sampleStage=()=>scene.expedition?.sample?.stage??scene.snapshot?.cave?.expedition?.stage;
+  const statusOf=p=>buildingStatus(p,{coreHealth:bag.coreHealth,health:scene.health,scanner:scanner(),
+    rocketModules:rocketModules(),sampleStage:sampleStage(),
+    units:scene.units??[],online:scene.snapshot?.online??scene.online,powerOverride:scene.powerOverride});
+  el('resources').innerHTML=Object.entries(resources).map(([k,name])=>
+    '<div class="resource-card" title="'+name+'">'+image(resourceIcons[k])+'<div><span>'+name+'</span><strong data-bag="'+k+'">0</strong></div></div>').join('');
   el('slots').replaceChildren();el('cards').replaceChildren();
+  for(const id of ['slots','cards'])el(id).classList.toggle('many-buildings',slots.length>8);
+  el('stats').innerHTML='<span class="vital vital-health"><span>Жизнь</span> <strong data-vital="health">—</strong></span>'
+    +'<span class="vital vital-core"><span>Ядро</span> <strong data-vital="coreHealth">—</strong></span>'
+    +'<span class="vital ore"><span>Руда</span> <strong data-vital="ore">—</strong></span>'
+    +'<span class="vital vital-metal"><span>Слитки</span> <strong data-vital="metal">—</strong></span>'
+    +(resourceKeys.includes('alloy')?'<span class="vital vital-alloy"><span>Сплав</span> <strong data-vital="alloy">—</strong></span>':'');
   for(const [i,kind] of slots.entries()){
     for(const id of ['slots','cards']){
       const button=document.createElement('button');
-      button.className='slot';button.dataset.item=kind;button.title=items[kind][0]+' — '+items[kind][2];
-      button.innerHTML='<kbd>'+(i+1)+'</kbd>'+image(icons[kind])+'<small>'+items[kind][0]+'</small><b></b>';
+      button.type='button';button.className='slot';button.dataset.item=kind;button.title=items[kind][0]+' — '+buildingProfile(kind).description;
+      button.innerHTML=(i<8?'<kbd>'+(i+1)+'</kbd>':'')+image(icons[kind])+'<small>'+items[kind][0]+'</small><b></b>';
       button.onclick=()=>{
         scene.selected=kind;
-        if(id==='slots')scene.select(kind);
+        if(id==='slots'){scene.select(kind);button.blur();}
         else renderStockDetail();
-        scene.updateStatus();button.blur();
+        scene.updateStatus();
       };
       el(id).append(button);
     }
   }
 
   function renderStockDetail(){
-    const kind=scene.selected,[name,,desc]=items[kind],[w,h]=footprints[kind];
-    el('detail').innerHTML='<div class="stock-description">'+image(icons[kind])+'<div><h3>'+name+' <span class="muted">· '+w+'×'+h+'</span></h3><p>'+desc+'</p></div></div><div class="detail-actions"><button class="primary" id="place">Установить</button>'+(recipes[kind]?'<button id="open-recipe">Рецепт</button>':'')+'</div>';
-    el('place').disabled=!scene.stock[kind];
+    const kind=scene.selected,profile=buildingProfile(kind),s=recipeState(kind,1,bag,scene.stock);
+    el('detail').innerHTML='<div class="stock-description">'+image(icons[kind])
+      +'<div><div class="eyebrow">'+profile.category+' · '+profile.size+'</div><h3>'+profile.name+'</h3><p>'+profile.description+'</p>'
+      +'<div class="stock-facts"><span id="detail-stock"></span><span id="detail-craftable" class="muted"></span></div></div></div>'
+      +'<div class="detail-actions"><button class="primary" id="place">Установить</button>'
+      +(s?'<button id="open-recipe">Открыть рецепт →</button>':'')+'</div>';
     el('place').onclick=()=>{scene.toggleBag(false);scene.select(kind,true)};
-    if(recipes[kind])el('open-recipe').onclick=()=>{recipeKind=kind;showTab('craft')};
+    if(s)el('open-recipe').onclick=()=>{recipeKind=kind;showTab('craft')};
+    refreshStockDetail();
+  }
+  function refreshStockDetail(){
+    const kind=scene.selected,count=scene.stock[kind]??0,max=craftLimit(kind,bag);
+    if(!el('place'))return;
+    setText(el('detail-stock'),'В рюкзаке: '+count);
+    setText(el('detail-craftable'),recipes[kind]?(max?'Можно изготовить: '+max*recipes[kind].yield:'Не хватает материалов'):'Уникальная постройка');
+    el('place').disabled=count<=0;
+    setText(el('place'),count?'Установить':'Нет в рюкзаке');
   }
 
   const recipeList=el('recipe-list');
-  for(const kind of slots.filter(k=>recipes[k])){
-    const recipe=recipes[kind],button=document.createElement('button');
-    button.className='recipe-entry';button.dataset.recipe=kind;
-    button.innerHTML=image(icons[kind])+'<div><strong>'+items[kind][0]+' <span>×'+recipe.yield+'</span></strong><small>'+Object.entries(recipe.ingredients).map(([k,n])=>resources[k]+' '+n).join(' · ')+'</small></div><span class="recipe-ready"></span>';
+  recipeList.replaceChildren();
+  const recipeButtons=new Map();
+  for(const kind of recipeKinds){
+    const recipe=recipes[kind],profile=buildingProfile(kind),button=document.createElement('button');
+    button.type='button';button.className='recipe-entry';button.dataset.recipe=kind;
+    button.innerHTML=image(icons[kind])+'<div class="recipe-main"><small class="recipe-category">'+profile.category+'</small>'
+      +'<strong>'+profile.name+' <span>×'+recipe.yield+'</span></strong></div><span class="recipe-ready"></span>';
     button.onclick=()=>{recipeKind=kind;batch=1;renderRecipe();refreshCraft();feedback('')};
-    recipeList.append(button);
+    recipeList.append(button);recipeButtons.set(kind,button);
   }
   function renderRecipe(){
-    const kind=recipeKind,recipe=recipes[kind],name=items[kind][0];
-    el('recipe-detail').innerHTML='<div class="recipe-heading">'+image(icons[kind])+'<div><h3>'+name+'</h3><span class="muted">Выход за партию: '+recipe.yield+'</span></div></div><h4>Материалы</h4><div id="ingredients">'+
-      Object.entries(recipe.ingredients).map(([k,n])=>'<div class="ingredient" data-ingredient="'+k+'">'+image(resourceIcons[k])+'<span>'+resources[k]+'</span><strong data-need></strong><small data-available></small></div>').join('')+
-      '</div><div class="quantity-label">Количество партий</div><div class="quantity-control"><button id="batch-minus" aria-label="Уменьшить количество">−</button><input id="batch" type="number" min="1" max="999" value="'+batch+'" aria-label="Количество партий"><button id="batch-plus" aria-label="Увеличить количество">+</button><button id="batch-max">Макс.</button></div><button id="craft" class="primary craft-button"></button><p class="muted" id="craft-hint"></p>';
-    const updateBatch=n=>{batch=Math.max(1,Math.min(999,Math.floor(Number(n)||1)));el('batch').value=batch;refreshCraft()};
+    const kind=recipeKind,recipe=recipes[kind];
+    if(!recipe){el('recipe-detail').textContent='Рецепты пока недоступны';return;}
+    const profile=buildingProfile(kind);
+    el('recipe-detail').innerHTML='<div class="recipe-heading">'+image(icons[kind])+'<div><div class="eyebrow">'+profile.category+' · '+profile.size+'</div><h3>'+profile.name
+      +'</h3><span class="muted" id="recipe-owned"></span></div></div><p class="recipe-purpose">'+profile.description+'</p>'
+      +'<h4>Материалы <span class="muted">нужно / есть</span></h4><div id="ingredients">'
+      +Object.entries(recipe.ingredients).map(([k])=>'<div class="ingredient" data-ingredient="'+k+'">'+image(resourceIcons[k])+'<div><span>'+resources[k]
+        +'</span><div class="ingredient-track" aria-hidden="true"><div data-ingredient-fill></div></div></div><strong data-need></strong><small data-available></small></div>').join('')
+      +'</div><div class="quantity-label">Количество партий <span class="muted">×'+recipe.yield+' за партию</span></div>'
+      +'<div class="quantity-control"><button id="batch-minus" aria-label="Уменьшить количество">−</button><input id="batch" type="number" min="1" max="999" value="'+batch+'" aria-label="Количество партий">'
+      +'<button id="batch-plus" aria-label="Увеличить количество">+</button><button id="batch-max">Макс.</button></div><button id="craft" class="primary craft-button"></button><p class="muted" id="craft-hint"></p>';
+    const updateBatch=n=>{batch=recipeState(kind,n,bag,scene.stock).batches;el('batch').value=batch;refreshCraft()};
     el('batch-minus').onclick=()=>updateBatch(batch-1);
     el('batch-plus').onclick=()=>updateBatch(batch+1);
     el('batch-max').onclick=()=>updateBatch(craftLimit(kind,bag));
-    el('batch').oninput=e=>{batch=Math.max(1,Math.min(999,Math.floor(Number(e.target.value)||1)));refreshCraft()};
+    el('batch').oninput=e=>{batch=recipeState(kind,e.target.value,bag,scene.stock).batches;refreshCraft()};
     el('batch').onchange=e=>updateBatch(e.target.value);
-    el('craft').onclick=()=>{
-      const made=craft(kind,batch,bag,scene.stock);
-      if(made){feedback('Изготовлено: '+name+' ×'+made);scene.updateStatus();}
-    };
+    el('batch').onkeydown=e=>{if(e.key==='ArrowUp'||e.key==='ArrowDown'){e.preventDefault();e.stopPropagation();updateBatch(batch+(e.key==='ArrowUp'?1:-1));}};
+    el('craft').onclick=()=>action('craft',{kind,quantity:batch},()=>craft(kind,batch,bag,scene.stock),
+      made=>'Изготовлено: '+profile.name+' ×'+made);
   }
   function refreshCraft(){
-    for(const button of recipeList.querySelectorAll('.recipe-entry')){
-      const k=button.dataset.recipe,n=craftLimit(k,bag);
-      button.classList.toggle('selected',k===recipeKind);
-      button.classList.toggle('unavailable',!n);
-      button.querySelector('.recipe-ready').textContent=n?'×'+n:'—';
+    const possible=recipeKinds.filter(k=>craftLimit(k,bag)>0);
+    setText(el('recipe-count'),possible.length+' из '+recipeKinds.length+' доступны');
+    for(const button of el('recipe-filters').querySelectorAll('button')){
+      button.classList.toggle('selected',button.dataset.filter===filter);
+      button.setAttribute('aria-pressed',String(button.dataset.filter===filter));
     }
+    if(filter==='available'&&possible.length&&!possible.includes(recipeKind)){
+      recipeKind=possible[0];batch=1;renderRecipe();
+    }
+    for(const [kind,button] of recipeButtons){
+      const n=craftLimit(kind,bag);
+      button.hidden=filter==='available'&&!n;
+      button.classList.toggle('selected',kind===recipeKind);
+      button.classList.toggle('unavailable',!n);
+      button.setAttribute('aria-pressed',String(kind===recipeKind));
+      setText(button.querySelector('.recipe-ready'),n?'×'+n:'Нет сырья');
+    }
+    el('recipe-empty').hidden=filter!=='available'||possible.length>0;
     if(!el('craft'))return;
-    const recipe=recipes[recipeKind],max=craftLimit(recipeKind,bag);
+    const state=recipeState(recipeKind,batch,bag,scene.stock);
+    setText(el('recipe-owned'),'В рюкзаке: '+state.owned);
     for(const row of el('ingredients').children){
-      const key=row.dataset.ingredient,need=recipe.ingredients[key]*batch;
-      row.querySelector('[data-need]').textContent=need;
-      row.querySelector('[data-available]').textContent='есть '+bag[key];
-      row.classList.toggle('missing',bag[key]<need);
+      const {need,have,missing}=state.missing.find(x=>x.key===row.dataset.ingredient);
+      setText(row.querySelector('[data-need]'),need);
+      setText(row.querySelector('[data-available]'),'/ '+have);
+      row.querySelector('[data-ingredient-fill]').style.width=Math.min(100,100*have/need)+'%';
+      row.classList.toggle('missing',missing>0);
     }
     el('batch-minus').disabled=batch<=1;el('batch-plus').disabled=batch>=999;
-    el('batch-max').disabled=!max;
-    el('craft').disabled=batch>max;
-    el('craft').textContent='Изготовить ×'+recipe.yield*batch;
-    el('craft-hint').textContent=max?'Доступно партий: '+max:'Недостаточно материалов';
+    el('batch-max').disabled=!state.max;
+    el('craft').disabled=!state.canCraft;
+    setText(el('craft'),'Изготовить ×'+state.count);
+    const missing=state.missing.filter(x=>x.missing).map(x=>resources[x.key]+' −'+x.missing);
+    setText(el('craft-hint'),missing.length?'Не хватает: '+missing.join(' · '):'Доступно партий: '+state.max);
+    el('craft-hint').classList.toggle('missing',missing.length>0);
   }
+  for(const button of el('recipe-filters').querySelectorAll('button'))button.onclick=()=>{
+    filter=button.dataset.filter;refreshCraft();
+  };
 
-  function showTab(next){
+  function showTab(next,{focus=false}={}){
     tab=next;
     el('bag-page').hidden=next!=='bag';
     el('craft-page').hidden=next!=='craft';
     for(const button of el('menu-tabs').querySelectorAll('button')){
       const active=button.dataset.tab===tab;
-      button.classList.toggle('selected',active);button.setAttribute('aria-selected',String(active));
+      button.classList.toggle('selected',active);button.setAttribute('aria-selected',String(active));button.tabIndex=active?0:-1;
+      if(focus&&active)button.focus({preventScroll:true});
     }
     if(next==='bag')renderStockDetail();
-    else {batch=1;renderRecipe();refreshCraft();}
+    else {batch=1;filter='all';renderRecipe();refreshCraft();}
     feedback('');
     scene.refreshUI();
   }
   for(const button of el('menu-tabs').querySelectorAll('button'))button.onclick=()=>showTab(button.dataset.tab);
+  el('menu-tabs').onkeydown=event=>{
+    if(event.key==='ArrowLeft'||event.key==='ArrowRight'||event.key==='Home'||event.key==='End'){
+      event.preventDefault();event.stopPropagation();
+      showTab(event.key==='Home'?'bag':event.key==='End'?'craft':tab==='bag'?'craft':'bag',{focus:true});
+    }
+  };
   function modalState(machine){
+    if(el('shade').hidden)returnFocus=document.activeElement;
     el('menu-tabs').hidden=machine;el('resources').hidden=machine;
     el('machine-page').hidden=!machine;
-    el('modal-title').textContent=machine?items[scene.openUnit.kind][0]:'Инвентарь';
+    el('inventory').classList.toggle('inspection-mode',machine);
+    el('modal-title').textContent=machine?buildingProfile(scene.openUnit.kind).name:'Инвентарь';
     el('modal-icon').hidden=!machine;
     if(machine)el('modal-icon').src=icons[scene.openUnit.kind];
-    el('modal-subtitle').textContent=machine?'Управление постройкой':'';
-    el('modal-footer').textContent=machine?'T / Esc — закрыть · Мир продолжает работать':'I / Esc — закрыть · 1–8 — быстрый выбор построек вне меню';
-    el('shade').hidden=false;
+    setText(el('modal-kicker'),machine?'АВАНПОСТ / ОБСЛУЖИВАНИЕ':'ПОЛЕВОЙ ТЕРМИНАЛ');
+    setText(el('modal-subtitle'),machine?buildingProfile(scene.openUnit.kind).role:'Личные ресурсы и оборудование');
+    setText(el('modal-footer'),machine?'T / Esc — закрыть · R — ремонт ближайшей вне окна · Мир продолжает работать':'I / Esc — закрыть · 1–8 — быстрый выбор построек вне меню');
+    el('shade').hidden=false;el('inventory').scrollTop=0;
+    el('bag').setAttribute('aria-expanded','true');
     feedback('');
+  }
+  function closeModal(){
+    el('shade').hidden=true;el('bag').setAttribute('aria-expanded','false');
+    document.activeElement?.blur();
+    if(returnFocus?.isConnected&&returnFocus!==document.body&&!returnFocus.closest('#inventory'))returnFocus.focus({preventScroll:true});
+    returnFocus=null;
   }
   scene.toggleBag=(open=!scene.inBag)=>{
     scene.openUnit=null;
     scene.inBag=open;
-    if(open){modalState(false);scene.select(false);showTab(tab)}
-    else {el('shade').hidden=true;document.activeElement?.blur();}
+    if(open){modalState(false);scene.select(false);showTab(tab,{focus:true});}
+    else closeModal();
     scene.updateStatus();
   };
 
   function renderMachine(){
-    const p=scene.openUnit;
+    const p=scene.openUnit,profile=buildingProfile(p.kind);
     el('bag-page').hidden=true;el('craft-page').hidden=true;
     transferAmount=1;
-    el('machine-summary').innerHTML='<div class="machine-state"><strong id="machine-state"></strong><small id="machine-info"></small><div class="progress-track"><div id="machine-progress"></div></div></div><div class="machine-actions"><button id="machine-power"></button>'+(outputs.includes(p.kind)?'<button id="machine-output"></button>':'')+'</div>';
-    el('machine-power').onclick=()=>{p.enabled=!p.enabled;scene.refreshPower();refreshMachine()};
-    if(el('machine-output'))el('machine-output').onclick=()=>{rotateOutput(p);scene.refreshPower();refreshMachine()};
-    el('transfer-table').innerHTML='<div class="transfer-head"><span>Материал</span><span>Рюкзак</span><span>Перенос</span><span>'+items[p.kind][0]+'</span></div>'+
-      machineResources(p).map(k=>'<div class="transfer-row" data-resource="'+k+'"><div class="transfer-name">'+image(resourceIcons[k])+'<div>'+resources[k]+'<small data-role></small></div></div><strong data-player></strong><div class="transfer-buttons"><button data-take title="Забрать в рюкзак" aria-label="Забрать '+resources[k]+'">← Взять</button><button data-put title="Положить в постройку" aria-label="Положить '+resources[k]+'">Положить →</button></div><strong data-machine></strong></div>').join('');
+    setText(el('machine-description'),profile.description);
+    setText(el('machine-class'),profile.category+' · '+(p.w/CELL)+' × '+(p.h/CELL)+' кл.');
+    el('machine-summary').innerHTML='<div class="machine-condition"><div class="machine-state"><div class="machine-state-line">'
+      +'<span class="eyebrow">СОСТОЯНИЕ</span><span id="machine-power-state" class="status-badge"></span></div><strong id="machine-state"></strong><small id="machine-info"></small>'
+      +'<div class="meter-block" id="machine-cycle"><div class="meter-label"><span id="machine-progress-label"></span><span id="machine-progress-value"></span></div><div class="progress-track"><div id="machine-progress"></div></div></div>'
+      +'<div class="meter-block"><div class="meter-label"><span>Прочность</span><span id="machine-health-value"></span></div><div class="progress-track health-progress"><div id="machine-health"></div></div></div></div></div>'
+      +'<div class="machine-actions"><span class="eyebrow">УПРАВЛЕНИЕ</span><button id="machine-power"></button>'
+      +(outputs.includes(p.kind)?'<button id="machine-output"></button>':'')
+      +(p.kind==='relay'&&(dispatch||scene.upgradeScanner)?'<button id="machine-scanner" class="scanner-action">Сканер / находка · J</button>':'')
+      +(p.kind==='relay'&&Number.isFinite(rocketModules())&&(dispatch||scene.assembleRocketCore)?'<button id="machine-rocket" class="scanner-action">Собрать модуль ракеты</button><small id="rocket-hint" class="muted"></small>':'')
+      +(p.kind==='medbay'&&(dispatch||scene.healAt)?'<button id="machine-heal" class="primary">Лечиться · +40 HP</button>':'')
+      +'<small class="muted" id="machine-action-hint"></small></div>';
+    el('machine-power').onclick=()=>action('power',{unitId:p.id},()=>{p.enabled=!p.enabled;scene.refreshPower();return true},()=> 'Команда питания выполнена');
+    if(el('machine-output'))el('machine-output').onclick=()=>action('rotate',{unitId:p.id},()=>{rotateOutput(p);scene.refreshPower();return true},()=> 'Выход повёрнут');
+    if(el('machine-scanner'))el('machine-scanner').onclick=()=>{
+      if(dispatch)dispatch('scanner',{});
+      else {scene.upgradeScanner?.();if(scene.notice)feedback(scene.notice);scene.updateStatus();}
+    };
+    if(el('machine-rocket'))el('machine-rocket').onclick=()=>{
+      if(dispatch)dispatch('rocket-module',{});
+      else {scene.assembleRocketCore?.();if(scene.notice)feedback(scene.notice);scene.updateStatus();}
+    };
+    if(el('machine-heal'))el('machine-heal').onclick=()=>{
+      if(dispatch)dispatch('heal',{unitId:p.id});
+      else {scene.healAt?.(p);if(scene.notice)feedback(scene.notice);scene.updateStatus();}
+    };
+    const cargo=machineResources(p);
+    el('machine-cargo').hidden=!cargo.length;
+    el('transfer-table').innerHTML=cargo.length?'<div class="transfer-head"><span>Материал</span><span>Рюкзак</span><span>Перенос</span><span>Буфер</span></div>'
+      +cargo.map(k=>'<div class="transfer-row" data-resource="'+k+'"><div class="transfer-name">'+image(resourceIcons[k])+'<div>'+resources[k]
+      +'<small data-role></small></div></div><strong data-player></strong><div class="transfer-buttons"><button data-take title="Забрать в рюкзак" aria-label="Забрать '+resources[k]+'">← Взять</button><button data-put title="Положить в постройку" aria-label="Положить '+resources[k]+'">Вложить →</button></div><strong data-machine></strong></div>').join(''):'';
     for(const row of el('transfer-table').querySelectorAll('.transfer-row')){
       const key=row.dataset.resource;
-      row.querySelector('[data-take]').onclick=()=>{const n=withdrawResource(p,bag,key,transferAmount);if(n)feedback('Забрано: '+resources[key]+' ×'+n);scene.updateStatus()};
-      row.querySelector('[data-put]').onclick=()=>{const n=depositResource(p,bag,key,transferAmount);if(n)feedback('Передано: '+resources[key]+' ×'+n);scene.updateStatus()};
+      row.querySelector('[data-take]').onclick=()=>action('transfer',{
+        unitId:p.id,direction:'withdraw',resource:key,quantity:transferAmount===Infinity?null:transferAmount,
+      },()=>withdrawResource(p,bag,key,transferAmount),n=>'Забрано: '+resources[key]+' ×'+n);
+      row.querySelector('[data-put]').onclick=()=>action('transfer',{
+        unitId:p.id,direction:'deposit',resource:key,quantity:transferAmount===Infinity?null:transferAmount,
+      },()=>depositResource(p,bag,key,transferAmount),n=>'Передано: '+resources[key]+' ×'+n);
     }
     el('transfer-amount').innerHTML='<span>За действие:</span><button data-count="1">1</button><button data-count="5">5</button><button data-count="10">10</button><button data-count="all">Всё</button>';
     for(const button of el('transfer-amount').querySelectorAll('button'))button.onclick=()=>{
       transferAmount=button.dataset.count==='all'?Infinity:Number(button.dataset.count);refreshMachine();
     };
-    el('take-all').onclick=()=>{const n=withdrawAll(p,bag);if(n)feedback('Забрано ресурсов: '+n);scene.updateStatus()};
+    el('take-all').onclick=()=>action('transfer',{unitId:p.id,direction:'withdraw',resource:'all',quantity:null},
+      ()=>withdrawAll(p,bag),n=>'Забрано ресурсов: '+n);
     refreshMachine();
   }
   function refreshMachine(){
     const p=scene.openUnit;
     if(!p||!el('machine-state'))return;
-    const enabled=p.powered?'В сети':p.enabled?'Нет питания':'Отключено';
-    let title=enabled,info='',progress=0;
-    if(p.kind==='drill'){
-      const active=p.powered&&p.deposit?.reserve>0&&p.ore<BUFFER_CAPACITY;
-      title=active?'Добыча руды':p.ore>=BUFFER_CAPACITY?'Выход заполнен':!p.deposit?.reserve?'Залежь истощена':enabled;
-      progress=p.elapsed/4000;
-      info='Запас под головкой: '+(p.deposit?.reserve??0)+' · цикл 4 с';
-    }else if(p.kind==='furnace'){
-      title=p.powered&&p.ore>0&&p.metal<BUFFER_CAPACITY?'Переплавка':p.metal>=BUFFER_CAPACITY?'Выход заполнен':p.powered&&!p.ore?'Ожидает руду':enabled;
-      progress=p.elapsed/3000;info='1 руда → 1 слиток · цикл 3 с';
-    }else{
-      title='Заполненность склада';info=totalCargo(p)+' / '+STORAGE_CAPACITY+' ед.';progress=totalCargo(p)/STORAGE_CAPACITY;
+    const s=statusOf(p);
+    setText(el('machine-state'),s.title);setText(el('machine-info'),s.detail);
+    const power=el('machine-power-state');
+    setText(power,s.powerText);power.dataset.tone=s.powerTone;
+    el('machine-cycle').hidden=s.progress===null;
+    setText(el('machine-progress-label'),s.progressLabel);
+    setText(el('machine-progress-value'),s.progress===null?'':Math.round(s.progress*100)+'%');
+    el('machine-progress').style.width=(s.progress??0)*100+'%';
+    setText(el('machine-health-value'),s.hp+' / '+s.hpMax);
+    const meter=el('machine-health');
+    meter.style.width=s.healthFraction*100+'%';meter.classList.toggle('critical',s.healthFraction<=.3);
+    setText(el('machine-power'),p.enabled?'Выключить устройство':'Включить устройство');
+    el('machine-power').setAttribute('aria-pressed',String(p.enabled));
+    el('machine-power').classList.toggle('enabled',Boolean(p.enabled&&p.powered));
+    el('machine-power').classList.toggle('awaiting-power',Boolean(p.enabled&&!p.powered));
+    if(el('machine-output'))setText(el('machine-output'),'Выход '+outputArrow(p.dir)+' '+((p.portLane??0)+1)+'/'+outputLanes(p)+' · Z');
+    const onCore=p.kind==='relay'&&canUpgradeScanner(scene.position,scene.units??[]);
+    if(el('machine-scanner'))el('machine-scanner').disabled=!onCore;
+    if(el('machine-rocket')){
+      const modules=rocketModules(),complete=modules>=3,hasSample=sampleStage()==='installed';
+      const hasMaterials=(bag.alloy??0)>=2&&(bag.crystal??0)>=1&&(bag.metal??0)>=2;
+      el('machine-rocket').disabled=!onCore||complete||!hasSample||!hasMaterials;
+      setText(el('machine-rocket'),complete?'Ракетный узел готов':'Собрать модуль '+(modules+1)+' / 3');
+      setText(el('rocket-hint'),complete?'Узел собран':!hasSample?'Сначала установи образец из пещеры':
+        'Сплав '+(bag.alloy??0)+'/2 · кристалл '+(bag.crystal??0)+'/1 · слитки '+(bag.metal??0)+'/2');
     }
-    el('machine-state').textContent=title;
-    el('machine-info').textContent=info+' · '+enabled;
-    el('machine-progress').style.width=Math.max(0,Math.min(100,progress*100))+'%';
-    el('machine-power').textContent=p.enabled?'Отключить':'Включить';
-    if(el('machine-output'))el('machine-output').textContent='Выход '+outputArrow(p.dir)+' '+(p.portLane+1)+'/'+outputLanes(p)+' · Z';
+    if(el('machine-heal')){
+      el('machine-heal').disabled=!s.canHeal;
+      setText(el('machine-heal'),scene.health>=100?'Здоровье полное':'Лечиться · +40 HP');
+    }
+    setText(el('machine-action-hint'),p.kind==='relay'?(onCore?'Сканер помогает исследовать пещеру':'Подойди ближе для улучшения сканера'):s.powerState);
+    setText(el('cargo-capacity'),s.cargoCapacity?s.cargo+' / '+s.cargoCapacity+' ед.':'');
     for(const row of el('transfer-table').querySelectorAll('.transfer-row')){
-      const k=row.dataset.resource;
-      row.querySelector('[data-player]').textContent=bag[k]??0;
-      row.querySelector('[data-machine]').textContent=(p[k]??0)+(p.kind==='crate'?'':' / '+capacity(p,k));
-      row.querySelector('[data-role]').textContent=p.kind==='crate'?'':acceptsDeposit(p,k)?'Вход':'Выход';
+      const k=row.dataset.resource,accepts=acceptsDeposit(p,k);
+      setText(row.querySelector('[data-player]'),bag[k]??0);
+      setText(row.querySelector('[data-machine]'),(p[k]??0)+(s.sharedCargo?'':' / '+capacity(p,k)));
+      setText(row.querySelector('[data-role]'),p.kind==='crate'?'Хранение':p.kind==='belt'?'Перенос':accepts?'Вход':'Выход');
       row.querySelector('[data-take]').disabled=!(p[k]>0);
-      row.querySelector('[data-put]').hidden=!acceptsDeposit(p,k);
+      row.querySelector('[data-put]').hidden=!accepts;
       row.querySelector('[data-put]').disabled=!(bag[k]>0&&freeCapacity(p,k)>0);
     }
     for(const button of el('transfer-amount').querySelectorAll('button')){
-      button.classList.toggle('selected',button.dataset.count===(transferAmount===Infinity?'all':String(transferAmount)));
+      const selected=button.dataset.count===(transferAmount===Infinity?'all':String(transferAmount));
+      button.classList.toggle('selected',selected);button.setAttribute('aria-pressed',String(selected));
     }
     el('take-all').disabled=!totalCargo(p);
   }
   scene.openMachine=p=>{
+    if(!isInspectableBuilding(p))return;
     scene.openUnit=p;scene.inBag=true;
     scene.select(false);modalState(true);renderMachine();scene.updateStatus();
+    el('close').focus({preventScroll:true});
   };
-  el('bag').onclick=()=>{el('bag').blur();scene.toggleBag()};
+  el('bag').onclick=e=>{if(e.detail)el('bag').blur();scene.toggleBag();};
   el('close').onclick=()=>scene.toggleBag(false);
   el('shade').onclick=e=>{if(e.target===el('shade'))scene.toggleBag(false)};
+  // A dialog must return focus on close and keep Tab within it, including small
+  // viewports. Escape is handled before Phaser so it doesn't close twice.
+  const keydown=event=>{
+    if(!scene.inBag||el('shade').hidden)return;
+    if(event.key==='Escape'){
+      event.preventDefault();event.stopImmediatePropagation();scene.toggleBag(false);return;
+    }
+    if(event.key!=='Tab')return;
+    const focusable=[...el('inventory').querySelectorAll('button,input,[tabindex="0"]')].filter(n=>
+      !n.disabled&&n.tabIndex>=0&&n.getClientRects().length>0);
+    if(!focusable.length)return;
+    const first=focusable[0],last=focusable.at(-1),active=document.activeElement;
+    if((event.shiftKey&&active===first)||(!event.shiftKey&&active===last)||!focusable.includes(active)){
+      event.preventDefault();event.stopPropagation();(event.shiftKey?last:first).focus();
+    }
+  };
+  document.addEventListener('keydown',keydown,true);
+  scene.events.once('shutdown',()=>{document.removeEventListener('keydown',keydown,true);if(scene.inBag)closeModal();});
   scene.refreshUI=()=>{
-    el('stats').innerHTML='<span>Жизнь '+scene.health+'</span><span>Ядро '+bag.coreHealth+'</span><span class="ore">Руда '+bag.ore+'</span><b>Слитки '+bag.metal+'</b>';
-    for(const node of el('resources').querySelectorAll('[data-bag]'))node.textContent=bag[node.dataset.bag]??0;
+    const values={health:scene.health,coreHealth:bag.coreHealth,ore:bag.ore,metal:bag.metal,alloy:bag.alloy};
+    for(const node of el('stats').querySelectorAll('[data-vital]'))setText(node,values[node.dataset.vital]??'—');
+    for(const node of el('resources').querySelectorAll('[data-bag]'))setText(node,bag[node.dataset.bag]??0);
     for(const button of document.querySelectorAll('.slot')){
       const k=button.dataset.item,count=scene.stock[k]??0;
-      button.classList.toggle('selected',k===(scene.inBag&&!scene.openUnit?scene.selected:scene.building));
+      const selected=k===(scene.inBag&&!scene.openUnit?scene.selected:scene.building);
+      button.classList.toggle('selected',selected);button.setAttribute('aria-pressed',String(selected));
       button.classList.toggle('empty',count===0);
-      button.querySelector('b').textContent=count;
+      button.setAttribute('aria-label',items[k][0]+', в рюкзаке '+count);
+      setText(button.querySelector('b'),count);
     }
-    if(el('place'))el('place').disabled=!scene.stock[scene.selected];
+    if(!scene.openUnit&&tab==='bag')refreshStockDetail();
     if(scene.openUnit)refreshMachine();
     else if(scene.inBag&&tab==='craft')refreshCraft();
   };

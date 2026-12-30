@@ -5,7 +5,8 @@ import Phaser from 'phaser';
 import { INTERACT_RANGE } from '../../../shared/simulation/actions.js';
 import { canEnterSurfaceCave } from '../../../shared/simulation/cave.js';
 import { outputs, rotateOutput, slots } from '../../../shared/simulation/factory.js';
-import { machineKinds } from '../../../shared/simulation/inventory.js';
+import { machineResources } from '../../../shared/simulation/inventory.js';
+import { inspectionTarget, isInspectableBuilding } from '../../../src/ui-model.js';
 import { propId } from '../../../shared/simulation/world.js';
 
 const shortcutKeys = ['ONE', 'TWO', 'THREE', 'FOUR', 'FIVE', 'SIX', 'SEVEN', 'EIGHT','NINE','ZERO'];
@@ -25,8 +26,8 @@ export function bindControls(scene) {
     else scene.message('Подойди ближе к постройке');
   };
   const bind = (key, action) => keys[key].on('down', (_, event) => {
-    if (!scene.canPlay() || event.repeat) return;
-    if (scene.inBag && !['I', 'ESC'].includes(key) && !(scene.openUnit && ['T', 'Z', 'C'].includes(key))) return;
+    if (!scene.canPlay() || event.repeat || event.target?.closest?.('input,textarea,[contenteditable=true]')) return;
+    if (scene.inBag && !['I', 'ESC'].includes(key) && !(scene.openUnit && ['T', 'Z', 'C'].includes(key)) && !(scene.openUnit?.kind==='relay'&&key==='J')) return;
     action();
   });
   const control = (key, action) => bind(key, () => { if (surface()) action(); });
@@ -63,13 +64,9 @@ export function bindControls(scene) {
     }
     if(surface() && canEnterSurfaceCave(scene.position,scene.caveMouth))return send('cave-door');
     if (!surface()) return;
-    const hovered = target();
-    if (hovered && machineKinds.includes(hovered.kind)) return inspect(hovered);
-    const candidates = scene.units.filter(unit => machineKinds.includes(unit.kind) && scene.near(unit, INTERACT_RANGE));
-    candidates.sort((a, b) => Phaser.Math.Distance.Between(scene.position.x, scene.position.y, a.x + a.w / 2, a.y + a.h / 2) -
-      Phaser.Math.Distance.Between(scene.position.x, scene.position.y, b.x + b.w / 2, b.y + b.h / 2));
-    if (candidates.length) inspect(candidates[0]);
-    else scene.message('Подойди к буру, печи или складу');
+    const building=inspectionTarget(scene.position,scene.units,target(),INTERACT_RANGE);
+    if(building)inspect(building);
+    else scene.message('Подойди к постройке · T — открыть');
   });
   control('Z', () => {
     if (scene.building) {
@@ -88,7 +85,7 @@ export function bindControls(scene) {
   });
   control('C', () => {
     const building = scene.openUnit ?? target();
-    if (building) collect(building);
+    if (building&&machineResources(building).length) collect(building);
   });
   control('X', () => {
     const building = target();
@@ -119,7 +116,7 @@ export function bindControls(scene) {
       if (scene.building) return scene.select(false);
       const building = scene.targetUnit();
       if (!building) return;
-      if (machineKinds.includes(building.kind) && !pointer.event?.shiftKey) inspect(building);
+      if (isInspectableBuilding(building) && !pointer.event?.shiftKey) inspect(building);
       else send('power', { unitId: building.id });
     } else if (isPrimaryPress(pointer)) {
       if (scene.building) {

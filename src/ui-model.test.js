@@ -1,0 +1,81 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {buildingStatus,inspectionTarget,recipeState,isInspectableBuilding,buildingProfile,inspectionUIKey} from './ui-model.js';
+import {createStartingUnits,unit,slots} from '../shared/simulation/factory.js';
+import {CORE_HEALTH} from '../shared/simulation/world.js';
+
+test('all real building types are inspectable; nature, empty and distant targets are rejected',()=>{
+  const units=createStartingUnits();
+  for(const k of slots)assert.equal(isInspectableBuilding(unit(k,0,0)),true);
+  assert.equal(isInspectableBuilding({kind:'tree'}),false);
+  assert.equal(isInspectableBuilding(null),false);
+  const a=unit('lamp',0,0),b=unit('turret',500,500),c=unit('relay',40,0);
+  const position={x:22,y:22};
+  assert.equal(inspectionTarget(position,[a,b,c],b),a);
+  assert.equal(inspectionTarget(position,[a,b,c],c),c);
+  assert.equal(inspectionTarget({x:900,y:900},[a,b,c],c),null);
+  assert.equal(inspectionTarget(position,[a,b,c],unit('lamp',0,0)),a);
+  assert.equal(units.every(u=>buildingProfile(u.kind).description.length>0),true);
+});
+
+test('inspection status prioritizes lack of power and reports actual production, output and cargo capacity',()=>{
+  const p={...unit('drill',0,0),powered:false,enabled:true,ore:8,elapsed:1000,deposit:{reserve:24}};
+  assert.equal(buildingStatus(p).title,'Нет питания');
+  assert.equal(buildingStatus({...p,powered:true}).title,'Выход заполнен');
+  assert.equal(buildingStatus({...p,powered:true,ore:1}).title,'Добыча руды');
+  assert.equal(buildingStatus({...p,powered:true,ore:1}).progress,0.25);
+  const furnace={...unit('furnace',0,0),powered:true,ore:0};
+  assert.equal(buildingStatus(furnace).title,'Ожидает руду');
+  assert.equal(buildingStatus({...furnace,ore:1}).title,'Переплавка');
+  assert.equal(buildingStatus(furnace).cargoCapacity,16);
+  const crate=buildingStatus({...unit('crate',0,0),ore:27,metal:13});
+  assert.equal(crate.cargo,40);assert.equal(crate.cargoCapacity,120);assert.equal(crate.sharedCargo,true);
+  const belt=buildingStatus({...unit('belt',0,0),powered:true,metal:1,elapsed:450});
+  assert.equal(belt.cargoCapacity,1);assert.equal(belt.progress,.5);assert.equal(belt.sharedCargo,true);
+});
+
+test('relay health uses actual global core state, other equipment uses own hp; no cargo shown for inactive storage types',()=>{
+  const p=unit('relay',0,0);
+  const state=buildingStatus(p,{coreHealth:75,scanner:2});
+  assert.equal(state.hpMax,CORE_HEALTH);assert.equal(state.hp,75);assert.equal(state.healthFraction,.5);
+  assert.equal(state.progress,2/3);assert.equal(state.cargoCapacity,0);
+  const lamp=buildingStatus({...unit('lamp',0,0),hp:42,powered:true});
+  assert.equal(lamp.powerText,'Автономно');assert.equal(lamp.hp,42);assert.equal(lamp.healthFraction,.42);
+  assert.equal(lamp.resourceList.length,0);
+  const power=buildingStatus({...unit('machine',0,0),powered:true},{units:[p],powerOverride:true});
+  assert.equal(power.detail,'Принудительное питание включено');
+});
+test('craft preview respects exact resource shortage, owned count and batch output',()=>{
+  const a=recipeState('belt',3,{metal:2},{belt:7});
+  assert.equal(a.max,2);assert.equal(a.canCraft,false);assert.equal(a.count,6);assert.equal(a.owned,7);
+  assert.deepEqual(a.missing,[{key:'metal',need:3,have:2,missing:1}]);
+  assert.equal(recipeState('belt',2,{metal:2}).canCraft,true);
+  assert.equal(recipeState('relay',1,{}),null);
+});
+test('network UI key invalidates for health and cargo, but not every meaningless elapsed millisecond',()=>{
+  const p={...unit('furnace',0,0),id:1};
+  const key=inspectionUIKey(p);
+  assert.deepEqual(key,inspectionUIKey({...p,elapsed:10}));
+  assert.notDeepEqual(key,inspectionUIKey({...p,elapsed:120}));
+  assert.notDeepEqual(key,inspectionUIKey({...p,hp:79}));
+  assert.notDeepEqual(key,inspectionUIKey({...p,ore:1}));
+});
+
+test('expedition machines show synthesis, charged healing and rocket progress without inventing dispatch results',()=>{
+  const synth={kind:'synth',enabled:true,powered:true,metal:2,crystal:1,alloy:0,elapsed:2500};
+  assert.equal(buildingStatus(synth).title,'Синтез сплава');
+  assert.equal(buildingStatus(synth).progress,.5);
+  assert.equal(buildingStatus({...synth,alloy:8}).title,'Выход заполнен');
+  assert.equal(buildingStatus({...synth,metal:1}).title,'Ожидает материалы');
+  const med={kind:'medbay',enabled:true,powered:true,fiber:1,elapsed:4500};
+  assert.equal(buildingStatus(med,{health:40}).title,'Готова к лечению');
+  assert.equal(buildingStatus(med,{health:40}).canHeal,true);
+  assert.equal(buildingStatus(med,{health:100}).canHeal,false);
+  assert.equal(buildingStatus({...med,elapsed:100},{health:40}).canHeal,false);
+  assert.equal(buildingStatus({...med,powered:false},{health:40}).canHeal,false);
+  assert.equal(buildingStatus({...med,fiber:0},{health:40}).canHeal,false);
+  const relay=buildingStatus(unit('relay',0,0),{scanner:2,rocketModules:1,sampleStage:'installed'});
+  assert.equal(relay.progress,1/3);
+  assert.equal(relay.progressLabel,'Ракетный узел 1 / 3');
+  assert.match(relay.detail,/Образец установлен/);
+});

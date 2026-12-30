@@ -19,7 +19,8 @@ import {enableHeightLens,cameraRenderZoom} from './height-lens.js';
 import {SurfaceCameraRig,applyCameraFrame} from './surface-camera.js';
 import { unit, items, slots, outputs, supply, tick, take, beltInput, drillOre, outputCell, rotateOutput, outputLanes } from './factory.js';
 import { setupUI } from './ui.js';
-import { machineKinds, depositResource, totalCargo } from './inventory.js';
+import { machineResources, depositResource, totalCargo } from './inventory.js';
+import { inspectionTarget, isInspectableBuilding } from './ui-model.js';
 import Phaser from 'phaser';
 import { WIDTH, HEIGHT, CELL, SPAWN, createProps, canStand, gameState, naturalResources } from './world.js';
 import { cameraSettings,project } from './projection.js';
@@ -138,7 +139,7 @@ class Planet extends Phaser.Scene {
     this.input.keyboard.addCapture(['UP', 'LEFT', 'DOWN', 'RIGHT']);
     bindOrbit(this);
     this.keys.G.on('down', (_, event) => {
-      if (!event.repeat) {
+      if (!event.repeat&&!this.inBag) {
         this.gridPreference = !this.gridPreference;
         this.grid.setVisible(this.gridPreference || this.building);
       }
@@ -157,11 +158,11 @@ class Planet extends Phaser.Scene {
     if(save)Object.assign(this.stock,save.stock);
     autosave(this);
     const bind=(key,fn)=>this.keys[key].on('down',(_,event)=>{
-      if(event.repeat || (this.inBag && !['I','ESC'].includes(key) && !(this.openUnit&&['T','Z','C'].includes(key))))return;
+      if(event.repeat || (event.target?.closest?.('input,textarea,[contenteditable=true]')) || (this.inBag && !['I','ESC'].includes(key) && !(this.openUnit&&['T','Z','C'].includes(key)) && !(this.openUnit?.kind==='relay'&&key==='J')))return;
       fn();
     });
     this.keys.J=this.input.keyboard.addKey('J');
-    bind('J',()=>{
+    this.upgradeScanner=()=>{
       if(!this.atSurveyCore()){this.message('Калибровка доступна рядом с ядром форпоста');return;}
       if(installSample(this.expedition.sample)){this.message('Глубинный анализатор установлен: радиус карты пещеры увеличен');this.updateStatus();this.saveProgress?.();return;}
       if(this.expedition.scanner>=3){this.message('Сканер полностью настроен');return;}
@@ -171,7 +172,8 @@ class Planet extends Phaser.Scene {
       this.expedition.scanner++;
       this.message('Сканер улучшен · на карте видно больше проходов');
       this.updateStatus();
-    });
+    };
+    bind('J',()=>this.upgradeScanner());
     bind('I',()=>this.toggleBag());
     bind('ESC',()=>this.inBag?this.toggleBag(false):this.select(false));
     bind('R',()=>this.repair());
@@ -188,12 +190,9 @@ class Planet extends Phaser.Scene {
       }
 
       const hovered=this.pointerInGame?this.targetUnit():null;
-      if(hovered&&machineKinds.includes(hovered.kind)){this.inspectMachine(hovered);return}
-      const near=this.units.filter(p=>machineKinds.includes(p.kind)&&this.near(p,INTERACT_RANGE))
-        .sort((a,b)=>Math.hypot(a.x+a.w/2-this.position.x,a.y+a.h/2-this.position.y)-
-          Math.hypot(b.x+b.w/2-this.position.x,b.y+b.h/2-this.position.y))[0];
+      const near=inspectionTarget(this.position,this.units,hovered,INTERACT_RANGE);
       if(near)this.inspectMachine(near);
-      else this.message('Подойди к буру, печи или складу');
+      else this.message('Подойди к постройке · T — открыть');
     });
     bind('SPACE',()=>{if(this.phase==='prepare' && this.hasCore())this.startWave()});
     bind('B',()=>this.select('turret'));
@@ -208,8 +207,9 @@ class Planet extends Phaser.Scene {
         if(this.building){this.select(false);return}
         const p=this.targetUnit();
         if(p){
-          if(machineKinds.includes(p.kind)&&!pointer.event?.shiftKey)this.inspectMachine(p);
-          else{p.enabled=!p.enabled;this.refreshPower()}
+          if(isInspectableBuilding(p)&&!pointer.event?.shiftKey)this.inspectMachine(p);
+          else if(this.near(p,BUILD_RANGE)){p.enabled=!p.enabled;this.refreshPower()}
+          else this.message('Подойди ближе к постройке');
         }
         return;
       }
@@ -259,7 +259,7 @@ class Planet extends Phaser.Scene {
   }
 
   inspectMachine(p){
-    if(!this.units.includes(p)||!machineKinds.includes(p.kind))return;
+    if(!this.units.includes(p)||!isInspectableBuilding(p))return;
     if(!this.near(p,INTERACT_RANGE)){this.message('Подойди ближе к постройке');return}
     this.openMachine(p);
   }
@@ -309,7 +309,7 @@ class Planet extends Phaser.Scene {
   interact(key){
     if(this.openUnit){
       if(key==='Z'&&outputs.includes(this.openUnit.kind))rotateOutput(this.openUnit);
-      else if(key==='C')take(this.openUnit);
+      else if(key==='C'&&machineResources(this.openUnit).length)take(this.openUnit);
       this.refreshPower();this.updateStatus();return;
     }
     if(key==='Z' && this.building){
@@ -517,7 +517,7 @@ class Planet extends Phaser.Scene {
       }
     }else if(p){
       hint=items[p.kind][0]+' · '+(p.powered?'В сети':p.enabled?'Нет питания':'Отключено');
-      if(machineKinds.includes(p.kind))hint+=' · T / ПКМ Открыть';
+      if(isInspectableBuilding(p))hint+=this.near(p,INTERACT_RANGE)?' · T / ПКМ — открыть':' · Подойди ближе';
       if(p.kind==='crate')hint+=' · Заполнено '+totalCargo(p);
       if(outputs.includes(p.kind)||p.kind==='crate')hint+=' · Руда '+p.ore+' · Слитки '+p.metal;
       if(p.kind==='drill')hint+=p.deposit?.reserve>0?' · Запас жилы '+p.deposit.reserve:' · Жила истощена';

@@ -30,6 +30,7 @@ import { drawBuildGrid, SurfaceView } from '../surface-view.js';
 import { createProp, ground, paintEquipment, placeActor } from '../primitives.js';
 import { drawRounds } from '../projectiles.js';
 import { setupUI } from '../ui.js';
+import { inspectionUIKey } from '../../../src/ui-model.js';
 import { bindControls } from './controls.js';
 import { Cave, caveMouth, drawCaveMouth, updateCaveMouthLabel } from '../../../src/cave.js';
 import { surveyCave } from '../../../shared/simulation/cave-layout.js';
@@ -462,9 +463,9 @@ export class Coop extends SurfaceView {
     const pressed=String(snapshot.online);
     if(el('power').getAttribute('aria-pressed')!==pressed)el('power').setAttribute('aria-pressed',pressed);
     el('restart').disabled=this.connectionStatus !== 'connected';
-    const u=this.openUnit;
-    const machine=u?[u.id,u.enabled,u.powered,u.dir,u.portLane,u.ore,u.metal,u.stone,u.fiber,u.crystal,u.alloy,Math.floor(u.elapsed/100),u.deposit?.reserve]:[];
-    const key=JSON.stringify([this.health,this.bag,this.stock,this.building,this.selected,this.inBag,machine]);
+    const machine=inspectionUIKey(this.openUnit);
+    const key=JSON.stringify([this.health,this.bag,this.stock,this.building,this.selected,this.inBag,machine,
+      snapshot.cave?.scanner,snapshot.cave?.rocketModules,snapshot.cave?.expedition?.stage,snapshot.online,snapshot.powerOverride,this.openUnit?this.units.filter(unit=>unit.powered).length:0]);
     if(key!==this.lastUIKey){this.lastUIKey=key;this.refreshUI();}
   }
 

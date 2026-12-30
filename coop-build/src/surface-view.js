@@ -2,9 +2,10 @@ import {canUpgradeScanner} from '../../shared/simulation/actions.js';
 import {outputArrow} from '../../src/projection.js';
 import Phaser from 'phaser';
 import { beltInput, drillOre, items, outputCell, outputLanes, outputs, unit } from '../../shared/simulation/factory.js';
-import { machineKinds, totalCargo } from '../../shared/simulation/inventory.js';
+import { totalCargo } from '../../shared/simulation/inventory.js';
+import { isInspectableBuilding } from '../../src/ui-model.js';
 import { CELL, distanceToProp, HEIGHT, naturalResources, WIDTH } from '../../shared/simulation/world.js';
-import { MINE_RANGE, placementError } from '../../shared/simulation/actions.js';
+import { INTERACT_RANGE, MINE_RANGE, placementError } from '../../shared/simulation/actions.js';
 import { surfaceFootprint,projectSurface,unprojectSurface,surfaceLine,terrainHeight } from '../../shared/simulation/terrain.js';
 import { createProp, paintEquipment } from './primitives.js';
 
@@ -109,7 +110,7 @@ export class SurfaceView extends Phaser.Scene {
       }
     }else if(p){
       hint=items[p.kind][0]+' · '+(p.powered?'В сети':p.enabled?'Нет питания':'Отключено');
-      if(machineKinds.includes(p.kind))hint+=' · T / ПКМ Открыть';
+      if(isInspectableBuilding(p))hint+=this.near(p,INTERACT_RANGE)?' · T / ПКМ — открыть':' · Подойди ближе';
       if(p.kind==='crate')hint+=' · Заполнено '+totalCargo(p);
       if(outputs.includes(p.kind)||p.kind==='crate')hint+=' · Руда '+p.ore+' · Слитки '+p.metal;
       if(p.kind==='drill')hint+=p.deposit?.reserve>0?' · Запас жилы '+p.deposit.reserve:' · Жила истощена';

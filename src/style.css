@@ -229,3 +229,208 @@ button.primary{background:linear-gradient(145deg,#b67851,#8a503d);border-color:#
 .no-vignette #game::after{display:none}
 
 .graphics-measure-output{grid-column:1/-1;color:var(--mint);font:11px/1.5 Consolas,monospace;white-space:normal;padding:4px 2px}
+
+/* Field terminal: readable graphite surfaces, restrained signal lights and warm
+   material highlights. The HUD stays compact; menus can grow with new recipes. */
+:root{--surface-0:#171f2a;--surface-1:#202b36;--surface-2:#2b3843;--stroke:#465962;--ink:#f2e7d9;--dim:#b3c2c7;--gold:#ffcb98;--mint:#a9e3ca;--amber:#e8bc78}
+#vitals{padding:9px 13px;border-left-color:#8ad0b6}
+#stats{gap:0;align-items:center;font-size:13px;font-weight:600;white-space:nowrap}
+.vital{display:inline-flex;align-items:baseline;gap:7px;padding:0 12px;border-right:1px solid #536a7260}
+.vital:first-child{padding-left:0}.vital:last-child{padding-right:0;border:0}
+.vital>span{font:500 11px/1.3 "Segoe UI",sans-serif;color:#c0cbd0}
+.vital>strong{font:600 16px/1.3 Consolas,monospace;color:#f4e3cd}
+.vital-health>strong,.vital.ore>strong{color:var(--mint)}.vital-metal>strong{color:var(--gold)}
+#game-status{margin-top:7px;font-size:11px;letter-spacing:.02em;color:#d4dfe3}
+#inventory{width:min(920px,96vw);padding:22px 24px 18px;background:linear-gradient(155deg,#26343e,#19222e 76%);border:1px solid #65817f;border-radius:10px;box-shadow:0 25px 100px #080f18c9,inset 0 1px #bde8d42b;scrollbar-color:#586f74 #202c36}
+#inventory.inspection-mode{width:min(840px,96vw)}
+#shade{background:#0b1521b9}
+.modal-header{padding-bottom:17px;border-bottom:1px solid #627a8152}
+.modal-heading{gap:13px}.modal-heading img{width:72px;height:72px;background:radial-gradient(ellipse at 50% 70%,#55615b,#273541 60%,#1d2834);border:1px solid #576d75;border-radius:6px}
+.eyebrow{font:600 10px/1.5 Consolas,monospace;letter-spacing:.10em;color:#98cabb;text-transform:uppercase}
+#modal-kicker{display:flex;align-items:center;gap:8px;margin-bottom:3px}
+#modal-kicker::before{content:"";height:7px;width:7px;background:#a5e0c2;border-radius:2px;box-shadow:0 0 12px #a5e0c258}
+#modal-title{font-size:26px;letter-spacing:.005em;color:var(--ink)}
+#modal-subtitle{color:#bdc9cd;font-size:12px}
+#close{background:#202d38;border-color:#587278;color:#d9e8e4;width:38px;height:38px;border-radius:6px}
+#menu-tabs{gap:8px;padding-top:16px}
+#menu-tabs button{min-width:0;flex:0 0 auto;min-height:40px;padding:8px 18px;display:flex;justify-content:space-between;align-items:center;gap:24px;color:#c5d1d6;border-color:#556b70;background:#23313b}
+#menu-tabs button span{font:10px Consolas,monospace;color:#93aaa9}
+#menu-tabs button.selected{color:#f4e5cf;background:linear-gradient(140deg,#3b474a,#303c41);border-color:#d6b387;box-shadow:inset 0 -2px #e6bc8e}
+#resources{grid-template-columns:repeat(auto-fit,minmax(106px,1fr));gap:7px;padding:15px 0 17px}
+.resource-card{padding:8px 10px;background:linear-gradient(155deg,#293944,#202e38);border-color:#496067;gap:9px;min-height:50px;border-radius:6px}
+.resource-card img{width:30px;height:30px}
+.resource-card span{color:#bdcad0;white-space:normal;overflow:visible;font-size:11px}
+.resource-card strong{font:600 17px Consolas,monospace;color:#f3dec2}
+.section-bar{display:flex;justify-content:space-between;align-items:baseline;gap:12px;margin:2px 0 10px;min-width:0}
+.section-bar h3,.section-title{font-size:14px;color:#ebded0;margin:0;font-weight:650}
+.section-bar .muted{font-size:11px;text-align:right}
+#cards{display:grid;grid-template-columns:repeat(auto-fit,minmax(92px,1fr));gap:7px}
+#cards .slot{height:107px;border-radius:6px;border-color:#485d66;background:radial-gradient(ellipse at 50% 65%,#354752,#23303b 68%,#1f2c36)}
+#cards .slot img{height:76px}
+#cards .slot small{padding-bottom:6px;color:#e3ddcf;font-size:12px}
+#cards .slot b,.slot b{font-size:12px;padding:2px 5px;border-radius:3px;background:#15222b9b;color:#f6cb9e;right:4px;top:4px}
+#cards .slot kbd,.slot kbd{color:#a1b6b7;font:11px Consolas,monospace;top:6px}
+#cards .slot.selected{border-color:#dfba89;box-shadow:inset 0 -3px #f4c38f,0 0 12px #f4c38f23;background:radial-gradient(ellipse at 50% 65%,#4c5858,#2c3a45 72%)}
+#cards .slot.empty img{opacity:.55}
+#cards .slot.empty b{background:#151e294f;color:#abb3b4}
+#slots .slot{max-width:84px}
+#detail{border:1px solid #516970;border-left:3px solid #b2d8c3;border-radius:5px;background:linear-gradient(150deg,#2c3b44,#24303b);padding:15px;min-height:116px;margin:14px 0 0;align-items:center;gap:12px}
+.stock-description{gap:12px;min-width:0;flex:1}
+.stock-description img{width:78px;height:78px;background:radial-gradient(ellipse,#4b5b59,#2a373f 74%);border-radius:5px}
+.stock-description h3{margin:2px 0 4px;color:#fae3c9;font-size:19px}
+#detail p{color:#c6d0d4;font-size:13px}
+.stock-facts{margin-top:10px;display:flex;gap:11px;flex-wrap:wrap;font-size:12px;color:#b9e6d3}
+.detail-actions{flex:0 0 auto;flex-direction:column;align-items:stretch}
+.detail-actions button{min-width:140px;padding:9px 12px}
+#craft-page{grid-template-columns:minmax(0,.92fr) minmax(0,1.08fr);gap:13px;align-items:start}
+.craft-catalog{min-width:0}
+.segmented{display:flex;gap:5px;margin-bottom:10px}
+.segmented button{flex:1;padding:7px 10px;font-size:12px;background:#23323d;border-color:#4b6067}
+.segmented button.selected{color:#f9ddba;border-color:#d2ae83;box-shadow:inset 0 -2px #d2ae83}
+.recipe-list{gap:6px;max-height:430px;overflow:auto;scrollbar-color:#586f74 #202c36;padding:2px}
+.recipe-entry{padding:6px 10px;min-height:59px;background:linear-gradient(145deg,#2c3b45,#23313c);border-color:#4b616a;border-radius:6px;gap:8px}
+.recipe-entry img{width:52px;height:44px;background:radial-gradient(ellipse,#455b61,transparent 74%)}
+.recipe-main strong{font-size:14px;color:#f0e2d0}
+.recipe-main small.recipe-category{font:10px/1.4 Consolas,monospace;color:#aac0c1;letter-spacing:.02em;margin:0 0 3px}
+.recipe-ready{font:600 11px/1.4 "Segoe UI",sans-serif;color:#bbedd6;border:1px solid #5b8776;background:#25433e;padding:4px 6px;border-radius:3px;white-space:nowrap}
+.recipe-entry.unavailable .recipe-ready{color:#b4bdc0;background:#202e38;border-color:#485a64}
+.recipe-entry.selected{border-color:#dfba89;background:linear-gradient(145deg,#424d4d,#313c43);box-shadow:inset 3px 0 #e1bb8e}
+.recipe-detail{background:linear-gradient(145deg,#2b3c46,#24323e);border-color:#536b72;border-radius:6px;padding:15px}
+.recipe-heading{margin-bottom:8px;gap:12px}.recipe-heading img{height:70px;width:70px;background:radial-gradient(ellipse,#475e5d,#26353d);border-radius:5px}
+.recipe-heading h3{margin:2px 0 4px;font-size:20px;color:#f4dcc2}
+.recipe-purpose{font-size:13px;color:#c9d2d6;margin:0 0 14px;min-height:20px}
+.recipe-detail h4{display:flex;justify-content:space-between;gap:8px;color:#f1dfd0;font-size:13px}
+.recipe-detail h4 .muted{font-size:11px}
+.ingredient{grid-template-columns:28px 1fr auto auto;border-color:#516469;gap:8px;min-height:43px;padding:7px 0}
+.ingredient strong{font-size:16px;color:#b6ead1}
+.ingredient small{font:12px Consolas,monospace;color:#bbc8cc}
+.ingredient.missing strong,.ingredient.missing small,.missing#craft-hint{color:#f4b39b}
+.ingredient-track{height:3px;background:#14222c;margin-top:5px;border-radius:2px;overflow:hidden}
+.ingredient-track>div{height:100%;background:#79bfa4}
+.ingredient.missing .ingredient-track>div{background:#d2a183}
+.quantity-label{display:flex;justify-content:space-between;margin-top:15px;color:#e5d6c6}.quantity-label .muted{font-size:11px}
+.quantity-control input{background:#182631;border-color:#587174}
+.quantity-control button{background:#2c3f49;border-color:#587174}
+.craft-button{margin-top:12px;min-height:44px}
+#craft-hint{min-height:17px;margin-top:8px}
+.empty-message{padding:16px 10px;border:1px dashed #51676d;border-radius:5px;margin:8px 0}
+button.primary{background:linear-gradient(145deg,#aa7858,#8c5a45);border-color:#e1b481;color:#fff4e3;font-weight:650}
+button.primary kbd{color:#fff3d4}
+#modal-feedback{margin-top:11px;min-height:22px;color:#c1e9d7;font-weight:500;line-height:1.55}
+#modal-feedback:not(:empty){border-left:2px solid #8cccad;padding:4px 8px;background:#25443c76}
+#modal-footer{border-top:1px solid #536b7060;padding-top:10px;margin-top:7px;font-size:11px;color:#a8bec3}
+.machine-intro{padding:16px 0 0}
+.machine-intro p{margin:4px 0 0;color:#d2d9d9;font-size:13px}
+#machine-summary{display:grid;grid-template-columns:minmax(0,1fr) minmax(210px,.43fr);gap:14px;align-items:stretch;background:transparent;padding:0;border:0;margin:14px 0 18px}
+.machine-condition,.machine-actions{background:linear-gradient(140deg,#2e404a,#23323d);border:1px solid #536c73;border-radius:6px;padding:14px}
+.machine-state-line{display:flex;align-items:center;justify-content:space-between;gap:7px;margin-bottom:9px}
+.status-badge{font:600 11px/1.3 "Segoe UI",sans-serif;color:#d7e1e3;background:#293b44;border:1px solid #586b72;border-radius:4px;padding:4px 7px;white-space:nowrap}
+.status-badge::before{content:"";display:inline-block;width:6px;height:6px;margin-right:6px;border-radius:50%;background:#899aa2;vertical-align:1px}
+.status-badge[data-tone=positive]{color:#b7ebd2;border-color:#5b947d;background:#27433e}
+.status-badge[data-tone=positive]::before{background:#92dfb6;box-shadow:0 0 8px #92dfb648}
+.status-badge[data-tone=warning]{color:#f6d29d;border-color:#94805d;background:#443b32}
+.status-badge[data-tone=warning]::before{background:#e8bc78}
+.machine-state strong{font-size:19px;color:#f5d9bb}.machine-state small{font-size:12px;color:#c3d0d1;min-height:17px;margin:5px 0 14px}
+.meter-block+.meter-block{margin-top:11px}
+.meter-label{display:flex;justify-content:space-between;color:#bdd2d2;font-size:11px;margin-bottom:4px}
+.meter-label span:last-child{font-family:Consolas,monospace;color:#e4e6d6}
+.progress-track{border-color:#536970;background:#17262e;height:8px;border-radius:3px}
+#machine-progress{background:linear-gradient(90deg,#548e86,#8fd2b2)}
+#machine-health{height:100%;background:linear-gradient(90deg,#597f7c,#b3dec8);transition:width .18s linear}
+#machine-health.critical{background:linear-gradient(90deg,#b96e5c,#ef9e83)}
+.machine-actions{display:flex;flex-direction:column;gap:8px;justify-content:flex-start;align-items:stretch}
+.machine-actions button{padding:10px 11px;min-height:40px;background:#263743;border:1px solid #5e7779;white-space:normal;text-align:left;color:#e4e5dd}
+.machine-actions button.enabled{color:#c3edda;border-color:#79ad98;background:#29433f}
+.machine-actions .scanner-action{border-color:#c5a77e;color:#ffe1b7;background:#413f38}
+.machine-actions .muted{font-size:11px;line-height:1.4;margin-top:2px}
+#transfer-table{border-color:#50696f}
+.transfer-head{background:#2d4149;color:#c9d8d8}
+.transfer-row{min-height:55px;background:#263742;border-color:#465f67;padding:8px 10px}
+.transfer-row:nth-child(odd){background:#2a3c46}
+.transfer-name div{color:#ebdfd0}
+.transfer-name small{color:#b5cbc8}
+.transfer-row>strong{font-size:15px;color:#e9dfcf}
+.transfer-buttons button{padding:8px 10px;min-height:33px;background:#2c414b;border-color:#607b80}
+.transfer-buttons [data-take]:not(:disabled){color:#c5eddb}
+.transfer-buttons [data-put]:not(:disabled){color:#f1d2b2}
+#transfer-amount{margin:0 0 10px;gap:5px}
+#transfer-amount button{font:600 12px Consolas,monospace;min-width:38px;background:#263743;border-color:#586f75;box-shadow:none}
+#transfer-amount button.selected{border-color:#d9b685;color:#f4d5ae;background:#39443f;box-shadow:inset 0 -2px #dab685}
+#cargo-capacity{font:600 12px Consolas,monospace;color:#e7d3b3}
+.machine-footer{margin-top:10px}.machine-footer button{min-width:170px}
+#inventory button:focus-visible,#inventory input:focus-visible{outline:2px solid #c0efda;outline-offset:2px}
+#inventory button:disabled{opacity:.48;filter:saturate(.6)}
+#inventory .slot:disabled{opacity:1}
+@media(max-width:720px){
+  #vitals{padding:7px 8px}#stats{flex-wrap:wrap;gap:3px 0;max-width:50vw}
+  .vital{padding:0 7px;gap:4px}.vital>span{font-size:10px}.vital>strong{font-size:13px}
+  #inventory,#inventory.inspection-mode{width:calc(100vw - 20px);padding:13px}
+  #modal-title{font-size:22px}.modal-heading img{width:50px;height:50px}
+  #resources{grid-template-columns:repeat(auto-fit,minmax(85px,1fr));gap:5px;padding:10px 0}
+  .resource-card{padding:6px;gap:5px;min-height:43px}.resource-card img{width:24px;height:24px}.resource-card strong{font-size:15px}
+  #cards{grid-template-columns:repeat(auto-fit,minmax(75px,1fr));gap:5px}
+  #cards .slot{height:82px}#cards .slot img{height:54px}#cards .slot small{font-size:11px}
+  #detail{padding:11px;flex-wrap:wrap}.stock-description img{width:56px;height:56px}
+  .detail-actions{flex-direction:row;width:100%;justify-content:stretch;gap:6px}.detail-actions button{flex:1;min-width:0}
+  #craft-page{grid-template-columns:1fr;gap:10px}
+  .recipe-list{grid-template-columns:repeat(2,minmax(0,1fr));max-height:200px}
+  .recipe-entry{gap:5px;min-height:52px;padding:5px}
+  .recipe-entry img{width:35px;height:34px}.recipe-main strong{font-size:12px}.recipe-ready{font-size:9px;padding:3px}
+  .recipe-main small.recipe-category{font-size:9px}.recipe-detail{padding:10px}
+  .recipe-heading img{width:52px;height:52px}.recipe-heading h3{font-size:17px}
+  #machine-summary{grid-template-columns:1fr;gap:8px;margin:10px 0 14px}
+  .machine-condition,.machine-actions{padding:11px}.machine-actions{display:grid;grid-template-columns:repeat(auto-fit,minmax(120px,1fr));gap:6px}
+  .machine-actions>.eyebrow,.machine-actions>.muted{grid-column:1/-1}
+  .machine-actions button{font-size:11px;padding:7px}
+  .transfer-head,.transfer-row{grid-template-columns:minmax(0,1.1fr) minmax(44px,.5fr) minmax(0,1.15fr) minmax(50px,.6fr);gap:5px;padding:7px 5px}
+  .transfer-buttons{flex-direction:column}.transfer-buttons button{font-size:10px;min-height:28px;padding:5px}
+  .transfer-row>strong{font-size:12px}.transfer-name div{font-size:11px}
+}
+@media(prefers-reduced-motion:reduce){#machine-progress,#machine-health{transition:none}}
+
+/* Fit the ordinary seven recipes and five cargo rows at desktop height without
+   nesting a second vertical scroller inside the terminal. */
+@media(min-width:721px){
+  .recipe-list{gap:4px;max-height:min(350px,calc(94dvh - 380px))}
+  .recipe-entry{min-height:44px;padding:4px 9px}
+  .recipe-entry img{width:44px;height:34px}
+  .recipe-main small.recipe-category{margin-bottom:1px}
+  #modal-feedback{min-height:17px;margin-top:8px}
+  #modal-feedback:empty{display:none}
+  #modal-footer{padding-top:8px;margin-top:9px}
+  .inspection-mode .modal-header{padding-bottom:12px}
+  .inspection-mode .modal-heading img{height:56px;width:56px}
+  .inspection-mode #modal-title{font-size:23px}
+  .machine-intro{padding-top:11px}
+  #machine-summary{margin:10px 0 14px;gap:12px}
+  .machine-condition,.machine-actions{padding:10px 12px}
+  .machine-state-line{margin-bottom:5px}
+  .machine-state strong{font-size:17px}
+  .machine-state small{margin:4px 0 8px;min-height:0}
+  .meter-block+.meter-block{margin-top:7px}
+  .meter-label{margin-bottom:3px}
+  .progress-track{height:7px}
+  .machine-actions{gap:6px}
+  .machine-actions button{min-height:34px;padding:7px 10px}
+  #machine-cargo .section-bar{margin-bottom:7px}
+  #transfer-amount{margin-bottom:7px}
+  #transfer-amount button{padding:5px 10px}
+  .transfer-head{padding:7px 10px}
+  .transfer-row{padding:5px 10px;min-height:43px}
+  .transfer-name img{width:25px;height:25px}
+  .transfer-buttons button{padding:5px 9px;min-height:30px}
+  .machine-footer{margin-top:8px}
+  .machine-footer button{padding:7px 12px}
+}
+.machine-actions button.awaiting-power{color:#f3d09d;border-color:#947d58;background:#403a31}
+@media(max-width:720px){
+  #inventory .modal-header{position:sticky;top:-13px;z-index:2;background:#20313b;padding:8px 0 11px;}
+  #inventory .recipe-list{max-height:none;overflow:visible}
+}
+#slots.many-buildings{grid-template-columns:repeat(5,minmax(0,1fr));gap:5px}
+.vital-alloy>strong{color:#abebd4}
+@media(min-width:721px){
+  #cards.many-buildings{grid-template-columns:repeat(5,minmax(0,1fr))}
+  #cards.many-buildings .slot{height:83px}
+  #cards.many-buildings .slot img{height:57px}
+}
