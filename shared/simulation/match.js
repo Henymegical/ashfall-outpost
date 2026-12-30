@@ -259,7 +259,7 @@ function changeZone(player) {
   return null;
 }
 
-const scopedNavigation=command=>['cave-door','sample-claim'].includes(command.type)&&command.afterMoveSeq!==undefined;
+const scopedNavigation=command=>['cave-door','sample-claim','field-collect'].includes(command.type)&&command.afterMoveSeq!==undefined;
 const navigationOrigin=(match,player,command)=>command.zone===player.zone&&command.epoch===match.epoch&&command.caveSector===sectorOf(player);
 // An interaction initiated at the predicted position waits for the already
 // received movement packets. Never trust a client position or a future seq.

@@ -242,10 +242,10 @@ export class Coop extends SurfaceView {
     if (type !== 'restart' && !this.canPlay()) return;
     if (this.connectionStatus !== 'connected') return;
     if (this.pending.size >= 60) return;
-    if(type==='cave-door'||type==='sample-claim'){
-      if([...this.pending.values()].some(a=>a.type==='cave-door'||a.type==='sample-claim'))return;
+    if(['cave-door','sample-claim','field-collect'].includes(type)){
+      if([...this.pending.values()].some(a=>['cave-door','sample-claim','field-collect'].includes(a.type)))return;
       this.motion.halt(performance.now(),this.movementCollision(),frame=>this.sendMovement(frame));
-      fields={...fields,zone:this.zone,epoch:this.epoch,caveSector:this.caveSector??1,afterMoveSeq:this.motion.seq??0};
+      fields={...fields,zone:this.zone,epoch:this.epoch,caveSector:this.zone==='cave'?(this.caveSector??1):1,afterMoveSeq:this.motion.seq??0};
     }
     const id = ++this.commandId;
     this.pending.set(id, { type, fields, label });

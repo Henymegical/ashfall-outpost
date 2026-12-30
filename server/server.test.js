@@ -1,3 +1,4 @@
+import {caveCanStand} from '../shared/simulation/cave.js';
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { setTimeout as delay } from 'node:timers/promises';
@@ -97,7 +98,7 @@ test('two connected players see the same cave and a vein is awarded only once', 
   await server.listen(0, '127.0.0.1');
   t.after(() => server.gracefullyShutdown(false));
   const endpoint = `http://127.0.0.1:${transport.server.address().port}`;
-  const first = await new Client(endpoint).create(ROOM_NAME, {version: PROTOCOL_VERSION});
+  const first = await new Client(endpoint).create(ROOM_NAME, {version: PROTOCOL_VERSION,seed:8237});
   const second = await new Client(endpoint).joinById(first.roomId, {version: PROTOCOL_VERSION});
   await waitFor(() => first.state?.players?.size === 2);
   const room = matchMaker.getLocalRoomById(first.roomId);
@@ -109,9 +110,13 @@ test('two connected players see the same cave and a vein is awarded only once', 
   second.send(COMMAND_MESSAGE,{type:'cave-door',id:1});
   await waitFor(() => first.state.players.get(first.sessionId).zone === 'cave' &&
     second.state.players.get(second.sessionId).zone === 'cave');
-  const vein=room.match.cave.veins[0];
-  Object.assign(a,vein);
-  Object.assign(b,vein);
+  // Choose an actual reachable vein near the landing. The previous fixture
+  // teleported to the centre of a random far-away crystal, where new fauna
+  // or vents can legitimately cancel mining. Test atomic mining, not combat.
+  const cave=room.match.cave;
+  const vein=[...cave.veins].sort((a,b)=>Math.hypot(a.x-cave.layout.exit.x,a.y-cave.layout.exit.y)-Math.hypot(b.x-cave.layout.exit.x,b.y-cave.layout.exit.y))[0];
+  const near=Array.from({length:8},(_,i)=>({x:vein.x+Math.cos(i*Math.PI/4)*34,y:vein.y+Math.sin(i*Math.PI/4)*34})).find(p=>caveCanStand(cave.layout,cave.veins,p.x,p.y)&&cave.vents.every(v=>Math.hypot(p.x-v.x,p.y-v.y)>55));
+  assert.ok(near);Object.assign(a,near);Object.assign(b,near);
   first.send(COMMAND_MESSAGE,{type:'mine',id:2,targetId:null});
   second.send(COMMAND_MESSAGE,{type:'mine',id:2,targetId:null});
   await waitFor(() => !JSON.parse(first.state.cave).veins.some(v=>v.id===vein.id) &&
