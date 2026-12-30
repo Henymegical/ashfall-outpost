@@ -1,3 +1,4 @@
+import {materialRegion,uploadOpaqueRegion} from './texture-region.js';
 import {caveExcavationMap} from './cave-excavation-visual.js';
 import {caveRoomPalette} from './cave-room-palette.js';
 import {packWallFrames,wallAngleKey} from './cave-wall-atlas.js';
@@ -202,7 +203,7 @@ export function paintCaveMaterial(scene,map,tile){
 // terrain, including the surrounding unwalkable shell and real wall shadows.
 // No dark overlay, revealed rectangle, or full scene regeneration.
 export function patchCaveGroundMaterial(scene,newMap){
- const started=performance.now(),g=scene.caveGroundMaterial;if(!g)return;
+ const started=performance.now(),g=scene.caveGroundMaterial;if(!g)return;const profile={};
  const changed=[];
  for(let y=0;y<newMap.length;y++)for(let x=0;x<newMap[y].length;x++)if(g.map[y][x]!==newMap[y][x])changed.push({x,y});
  if(!changed.length)return;
@@ -212,16 +213,14 @@ export function patchCaveGroundMaterial(scene,newMap){
  const points=[[xMin,yMin],[xMax,yMin],[xMax,yMax],[xMin,yMax]].map(([x,y])=>({x:x*c-y*s,y:(x*s+y*c)*tilt}));
  const left=clamp(Math.floor((Math.min(...points.map(p=>p.x))-x0)/sampleStep)-2,0,bw-1),right=clamp(Math.ceil((Math.max(...points.map(p=>p.x))-x0)/sampleStep)+2,1,bw);
  const top=clamp(Math.floor((Math.min(...points.map(p=>p.y))-y0)/sampleStep)-2,0,bh-1),bottom=clamp(Math.ceil((Math.max(...points.map(p=>p.y))-y0)/sampleStep)+2,1,bh);
- g.distance.update(newMap,changed);const sample=caveMaterialSampler(scene.layout,newMap,tile,params,g.distance);
+ g.distance.update(newMap,changed);profile.distance=performance.now()-started;const sample=caveMaterialSampler(scene.layout,newMap,tile,params,g.distance);
  for(let j=top;j<bottom;j++)for(let i=left;i<right;i++)sample(i,j,pixels,(j*bw+i)*4);
- base.putImageData(img,0,0,left,top,right-left,bottom-top);
+ profile.base=performance.now()-started-profile.distance;
  const ratio=sampleStep/material.step;
- // Draw entire low canvas under a small clip, retaining the original
- // interpolation even on the edges of the updated texture region.
  const a=Math.max(0,Math.floor(left*ratio)),b=Math.max(0,Math.floor(top*ratio)),w=Math.min(g.w-a,Math.ceil(right*ratio)-a),h=Math.min(g.h-b,Math.ceil(bottom*ratio)-b);
- ctx.save();ctx.beginPath();ctx.rect(a,b,w,h);ctx.clip();ctx.imageSmoothingEnabled=true;
- ctx.drawImage(g.low,0,0,bw*ratio,bh*ratio);ctx.restore();ctx.imageSmoothingEnabled=false;
- const fine=ctx.getImageData(a,b,w,h),patchX0=material.x0+a*material.step,patchY0=material.y0+b*material.step;
+ const fine=ctx.createImageData(w,h),patchX0=material.x0+a*material.step,patchY0=material.y0+b*material.step;
+ materialRegion(pixels,bw,bh,a,b,w,h,ratio,fine.data);
+ profile.upsample=performance.now()-started-profile.distance-profile.base;
  const inverse=(u,v)=>({x:u*c+(v/tilt)*s,y:(v/tilt)*c-u*s});
  const world=[inverse(patchX0,patchY0),inverse(patchX0+w*material.step,patchY0),inverse(patchX0,patchY0+h*material.step),inverse(patchX0+w*material.step,patchY0+h*material.step)];
  const worldBounds={left:Math.min(...world.map(p=>p.x))-4,right:Math.max(...world.map(p=>p.x))+4,top:Math.min(...world.map(p=>p.y))-4,bottom:Math.max(...world.map(p=>p.y))+4};
@@ -229,7 +228,10 @@ export function patchCaveGroundMaterial(scene,newMap){
  applyCaveStoneMaterial(fine.data,w,h,updated);
  const local={...updated,x0:patchX0,y0:patchY0};
  bakeCaveStoneChips(fine.data,w,h,local);bakeCaveVentFissures(fine.data,w,h,local);
- ctx.putImageData(fine,a,b);tex.refresh();g.map=newMap;g.material=updated;scene.lastExcavationMaterialMs=performance.now()-started;
+ profile.detail=performance.now()-started-profile.distance-profile.base-profile.upsample;
+ const uploadStart=performance.now();ctx.putImageData(fine,a,b);profile.canvasWrite=performance.now()-uploadStart;profile.mode=uploadOpaqueRegion(scene.game?.renderer,tex,fine,a,b);profile.upload=performance.now()-uploadStart-profile.canvasWrite;
+ g.map=newMap;g.material=updated;scene.lastExcavationMaterialMs=performance.now()-started;scene.lastExcavationMaterialProfile=profile;
+
 }
 // Every exposed tile edge belongs to a continuous oriented contour. At a
 // corner, both neighbouring edges share the *same* bevel and cap vertices.

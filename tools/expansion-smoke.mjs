@@ -241,12 +241,12 @@ try{
       };
       const dig=findOrdinary();check(!!dig,'ordinary free excavation site');const {first,second,lateral,dx:dxWall,dy:dyWall}=dig;
       const gx=(first%cols+.5)*64,gy=(Math.floor(first/cols)+.5)*64,nx=(second%cols+.5)*64,ny=(Math.floor(second/cols)+.5)*64,lx=(lateral%cols+.5)*64,ly=(Math.floor(lateral/cols)+.5)*64;
-      const aimAtWall=async(x,y)=>{const point=await get(`(()=>{const p=s.layout.relief.project(${x},${y},22),cam=s.cameras.main,a=cam.getWorldPoint(0,0),b=cam.getWorldPoint(1,1);return {x:(p.x-a.x)/(b.x-a.x),y:(p.y-a.y)/(b.y-a.y)}})()`);await mouse('mouseMoved',point.x,point.y);};
+      const aimAtWall=async(x,y)=>{const point=await get(`(()=>{const q=s.motion?.position??s.position,dx=${x}-q.x,dy=${y}-q.y,ax=Math.abs(dx)>=Math.abs(dy)?Math.sign(dx):0,ay=ax?0:Math.sign(dy),p=s.layout.relief.project(${x}-ax*29,${y}-ay*29,23),cam=s.cameras.main,a=cam.getWorldPoint(0,0),b=cam.getWorldPoint(1,1);return {x:(p.x-a.x)/(b.x-a.x),y:(p.y-a.y)/(b.y-a.y)}})()`);await mouse('mouseMoved',point.x,point.y);};
       await setPosition(gx-dxWall*48,gy-dyWall*48);await aimAtWall(gx,gy);await shot(name+'-wall-before');await press('f','KeyF',70);
       await waitFor(()=>get(`s.layout.open(${gx},${gy})`),'first unmarked wall cell removed');
-      const timings=[await get('({material:s.lastExcavationMaterialMs,render:s.lastExcavationRenderMs})')];await shot(name+'-wall-after');
-      await setPosition(gx,gy);await aimAtWall(nx,ny);await press('f','KeyF',70);await waitFor(()=>get(`s.layout.open(${nx},${ny})`),'second normal wall cell removed');timings.push(await get('({material:s.lastExcavationMaterialMs,render:s.lastExcavationRenderMs})'));await shot(name+'-wall-expanded');
-      await aimAtWall(lx,ly);await press('f','KeyF',70);await waitFor(()=>get(`s.layout.open(${lx},${ly})`),'ordinary wall opened sideways');timings.push(await get('({material:s.lastExcavationMaterialMs,render:s.lastExcavationRenderMs})'));await shot(name+'-wall-side');
+      const timings=[await get('({material:s.lastExcavationMaterialMs,render:s.lastExcavationRenderMs,profile:s.lastExcavationMaterialProfile})')];await shot(name+'-wall-after');
+      await setPosition(gx,gy);await aimAtWall(nx,ny);await press('f','KeyF',70);await waitFor(()=>get(`s.layout.open(${nx},${ny})`),'second normal wall cell removed');timings.push(await get('({material:s.lastExcavationMaterialMs,render:s.lastExcavationRenderMs,profile:s.lastExcavationMaterialProfile})'));await shot(name+'-wall-expanded');
+      await aimAtWall(lx,ly);await press('f','KeyF',70);await waitFor(()=>get(`s.layout.open(${lx},${ly})`),'ordinary wall opened sideways');timings.push(await get('({material:s.lastExcavationMaterialMs,render:s.lastExcavationRenderMs,profile:s.lastExcavationMaterialProfile})'));await shot(name+'-wall-side');
       steps.push('three unmarked solid wall tiles excavated with real F and cursor, in two directions');
       if(process.env.WALL_ONLY){
         for(let i=0;i<4;i++){const yaw=await get('s.viewAngle');await press('e','KeyE',69);await waitFor(()=>get(`Math.abs(s.viewAngle-(${yaw+90}))<.2`),'excavated camera turn');await shot(name+'-wall-yaw-'+i);}

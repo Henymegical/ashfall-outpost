@@ -129,6 +129,7 @@ export class Cave extends Phaser.Scene {
     this.position = caveArrival(this.layout,arrival==='up');
     this.facing = { x: 0, y: 1 };
     this.mining = null;
+    this.mineIntentUntil=-Infinity;
     this.lastMinedAt = -Infinity;
     this.lastEncounterRewardAt=-Infinity;this.lastEncounterReward=0;
     this.veins = [];
@@ -374,8 +375,9 @@ export class Cave extends Phaser.Scene {
       const groundDirection = caveDirection(this.layout.relief,x,y,direction.x,direction.y);
       moveActor(this.position,groundDirection,Math.min(delta,50),
         (px,py)=>caveCanStand(this.layout,this.veins,px,py));
-      this.mining = null;
+      if(Math.hypot(this.position.x-x,this.position.y-y)>.01)this.mining = null;
     }
+    const actuallyMoving=Math.hypot(this.position.x-x,this.position.y-y)>.01;
 
     const distance = point => Math.hypot(point.x - this.position.x, point.y - this.position.y);
     const atExit = distance(this.layout.exit) < 55;
@@ -413,7 +415,9 @@ export class Cave extends Phaser.Scene {
     const targetId=caveMiningAim(this.layout,this.veins,this.position,screen);
     const selected=caveMineTarget(this.layout,this.veins,this.position,targetId);
     const vein=selected?(selected.center?selected:{...selected,center:{x:selected.x,y:selected.y}}):null;
-    if (this.caveKeyPresses.delete('F') && vein && !moving && !this.mining) {
+    if(this.caveKeyPresses.delete('F'))this.mineIntentUntil=time+300;
+    if (time<=this.mineIntentUntil && vein && !actuallyMoving && !this.mining) {
+      this.mineIntentUntil=-Infinity;
       const aim = project(vein.center.x - x, vein.center.y - y);
       aim.y+=this.layout.relief.height(x,y)-this.layout.relief.height(vein.center.x,vein.center.y);
       const length = Math.hypot(aim.x, aim.y);

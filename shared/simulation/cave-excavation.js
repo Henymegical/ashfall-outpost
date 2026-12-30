@@ -50,14 +50,14 @@ export function appendExcavation(grid,rooms,seed,sector){
  }
  return sites;
 }
-export const WALL_MINE_RANGE=72;
+export const WALL_MINE_RANGE=42;
 export function isExcavatable(layout,id){
  const cols=layout.grid[0].length,rows=layout.grid.length,x=id%cols,y=Math.floor(id/cols);
- // Leave a two-cell world rim and the natural exit recess intact.
- if(!Number.isInteger(id)||x<2||x>=cols-2||y<2||y>=rows-2||layout.dug.has(id))return false;
+ // Only the outside boundary and the single return recess are protected.
+ if(!Number.isInteger(id)||x<1||x>=cols-1||y<1||y>=rows-1||layout.dug.has(id))return false;
  if(!['#','d'].includes(layout.grid[y]?.[x]))return false;
  const ex=Math.floor(layout.exit.x/64),ey=Math.floor(layout.exit.y/64);
- return !(Math.abs(x-ex)<=1&&y>=ey&&y<=ey+2);
+ return !(x===ex&&y===ey+1);
 }
 export function excavationOpen(layout,ids){
  if(!layout?.dug)return;
@@ -66,17 +66,21 @@ export function excavationOpen(layout,ids){
 export function wallMineCandidate(layout,position,id){
  if(!isExcavatable(layout,id)||!layout.open(position.x,position.y,3))return null;
  const cols=layout.grid[0].length,cx=id%cols,cy=Math.floor(id/cols),x=(cx+.5)*64,y=(cy+.5)*64;
- const dx=x-position.x,dy=y-position.y,d=Math.hypot(dx,dy);
- if(d>WALL_MINE_RANGE||d<1)return null;
- // Only expose the first rock intersected by the ray: no mining through
- // another wall or remote hit even when a client supplies a target ID.
- for(let n=4;n<=d;n+=4){
-  const px=position.x+dx*n/d,py=position.y+dy*n/d;
-  if(Math.floor(px/64)===cx&&Math.floor(py/64)===cy)return {x,y,id,excavation:true,kind:'excavation'};
-  const col=Math.floor(px/64),row=Math.floor(py/64),cell=layout.grid[row]?.[col];
-  if(!cell||(['#','d'].includes(cell)&&!layout.dug.has(row*cols+col)))return null;
+ const clamp=(v,l,h)=>Math.max(l,Math.min(h,v)),faces=[];
+ // Reach is measured to an actually exposed wall face, not the centre of
+ // a big tile. A corner or oblique approach is just as valid as head-on.
+ for(const [dx,dy] of [[1,0],[-1,0],[0,1],[0,-1]]){
+  const nx=cx+dx,ny=cy+dy,cell=layout.grid[ny]?.[nx];
+  if(!cell||(['#','d'].includes(cell)&&!layout.dug.has(ny*cols+nx)))continue;
+  const fx=dx?x+dx*32:clamp(position.x,x-30,x+30),fy=dy?y+dy*32:clamp(position.y,y-30,y+30);
+  const ax=fx+dx*2,ay=fy+dy*2,range=Math.hypot(ax-position.x,ay-position.y);
+  if(range>WALL_MINE_RANGE)continue;
+  let clear=true;const steps=Math.max(1,Math.ceil(range/3));
+  for(let i=1;i<=steps;i++){const f=i/steps,px=position.x+(ax-position.x)*f,py=position.y+(ay-position.y)*f;if(!layout.open(px,py,.5)){clear=false;break;}}
+  if(clear)faces.push({x:fx,y:fy,dx,dy,range});
  }
- return null;
+ faces.sort((a,b)=>a.range-b.range);if(!faces.length)return null;
+ return {x,y,id,face:faces[0],faces,excavation:true,kind:'excavation'};
 }
 export function nearbyWallTargets(layout,position){
  const cols=layout.grid[0].length,x=Math.floor(position.x/64),y=Math.floor(position.y/64),targets=[];
@@ -88,7 +92,7 @@ export function nearbyWallTargets(layout,position){
 export function caveMineTarget(layout,veins,position,requestedId=null){
  const crystals=veins.filter(v=>!v.excavation&&Math.hypot((v.center??v).x-position.x,(v.center??v).y-position.y)<56)
   .sort((a,b)=>Math.hypot((a.center??a).x-position.x,(a.center??a).y-position.y)-Math.hypot((b.center??b).x-position.x,(b.center??b).y-position.y));
- const walls=nearbyWallTargets(layout,position).sort((a,b)=>Math.hypot(a.x-position.x,a.y-position.y)-Math.hypot(b.x-position.x,b.y-position.y));
+ const walls=nearbyWallTargets(layout,position).sort((a,b)=>a.face.range-b.face.range);
  if(typeof requestedId==='string'){
   if(requestedId.startsWith('wall:'))return wallMineCandidate(layout,position,Number(requestedId.slice(5)));
   if(requestedId.startsWith('vein:'))return crystals.find(v=>v.id===Number(requestedId.slice(5)))??null;
@@ -96,14 +100,28 @@ export function caveMineTarget(layout,veins,position,requestedId=null){
  }
  return crystals[0]??walls[0]??null;
 }
+function screenPolygonDistance(p,poly){
+ let inside=false,best=Infinity;
+ for(let i=0,j=poly.length-1;i<poly.length;j=i++){
+  const a=poly[j],b=poly[i],dx=b.x-a.x,dy=b.y-a.y,len=dx*dx+dy*dy;
+  if((a.y>p.y)!==(b.y>p.y)&&p.x<(b.x-a.x)*(p.y-a.y)/(b.y-a.y)+a.x)inside=!inside;
+  const t=len?Math.max(0,Math.min(1,((p.x-a.x)*dx+(p.y-a.y)*dy)/len)):0;
+  best=Math.min(best,Math.hypot(p.x-a.x-t*dx,p.y-a.y-t*dy));
+ }
+ return inside?0:best;
+}
 export function caveMiningAim(layout,veins,position,screen){
  const crystals=veins.filter(v=>!v.excavation&&Math.hypot((v.center??v).x-position.x,(v.center??v).y-position.y)<56);
- const walls=nearbyWallTargets(layout,position);
- const all=[...crystals,...walls].map(t=>{
-  const p=t.center??t,at=layout.relief.project(p.x,p.y,t.excavation?22:14);
-  return {id:(t.excavation?'wall:':'vein:')+t.id,score:Math.hypot(at.x-screen.x,at.y-screen.y)};
- }).sort((a,b)=>a.score-b.score);
- return all[0]?.score<=52?all[0].id:null;
+ const walls=nearbyWallTargets(layout,position),all=[];
+ for(const t of crystals){const p=t.center??t,at=layout.relief.project(p.x,p.y,14);all.push({id:'vein:'+t.id,score:Math.max(0,Math.hypot(at.x-screen.x,at.y-screen.y)-9),depth:at.y+14});}
+ for(const t of walls)for(const {dx,dy} of t.faces){
+  const point=(u,z,inset=0)=>layout.relief.project(t.x+dx*(32-inset)-dy*u,t.y+dy*(32-inset)+dx*u,z);
+  const a=point(-32,0),b=point(32,0),c=point(32,48,8),d=point(32,48,15),e=point(-32,48,15),f=point(-32,48,8);
+  const score=screenPolygonDistance(screen,[a,b,c,d,e,f]);
+  all.push({id:'wall:'+t.id,score,depth:Math.max(a.y,b.y)});
+ }
+ all.sort((a,b)=>a.score-b.score||b.depth-a.depth);
+ return all[0]?.score<=44?all[0].id:null;
 }
 export function mineableTime(vein){return vein?.excavation?excavationDuration:vein?.sealed?1750:1100;}
 export function rewardExcavation(bag,sector,id){

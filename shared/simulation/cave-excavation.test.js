@@ -62,3 +62,34 @@ test('ordinary unmarked rock can be mined forward, sideways and backwards; prote
  // Replaying the same tile cannot grant another resource.
  assert.equal(applyCommand(m,p,{type:'mine',targetId:'wall:'+first}).error,'no-resource');
 });
+test('every exposed ordinary interior face can be mined from its adjacent floor, including narrow corners and boundary-adjacent walls',()=>{
+ let faces=0;
+ for(const seed of [54,8237,...Array.from({length:24},(_,i)=>i)])for(const sector of [1,2,3]){
+  const l=surveyCave(sector,seed),cols=l.grid[0].length;
+  for(let y=1;y<l.grid.length-1;y++)for(let x=1;x<cols-1;x++){
+   const id=y*cols+x;if(!isExcavatable(l,id))continue;
+   for(const [dx,dy] of [[1,0],[-1,0],[0,1],[0,-1]]){
+    const from=centerOf(x+dx,y+dy);
+    if(!l.open(from.x,from.y,8))continue;
+    assert.ok(wallMineCandidate(l,from,id),['face',seed,sector,id,dx,dy].join('/'));
+    // Off-centre approach along the same face is valid whenever the player
+    // remains within the adjacent floor cell.
+    const corner={x:from.x-dy*19-dx*12,y:from.y+dx*19-dy*12};
+    if(l.open(corner.x,corner.y,8))assert.ok(wallMineCandidate(l,corner,id),'oblique face');
+    faces++;
+   }
+  }
+ }
+ assert.ok(faces>10000,faces);
+});
+
+import {caveMiningAim} from './cave-excavation.js';
+import {withYaw} from './projection.js';
+test('cursor selects the actual exposed workface in all four camera orientations rather than its hidden centre',()=>{
+ const base=surveyCave(1,54),grid=Array.from({length:7},(_,y)=>Array.from({length:7},(_,x)=>x===0||y===0||x===6||y===6?'#':'.'));grid[3][3]='#';
+ const l={...base,grid,exit:centerOf(1,5),dug:new Set(),open(x,y){const a=Math.floor(x/64),b=Math.floor(y/64);return grid[b]?.[a]==='.';}},id=3*7+3;
+ for(const [dx,dy] of [[1,0],[-1,0],[0,1],[0,-1]])for(const yaw of [0,90,180,270]){
+  const pos=centerOf(3+dx,3+dy),target=wallMineCandidate(l,pos,id);assert.ok(target);
+  withYaw(yaw,()=>{const screen=l.relief.project(target.x+dx*29,target.y+dy*29,23);assert.equal(caveMiningAim(l,[],pos,screen),'wall:'+id);});
+ }
+});
