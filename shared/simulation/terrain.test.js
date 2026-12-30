@@ -95,3 +95,12 @@ test('expanded surface preserves bounded slope and invertible picking at frontie
   });});
  }
 });
+
+test('expanded surface broad-phase collision is identical to original circle-rectangle checks',()=>withTerrain(createTerrain(54),()=>{
+ const props=createProps(),old=(x,y,r)=>x>=r&&y>=r&&x<=3520-r&&y<=3200-r&&!props.some(p=>{
+  if(p.kind==='belt'||p.kind==='deposit')return false;
+  const cx=Math.max(p.x,Math.min(x,p.x+p.w)),cy=Math.max(p.y,Math.min(y,p.y+p.h));return (x-cx)**2+(y-cy)**2<r**2;
+ });
+ for(let i=0;i<2000;i++){const x=(i*127.31)%3520,y=(i*317.17)%3200,r=[7,10,13,22][i%4];assert.equal(canStand(x,y,props,r),old(x,y,r));}
+ for(const p of props.slice(0,30))for(const r of [7,10,13,22])for(const x of [p.x-r,p.x-r+.001,p.x+p.w+r,p.x+p.w+r-.001])assert.equal(canStand(x,p.y+p.h/2,props,r),old(x,p.y+p.h/2,r));
+}));

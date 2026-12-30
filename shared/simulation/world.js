@@ -52,9 +52,13 @@ export function canStand(x, y, props, radius=RADIUS) {
   }
   return !props.some(prop => {
     if (prop.kind === 'deposit' || prop.kind === 'belt') return false;
+    // Cheap exact broad phase: the enlarged surface has many far-away props.
+    // A circle whose enclosing square cannot reach the rectangle can never
+    // collide, including exact tangency under the strict narrow-phase rule.
+    if(prop.x-x>=radius||x-(prop.x+prop.w)>=radius||prop.y-y>=radius||y-(prop.y+prop.h)>=radius)return false;
     const closestX = Math.max(prop.x, Math.min(x, prop.x + prop.w));
     const closestY = Math.max(prop.y, Math.min(y, prop.y + prop.h));
-    return (x - closestX) ** 2 + (y - closestY) ** 2 < radius ** 2;
+    const dx=x-closestX,dy=y-closestY;return dx*dx+dy*dy<radius*radius;
   });
 }
 
