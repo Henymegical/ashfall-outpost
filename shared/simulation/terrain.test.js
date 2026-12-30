@@ -77,3 +77,21 @@ test('upper and lower terraces contain usable ore for drills',()=>{
     assert.equal(applyCommand(m,p,{type:'build',kind:'drill',x,y,dir:0,portLane:0}).error,null);
   }
 });
+
+import {createTerrain,withTerrain} from './terrain.js';
+import {withYaw} from './projection.js';
+test('expanded surface preserves bounded slope and invertible picking at frontier sites across 64 seeds and four yaws',()=>{
+ for(let seed=0;seed<64;seed++){
+  const terrain=createTerrain(seed);assert.equal(terrain.width,3520);assert.equal(terrain.height,3200);
+  const h=terrain.heights;for(let y=0;y<h.length;y++)for(let x=0;x<h[y].length;x++){
+   if(x+1<h[y].length)assert.ok(Math.abs(h[y][x+1]-h[y][x])<=13+1e-8);
+   if(y+1<h.length)assert.ok(Math.abs(h[y+1][x]-h[y][x])<=13+1e-8);
+  }
+  withTerrain(terrain,()=>{for(const yaw of [-30,60,150,240])withYaw(yaw,()=>{
+   for(const p of [...terrain.frontier.sites,{x:2244,y:1200},{x:1200,y:1924},{x:3515,y:3195}]){
+    const projected=projectSurface(p.x,p.y),q=unprojectSurface(projected.x,projected.y);
+    assert.ok(Math.hypot(q.x-p.x,q.y-p.y)<.0001,`frontier picking ${seed}/${yaw}`);
+   }
+  });});
+ }
+});
