@@ -238,6 +238,11 @@ try{
       await press('i','KeyI',73);await waitFor(modal,'journal inventory');await click('[data-tab=journal]');check(await evaluate("document.querySelector('#journal-goals').textContent.includes('Надёжная энергосеть')&&document.querySelector('#journal-summary').textContent.includes('Костюм 1/2')"),'actual journal progress');await shot(name+'-journal');await close();
       await setPosition(1120,1010);await shot(name+'-base');for(let i=0;i<4;i++){const yaw=await get('s.viewAngle');await press('e','KeyE',69);await waitFor(()=>get(`Math.abs(s.viewAngle-(${yaw+90}))<.2`),'base camera turn');await shot(name+'-base-'+i);}steps.push('journal and new building art visible in four camera angles');
       }
+      if(process.env.GEOLOGY_ONLY&&process.env.RELIEF_SHOTS){
+        for(const [i,p] of [[0,{x:2450,y:1690}],[1,{x:3950,y:3040}],[2,{x:1150,y:2600}]]){
+          await setPosition(p.x,p.y);await wait(600);await shot(name+'-surface-relief-'+i);
+        }
+      }
       // Travel between zones through the real entrance and shaft actions; the
       // approach positions are fixtures to isolate the new room mechanics.
       await setPosition(terrain.entry.x,terrain.entry.y);await press('t','KeyT',84);await waitFor(activeCave,'cave entrance');await waitFor(async()=>await floor()===1,'first floor');await clearRoomDanger(1);
@@ -263,9 +268,9 @@ try{
         await waitFor(async()=>await bagNumber('hematite')>=2&&await bagNumber('resonite')>=2&&await bagNumber('cuprite')>=2,'all real minerals returned in the personal bag');
         await setPosition(1120,1010);await placeAt('machine',5,1344,960);await placeAt('furnace',3,1088,1088);await setPosition(1120,1010);await openTarget('furnace');
         for(const [key,n] of [['hematite',2],['resonite',1],['cuprite',2],['resonite',1]])for(let i=0;i<n;i++)await click('[data-resource='+key+'] [data-put]');
-        await waitFor(()=>get("s.openUnit?.iron===1"),'actual iron processing');
-        await waitFor(()=>get("s.openUnit?.copper===1"),'actual copper processing');await shot(name+'-furnace-metals');
-        await click('[data-resource=iron] [data-take]');await click('[data-resource=copper] [data-take]');check(await bagNumber('iron')===1&&await bagNumber('copper')===1,'actual metals withdrawn');
+        await waitFor(async()=>await unitRead('crate','iron')===1,'actual iron processing and output to warehouse');
+        await waitFor(async()=>await unitRead('crate','copper')===1,'actual copper processing and output to warehouse');await shot(name+'-furnace-metals');await close();await setPosition(1056,1051);await openTarget('crate');await shot(name+'-warehouse-metals');
+        await click('[data-resource=iron] [data-take]');await click('[data-resource=copper] [data-take]');await waitFor(async()=>await bagNumber('iron')===1&&await bagNumber('copper')===1,'actual metals withdrawn');await shot(name+'-metals-carried');
         steps.push('real cargo brought back, actual powered furnace processed hematite and cuprite with graphite, withdrew iron/copper');
         const gl=await get('s.game.renderer.gl?.getError()??0');result.push({name,steps,errors:[...errors],gl});console.log(JSON.stringify(result.at(-1)));
         if(name!=='solo')await get("(async()=>{await s.session.close();return true})()");continue;

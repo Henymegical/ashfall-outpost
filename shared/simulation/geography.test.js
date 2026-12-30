@@ -57,7 +57,7 @@ test('64 worlds have accessible resources, level camps and invertible slopes',()
 test('expanded worlds preserve the old basin byte for byte',()=>{
  const expected={8237:'004d73dd15e4cc4a1639e670b0c921822ea3304830e7198e360ea19ffd1f3e6b',54:'5823ee5209b1f1fa89acfdb844b8a9edd403ee4843754a90d3407a718298f0b6',123:'abe4bf3ba93848729a1df6fd5168c9eadc9c76ff35b6687331aae9b7250c8f16'};
  for(const [seed,hash] of Object.entries(expected)){
-  const terrain=createTerrain(Number(seed));
+  const terrain=createTerrain(Number(seed),{classicRelief:true});
   assert.ok(terrain.width*terrain.height>2240*1920*2.5);
   withTerrain(terrain,()=>{
    const props=createProps(),old=props.filter(p=>p.x<2240&&p.y<1920);
@@ -78,5 +78,26 @@ test('expanded worlds preserve the old basin byte for byte',()=>{
 // from df56ca3, not just the pre-expansion camp. The new ring cannot reroll saves.
 test('outer ring preserves previous frontier and find positions while mineral labels evolve',()=>{
  const hashes={54:'6372849fd274769c641786babf1d633328dd48325b46031574bb3bddcef1aabb',8237:'c24f827035d420b9a6abd725212a7e0791af2a3676199c5d5b9cdc0c19d550ed',123:'4d8e501f56ba761f15511019c8b1b28becb623530d390fbfcfe55f192fe24f03'};
- for(const [seed,expected] of Object.entries(hashes)){const t=createTerrain(Number(seed));withTerrain(t,()=>{const p=createProps(),old=p.filter(v=>v.x<3520&&v.y<3200),finds=fieldFinds(t,p);assert.equal(finds.length,12);assert.ok(finds.filter(f=>f.kind==='shard').every(f=>f.name==='Кварцевый нарост'&&f.resource==='crystal'));assert.equal(createHash('sha256').update(JSON.stringify([t.heights.slice(0,101).map(row=>row.slice(0,111)),old,finds.slice(0,6).map(f=>f.kind==='shard'?{...f,name:'Резонансный нарост'}:f)])).digest('hex'),expected);assert.ok(t.width*t.height>2240*1920*5);});}
+ for(const [seed,expected] of Object.entries(hashes)){const t=createTerrain(Number(seed),{classicRelief:true});withTerrain(t,()=>{const p=createProps(),old=p.filter(v=>v.x<3520&&v.y<3200),finds=fieldFinds(t,p);assert.equal(finds.length,12);assert.ok(finds.filter(f=>f.kind==='shard').every(f=>f.name==='Кварцевый нарост'&&f.resource==='crystal'));assert.equal(createHash('sha256').update(JSON.stringify([t.heights.slice(0,101).map(row=>row.slice(0,111)),old,finds.slice(0,6).map(f=>f.kind==='shard'?{...f,name:'Резонансный нарост'}:f)])).digest('hex'),expected);assert.ok(t.width*t.height>2240*1920*5);});}
+});
+
+test('new continuous terrain sculpts hills and hollows within regions without changing IDs or protected level pads',()=>{
+ for(const seed of [54,8237,10000]){
+  const old=createTerrain(seed,{classicRelief:true}),terrain=createTerrain(seed);
+  const oldProps=withTerrain(old,createProps),newProps=withTerrain(terrain,createProps);assert.deepEqual(newProps,oldProps);
+  const differences=[];
+  for(let j=0;j<terrain.heights.length;j++)for(let i=0;i<terrain.heights[j].length;i++){
+   const h=terrain.heights[j][i];assert.ok(Number.isFinite(h)&&h>=-72.001&&h<=96.001);
+   if(i)assert.ok(Math.abs(h-terrain.heights[j][i-1])<=13.001);
+   if(j)assert.ok(Math.abs(h-terrain.heights[j-1][i])<=13.001);
+   if(i*32>=1600&&j*32>=1400&&Math.abs(old.heights[j][i])<5)differences.push(h-old.heights[j][i]);
+  }
+  assert.ok(Math.max(...differences)>15&&Math.min(...differences)<-15,'new relief in former flats');
+  withTerrain(terrain,()=>{
+   assert.ok(isLevelFootprint(960,800,400,384));for(const d of terrain.deposits)assert.ok(isLevelFootprint(d.x,d.y,d.w,d.h));
+   let flats=0,total=0;for(let x=2304;x<=terrain.width-128;x+=64)for(let y=128;y<=terrain.height-128;y+=64){total++;if(isLevelFootprint(x,y,64,64))flats++;}
+   assert.ok(flats>total*.08,'natural building pads '+flats+'/'+total);
+   for(const yaw of [-30,60,150,240])withYaw(yaw,()=>{for(const [x,y] of [[2300,1600],[2750,2200],[4550,3875],[1180,1010]]){const p=projectSurface(x,y),q=unprojectSurface(p.x,p.y);assert.ok(Math.hypot(q.x-x,q.y-y)<.001);}});
+  });
+ }
 });

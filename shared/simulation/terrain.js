@@ -1,3 +1,4 @@
+import {shapeSurfaceRelief} from './surface-relief.js';
 import {geography,INNER_WIDTH,INNER_HEIGHT,FRONTIER_WIDTH,FRONTIER_HEIGHT,FIRST_FRONTIER_WIDTH,FIRST_FRONTIER_HEIGHT} from './geography.js';
 import { basis, project, unproject } from './projection.js';
 
@@ -37,7 +38,7 @@ function nodeElevation(x,y,regions=RELIEF_REGIONS){
 // Precompute vertex heights once; geometry is piecewise planar over the
 // same triangles that the renderer draws, so picking and height agree.
 const columns=INNER_WIDTH/TERRAIN_STEP+1,rows=INNER_HEIGHT/TERRAIN_STEP+1;
-export function createTerrain(seed=null){
+export function createTerrain(seed=null,{classicRelief=false}={}){
   const world=seed===null?{seed,regions:RELIEF_REGIONS,mouth:legacyMouth,entry:{x:800,y:800},deposits:RELIEF_DEPOSITS}:geography(seed);
   const heights=Array.from({length:rows},(_,j)=>Array.from({length:columns},(_,i)=>{
     const x=i*32,y=j*32;
@@ -116,7 +117,8 @@ export function createTerrain(seed=null){
   }
   const first=append(heights,INNER_WIDTH,INNER_HEIGHT,FIRST_FRONTIER_WIDTH,FIRST_FRONTIER_HEIGHT,world.frontier.regions.filter(r=>!r.outer),world.frontier.deposits.filter(d=>!d.outer));
   const full=append(first,FIRST_FRONTIER_WIDTH,FIRST_FRONTIER_HEIGHT,FRONTIER_WIDTH,FRONTIER_HEIGHT,world.frontier.regions.filter(r=>r.outer),world.frontier.deposits.filter(d=>d.outer));
-  return {...world,deposits:[...world.deposits,...world.frontier.deposits],heights:full,width:FRONTIER_WIDTH,height:FRONTIER_HEIGHT};
+  const complete={...world,deposits:[...world.deposits,...world.frontier.deposits],width:FRONTIER_WIDTH,height:FRONTIER_HEIGHT};
+  return {...complete,heights:classicRelief?full:shapeSurfaceRelief(complete,full)};
 }
 const legacyMouth=CAVE_MOUTH;
 export let activeTerrain=createTerrain();
