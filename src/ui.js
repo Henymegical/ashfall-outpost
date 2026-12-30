@@ -300,9 +300,11 @@ export function setupUI(scene,{bag=soloBag,dispatch}={}){
     el('machine-cycle').hidden=s.progress===null;
     setText(el('machine-progress-label'),s.progressLabel);
     setText(el('machine-progress-value'),s.progress===null?'':Math.round(s.progress*100)+'%');
-    const cycle=el('machine-progress'),progress=s.progress??0,last=Number(cycle.dataset.progress);
-    cycle.style.transitionDuration=Number.isFinite(last)&&progress<last-.1?'0ms':'';
-    cycle.style.width=progress*100+'%';cycle.dataset.progress=String(progress);
+    // The label and rendered fill must represent the same authoritative
+    // cycle, including charge reset and immediate rocket completion.
+    const cycle=el('machine-progress');
+    cycle.style.transition='none';
+    cycle.style.width=(s.progress??0)*100+'%';
     setText(el('machine-health-value'),s.hp+' / '+s.hpMax);
     const meter=el('machine-health');
     meter.style.width=s.healthFraction*100+'%';meter.classList.toggle('critical',s.healthFraction<=.3);
