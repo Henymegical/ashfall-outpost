@@ -104,7 +104,7 @@ export class PixelBrush {
 
 // Bounds are in projected world coordinates. The texture origin stays at the
 // ground contact point, including for asymmetric buildings and tall antennas.
-export function pixelImage(scene,key,x,y,left,top,right,bottom,paint,reuse=null,captureOcclusion=false) {
+export function pixelImage(scene,key,x,y,left,top,right,bottom,paint,reuse=null,captureOcclusion=false,textureOnly=false) {
   const step=PIXEL_SIZE, ox=Math.ceil(-left/step), oy=Math.ceil(-top/step);
   if(!scene.textures.exists(key)){
     const tex=scene.textures.createCanvas(key,ox+Math.ceil(right/step),oy+Math.ceil(bottom/step));
@@ -122,6 +122,7 @@ export function pixelImage(scene,key,x,y,left,top,right,bottom,paint,reuse=null,
     tex.setFilter(1);
   }
   if(captureOcclusion)prepareOcclusionMask(scene.textures.get(key).getSourceImage());
+  if(textureOnly)return scene.textures.get(key);
   const image=reuse?reuse.setTexture(key).setPosition(x,y).setScale(step):scene.add.image(x,y,key).setScale(step);
   return image.setOrigin(ox/image.width,oy/image.height);
 }

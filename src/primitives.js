@@ -625,14 +625,20 @@ export function artAngle({kind,x,y}){
   const bias=mechanical?0:((Math.imul(x,71)^Math.imul(y,53))>>>0)%31-15;
   return BASE_YAW+Math.round((cameraSettings.yaw-BASE_YAW+bias)/step)*step;
 }
+const canonicalAtlasYaw=yaw=>BASE_YAW+((yaw-BASE_YAW)%360+360)%360;
 export function propArtAngle(prop,surface=false){
-  return surface&&(isSurfaceBillboard(prop.kind)||isSurfaceDecal(prop.kind))?BASE_YAW:artAngle(prop);
+  if(surface&&(isSurfaceBillboard(prop.kind)||isSurfaceDecal(prop.kind)))return BASE_YAW;
+  // Texture keys already canonicalize yaw; use the same representative for
+  // the painter itself. Otherwise sin(180°) and sin(-180°) can round a tiny
+  // boundary differently depending on which direction first filled the cache.
+  const yaw=artAngle(prop);return surface?canonicalAtlasYaw(yaw):yaw;
 }
-export function createProp(scene,prop,forceSprite=false,reuse=null) {
-  const mesh=!forceSprite&&meshEnabled(scene,prop.kind,prop.w,prop.h);
+export function createProp(scene,prop,forceSprite=false,reuse=null,textureOnly=false) {
+  const mesh=!textureOnly&&!forceSprite&&meshEnabled(scene,prop.kind,prop.w,prop.h);
   const snapped=mesh?cameraSettings.yaw:propArtAngle(prop,scene.surfaceRelief);
   if(cameraSettings.yaw!==snapped){
-    const view=withYaw(snapped,()=>createProp(scene,prop,forceSprite,reuse));
+    const view=withYaw(snapped,()=>createProp(scene,prop,forceSprite,reuse,textureOnly));
+    if(textureOnly)return view;
     const p=(scene.surfaceRelief?projectSurface:project)(prop.x+prop.w/2,prop.y+prop.h/2);
     if(scene.surfaceRelief&&isSurfaceBillboard(prop.kind)){
       const base=footprint(-prop.w/2,-prop.h/2,prop.w,prop.h);
@@ -657,7 +663,8 @@ export function createProp(scene,prop,forceSprite=false,reuse=null) {
       else if(kind==='rock'||kind==='crystal') rock(g,w,h,r,kind==='crystal',style);
       else if(kind==='tree') style==='standard'?tree(g,w,h,r):frontierPlant(g,w,h,r,style);
       else ({relay,machine,drill,turret,ruin,crate,belt,furnace,lamp:lantern,synth,medbay})[kind](g,w,h);
-    },reuse,scene.surfaceRelief&&kind!=='deposit'&&kind!=='belt');
+    },reuse,scene.surfaceRelief&&kind!=='deposit'&&kind!=='belt',textureOnly);
+  if(textureOnly)return view;
   prop.view=view;
   if(scene.surfaceRelief&&isSurfaceDecal(kind))groundDecal(view,yaw);
   if(scene.surfaceRelief&&kind==='crystal'){
@@ -676,6 +683,26 @@ export function createProp(scene,prop,forceSprite=false,reuse=null) {
   view.setDepth(kind==='deposit'?-2:kind==='belt'?-1.5:10000+prop.front);
   if(equipment.has(kind)) updatePropHitArea(prop);
   return view;
+}
+// Mechanical pixel sprites are generated lazily by the same painter; on
+// the first orbit the readback needed to prepare their occlusion masks can
+// bunch into a few long frames. Prepare one missing nearby atlas texture
+// per idle frame, with exactly the original Canvas pixels and mask.
+export function warmEquipmentArt(scene){
+  const warm=scene.surfaceArtWarm??={known:new Set(),queue:[],cursor:0};
+  for(const p of scene.units??[]){
+    if(!p.view?.scene||p.view.gpuMesh||p.w*p.h>4*32*32||!nearCamera(scene,p.view.x,p.view.y,180))continue;
+    const id=`${p.kind}:${p.w}:${p.h}`;if(warm.known.has(id))continue;warm.known.add(id);
+    const base=propArtAngle(p,true),prop={kind:p.kind,w:p.w,h:p.h,x:p.x,y:p.y};
+    for(let i=1;i<=18;i++)for(const sign of i===18?[1]:[1,-1]){
+      const yaw=canonicalAtlasYaw(base+sign*i*10);
+      warm.queue.push({prop,yaw,key:[p.kind==='relay'?'relay-v3':p.kind,p.w,p.h,0,(yaw%360+360)%360].join('-')});
+    }
+  }
+  while(warm.cursor<warm.queue.length){
+    const entry=warm.queue[warm.cursor++];if(scene.textures.exists(entry.key))continue;
+    withYaw(entry.yaw,()=>createProp(scene,entry.prop,true,null,true));return;
+  }
 }
 export function updatePropHitArea(prop){
   const {w,h,kind,view}=prop,base=footprint(-w/2,-h/2,w,h);
