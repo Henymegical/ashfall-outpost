@@ -29,7 +29,18 @@ const server=createServer(async(req,res)=>{
     let data=await readFile(f);
     // Test-only instrumentation in HTTP response; no change to project or built file.
     if(/[/\\]assets[/\\]index-[^/\\]+\.js$/.test(f)){
-      data=Buffer.from(data.toString('utf8').replaceAll(':2567',':'+gamePort).replace(/new ([\w$]+)\.Game\(\{type:\1\.AUTO,parent:"game"/,'window.__ashTestGame=new $1.Game({type:new URLSearchParams(location.search).has("qaCanvas")?$1.CANVAS:$1.AUTO,parent:"game"'));
+      let served=(data.toString('utf8').replaceAll(':2567',':'+gamePort).replace(/new ([\w$]+)\.Game\(\{type:\1\.AUTO,parent:"game"/,'window.__ashTestGame=new $1.Game({type:new URLSearchParams(location.search).has("qaCanvas")?$1.CANVAS:$1.AUTO,parent:"game"'));
+      if(process.env.SOAK_MASK_VERIFY==='1'){
+        const alpha=served.match(/function ([\w$]+)\(([\w$]+)\)\{const ([\w$]+)=new Uint8Array\(\2.length\/4\);for\(let ([\w$]+)=0;\4<\3.length;\4\+\+\)\3\[\4\]=\+\(\2\[\4\*4\+3\]>175\);return \3\}/);
+        if(!alpha)throw Error('Coverage alpha hook missing');
+        const fn=served.match(/function ([\w$]+)\(([\w$]+),([\w$]+)\)\{const ([\w$]+)=([\w$]+)\(\3\);([\w$]+)\.set\(\2,\4\);return \4\}/g)?.find(m=>m.includes('='+alpha[1]+'('));
+        if(!fn)throw Error('Coverage cache hook missing');
+        const m=fn.match(/function ([\w$]+)\(([\w$]+),([\w$]+)\)\{const ([\w$]+)=/);
+        const [source,mask]=[m[2],m[4]];
+        const check=`const qa=window.__ashMaskVerification??={count:0,pixels:0,mismatches:0,examples:[]};qa.count++;qa.pixels+=${mask}.length;const real=${source}.getContext('2d').getImageData(0,0,${source}.width,${source}.height).data;let diffs=0;for(let i=0;i<${mask}.length;i++)diffs+=Number(${mask}[i]!==Number(real[i*4+3]>175));qa.mismatches+=diffs;if(diffs)qa.examples.push({width:${source}.width,height:${source}.height,diffs});`;
+        served=served.replace(fn,fn.replace('return '+mask+'}',check+'return '+mask+'}'));
+      }
+      data=Buffer.from(served);
     }
     if(/[/\\]assets[/\\]local-session-[^/\\]+\.js$/.test(f)){
       const source=data.toString('utf8');
@@ -38,7 +49,7 @@ const server=createServer(async(req,res)=>{
       data=Buffer.from(source.replace(match[0],match[0]+'window.__ashTestLocalMatch='+match[1]+';'));
     }
     res.setHeader('content-type',mime[extname(f)]||'application/octet-stream');res.end(data);
-  }catch{res.writeHead(404);res.end()}
+  }catch(error){if(error.code!=='ENOENT')console.error('QA response',error.message);res.writeHead(404);res.end()}
 });
 await new Promise(r=>server.listen(0,'127.0.0.1',r));
 const base='http://127.0.0.1:'+server.address().port;
@@ -109,13 +120,16 @@ try{
     errors.length=0;let peer=null;
     const report={...scenario,fixture:layout==='none'?'Direct cave spawn; no construction fixture.':'50 directly inserted units + original relay/crate; production, authoritative simulation and UI remain live.',samples:[],errors:[]};result.push(report);
     try{
-      await call('Page.navigate',{url:'about:blank'});await call('Storage.clearDataForOrigin',{origin:base,storageTypes:'local_storage'});
+      await call('Page.navigate',{url:'about:blank'});await waitFor(()=>evaluate("location.href==='about:blank'"),'blank document');await call('Storage.clearDataForOrigin',{origin:base,storageTypes:'local_storage'});
       await call('Emulation.setDeviceMetricsOverride',{width,height,deviceScaleFactor:1,mobile:false});
       const query=new URLSearchParams({seed:zone==='surface'?'8237':'123'});
       if(mode!=='solo')query.set('coop',mode);if(zone==='cave')query.set('spawn','cave');
       if(renderer!=='auto')query.set('render','2d');if(renderer==='canvas')query.set('qaCanvas','1');
+      const clean=await call('Page.addScriptToEvaluateOnNewDocument',{source:`if(location.origin===${JSON.stringify(base)})localStorage.clear()`});
       await call('Page.navigate',{url:base+'/?'+query});
       await waitFor(()=>get('!!(s.cameraAnchor&&s.worldVfx&&s.game.renderer)'),name+' ready');
+      await call('Page.removeScriptToEvaluateOnNewDocument',{identifier:clean.identifier});
+      if(layout!=='none'&&mode==='solo')check(await get('s.units?.length')===2,'Persisted save leaked into fresh solo fixture');
       if(mode!=='solo')await waitFor(()=>get("s.connectionStatus==='connected'&&s.session.playerId"),name+' connected');
       if(mode==='online'){
         const conn=await get('({room:s.session.roomId,id:s.session.playerId})');
@@ -132,6 +146,9 @@ try{
       if(layout!=='none')await waitFor(()=>get('s.units?.length===52&&s.units.every(p=>p.view)'),name+' exact 52 objects');
       await wait(850);
       report.initial=await resource();
+      const available=await toggles();
+      for(const key of ['bloom','grade','grain'])check(available[key]?.disabled===(renderer==='canvas'),'Shader option availability mismatch '+key);
+      for(const key of ['lights','particles','vignette','fog'])check(available[key]?.disabled===false,'Missing fallback control '+key);
       check(renderer==='canvas'?report.initial.gpu==='Canvas2D':report.initial.gpu!=='Canvas2D','Unexpected renderer '+report.initial.gpu);
       check(renderer==='auto'||report.initial.meshes===0,'Fallback still uses GPU meshes');
       check(zone==='cave'?['cave','Cave'].includes(report.initial.zone):['surface','Planet'].includes(report.initial.zone),'Unexpected zone '+report.initial.zone);
@@ -173,6 +190,20 @@ try{
         check(report.final.lights===warmed.lights,'Equipment light allocation grew');
       }
       check(report.phases.soak.frames.n>=rounds*5,'Insufficient frame samples');
+      if(process.env.SOAK_SPRITE_HASH==='1'){
+        report.spriteHashes=await get(`(async()=>{const result={};for(const [key,t] of Object.entries(s.textures.list)){
+          if(!/^(relay-v3|machine|furnace|drill|lamp|crate|turret|belt|synth|medbay|repairbay|tree-contact-v2|rock-contact-v2|crystal-contact-v2)-/.test(key))continue;
+          const c=t.getSourceImage();if(!c?.getContext)continue;
+          const bytes=c.getContext('2d').getImageData(0,0,c.width,c.height).data;
+          const hash=await crypto.subtle.digest('SHA-256',bytes);
+          result[key]={width:c.width,height:c.height,sha256:[...new Uint8Array(hash)].map(x=>x.toString(16).padStart(2,'0')).join('')};
+        }return result})()`);
+      }
+      if(process.env.SOAK_MASK_VERIFY==='1'){
+        report.maskVerification=await evaluate('window.__ashMaskVerification');
+        check(report.maskVerification?.count>0,'Missing mask equivalence instrumentation');
+        check(!report.maskVerification.mismatches,'Occlusion masks differ: '+JSON.stringify(report.maskVerification));
+      }
       await shot(name);
       if(mode!=='solo')await get('(async()=>{await s.session.close();return true})()');
       report.passed=true;
