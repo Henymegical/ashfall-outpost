@@ -18,6 +18,8 @@ const distance=(a,b)=>Math.hypot(a.x-b.x,a.y-b.y);
 const clamp=(v,l,h)=>Math.max(l,Math.min(h,v));
 export const SITE_NAMES={grove:'Споровая роща',basalt:'Базальтовый гребень',shard:'Кристальная россыпь',basin:'Тихая впадина'};
 const MAX_NATIVE=24,MAX_RAIDERS=5;
+export const TERRITORY_RECOVERY=5*60*1000;
+const ACTIVATION_DISTANCE=420,REST_DISTANCE=520;
 export function surfaceLocation(terrain,position){
   return terrain?.frontier?.sites.find(site=>distance(site,position)<site.radius+80)??null;
 }
@@ -31,9 +33,10 @@ export function createSurfaceEcology(terrain,saved){
     {id:'inner:ridge',x:1376,y:288,kinds:['shellback']},
     ...(terrain.frontier?.sites??[]).map(site=>({...site,kinds:site.kind==='grove'?['bloom','skitter','skitter']:site.kind==='shard'?['shellback','skitter']:site.kind==='basalt'?['shellback','shellback']:['bloom','bloom']})),
   ].map(g=>({...g,phase:r()*Math.PI*2}));
-  return {seed:terrain.seed,groups,activated:new Set(saved?.activated??[]),raidClock:clamp(Number(saved?.raidClock)||0,0,180000),noise:clamp(Number(saved?.noise)||0,0,25),level:0};
+  const rest=Object.fromEntries(groups.map(g=>[g.id,clamp(Number(saved?.rest?.[g.id])||0,0,TERRITORY_RECOVERY)]));
+  return {seed:terrain.seed,groups,rest,activated:new Set(saved?.activated??[]),raidClock:clamp(Number(saved?.raidClock)||0,0,180000),noise:clamp(Number(saved?.noise)||0,0,25),level:0};
 }
-export function saveSurfaceEcology(ecology){return ecology?{activated:[...ecology.activated],raidClock:ecology.raidClock,noise:ecology.noise}:null;}
+export function saveSurfaceEcology(ecology){return ecology?{activated:[...ecology.activated],rest:{...ecology.rest},raidClock:ecology.raidClock,noise:ecology.noise}:null;}
 export function surfaceNoise(ecology,amount){if(ecology)ecology.noise=clamp(ecology.noise+amount,0,25);}
 export function baseThreat(units,noise=0){
   const infrastructure=units.filter(u=>u.kind!=='belt'&&u.kind!=='crate'&&u.kind!=='relay');
@@ -97,7 +100,16 @@ export function advanceSurfaceEcology(ecology,{units,props,enemies,players=[],dt
   const {level,interval}=baseThreat(units,ecology.noise);ecology.level=level;
   const spawned=[];let natives=enemies.filter(e=>!isRaidEnemy(e)).length;
   for(const g of ecology.groups){
-    if(natives+g.kinds.length>MAX_NATIVE||ecology.activated.has(g.id)||!players.some(p=>distance(p,g)<320+Math.min(90,ecology.noise*8)))continue;
+    // A cleared colony regrows only after the area has been left alone for
+    // five minutes. It cannot pop back in while an explorer camps the site.
+    if(ecology.activated.has(g.id)){
+      const alive=enemies.some(e=>!isRaidEnemy(e)&&e.id.startsWith(g.id+':'));
+      if(alive||players.some(p=>distance(p,g)<REST_DISTANCE))ecology.rest[g.id]=0;
+      else ecology.rest[g.id]=Math.min(TERRITORY_RECOVERY,(ecology.rest[g.id]??0)+dt);
+      if(ecology.rest[g.id]<TERRITORY_RECOVERY)continue;
+      ecology.activated.delete(g.id);ecology.rest[g.id]=0;
+    }
+    if(natives+g.kinds.length>MAX_NATIVE||!players.some(p=>distance(p,g)<ACTIVATION_DISTANCE+Math.min(90,ecology.noise*8)))continue;
     let placed=0;
     for(const [i,kind] of g.kinds.entries()){
       const p=openPoint(g,g.phase+i*2.1,42+i*28,props,[...enemies,...spawned],90,players);

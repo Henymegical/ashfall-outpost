@@ -77,3 +77,17 @@ test('swarm members steer around one another instead of stacking their bodies',(
  for(let t=0;t<200;t+=50)stepSurfaceEnemy(a,target,[],[],t,50,[a,b]);
  assert.ok(Math.hypot(a.x-b.x,a.y-b.y)>=10,'approaching swarm members remain separated');
 });
+
+import {TERRITORY_RECOVERY} from './surface-ecology.js';
+test('native colonies recover only while all explorers leave, persist their cooldown, and are not duplicated',()=>{
+ const terrain=createTerrain(54);withTerrain(terrain,()=>{
+  const a=createSurfaceEcology(terrain),props=createProps(),g=a.groups.find(x=>x.id==='frontier:0'),player={x:g.x,y:g.y};
+  const args={...field(),props,players:[player]};const first=advanceSurfaceEcology(a,args).spawned.filter(e=>e.id.startsWith(g.id+':'));assert.ok(first.length);
+  assert.equal(advanceSurfaceEcology(a,{...args,dt:TERRITORY_RECOVERY*2}).spawned.filter(e=>e.id.startsWith(g.id+':')).length,0);
+  advanceSurfaceEcology(a,{...args,players:[],dt:TERRITORY_RECOVERY-1});assert.equal(a.rest[g.id],TERRITORY_RECOVERY-1);
+  const loaded=createSurfaceEcology(terrain,JSON.parse(JSON.stringify(saveSurfaceEcology(a))));assert.equal(loaded.rest[g.id],TERRITORY_RECOVERY-1);
+  advanceSurfaceEcology(loaded,{...args,players:[],dt:1});assert.ok(!loaded.activated.has(g.id));
+  const second=advanceSurfaceEcology(loaded,args).spawned.filter(e=>e.id.startsWith(g.id+':'));assert.deepEqual(second,first);
+  advanceSurfaceEcology(loaded,{...args,players:[],enemies:second,dt:TERRITORY_RECOVERY*2});assert.equal(loaded.rest[g.id],0);assert.ok(loaded.activated.has(g.id));
+ });
+});
