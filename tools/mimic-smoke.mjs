@@ -56,7 +56,7 @@ try{
   const {canStand,moveActor}=await import('../shared/simulation/world.js');
   const {withYaw}=await import('../shared/simulation/projection.js');
   const {surfaceProfile}=await import('../shared/simulation/surface-ecology.js');
-  const profile=surfaceProfile('mimic');
+  const mimicProfile=surfaceProfile('mimic');
   const seed=54,terrain=createTerrain(seed),site=terrain.frontier.sites.find(s=>s.kind==='basalt');
   const directions=[['d',1,0],['s',0,1],['a',-1,0],['w',0,-1],['ds',1,1],['dw',1,-1],['as',-1,1],['aw',-1,-1]];
   const dtDistance=(a,b)=>Math.hypot(a.x-b.x,a.y-b.y);
@@ -76,7 +76,7 @@ try{
   // substantial angular margin, rather than merely sprinting out of range.
   function dodgePlan(enemy,yaw,props){
     return withTerrain(terrain,()=>withYaw(yaw,()=>{
-      const candidates=[],radius=profile.reach,nearby=props.filter(p=>Math.hypot(p.x+p.w/2-enemy.x,p.y+p.h/2-enemy.y)<220+Math.max(p.w,p.h));
+      const candidates=[],radius=mimicProfile.reach,nearby=props.filter(p=>Math.hypot(p.x+p.w/2-enemy.x,p.y+p.h/2-enemy.y)<220+Math.max(p.w,p.h));
       const legal=(x,y)=>canStand(x,y,nearby,12);
       for(let i=0;i<32;i++){
         const angle=i*Math.PI/16,aimX=Math.cos(angle),aimY=Math.sin(angle),aim={aimX,aimY};
@@ -92,7 +92,7 @@ try{
               closest=Math.min(closest,dtDistance(enemy,p));
             }
             const m=metrics(enemy,p,aim);
-            if(!legalPath||closest<22||m.distance<38||m.distance>radius-8||m.dot>profile.arc-.18)continue;
+            if(!legalPath||closest<22||m.distance<38||m.distance>radius-8||m.dot>mimicProfile.arc-.18)continue;
             const score=Math.abs(m.dot+.05)*1.6+Math.abs(m.distance-57)*.025+ms*.0004;
             candidates.push({start,ks,ms,end:p,expected:m,score});
           }
@@ -177,21 +177,21 @@ try{
         await shot(name+'-yaw'+i+'-dormant');
         let plan=dodgePlan(idleB.e,-30+90*i,allProps);if(!plan)throw Error('no angular sidestep plan at yaw '+i);
         const warning=await arm(plan.start),beforeDodge=await serverState(),aim={aimX:warning.e.aimX,aimY:warning.e.aimY};
-        if(warning.e.windupUntil-warning.e.windupStart!==profile.windup)throw Error('wrong warning length');
+        if(warning.e.windupUntil-warning.e.windupStart!==mimicProfile.windup)throw Error('wrong warning length');
         await shot(name+'-yaw'+i+'-charge');
         await run(plan.ks,plan.ms);
         const missed=await release(warning.e.windupUntil,beforeDodge.e.lastAttackAt);
         const dodged=metrics(missed.source.e,missed.source.p,aim);
         await shot(name+'-yaw'+i+'-dodged-strike');
         if(missed.source.p.health!==beforeDodge.p.health)throw Error('dodge took damage: '+JSON.stringify({name,i,dodged,plan,warning:aim,source:missed.source}));
-        if(dodged.distance>=profile.reach||dodged.dot>=profile.arc-.025)throw Error('dodged only by leaving range or invalid angular margin: '+JSON.stringify({dodged,plan}));
+        if(dodged.distance>=mimicProfile.reach||dodged.dot>=mimicProfile.arc-.025)throw Error('dodged only by leaving range or invalid angular margin: '+JSON.stringify({dodged,plan}));
         if(Math.hypot(missed.source.e.aimX-aim.aimX,missed.source.e.aimY-aim.aimY)>.001)throw Error('strike retargeted after warning');
         await settleRest();
         plan=dodgePlan((await serverState()).e,-30+90*i,allProps);if(!plan)throw Error('standing hit start unavailable');
         const armed=await arm(plan.start),beforeHit=await serverState();
         const hit=await release(armed.e.windupUntil,beforeHit.e.lastAttackAt);
         await shot(name+'-yaw'+i+'-standing-strike');
-        if(beforeHit.p.health-hit.source.p.health!==profile.damage)throw Error('standing cone hit had wrong damage '+JSON.stringify({name,i,before:beforeHit.p.health,after:hit.source.p.health}));
+        if(beforeHit.p.health-hit.source.p.health!==mimicProfile.damage)throw Error('standing cone hit had wrong damage '+JSON.stringify({name,i,before:beforeHit.p.health,after:hit.source.p.health}));
         if(peer&&peer.state.players.get(peer.sessionId).health!==100)throw Error('unrelated peer damaged by mimic');
         const row={yaw:-30+90*i,idleDisplacement:dtDistance(idleA.e,idleB.e),duration:warning.e.windupUntil-warning.e.windupStart,dodge:{...dodged,damage:0,expected:plan.expected},hit:{damage:beforeHit.p.health-hit.source.p.health,health:hit.source.p.health},locked: true,visible:missed.rendered.view&&hit.rendered.view};
         turns.push(row);console.log(JSON.stringify({name,...row}));
