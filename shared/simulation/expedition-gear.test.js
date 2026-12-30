@@ -21,6 +21,6 @@ test('server validates workbench range, player ownership and installed analyzer;
  const m=createMatch(0,54),a=addPlayer(m,'a'),b=addPlayer(m,'b');Object.assign(a.bag,{metal:30,alloy:30,crystal:30,fiber:30,stone:10});
  Object.assign(a,{x:1120,y:1010});assert.equal(applyCommand(m,a,{type:'craft',kind:'workbench',quantity:1}).moved,1);assert.equal(applyCommand(m,a,{type:'build',kind:'workbench',x:1024,y:928,dir:2,portLane:0}).error,null);assert.equal(applyCommand(m,a,{type:'build',kind:'machine',x:1344,y:960,dir:2,portLane:0}).error,null);
  const id=[...m.unitsById].find(([,u])=>u.kind==='workbench')[0],cmd={id:1,type:'gear-upgrade',unitId:id,kind:'suit'};assert.ok(parseCommand(cmd));assert.equal(parseCommand({...cmd,kind:'max'}),null);
- assert.equal(applyCommand(m,a,cmd).error,'analyzer-required');m.expedition.stage='installed';assert.equal(applyCommand(m,a,cmd).moved,1);
+ m.expedition.stage='available';assert.equal(applyCommand(m,a,cmd).error,'analyzer-required');m.expedition.stage='installed';assert.equal(applyCommand(m,a,cmd).moved,1);
  Object.assign(b,{x:400,y:400});assert.equal(applyCommand(m,b,cmd).error,'out-of-range');assert.equal(b.gear.suit,0);assert.equal(readSnapshot(projectMatch(m),'b').players.a.suitLevel,1);
 });

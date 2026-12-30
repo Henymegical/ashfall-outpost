@@ -1,6 +1,6 @@
 import {createGear} from '../shared/simulation/expedition-gear.js';
 import {loadCaveProgress,encodeCaveProgress,selectCaveProgress} from './expedition-progress.js';
-import {restoreExpedition} from '../shared/simulation/expedition.js';
+import {restoreExploration} from '../shared/simulation/expedition.js';
 import {saveSurfaceEcology,persistedSurfaceEnemy} from '../shared/simulation/surface-ecology.js';
 import {GENERATOR_VERSION,isFrontier,isOuterFrontier,FIRST_FRONTIER_WIDTH,INNER_WIDTH,FRONTIER_WIDTH} from '../shared/simulation/geography.js';
 import {gameState,propId,naturalResources,createBag,CORE_HEALTH} from './world.js';
@@ -58,7 +58,7 @@ export function restoreWorld(s,data,preview){
   s.equipped=data.equipped;
   if(!preview)s.position={...data.position};
   s.depletedCaveVeins=new Set(data.depleted);
-  s.expedition={sector:1,scanner:data.scanner??0,kills:new Set(),visited:new Set(),sample:restoreExpedition(data.sample),rocketModules:Math.max(0,Math.min(3,Number(data.rocketModules)||0)),levels:loadCaveProgress(data)};
+  s.expedition={sector:1,scanner:data.scanner??0,kills:new Set(),visited:new Set(),sample:restoreExploration(data.sample),rocketModules:Math.max(0,Math.min(3,Number(data.rocketModules)||0)),levels:loadCaveProgress(data)};
   selectCaveProgress(s,1);
 }
 export function autosave(scene){

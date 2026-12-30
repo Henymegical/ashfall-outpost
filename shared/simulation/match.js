@@ -4,7 +4,7 @@ import {claimRoomEvent} from './cave-events.js';
 import {fieldFinds,collectFieldFind} from './frontier-find.js';
 import {healAtStation,assembleRocketModule,packMedgel,useMedgel} from './base-services.js';
 import {caveOf,sectorOf} from './cave-sector.js';
-import {makeExpedition,claimSample,finishSampleTrip,installSample,sampleSite} from './expedition.js';
+import {makeExpedition,makeExploration,claimSample,finishSampleTrip,installSample,sampleSite} from './expedition.js';
 import {createSurfaceEcology,advanceSurfaceEcology,createRaid,isRaidEnemy,stepSurfaceEnemy,surfaceNoise,surfaceProfile,surfaceLoot} from './surface-ecology.js';
 import {canUpgradeScanner} from './actions.js';
 import {
@@ -47,7 +47,7 @@ function initialize(epoch){
     unitsById: new Map(units.map(building => [propId(building), building])),
     natureById: new Map(props.filter(prop => naturalResources[prop.kind]).map(prop => [propId(prop), prop])),
     oreCells: props.filter(prop => prop.kind === 'deposit'),
-    players: new Map(), enemies: [], rounds: [], visibleRounds: [], cave,caves:new Map([[1,cave]]), expedition:makeExpedition(),rocketModules:0,
+    players: new Map(), enemies: [], rounds: [], visibleRounds: [], cave,caves:new Map([[1,cave]]), expedition:activeTerrain.seed===null?makeExpedition():makeExploration(),rocketModules:0,
     surfaceFinds:fieldFinds(activeTerrain,props),surfaceHazards:surfaceHazardSites(activeTerrain,props,fieldFinds(activeTerrain,props)),ecology:createSurfaceEcology(activeTerrain),threatLevel:0,epoch, nextId: 0, time: 0, phase: 'prepare', wave: 0, nextWaveAt: FIRST_WAVE_DELAY, scanner:0,
     coreHealth: CORE_HEALTH, online: supply(units), powerOverride:false, hasCore: true,
   };

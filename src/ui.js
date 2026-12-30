@@ -354,7 +354,7 @@ export function setupUI(scene,{bag=soloBag,dispatch}={}){
       setText(el('machine-scanner'),delivered?'Установить анализатор · J':scannerComplete?'Сканер полностью настроен':'Улучшить сканер · J');
     }
     if(el('machine-rocket')){
-      const modules=rocketModules(),complete=modules>=3,hasSample=sampleStage()==='installed';
+      const modules=rocketModules(),complete=modules>=3,hasSample=['installed','open'].includes(sampleStage());
       const recipe=rocketModuleRecipe(modules),hasMaterials=Boolean(recipe)&&Object.entries(recipe.cost).every(([k,n])=>(bag[k]??0)>=n);
       el('machine-rocket').disabled=!onCore||complete||!hasSample||!hasMaterials;
       setText(el('machine-rocket'),complete?'Экспериментальный узел готов':'Собрать '+(modules+1)+'/3 · '+(recipe?.name??'Модуль'));
@@ -373,7 +373,7 @@ export function setupUI(scene,{bag=soloBag,dispatch}={}){
       const gear=createGear(scene.gear);
       for(const button of el('machine-summary').querySelectorAll('[data-gear]')){
         const kind=button.dataset.gear,recipe=gearRecipe(kind,gear),title=kind==='suit'?'Костюм':'Резак',detail=el('machine-summary').querySelector(`[data-gear-detail="${kind}"]`);
-        button.disabled=!recipe||!s.connected||sampleStage()!=='installed'||!Object.entries(recipe.cost).every(([k,n])=>(bag[k]??0)>=n);
+        button.disabled=!recipe||!s.connected||!['installed','open'].includes(sampleStage())||!Object.entries(recipe.cost).every(([k,n])=>(bag[k]??0)>=n);
         setText(button,`${title} ${gear[kind]}/2 · ${recipe?.name??'Максимум'}`);
         setText(detail,recipe?recipe.effect+' · '+Object.entries(recipe.cost).map(([k,n])=>resources[k]+' '+(bag[k]??0)+'/'+n).join(' · '):'Все модификации установлены');
       }

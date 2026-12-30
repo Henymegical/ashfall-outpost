@@ -13,7 +13,7 @@ import {fieldFinds,nearbyFieldFind,collectFieldFind} from '../shared/simulation/
 import {paintFieldFinds} from './frontier-find-visual.js';
 import {initSurfaceSurvey,updateSurfaceSurvey,hideSurfaceSurvey} from './surface-survey.js';
 import {surfaceExpeditionHUD,hideExpeditionHUD} from './expedition-visual.js';
-import {makeExpedition,installSample} from '../shared/simulation/expedition.js';
+import {makeExploration,installSample} from '../shared/simulation/expedition.js';
 import {actorVfx,updateWorldVfx} from './world-vfx.js';
 import {setupGraphicsFinish} from './graphics-postfx.js';
 import {setupFogToggle} from './fog-settings.js';
@@ -66,7 +66,7 @@ class Planet extends Phaser.Scene {
     this.props.push({ ...caveMouth });
     this.surfaceFinds=fieldFinds(activeTerrain,this.props,save?.surfaceFinds);this.surfaceHazards=surfaceHazardSites(activeTerrain,this.props,this.surfaceFinds);this.hazardHits=new Map();
     this.depletedCaveVeins = new Set();
-    this.gear=createGear();this.expedition = {sector:1, scanner:0, kills:new Set(), visited:new Set(), sample:makeExpedition(),rocketModules:0};
+    this.gear=createGear();this.expedition = {sector:1, scanner:0, kills:new Set(), visited:new Set(), sample:makeExploration(),rocketModules:0};
     this.caveEnteredAt = null;
     const cavePreview=!returning&&new URLSearchParams(location.search).get("spawn")==="cave";
     this.position = { ...(position || (cavePreview?caveEntry:returning ? surfaceReturn : SPAWN)) };

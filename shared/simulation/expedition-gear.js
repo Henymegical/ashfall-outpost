@@ -1,3 +1,4 @@
+import {technologyOpen} from './expedition.js';
 import {distanceToProp} from './world.js';
 import {INTERACT_RANGE} from './actions.js';
 export const GEAR_UPGRADES=Object.freeze({
@@ -25,7 +26,7 @@ export function upgradeGear(station,player,kind,expedition){
  if(station?.kind!=='workbench')return {error:'no-target'};
  if(player.zone&&player.zone!=='surface'||distanceToProp(player,station)>INTERACT_RANGE)return {error:'out-of-range'};
  if(!station.powered)return {error:'no-power'};
- if(expedition?.stage!=='installed')return {error:'analyzer-required'};
+ if(!technologyOpen(expedition))return {error:'analyzer-required'};
  if(!Object.hasOwn(GEAR_UPGRADES,kind)||!player.bag)return {error:'unavailable'};
  const gear=createGear(player.gear),recipe=gearRecipe(kind,gear);if(!recipe)return {error:'gear-complete'};
  if(Object.entries(recipe.cost).some(([k,n])=>(player.bag[k]??0)<n))return {error:'materials'};

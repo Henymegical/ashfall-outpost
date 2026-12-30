@@ -10,7 +10,7 @@ import {baseRadio,defenseTelemetry} from './expedition-alert.js';
 import {caveArrival,chooseCavePassage,shaftSite,crystalYield,sectorTitle} from '../shared/simulation/cave-sector.js';
 import {selectCaveProgress,migrateCaveProgress} from './expedition-progress.js';
 import {paintCaveShaft} from './expedition-visual.js';
-import {sampleSite,claimSample,finishSampleTrip,scannerBonus,SAMPLE_RANGE} from '../shared/simulation/expedition.js';
+import {sampleSite,claimSample,finishSampleTrip,scannerBonus,technologyOpen,SAMPLE_RANGE} from '../shared/simulation/expedition.js';
 import {paintExpeditionSample,sampleHint,hideExpeditionHUD} from './expedition-visual.js';
 import {actorVfx,updateWorldVfx} from './world-vfx.js';
 import {caveGarden} from './cave-garden.js';
@@ -335,7 +335,7 @@ export class Cave extends Phaser.Scene {
       if(site?.id===id&&this.expedition.sample?.stage==='available')color=0xffd18c;
       const event=(this.roomEventMarkers??[]).find(e=>Math.floor(e.x/tile)===x&&Math.floor(e.y/tile)===y);
       if(event)color=event.claimed?0x5c6166:roomEventLocked(event,this.snapshot?.cave?.enemies??this.enemies)?0xa47770:event.color;
-      if(shaft?.id===id)color=this.expedition.sample?.stage==='installed'?0x8de4da:0x9f846f;
+      if(shaft?.id===id)color=technologyOpen(this.expedition.sample)?0x8de4da:0x9f846f;
       const p=project(x*3,y*3);
       radar.fillStyle(color).fillRect(left+offsetX+p.x,top+offsetY+p.y,3,3);
     }

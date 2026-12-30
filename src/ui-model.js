@@ -92,7 +92,7 @@ export function buildingStatus(p,{coreHealth,scanner,health=100,rocketModules,sa
       if(connected)title='Район отображается на карте';break;
     case 'workbench':
       detail='Два уровня костюма и резака · модернизации остаются с исследователем';
-      if(connected)title=sampleStage==='installed'?'Мастерская готова':'Нужен установленный анализатор';break;
+      if(connected)title=['installed','open'].includes(sampleStage)?'Мастерская готова':'Нужен установленный анализатор';break;
     case 'battery': {
       const charge=Math.max(0,Math.min(RESERVE_CAPACITY,p.elapsed??0));
       detail='Запас '+Math.ceil(charge/1000)+' / 45 с · генератор заряжает накопитель';
@@ -135,7 +135,7 @@ export function buildingStatus(p,{coreHealth,scanner,health=100,rocketModules,sa
     case 'relay':
       title='Управление аванпостом';detail='Сканер: '+(scanner??0)+' / 3';
       if(Number.isFinite(rocketModules)){
-        detail+=' · '+(sampleStage==='installed'?'Образец установлен':sampleStage==='delivered'?'Образец доставлен · установи анализатор':sampleStage==='carried'?'Образец ещё в экспедиции':'Нужен образец из пещеры');
+        detail+=' · '+(sampleStage==='open'?'Свободная геологоразведка':sampleStage==='installed'?'Образец установлен':sampleStage==='delivered'?'Образец доставлен · установи анализатор':sampleStage==='carried'?'Образец ещё в экспедиции':'Нужен образец из пещеры');
         progress=clamp(rocketModules/3);progressLabel='Экспериментальный узел '+rocketModules+' / 3';
       }else{progress=clamp((scanner??0)/3);progressLabel='Сканер';}
       break;

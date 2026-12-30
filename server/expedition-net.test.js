@@ -37,7 +37,7 @@ test('two SDK clients: atomic sample, reconnect/rescue/departure, depth isolatio
  async function reply(c,id){await until(()=>received.get(c).some(r=>r.id===id),`result ${id}`);return received.get(c).find(r=>r.id===id).error;}
  async function command(c,type,fields){return reply(c,transmit(c,type,fields));}
  await until(()=>a.state?.players?.size===2&&b.state?.players?.size===2,'two clients');
- const match=matchMaker.getLocalRoomById(a.roomId).match,pa=match.players.get(a.sessionId),pb=match.players.get(b.sessionId);
+ const match=matchMaker.getLocalRoomById(a.roomId).match,pa=match.players.get(a.sessionId),pb=match.players.get(b.sessionId);match.expedition.stage='available';
  place(pa,match.terrain.entry);place(pb,match.terrain.entry);
  assert.equal(await command(a,'cave-door',scope(pa,match)),null);
  assert.equal(await command(b,'cave-door',scope(pb,match)),null);
@@ -112,7 +112,7 @@ test('permanent carrier disconnect releases the unique sample to another real cl
  const a=await new Client(endpoint).create(ROOM_NAME,opts),b=await new Client(endpoint).joinById(a.roomId,opts);
  a.onMessage(RESULT_MESSAGE,()=>{});b.onMessage(RESULT_MESSAGE,()=>{});
  await until(()=>a.state?.players?.size===2&&b.state?.players?.size===2,'two clients');
- const match=matchMaker.getLocalRoomById(a.roomId).match,pa=match.players.get(a.sessionId),pb=match.players.get(b.sessionId);
+ const match=matchMaker.getLocalRoomById(a.roomId).match,pa=match.players.get(a.sessionId),pb=match.players.get(b.sessionId);match.expedition.stage='available';
  place(pa,match.terrain.entry);place(pb,match.terrain.entry);
  a.send(COMMAND_MESSAGE,{type:'cave-door',id:1,...scope(pa,match)});b.send(COMMAND_MESSAGE,{type:'cave-door',id:1,...scope(pb,match)});
  await until(()=>pa.zone==='cave'&&pb.zone==='cave','entered');

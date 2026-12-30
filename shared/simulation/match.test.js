@@ -206,7 +206,7 @@ import {sampleSite} from './expedition.js';
 import {projectMatch} from '../protocol/match-state.js';
 
 test('authoritative sample delivery survives reconnect and is installed once by either explorer',()=>{
- const m=createMatch(0,8237),a=addPlayer(m,'a'),b=addPlayer(m,'b'),site=sampleSite(m.cave.layout);
+ const m=createMatch(0,8237),a=addPlayer(m,'a'),b=addPlayer(m,'b'),site=sampleSite(m.cave.layout);m.expedition.stage='available';
  const cmd=(p,type)=>applyCommand(m,p,{type,id:1}).error;
  assert.equal(cmd(a,'sample-claim'),'wrong-zone');
  Object.assign(a,{x:site.x,y:site.y,zone:'cave'});Object.assign(b,{x:site.x,y:site.y,zone:'cave'});
@@ -222,7 +222,7 @@ test('authoritative sample delivery survives reconnect and is installed once by 
  assert.equal(parseCommand({type:'sample-claim',id:10,carrier:'b'}).type,'sample-claim');
 });
 test('permanent departure releases a carried sample for another explorer',()=>{
- const m=createMatch(0,54),a=addPlayer(m,'a'),b=addPlayer(m,'b'),site=sampleSite(m.cave.layout);
+ const m=createMatch(0,54),a=addPlayer(m,'a'),b=addPlayer(m,'b'),site=sampleSite(m.cave.layout);m.expedition.stage='available';
  Object.assign(a,{x:site.x,y:site.y,zone:'cave'});Object.assign(b,{x:site.x,y:site.y,zone:'cave'});
  assert.equal(applyCommand(m,a,{type:'sample-claim'}).error,null);removePlayer(m,'a');
  assert.equal(m.expedition.stage,'available');assert.equal(applyCommand(m,b,{type:'sample-claim'}).error,null);

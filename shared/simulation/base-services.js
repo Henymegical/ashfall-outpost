@@ -1,3 +1,4 @@
+import {technologyOpen} from './expedition.js';
 import {distanceToProp,CORE_HEALTH} from './world.js';
 import {INTERACT_RANGE} from './actions.js';
 import {FIELD_MEDGEL_LIMIT} from './inventory.js';
@@ -24,7 +25,7 @@ export function healAtStation(station,player){
  const moved=Math.min(40,100-player.health);station.fiber--;station.elapsed=0;player.health+=moved;station.pulse=6;return {error:null,moved};
 }
 export function assembleRocketModule(stage,expedition,bag){
- if(expedition?.stage!=='installed')return {error:'analyzer-required'};
+ if(!technologyOpen(expedition))return {error:'analyzer-required'};
  if(stage>=ROCKET_MODULES)return {error:'full'};
  const recipe=rocketModuleRecipe(stage);if(!recipe)return {error:'unavailable'};
  if(Object.entries(recipe.cost).some(([k,n])=>(bag[k]??0)<n))return {error:'materials'};

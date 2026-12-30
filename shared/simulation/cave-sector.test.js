@@ -27,7 +27,7 @@ test('players on different cave levels share progress but not creatures, veins o
  const cmd=(p,type)=>applyCommand(m,p,{type}).error;
  assert.equal(cmd(a,'cave-door'),null);assert.equal(cmd(b,'cave-door'),null);
  const shaft=shaftSite(m.cave.layout);Object.assign(a,{x:shaft.x,y:shaft.y});
- assert.equal(cmd(a,'cave-door'),'shaft-locked');m.expedition.stage='installed';assert.equal(cmd(a,'cave-door'),null);
+ assert.equal(m.expedition.stage,'open');assert.equal(cmd(a,'sample-claim'),'sample-unavailable');assert.equal(cmd(a,'cave-door'),null);
  assert.equal(a.caveSector,2);assert.equal(b.caveSector,1);const level=m.caves.get(2);
  const sa=readSnapshot(projectMatch(m),'a'),sb=readSnapshot(projectMatch(m),'b');
  assert.equal(sa.cave.sector,2);assert.equal(sb.cave.sector,1);assert.deepEqual(sa.cave.veins,level.veins);assert.deepEqual(sb.cave.veins,m.cave.veins);

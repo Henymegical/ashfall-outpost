@@ -3,7 +3,7 @@ import {baseRadio,preparationHint,defenseTelemetry} from './expedition-alert.js'
 import {shaftSite,MAX_CAVE_SECTOR} from '../shared/simulation/cave-sector.js';
 import {PixelBrush} from './pixel-brush.js';
 import {lightPool} from './atmosphere.js';
-import {sampleSite} from '../shared/simulation/expedition.js';
+import {sampleSite,technologyOpen} from '../shared/simulation/expedition.js';
 import {rocketModuleRecipe} from '../shared/simulation/base-services.js';
 import {cameraSettings,project} from './projection.js';
 import {projectSurface} from '../shared/simulation/terrain.js';
@@ -12,6 +12,7 @@ import './expedition-visual.css';
 // A world-anchored amber mineral, distinct from the ordinary teal veins.
 // Cache the brush geometry and move/reproject only when orbit changes.
 export function paintExpeditionSample(scene,state){
+  if(state?.stage==='open'&&!scene.sampleVisual)return;
   const site=scene.layout.sector===1?sampleSite(scene.layout):null;
   if(!site)return;
   if(!scene.sampleVisual?.view?.scene){
@@ -42,6 +43,7 @@ export function paintExpeditionSample(scene,state){
 }
 export function sampleHint(state,id,sector=1,wardenAlive=true){
   switch(state?.stage){
+    case 'open':return sector===MAX_CAVE_SECTOR?'Глубокая порода · добыча ценнее, фауна опаснее':'Исследуй породу и естественные проходы; добычу выноси на базу';
     case 'carried':return state.carrier===id?'Образец у тебя • вернись живым к выходу':'Образец несёт союзник • прикрой его';
     case 'delivered':return 'Образец доставлен • J рядом с ядром: установить анализатор';
     case 'installed':return sector===MAX_CAVE_SECTOR?(wardenAlive?'Нижняя глубина • Крушитель колонии и богатые жилы':'Нижняя глубина • добери ресурсы и возвращайся к подъёму'):'Анализатор активен • ищи бирюзовый разлом на карте';
@@ -57,16 +59,16 @@ export function surfaceExpeditionHUD(scene,state,id,mouth){
   if(panel.hidden)return;
   const title=panel.querySelector('strong'),detail=panel.querySelector('small');
   let head='Найди след глубинного образца',help='Пройди к входу в пещеру; T — спуститься';
-  if(state?.stage==='available'&&scene.position&&mouth){
+  if((state?.stage==='available'||state?.stage==='open')&&scene.position&&mouth){
     const a=projectSurface(scene.position.x,scene.position.y),b=projectSurface(mouth.x+mouth.w/2,mouth.y+mouth.h/2);
     const dir=['→','↘','↓','↙','←','↖','↑','↗'][((Math.round(Math.atan2(b.y-a.y,b.x-a.x)/(Math.PI/4))%8)+8)%8];
-    head=dir+' Пещера · глубинный образец';help=`${Math.round(Math.hypot(mouth.x+mouth.w/2-scene.position.x,mouth.y+mouth.h/2-scene.position.y)/32)} кл. • T у входа`;
+    head=dir+(state.stage==='open'?' Пещера · месторождения':' Пещера · глубинный образец');help=`${Math.round(Math.hypot(mouth.x+mouth.w/2-scene.position.x,mouth.y+mouth.h/2-scene.position.y)/32)} кл. • T у входа`;
   }else if(state?.stage==='carried'){head='Экспедиция в процессе';help=sampleHint(state,id);}
   else if(state?.stage==='delivered'){head='Образец на базе';help='J у ядра — установить глубинный анализатор';}
   else if(state?.stage==='installed'){const modules=scene.snapshot?.cave?.rocketModules??scene.expedition?.rocketModules??0;head=modules>=3?'Начальный технический узел готов':'Подготовка ракетного узла · '+modules+'/3';help=modules>=3?'Экспедиции и развитие базы продолжаются':'Следующий: '+(rocketModuleRecipe(modules)?.name??'Модуль')+' · разломы открыты';}
   if(title.textContent!==head)title.textContent=head;if(detail.textContent!==help)detail.textContent=help;
   const note=panel.querySelector('.expedition-preparation'),radio=baseRadio({phase:scene.snapshot?.phase??scene.phase,coreHealth:scene.snapshot?.coreHealth??scene.bag?.coreHealth??gameState.coreHealth,nextWaveIn:scene.snapshot?scene.snapshot.nextWaveAt-scene.snapshot.time:scene.nextWaveIn,hasCore:scene.snapshot?.hasCore??scene.hasCore?.()??true,defenses:scene.defenses??defenseTelemetry(scene.units),raidSignal:scene.snapshot?.cave?.raidSignal??scene.ecology?.raidSignal});
-  const content=radio?radio.replace(/^ · /,''):(state?.stage==='available'?preparationHint(scene.units??[]):'');
+  const content=radio?radio.replace(/^ · /,''):((state?.stage==='available'||state?.stage==='open')?preparationHint(scene.units??[]):'');
   note.hidden=!content;if(note.textContent!==content)note.textContent=content;note.classList.toggle('danger',Boolean(radio));
   panel.dataset.complete=String(state?.stage==='installed');
 }
@@ -77,7 +79,7 @@ export function hideExpeditionHUD(){const panel=document.getElementById('expedit
 export function paintCaveShaft(scene,state){
   const site=shaftSite(scene.layout);if(!site)return;
   if(!scene.shaftVisual?.view?.scene)scene.shaftVisual={view:scene.add.graphics(),light:lightPool(scene,0,0,34,25,0x6abfb6,.28,0,'source'),key:''};
-  const {view,light}=scene.shaftVisual,open=state?.stage==='installed',key=cameraSettings.yaw+':'+open;
+  const {view,light}=scene.shaftVisual,open=technologyOpen(state),key=cameraSettings.yaw+':'+open;
   if(key===scene.shaftVisual.key)return;scene.shaftVisual.key=key;
   const p=scene.layout.relief.project(site.x,site.y),g=new PixelBrush(view.clear().setPosition(p.x,p.y));
   const pt=(x,y,z=0)=>{const a=scene.layout.relief.project(site.x+x,site.y+y,z);return {x:a.x-p.x,y:a.y-p.y};};

@@ -1,6 +1,6 @@
 import {caveCreatureSpawns,isCaveBoss} from './cave-creatures.js';
 import {centerOf,TILE} from './cave-layout.js';
-import {sampleSite} from './expedition.js';
+import {sampleSite,technologyOpen} from './expedition.js';
 export const MAX_CAVE_SECTOR=3;
 export const PASSAGE_RANGE=55;
 export const sectorOf=player=>player?.caveSector??1;
@@ -31,7 +31,7 @@ export function shaftSite(layout){
 export function chooseCavePassage(layout,position,state){
  if(distance(position,layout.exit)<PASSAGE_RANGE)return layout.sector>1?'ascend':'surface';
  const shaft=shaftSite(layout);
- if(shaft&&distance(shaft,position)<PASSAGE_RANGE)return state?.stage==='installed'?'descend':'locked';
+ if(shaft&&distance(shaft,position)<PASSAGE_RANGE)return technologyOpen(state)?'descend':'locked';
  return null;
 }
 // All arrivals use actual walkable terrain and nearby positions; do not copy

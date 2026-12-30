@@ -1,8 +1,13 @@
 import {centerOf,TILE} from './cave-layout.js';
 
 export const SAMPLE_RANGE=55;
-export const SAMPLE_STAGES=Object.freeze(['available','carried','delivered','installed']);
+export const SAMPLE_STAGES=Object.freeze(['available','carried','delivered','installed','open']);
 export const makeExpedition=()=>({stage:'available',carrier:null});
+// Seeded worlds have no quest gate. The legacy state machine is retained only
+// for compatibility/testing of old payloads; the normal game starts exploring.
+export const makeExploration=()=>({stage:'open',carrier:null});
+export const restoreExploration=()=>makeExploration();
+export const technologyOpen=state=>state?.stage==='open'||state?.stage==='installed';
 // Older saves have no field. A save taken underground is reloaded on the
 // surface, so an undelivered sample must return to the cave, never be credited.
 export function restoreExpedition(saved){
