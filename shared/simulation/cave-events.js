@@ -1,3 +1,4 @@
+import {resources} from './inventory.js';
 import {TILE,centerOf} from './cave-layout.js';
 import {sampleSite} from './expedition.js';
 import {shaftSite} from './cave-sector.js';
@@ -10,9 +11,9 @@ const distance=(a,b)=>Math.hypot(a.x-b.x,a.y-b.y);
 const cache=new WeakMap();
 const profiles=Object.freeze({
   pool:{name:'Живой источник',description:'однократное восстановление 35 HP',color:0x86deb9},
-  clutch:{name:'Кокон колонии',description:'волокно и кристаллы',color:0xe6a66f},
+  clutch:{name:'Кокон колонии',description:'волокно, кристаллы и живой панцирь',color:0xe6a66f},
   seam:{name:'Резонансный карман',description:'редкие кристаллы и слитки',color:0xbca7ee},
-  heart:{name:'Сердце логова',description:'резонансный сплав',color:0xf0b77b},
+  heart:{name:'Сердце логова',description:'резонансный сплав и ценные материалы',color:0xf0b77b},
   pocket:{name:'Запечатанный минерал',description:'сплав и кристаллы скрытой камеры',color:0xe5cc92},
   anomaly:{name:'Пульсирующая жила',description:'12 секунд уклоняйся от импульсов · награда сплав и кристаллы',color:0x9fe0d9},
 });
@@ -25,7 +26,7 @@ export function roomEventSites(layout){
  const sector=layout.sector??1,spawns=caveCreatureSpawns(layout,sector),boss=spawns.find(isCaveBoss);
  const avoid=[layout.exit,sector===1?sampleSite(layout):null,shaftSite(layout)].filter(Boolean);
  const used=[],result=[];
- const rewardFor=kind=>kind==='clutch'?{fiber:3+sector,crystal:sector}:kind==='seam'?{crystal:sector+1,metal:sector+1}:kind==='heart'?{alloy:sector+1}:kind==='anomaly'?{alloy:2,crystal:sector+2}:null;
+ const rewardFor=kind=>kind==='clutch'?{fiber:3+sector,crystal:sector,membrane:sector+1}:kind==='seam'?{crystal:sector+1,metal:sector+1,...(sector>1?{resonite:sector-1}:{})}:kind==='heart'?{alloy:sector+1,membrane:2,...(sector>1?{resonite:sector-1}:{})}:kind==='anomaly'?{alloy:2,crystal:sector+2,resonite:sector}:null;
  const rooms=layout.rooms;
  const choose=(roomIndex,kind)=>{
   const room=rooms[roomIndex];if(!room||used.includes(roomIndex))return false;
@@ -56,7 +57,7 @@ export function roomEventSites(layout){
  select('clutch','nest');select('seam','vault');
  if(boss)choose(boss.room,'heart');
  if(sector>1){const eligible=rooms.map((r,i)=>({r,i})).filter(({i,r})=>i>=4&&i!==boss?.room&&!used.includes(i));eligible.sort((a,b)=>Number(b.r.kind==='rift')-Number(a.r.kind==='rift')||b.r.rx*b.r.ry-a.r.rx*a.r.ry||a.i-b.i);for(const {i} of eligible)if(choose(i,'anomaly'))break;}
- for(const pocket of layout.pockets??[]){const {name,description,color}=profiles.pocket;result.push(Object.freeze({id:pocket.id,room:null,kind:'pocket',x:pocket.x,y:pocket.y,name,description,color,gateId:pocket.gateId,guardians:Object.freeze([]),reward:{alloy:sector-1,crystal:sector+1}}));}
+ for(const pocket of layout.pockets??[]){const {name,description,color}=profiles.pocket;result.push(Object.freeze({id:pocket.id,room:null,kind:'pocket',x:pocket.x,y:pocket.y,name,description,color,gateId:pocket.gateId,guardians:Object.freeze([]),reward:{alloy:sector-1,crystal:sector+1,resonite:sector}}));}
  cache.set(layout,Object.freeze(result));return result;
 }
 export function roomEvents(layout,claimed=new Set(),veins){
@@ -100,7 +101,7 @@ export function roomEventFeedback(event,result){
  if(result.error==='room-event-used')return 'Эта находка уже исчерпана';
  if(result.error==='full')return 'Здоровье полное — источник сохранён';
  if(result.error)return 'Подойди к находке';
- return `${event.name} · ${event.kind==='pool'?`+${result.moved} HP`:Object.entries(event.reward).map(([k,n])=>`+${n} ${({fiber:'волокно',crystal:'кристаллы',metal:'слитки',alloy:'сплав'})[k]}`).join(' · ')}`;
+ return `${event.name} · ${event.kind==='pool'?`+${result.moved} HP`:Object.entries(event.reward).map(([k,n])=>`+${n} ${resources[k]??k}`).join(' · ')}`;
 }
 
 // An optional chamber's timed encounter. A telegraph locks on the nearest

@@ -423,6 +423,23 @@ function workbench(g,w,h){
   for(const x of [-14,-6,2,10])panel(g,x,24.3,4,10,9,0x29323d,false);
   panel(g,-19,24.5,10,20,5,0xa18269);
 }
+// A compact reaction chamber with organic membrane tubes and mineral sockets.
+function fabricator(g,w,h){
+  chassis(g,w,h);
+  box(g,-25,-23,50,46,6,20,[0x777e81,0x535f69,0x333e4b]);
+  box(g,-24,-22,48,44,26,4,[0xb19d83,0x766963,0x4c494d]);
+  box(g,-19,-16,15,32,30,17,[0x766b84,0x55516c,0x36374d]);
+  box(g,4,-18,18,36,30,19,[0x677e78,0x405e60,0x354752]);
+  for(const z of [34,39,44]){panel(g,7,18.3,12,z,2,0xa7b29c,false);panel(g,-15,16.3,8,z,2,0xb7a6bf,false);}
+  for(const y of [-12,9]){path(g,C.ink,6,[point(-4,y,47),point(1,y,55),point(13,y,51)]);path(g,0xb6ab92,3.2,[point(-4,y,47),point(1,y,55),point(13,y,51)]);}
+  post(g,-8,0,47,10,5,0xa78aab);post(g,14,0,49,7,4,0x9ca9a0);
+  panel(g,-18,23.5,15,12,10,0x2d3940);panel(g,7,23.5,11,11,9,0x554958);
+}
+function beacon(g,w,h){
+  chassis(g,w,h);box(g,-10,-10,20,20,5,12,[0x808781,0x54666a,0x354550]);
+  post(g,0,0,17,40,3.4,0x9b9790);for(const [x,y] of [[-8,-8],[8,-8],[8,8],[-8,8]]){path(g,C.ink,3.2,[point(x,y,9),point(0,0,30)]);path(g,0x837b79,1.6,[point(x,y,9),point(0,0,30)]);}
+  box(g,-5,-5,10,10,57,8,[0x8c968c,0x596a70,0x374852]);post(g,0,0,65,6,2.1,0x9fab9f);
+}
 function belt(g){
   // The actual strip is drawn dynamically, including its curved chassis.
 }
@@ -454,10 +471,10 @@ function beltTrack(g,p,t){
     path(g,v<0?0xbaa098:0x81706e,1.3,edge(v,6));
   }
   // Conveyed ore follows the same curved centreline as the moving slats.
-  if(p.metal||p.ore||p.crystal||p.fiber||p.alloy){
+  if(p.metal||p.ore||p.crystal||p.fiber||p.alloy||p.resonite||p.membrane||p.matrix){
     const a=sample(Math.min(1,p.elapsed/900),0,8);
     poly(g,0x302932,[xy(a.x-4,a.y),xy(a.x-2,a.y-4),xy(a.x+3,a.y-3),xy(a.x+5,a.y),xy(a.x+1,a.y+2)]);
-    poly(g,p.alloy?0xe6bcef:p.crystal?0x8ae1cf:p.fiber?0xd4b68f:p.metal?0xe5a16f:0x79a89d,[xy(a.x-2,a.y-3),xy(a.x+2,a.y-4),xy(a.x+4,a.y-1),xy(a.x-2,a.y+1)]);
+    poly(g,p.matrix?0xd4e5ac:p.resonite?0x9dc2f1:p.membrane?0xe3aa8e:p.alloy?0xe6bcef:p.crystal?0x8ae1cf:p.fiber?0xd4b68f:p.metal?0xe5a16f:0x79a89d,[xy(a.x-2,a.y-3),xy(a.x+2,a.y-4),xy(a.x+4,a.y-1),xy(a.x-2,a.y+1)]);
   }
 }
 function transport(g,p,t){
@@ -587,11 +604,11 @@ function lantern(g,w,h){
 function rock(g,w,h,r,crystal=false,style='standard') {
   const n=crystal?5:3;
   const variant=Math.floor(r()*3);
-  const facets=style==='amethyst'?[0x9176be,0x574164,0xf2c5ff]:[[0x789fc3,0x494871,0xc8e1ff],[0x70b0a7,0x3f777b,0xc0ebe1],[0x8c98c5,0x575886,0xded6fb]][variant];
+  const facets=style==='glass'?[0x879db3,0x535e80,0xe3f0f8]:style==='amethyst'?[0x9176be,0x574164,0xf2c5ff]:[[0x789fc3,0x494871,0xc8e1ff],[0x70b0a7,0x3f777b,0xc0ebe1],[0x8c98c5,0x575886,0xded6fb]][variant];
   const fragments=[];
   for(let i=0;i<n;i++){
     const p=point((r()-.5)*w*.6,(r()-.5)*h*.65);
-    const s=w*(.16+r()*.16),z=crystal?(12+r()*21):(style==='basalt'?10+r()*15:6+r()*10);
+    const s=w*(.16+r()*.16),z=crystal?(style==='glass'?18+r()*18:12+r()*21):(style==='basalt'?10+r()*15:6+r()*10);
     fragments.push({p,s,z});
   }
   // The fragment positions vary within each cell. Shade their real contact
@@ -619,7 +636,17 @@ function rock(g,w,h,r,crystal=false,style='standard') {
 function frontierPlant(g,w,h,r,style){
   shadow(g,w*.65,h*.44);
   const z=Math.min(53,26+w*.43),lean=(r()-.5)*8;
-  if(style==='sail'){
+  if(style==='reed'){
+    // Braided, reed-like marsh organism with a dark root bulb and pale seed
+    // flags. One consistent natural billboard, no expensive 3D geometry.
+    ellipse(g,0,-3,w*.48,13,0x303d3b,true);ellipse(g,-2,-5,w*.32,7,0x66765c);
+    for(let i=0;i<5;i++){
+      const x=(i-2)*w*.12,h=z*(.72+(i%3)*.14),bend=(r()-.5)*8,root=xy(x*.55,-2),mid=xy(x+bend*.55,-h*.55),tip=xy(x+bend,-h);
+      path(g,C.ink,4.2,[root,mid,tip]);path(g,i%2?0x7d8e6e:0x9ca680,2.1,[root,mid,tip]);
+      const side=i%2?1:-1;poly(g,0x3e5855,[mid,xy(mid.x+side*w*.30,mid.y-6),xy(tip.x+side*w*.12,tip.y+5),tip],true);
+      line(g,0xaac09d,1.3,mid,tip);ellipse(g,tip.x,tip.y,5,8,0xb7bd8e,true);g.fillStyle(0xdce3aa,.9).fillRect(tip.x-1,tip.y-3,2,2);
+    }
+  }else if(style==='sail'){
     const root=xy(0,0),tip=xy(lean,-z),middle=xy(lean*.5,-z*.48);
     path(g,C.ink,6,[root,middle,tip]);path(g,0x777e70,3,[root,middle,tip]);
     for(const sign of [-1,1]){
@@ -686,7 +713,7 @@ function tree(g,w,h,r) {
     poly(g,0x64364e,[xy(0,2),xy(x-4,-3),xy(x+j*5,-10),xy(x+5,-3)],true);
   }
 }
-const heights = {relay:100,machine:52,crate:36,belt:5,furnace:70,drill:63,turret:34,ruin:99,rock:24,tree:54,crystal:35,deposit:0,lamp:43,synth:62,medbay:47,repairbay:52,battery:54,dampener:74,feeder:34,workbench:64};
+const heights = {relay:100,machine:52,crate:36,belt:5,furnace:70,drill:63,turret:34,ruin:99,rock:24,tree:54,crystal:35,deposit:0,lamp:43,synth:62,medbay:47,repairbay:52,battery:54,dampener:74,feeder:34,workbench:64,fabricator:66,beacon:84};
 const equipment = new Set(Object.keys(items));
 export const isEquipmentProp=kind=>equipment.has(kind);
 export function artAngle({kind,x,y}){
@@ -734,13 +761,13 @@ export function createProp(scene,prop,forceSprite=false,reuse=null,textureOnly=f
       if(kind==='deposit') ore(g,w,h,r);
       else if(kind==='rock'||kind==='crystal') rock(g,w,h,r,kind==='crystal',style);
       else if(kind==='tree') style==='standard'?tree(g,w,h,r):frontierPlant(g,w,h,r,style);
-      else ({relay,machine,drill,turret,ruin,crate,belt,furnace,lamp:lantern,synth,medbay,repairbay,battery,dampener,feeder,workbench})[kind](g,w,h);
+      else ({relay,machine,drill,turret,ruin,crate,belt,furnace,lamp:lantern,synth,medbay,repairbay,battery,dampener,feeder,workbench,fabricator,beacon})[kind](g,w,h);
     },reuse,scene.surfaceRelief&&kind!=='deposit'&&kind!=='belt',textureOnly);
   if(textureOnly)return view;
   prop.view=view;
   if(scene.surfaceRelief&&isSurfaceDecal(kind))groundDecal(view,yaw);
   if(scene.surfaceRelief&&kind==='crystal'){
-    const halo=lightPool(scene,center.x,center.y,2.6*w,1.8*w,style==='amethyst'?0xb48de0:0x78c6c2,.32,-1.85,'field');
+    const halo=lightPool(scene,center.x,center.y,2.6*w,1.8*w,style==='glass'?0x9bbce2:style==='amethyst'?0xb48de0:0x78c6c2,.32,-1.85,'field');
     halo.lightRefresh=()=>{const p=projectSurface(x+w/2,y+h/2);halo.setPosition(p.x,p.y);fitGroundLight(halo,x+w/2,y+h/2,2.6*w,terrainHeight);};
     halo.orbitAnchor=()=>{if(halo.visible)halo.lightRefresh();};halo.orbitAnchor();
     view.on('destroy',()=>halo.destroy());
@@ -906,11 +933,18 @@ function drawMechanism(g,prop,angle){
     }
     faceLamp(g,-15,23.7,8,16,4,on);
   }else if(kind==='feeder'){
-    const palette={ore:0x79a89d,metal:0xe5a16f,crystal:0x8ae1cf,fiber:0xd4b68f,alloy:0xe6bcef},key=prop.filter??'ore';
+    const palette={ore:0x79a89d,metal:0xe5a16f,crystal:0x8ae1cf,fiber:0xd4b68f,alloy:0xe6bcef,resonite:0x9dc2f1,membrane:0xe3aa8e,matrix:0xd4e5ac},key=prop.filter??'ore';
     const a=point(0,0,26);g.fillStyle(palette[key]??0x9da19f,on?.9:.4).fillRect(a.x-4,a.y-3,8,7);
     const cargo=Object.keys(palette).find(k=>prop[k]>0),[dx,dy]=directions[prop.dir];
     if(cargo){const b=point(dx*(prop.elapsed??0)/900*12,dy*(prop.elapsed??0)/900*12,28);g.fillStyle(palette[cargo]).fillRect(b.x-2,b.y-3,4,4);}
     faceLamp(g,-7,13.4,7,14,4,on);
+  }else if(kind==='fabricator'){
+    const active=on&&prop.resonite>=1&&prop.membrane>=2&&prop.alloy>=1&&prop.matrix<8;
+    for(const [x,z,c] of [[-8,57,0xa9d2f3],[14,56,0xc0daa8]]){const p=point(x,0,z);lamp(g,p,active,5,7,c,0xffefcf);}
+    for(const y of [-12,9]){const p=point(0,y,53+(active?Math.sin(t*.4+y)*2:0));g.fillStyle(active?0xc6e2b2:0x72597c).fillRect(p.x-2,p.y-2,4,4);}
+    faceLamp(g,-15,23.7,10,7,4,on);
+  }else if(kind==='beacon'){
+    const p=point(0,0,71),a=t*.27;ellipse(g,p.x,p.y-3,18,9,0x303b43,true);for(const s of [-1,1])line(g,on?0xc4d8ac:0x707e82,2.4,p,xy(p.x+s*Math.cos(a)*11,p.y+s*Math.sin(a)*5-3));lamp(g,p,on,3.2,5,0x86bbb0,0xe3f6c0);
   }else if(kind==='workbench'){
     const p=point(-9,-7,36);poly(g,0x20323c,[xy(p.x-7,p.y-4),xy(p.x+5,p.y-7),xy(p.x+8,p.y),xy(p.x-4,p.y+4)]);
     if(on)for(let i=0;i<3;i++)line(g,i===t%3?0xffd5a5:0x92b7b2,1.6,xy(p.x-5+i*3,p.y-1),xy(p.x-3+i*3,p.y-2));

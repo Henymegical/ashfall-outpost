@@ -3,11 +3,11 @@ import {INTERACT_RANGE} from './actions.js';
 export const GEAR_UPGRADES=Object.freeze({
  suit:Object.freeze([
   Object.freeze({name:'Композитная бронепластина',effect:'−20% входящего урона',cost:Object.freeze({alloy:2,fiber:4,crystal:2})}),
-  Object.freeze({name:'Резонансный экзослой',effect:'−35% входящего урона',cost:Object.freeze({alloy:5,fiber:6,crystal:4,metal:3})}),
+  Object.freeze({name:'Резонансный экзослой',effect:'−35% входящего урона',cost:Object.freeze({matrix:2,alloy:3,fiber:6,crystal:4,metal:3})}),
  ]),
  cutter:Object.freeze([
   Object.freeze({name:'Фокусирующая насадка',effect:'Цикл ручной добычи −20%',cost:Object.freeze({alloy:2,crystal:3,metal:3})}),
-  Object.freeze({name:'Импульсный резак',effect:'Цикл добычи −35%, +1 кристалл на глубокую жилу',cost:Object.freeze({alloy:4,crystal:5,metal:5})}),
+  Object.freeze({name:'Импульсный резак',effect:'Цикл добычи −35%, +1 кристалл на глубокую жилу',cost:Object.freeze({matrix:3,alloy:2,resonite:3,metal:5})}),
  ]),
 });
 const level=v=>Math.max(0,Math.min(2,Number.isInteger(v)?v:0));

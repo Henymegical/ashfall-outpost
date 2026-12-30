@@ -19,8 +19,10 @@ export function frontierArtStyle(terrain,prop,variation){
  const biome=frontierBiome(terrain,prop.x+prop.w/2,prop.y+prop.h/2);
  if(!biome||biome.weight<.2)return 'standard';
  if(prop.kind==='tree'&&biome.site.kind==='grove')return variation%2?'sail':'lantern';
- if(prop.kind==='tree'&&['basin','marsh'].includes(biome.site.kind))return 'lantern';
- if(prop.kind==='crystal'&&['shard','spire'].includes(biome.site.kind))return 'amethyst';
+ if(prop.kind==='tree'&&biome.site.kind==='marsh')return 'reed';
+ if(prop.kind==='tree'&&biome.site.kind==='basin')return 'lantern';
+ if(prop.kind==='crystal'&&biome.site.kind==='spire')return 'glass';
+ if(prop.kind==='crystal'&&biome.site.kind==='shard')return 'amethyst';
  if(prop.kind==='rock'&&biome.site.kind==='basalt')return 'basalt';
  return 'standard';
 }

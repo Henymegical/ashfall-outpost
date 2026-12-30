@@ -1,4 +1,4 @@
-import {surveyGrid,revealSurvey,surfaceSurveyRange} from './surface-survey-state.js';
+import {surveyGrid,revealSurvey,surfaceSurveyRange,revealBeaconCoverage} from './surface-survey-state.js';
 import {activeTerrain,terrainHeight} from '../shared/simulation/terrain.js';
 import {surfaceLocation,SITE_NAMES} from '../shared/simulation/surface-ecology.js';
 import {WIDTH,HEIGHT} from '../shared/simulation/world.js';
@@ -48,6 +48,7 @@ function paint(scene,survey){
   ctx.fillRect(Math.floor(ox+col*scale),Math.floor(oy+row*scale),Math.ceil(scale),Math.ceil(scale));}
  ctx.strokeStyle='#536375';ctx.lineWidth=1;ctx.strokeRect(ox,oy,survey.cols*scale,survey.rows*scale);
  const marker=(p,color,label,size=3)=>{if(!p)return;ctx.fillStyle=color;ctx.beginPath();ctx.arc(x(p),y(p),size,0,Math.PI*2);ctx.fill();ctx.strokeStyle='#17212a';ctx.stroke();if(label){ctx.font='10px system-ui';ctx.fillStyle=color;ctx.fillText(label,Math.min(width-55,x(p)+5),Math.max(12,y(p)-4));}};
+ for(const mast of scene.units??[])if(mast.kind==='beacon'&&mast.powered&&mast.hp>0)marker({x:mast.x+mast.w/2,y:mast.y+mast.h/2},'#c5e0b0','Маяк',3);
  const core=scene.units?.find(u=>u.kind==='relay');if(core)marker({x:core.x+core.w/2,y:core.y+core.h/2},'#ffbc83','База',4);
  const mouth=activeTerrain.mouth;marker({x:mouth.x+mouth.w/2,y:mouth.y+mouth.h/2},'#95dfd1','Пещера',4);
  let found=0;
@@ -66,5 +67,6 @@ export function updateSurfaceSurvey(scene,time){
  if(button.hidden)button.hidden=false;const visible=survey.open&&!scene.inBag;if(panel.hidden===visible)panel.hidden=!visible;const pressed=String(visible);if(button.getAttribute('aria-pressed')!==pressed)button.setAttribute('aria-pressed',pressed);
  const p=scene.motion?.position??scene.position,range=surfaceSurveyRange(scene.snapshot?.cave?.scanner??scene.expedition?.scanner,scene.snapshot?.cave?.expedition?.stage??scene.expedition?.sample?.stage),cell=Math.floor(p.x/CELL)+':'+Math.floor(p.y/CELL)+':'+range;
  if(cell!==survey.lastCell){survey.lastCell=cell;survey.range=range;revealSurvey(survey.visited,p,survey.cols,survey.rows,range);survey.lastPaint=-Infinity;}
+ const beaconKey=(scene.units??[]).filter(u=>u.kind==='beacon'&&u.powered&&u.hp>0).map(u=>u.x+':'+u.y).join(',');if(beaconKey!==survey.beaconKey){survey.beaconKey=beaconKey;if(revealBeaconCoverage(survey.visited,scene.units,survey.cols,survey.rows))survey.lastPaint=-Infinity;}
  if(survey.open&&!scene.inBag&&time-survey.lastPaint>160){paint(scene,survey);survey.lastPaint=time;}
 }

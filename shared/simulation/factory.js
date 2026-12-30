@@ -20,10 +20,12 @@ items.battery=['Резервный накопитель',8,'Заряжается
 items.feeder=['Перегрузочный узел',4,'Забирает выбранный материал со склада с обратной стороны и подаёт на конвейер по одному за 0,9 с. T — выбрать фильтр, Z — направление.'];
 items.dampener=['Резонансный глушитель',9,'Кристалл даёт 18 секунд поля, которое замедляет враждебную фауну в радиусе 192. Работает только при нападении и питании.'];
 items.workbench=['Экспедиционный верстак',8,'Персональные модернизации костюма и резака. Нужны питание, установленный анализатор и материалы из экспедиций.'];
+items.fabricator=['Биорезонансный реактор',10,'Перерабатывает резонит, два живых панциря и сплав в биоматрицу за 8 секунд. Материалы можно подать через конвейеры, готовая матрица нужна для высших модернизаций.'];
+items.beacon=['Мачта разведки',8,'Питаемый полевой ретранслятор наносит на карту территорию в радиусе 9 клеток карты (576 ед.), даже когда исследователь далеко. Привлекает фауну как часть базы.'];
 export const slots=Object.keys(items);
 export const directions=[[1,0],[0,1],[-1,0],[0,-1]];
-export const outputs=['drill','belt','furnace','synth','feeder'];
-export const footprints={belt:[1,1],crate:[2,1],drill:[2,2],furnace:[2,2],machine:[2,2],turret:[2,2],relay:[4,4],lamp:[1,1],synth:[2,2],medbay:[2,2],repairbay:[2,2],battery:[2,2],dampener:[2,2],feeder:[1,1],workbench:[2,2]};
+export const outputs=['drill','belt','furnace','synth','feeder','fabricator'];
+export const footprints={belt:[1,1],crate:[2,1],drill:[2,2],furnace:[2,2],machine:[2,2],turret:[2,2],relay:[4,4],lamp:[1,1],synth:[2,2],medbay:[2,2],repairbay:[2,2],battery:[2,2],dampener:[2,2],feeder:[1,1],workbench:[2,2],fabricator:[2,2],beacon:[1,1]};
 export function outputLanes(p){return (p.dir%2===0?p.h:p.w)/CELL;}
 function laneOf(p){return Math.max(0,Math.min(outputLanes(p)-1,p.portLane??0));}
 export function outputCell(p){
@@ -93,7 +95,7 @@ export function drillOre(p,cells){
 export function unit(kind,x,y,dir=2,portLane=0) {
   const [cols,rows]=footprints[kind];
   const rotated=kind==='crate' && dir%2===1;
-  const p={kind,x,y,w:(rotated?rows:cols)*CELL,h:(rotated?cols:rows)*CELL,dir,portLane,hp:100,maxHp:100,enabled:true,ore:0,metal:0,stone:0,fiber:0,crystal:0,alloy:0,medgel:0,elapsed:0,filter:'ore'};
+  const p={kind,x,y,w:(rotated?rows:cols)*CELL,h:(rotated?cols:rows)*CELL,dir,portLane,hp:100,maxHp:100,enabled:true,ore:0,metal:0,stone:0,fiber:0,crystal:0,alloy:0,resonite:0,membrane:0,matrix:0,medgel:0,elapsed:0,filter:'ore'};
   p.portLane=laneOf(p);
   return p;
 }
@@ -123,6 +125,7 @@ export function tick(units,dt,oreCells=[],baseState=null,enemies=baseState?.enem
       if(p.elapsed>=3000){ p.ore--; p.metal++; p.elapsed-=3000; }
     }
     if(p.kind==='synth'&&synthesisReady(p)){p.elapsed+=dt;if(p.elapsed>=SYNTH_TIME){p.metal-=2;p.crystal--;p.alloy++;p.elapsed-=SYNTH_TIME;p.pulse=6;}}
+    if(p.kind==='fabricator'&&p.resonite>=1&&p.membrane>=2&&p.alloy>=1&&p.matrix<BUFFER_CAPACITY){p.elapsed+=dt;if(p.elapsed>=8000){p.resonite--;p.membrane-=2;p.alloy--;p.matrix++;p.elapsed-=8000;p.pulse=6;}}
     if(p.kind==='medbay'&&p.fiber>0)p.elapsed=Math.min(MED_READY,p.elapsed+dt);
     if(p.kind==='repairbay')advanceRepairStation(p,units,dt,baseState);
     if(p.kind==='dampener')advanceDampener(p,enemies,dt);
@@ -134,7 +137,7 @@ export function tick(units,dt,oreCells=[],baseState=null,enemies=baseState?.enem
   }
   for(const p of units) {
     if(!p.powered || !outputs.includes(p.kind) || (['belt','feeder'].includes(p.kind) && p.elapsed<900)) continue;
-    const cargo=p.kind==='synth'?'alloy':p.kind==='furnace'?'metal':p.kind==='drill'?'ore':conveyorResources.find(k=>p[k]>0);
+    const cargo=p.kind==='fabricator'?'matrix':p.kind==='synth'?'alloy':p.kind==='furnace'?'metal':p.kind==='drill'?'ore':conveyorResources.find(k=>p[k]>0);
     if(!p[cargo]) continue;
     const dest=network.destinations.get(p);
     if(!dest?.powered) continue;
@@ -160,5 +163,5 @@ export function createStartingUnits() {
 }
 
 export function createStock() {
-  return { drill: 1, belt: 20, furnace: 1, crate: 2, machine: 1, turret: 2, relay: 0, lamp: 2, synth:0, medbay:0, repairbay:0, battery:0,dampener:0,feeder:0,workbench:0 };
+  return { drill: 1, belt: 20, furnace: 1, crate: 2, machine: 1, turret: 2, relay: 0, lamp: 2, synth:0, medbay:0, repairbay:0, battery:0,dampener:0,feeder:0,workbench:0,fabricator:0,beacon:0 };
 }

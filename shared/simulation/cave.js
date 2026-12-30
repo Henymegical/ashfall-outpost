@@ -1,3 +1,4 @@
+import {mineableTime,rewardExcavation} from './cave-excavation.js';
 import {createRoomTrial,stepRoomTrial} from './cave-events.js';
 import {gearDamage,gearMiningTime,gearCrystalYield} from './expedition-gear.js';
 import {caveOf,sectorOf,chooseCavePassage,caveArrival,crystalYield,MAX_CAVE_SECTOR} from './cave-sector.js';
@@ -6,7 +7,7 @@ import {worldShot} from './shot.js';
 import { surveyCave, centerOf, TILE } from './cave-layout.js';
 import { project, unproject } from './projection.js';
 import { SPAWN, distanceToProp } from './world.js';
-import {caveCreatureSpawns,caveCreatureReward,caveCreatureShotDamage} from './cave-creatures.js';
+import {caveCreatureSpawns,caveCreatureReward,caveCreatureShotDamage,caveCreatureMembrane} from './cave-creatures.js';
 import {createCaveCreature,stepCaveCreature,caveCanStand,caveBurstHits,caveContactHits} from './cave-creature-ai.js';
 export {createCaveCreature,stepCaveCreature,caveCanStand,caveBurstHits,caveContactHits};
 import { launchRound, carbine } from './combat.js';
@@ -17,14 +18,16 @@ const distance = (a,b) => Math.hypot(a.x-b.x,a.y-b.y);
 
 export function createCave(sector = 1) {
   const layout = surveyCave(sector);
-  const veins = [], vents = [];
+  const veins = [], excavation = [], vents = [];
   for (const [row,line] of layout.grid.entries()) for (const [col,cell] of line.entries()) {
     const id = row * line.length + col;
     const point = { ...centerOf(col,row), id };
+    if(cell==='d')excavation.push({...point,excavation:true});
     if (cell === 'c') veins.push(layout.pockets.some(p=>p.gateId===id)?{...point,sealed:true}:point);
     if (cell === 'h') vents.push({ ...point, offset:id*37 });
   }
   const enemies=caveCreatureSpawns(layout,sector).map(({home,id,species})=>createCaveCreature(home,id,species,sector));
+  veins.push(...excavation);
   return { sector, layout, veins, vents, enemies, spores:[], shots:[], claimedRoomEvents:new Set(),roomTrial:createRoomTrial() };
 }
 
@@ -63,7 +66,7 @@ export function startCaveMining(match,player) {
   const vein=caveOf(match,player).veins.filter(v=>distance(v,player)<56)
     .sort((a,b)=>distance(a,player)-distance(b,player))[0];
   if(!vein)return 'no-resource';
-  player.mining={elapsed:0,target:{...vein,kind:vein.sealed?'sealed':'crystal'}};
+  player.mining={elapsed:0,target:{...vein,kind:vein.excavation?'excavation':vein.sealed?'sealed':'crystal'}};
   return null;
 }
 
@@ -71,11 +74,11 @@ export function stepCaveMining(match,player,dt) {
   if(player.moving)player.mining=null;
   if(!player.mining)return;
   player.mining.elapsed+=dt;
-  if(player.mining.elapsed<gearMiningTime(player.gear,player.mining.target.sealed?1750:1100))return;
+  if(player.mining.elapsed<gearMiningTime(player.gear,mineableTime(player.mining.target)))return;
   const target=player.mining.target;
   const cave=caveOf(match,player);
   const index=cave.veins.findIndex(v=>v.id===target.id);
-  if(index>=0 && distance(player,target)<56){const mined=cave.veins[index];cave.veins.splice(index,1);if(mined.sealed)player.bag.stone+=3;else player.bag.crystal+=gearCrystalYield(player.gear,cave.sector,crystalYield(cave.sector));}
+  if(index>=0 && distance(player,target)<56){const mined=cave.veins[index];cave.veins.splice(index,1);if(mined.excavation){cave.layout.dug.add(mined.id);rewardExcavation(player.bag,cave.sector,mined.id);}else if(mined.sealed)player.bag.stone+=3;else {player.bag.crystal+=gearCrystalYield(player.gear,cave.sector,crystalYield(cave.sector));if(cave.sector>1)player.bag.resonite=(player.bag.resonite??0)+cave.sector-1;}}
   player.mining=null;
 }
 
@@ -112,7 +115,7 @@ export function caveFire(match,player,command) {
     enemy.hp-=caveCreatureShotDamage(enemy,match.time);
     enemy.flash=match.time+180;
     if(enemy.hp<=0){
-      player.bag.crystal+=caveCreatureReward(enemy);
+      player.bag.crystal+=caveCreatureReward(enemy);player.bag.membrane=(player.bag.membrane??0)+caveCreatureMembrane(enemy);
       caveOf(match,player).enemies.splice(caveOf(match,player).enemies.indexOf(enemy),1);
     }
   }

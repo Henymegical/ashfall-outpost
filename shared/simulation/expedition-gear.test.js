@@ -7,7 +7,7 @@ import {projectMatch} from '../protocol/match-state.js';
 import {parseCommand,readSnapshot} from '../protocol/index.js';
 
 test('personal equipment is a finite recipe chain with no free upgrade, and exact old-save defaults',()=>{
- const station=unit('workbench',0,0),a={x:65,y:30,zone:'surface',health:100,gear:createGear(),bag:{metal:20,alloy:20,crystal:20,fiber:20}},b={...a,gear:createGear(),bag:{...a.bag}},expedition={stage:'available'};
+ const station=unit('workbench',0,0),a={x:65,y:30,zone:'surface',health:100,gear:createGear(),bag:{metal:20,alloy:20,crystal:20,fiber:20,resonite:10,matrix:10}},b={...a,gear:createGear(),bag:{...a.bag}},expedition={stage:'available'};
  assert.equal(upgradeGear(station,a,'suit',expedition).error,'no-power');supply([station],true);
  assert.equal(upgradeGear(station,a,'suit',expedition).error,'analyzer-required');expedition.stage='installed';
  const cost=gearRecipe('suit',a.gear).cost;const before={...a.bag};assert.equal(upgradeGear(station,a,'suit',expedition).moved,1);

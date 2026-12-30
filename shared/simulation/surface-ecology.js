@@ -16,6 +16,7 @@ export const SURFACE_SPECIES=Object.freeze({
   roottrap:{health:5,speed:0,aggro:132,territory:0,reach:96,windup:1120,cooldown:2700,damage:17,bodyRadius:10,loot:'fiber',arc:.76},
   raider:{health:3,speed:115,aggro:160,territory:Infinity,reach:26,windup:500,cooldown:1350,damage:8,bodyRadius:8,loot:null},
 });
+export const surfaceLoot=enemy=>{const p=surfaceProfile(enemy.kind),loot=p.loot?{[p.loot]:1}:{};if(['shellback','roottrap'].includes(enemy.kind))loot.membrane=1;if(enemy.kind==='glider'){if(/^frontier:(6|10):/.test(enemy.id))loot.resonite=1;else loot.membrane=1;}return loot;};
 export const surfaceProfile=kind=>SURFACE_SPECIES[kind]??SURFACE_SPECIES.raider;
 export const isRaidEnemy=enemy=>enemy.raid!==false;
 const distance=(a,b)=>Math.hypot(a.x-b.x,a.y-b.y);
@@ -54,6 +55,7 @@ export function baseThreat(units,noise=0){
     u.kind==='drill'&&u.deposit?.reserve>0&&u.ore<8?.95:
     u.kind==='furnace'&&u.ore>0&&u.metal<8?.9:
     u.kind==='synth'&&u.crystal>0&&u.metal>=2&&u.alloy<8?1.15:
+    u.kind==='fabricator'&&u.resonite>0&&u.membrane>=2&&u.alloy>0?.95:
     u.kind==='medbay'&&u.fiber>0?.3:
     u.kind==='repairbay'&&u.ore>0&&u.elapsed>0?.45:
     u.kind==='dampener'&&u.elapsed>0?.7:u.kind==='battery'&&u.elapsed<45000?.25:.12),0);

@@ -18,7 +18,7 @@ test('every cavern remains reachable and no signal sites exist', () => {
       }
     }
     assert.equal(grid.flat().includes('s'),false);
-    assert.equal(seen.size, grid.flat().filter(cell => cell !== '#').length);
+    assert.equal(seen.size, grid.flat().filter(cell => cell !== '#' && cell !== 'd').length);
   }
 });
 

@@ -19,6 +19,7 @@ export function caveCreatureSpecies(id){
   return ['runner','spitter','skitter','bell'][Math.max(0,id-2)%4];
 }
 export function caveCreatureProfile(creature){return CAVE_CREATURES[creature?.species??caveCreatureSpecies(creature?.id??2)]??CAVE_CREATURES.runner;}
+export const caveCreatureMembrane=creature=>['spitter','skitter','bell','spindle'].includes(creature.species)?1:isCaveBoss(creature)?2:0;
 export const caveCreatureReward=creature=>creature?.reward??caveCreatureProfile(creature).reward??0;
 export const isCaveBoss=creature=>Boolean(caveCreatureProfile(creature).boss);
 export const caveCreatureFury=creature=>isCaveBoss(creature)&&creature.hp<=(creature.maxHp??caveCreatureProfile(creature).hp)/2;
@@ -37,7 +38,7 @@ function distances(layout){
     const [x,y]=queue[i],d=result.get(key(x,y));
     for(const [dx,dy] of [[1,0],[-1,0],[0,1],[0,-1]]){
       const a=x+dx,b=y+dy,k=key(a,b);
-      if(!grid[b]?.[a]||grid[b][a]==='#'||result.has(k))continue;
+      if(!grid[b]?.[a]||['#','d'].includes(grid[b][a])||result.has(k))continue;
       result.set(k,d+1);queue.push([a,b]);
     }
   }

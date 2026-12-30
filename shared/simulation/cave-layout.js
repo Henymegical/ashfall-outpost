@@ -1,3 +1,4 @@
+import {appendExcavation} from './cave-excavation.js';
 import {appendSealedPockets} from './cave-pockets.js';
 import {createCaveRelief} from './cave-relief.js';
 import {activeTerrain} from './terrain.js';
@@ -42,16 +43,17 @@ export function surveyCave(sector,seed=activeTerrain.seed){
   const exitCol=rooms[0].x;let exitRow=rooms[0].y;
   while(grid[exitRow+1]?.[exitCol]&&grid[exitRow+1][exitCol]!=='#')exitRow++;
   grid[exitRow][exitCol]='e';
-  const exit=centerOf(exitCol,exitRow),pockets=appendSealedPockets(grid,rooms,seed,sector);
+  const exit=centerOf(exitCol,exitRow),pockets=appendSealedPockets(grid,rooms,seed,sector),digSites=appendExcavation(grid,rooms,seed,sector),dug=new Set();
   function open(x,y,r=RADIUS) {
     for(let j=Math.floor((y-r)/TILE);j<=Math.floor((y+r)/TILE);j++)
       for(let i=Math.floor((x-r)/TILE);i<=Math.floor((x+r)/TILE);i++){
-        if(grid[j]?.[i] && grid[j][i]!=='#')continue;
+        const cell=grid[j]?.[i];
+        if(cell&&cell!=='#'&&(cell!=='d'||dug.has(j*grid[0].length+i)))continue;
         const dx=x-Math.max(i*TILE,Math.min(x,(i+1)*TILE));
         const dy=y-Math.max(j*TILE,Math.min(y,(j+1)*TILE));
         if(dx*dx+dy*dy<r*r)return false;
       }
     return true;
   }
-  return { sector, grid, rooms, exit, open, pockets, relief:createCaveRelief(grid,rooms,exit,seed,sector) };
+  return { sector, grid, rooms, exit, open, pockets,digSites,dug, relief:createCaveRelief(grid,rooms,exit,seed,sector) };
 }

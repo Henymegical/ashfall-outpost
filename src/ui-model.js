@@ -9,13 +9,13 @@ import {CORE_HEALTH,distanceToProp} from '../shared/simulation/world.js';
 const categoryNames={
   drill:'Добыча',belt:'Логистика',furnace:'Производство',crate:'Хранение',
   machine:'Энергия',turret:'Оборона',relay:'Штаб',lamp:'Освещение',
-  synth:'Производство',medbay:'Снабжение',repairbay:'Обслуживание',battery:'Энергия',dampener:'Оборона',feeder:'Логистика',workbench:'Исследования',
+  synth:'Производство',medbay:'Снабжение',repairbay:'Обслуживание',battery:'Энергия',dampener:'Оборона',feeder:'Логистика',workbench:'Исследования',fabricator:'Производство',beacon:'Разведка',
 };
 const roles={
   drill:'Автоматическая добыча',belt:'Транспорт',furnace:'Переработка руды',
   crate:'Общее хранилище',machine:'Источник энергии',turret:'Автономная защита',
   relay:'Центр аванпоста',lamp:'Локальный свет',
-  synth:'Резонансный сплав',medbay:'Восстановление здоровья',repairbay:'Автономный ремонт базы',battery:'Резервное энергоснабжение',dampener:'Подавление фауны',feeder:'Автоматическая загрузка из склада',workbench:'Персональные модернизации',
+  synth:'Резонансный сплав',medbay:'Восстановление здоровья',repairbay:'Автономный ремонт базы',battery:'Резервное энергоснабжение',dampener:'Подавление фауны',feeder:'Автоматическая загрузка из склада',workbench:'Персональные модернизации',fabricator:'Биорезонансный композит',beacon:'Удалённая картография',
 };
 export const isInspectableBuilding=p=>Boolean(p&&Object.hasOwn(items,p.kind));
 export function buildingProfile(kind){
@@ -83,6 +83,13 @@ export function buildingStatus(p,{coreHealth,scanner,health=100,rocketModules,sa
       if(connected)title=!p.ore?'Загрузите руду':target?'Ремонт: '+items[target.kind]?.[0]:'Все объекты рядом исправны';
       progress=clamp(p.elapsed/REPAIR_TIME);progressLabel='Цикл ремонта';break;
     }
+    case 'fabricator':
+      detail='1 резонит + 2 панциря + 1 сплав → 1 биоматрица · 8 с';
+      if(connected)title=p.matrix>=BUFFER_CAPACITY?'Выход заполнен':p.resonite>=1&&p.membrane>=2&&p.alloy>=1?'Формирование биоматрицы':'Ожидает материалы';
+      progress=clamp(p.elapsed/8000);progressLabel='Цикл формования';break;
+    case 'beacon':
+      detail='Разведка вокруг мачты · радиус 9 клеток карты · питание сети';
+      if(connected)title='Район отображается на карте';break;
     case 'workbench':
       detail='Два уровня костюма и резака · модернизации остаются с исследователем';
       if(connected)title=sampleStage==='installed'?'Мастерская готова':'Нужен установленный анализатор';break;

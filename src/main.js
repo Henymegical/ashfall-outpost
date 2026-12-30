@@ -2,7 +2,7 @@ import {surfaceHazardSites,surfaceHazardHit} from '../shared/simulation/surface-
 import {paintSurfaceHazards} from './surface-hazard-visual.js';
 import {createGear,upgradeGear,gearDamage,gearMiningTime} from '../shared/simulation/expedition-gear.js';
 import {advanceEnergy} from '../shared/simulation/factory.js';
-import {createSurfaceEcology,advanceSurfaceEcology,createRaid,isRaidEnemy,stepSurfaceEnemy,restoreSurfaceEnemy,surfaceNoise,surfaceProfile,surfaceLocation,SITE_NAMES,RAID_NAMES} from '../shared/simulation/surface-ecology.js';
+import {createSurfaceEcology,advanceSurfaceEcology,createRaid,isRaidEnemy,stepSurfaceEnemy,restoreSurfaceEnemy,surfaceNoise,surfaceProfile,surfaceLoot,surfaceLocation,SITE_NAMES,RAID_NAMES} from '../shared/simulation/surface-ecology.js';
 import {stepEnemy,damagePlayer,damageBuilding,damageCreature,advanceRounds,fireTurret,turretTarget} from '../shared/simulation/combat.js';
 import {renderSurfaceCreature,drawSurfaceTell} from './surface-ecology-visual.js';
 import {activeTerrain} from '../shared/simulation/terrain.js';
@@ -691,8 +691,7 @@ class Planet extends Phaser.Scene {
   damageEnemy(enemy,time,source){
     if(damageCreature(enemy,time)){
       enemy.view.destroy();this.enemies.splice(this.enemies.indexOf(enemy),1);
-      const loot=surfaceProfile(enemy.kind).loot;
-      if(source==='player'&&loot)gameState[loot]=(gameState[loot]??0)+1;
+      if(source==='player')for(const [key,n] of Object.entries(surfaceLoot(enemy)))gameState[key]=(gameState[key]??0)+n;
     }
   }
 

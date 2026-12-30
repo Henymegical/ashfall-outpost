@@ -1,0 +1,269 @@
+import {surveyCave} from '../shared/simulation/cave-layout.js';
+import {roomEventSites} from '../shared/simulation/cave-events.js';
+import {shaftSite} from '../shared/simulation/cave-sector.js';
+import {matchMaker} from '@colyseus/core';
+import {createTerrain,withTerrain,projectSurface} from '../shared/simulation/terrain.js';
+import {withYaw} from '../shared/simulation/projection.js';
+import {createServer as createGameServer} from '../server/server.js';
+import {createServer} from 'node:http';
+import {readFile,mkdtemp,writeFile,mkdir,rm} from 'node:fs/promises';
+import {tmpdir} from 'node:os';
+import {join,resolve,extname,sep} from 'node:path';
+import {spawn} from 'node:child_process';
+import {existsSync} from 'node:fs';
+const root=resolve(process.argv[2]||'dist'), label=process.argv[3]||'current';
+if(!/^[a-zA-Z0-9_-]+$/.test(label))throw Error('Use an alphanumeric benchmark label');
+const out=resolve('.dot-reports/expansion-smoke-'+label);
+const candidates=[process.env.CHROME_PATH, 'C:/Program Files/Google/Chrome/Application/chrome.exe','C:/Program Files (x86)/Microsoft/Edge/Application/msedge.exe','/Applications/Google Chrome.app/Contents/MacOS/Google Chrome','/usr/bin/google-chrome','/usr/bin/chromium'];
+const chrome=candidates.find(p=>p&&existsSync(p));
+if(!chrome)throw Error('Set CHROME_PATH to a Chromium browser executable');
+if(!existsSync(join(root,'index.html')))throw Error('Build the game first or pass a build folder');
+
+await mkdir(out,{recursive:true});
+const profile=await mkdtemp(join(tmpdir(),'ashfall-dot-smoke-'));
+const mime={'.html':'text/html; charset=utf-8','.js':'text/javascript; charset=utf-8','.css':'text/css; charset=utf-8','.png':'image/png','.json':'application/json'};
+const {server:gameServer,transport}=createGameServer({gracefullyShutdown:false,devCaveSpawn:true});
+await gameServer.listen(0,'127.0.0.1');
+const gamePort=transport.server.address().port,endpoint='http://127.0.0.1:'+gamePort;
+const server=createServer(async(req,res)=>{
+  try{const u=new URL(req.url,'http://127.0.0.1');
+    const f=resolve(root,'.'+decodeURIComponent(u.pathname==='/'?'/index.html':u.pathname));
+    if(!f.startsWith(root+sep)){res.writeHead(403);res.end();return}
+    let data=await readFile(f);
+    // Test-only instrumentation in HTTP response; no change to project or built file.
+    if(/[/\\]assets[/\\]index-[^/\\]+\.js$/.test(f)){
+      const clean='if(new URLSearchParams(location.search).has("qaFresh")){localStorage.clear();const u=new URL(location.href);u.searchParams.delete("qaFresh");history.replaceState(null,"",u)}\n';
+      data=Buffer.from(clean+data.toString('utf8').replaceAll(':2567',':'+gamePort).replace(/new ([\w$]+)\.Game\(\{type:\1\.AUTO,parent:"game"/,'window.__ashTestGame=new $1.Game({type:$1.AUTO,parent:"game"'));
+    }
+    if(/[/\\]assets[/\\]local-session-[^/\\]+\.js$/.test(f)){
+      const source=data.toString('utf8');
+      const match=source.match(/const ([\w$]+)=[\w$]+\(0,[\w$]+\),([\w$]+)="local",([\w$]+)=[\w$]+\(\1,\2\);/);
+      if(!match)throw Error('Local fixture hook not found in served bundle');
+      data=Buffer.from(source.replace(match[0],match[0]+'window.__ashTestLocalMatch='+match[1]+';'));
+    }
+    res.setHeader('content-type',mime[extname(f)]||'application/octet-stream');res.end(data);
+  }catch{res.writeHead(404);res.end()}
+});
+await new Promise(r=>server.listen(0,'127.0.0.1',r));
+const base='http://127.0.0.1:'+server.address().port;
+const browser=spawn(chrome,['--headless=new','--remote-debugging-port=0','--remote-debugging-address=127.0.0.1','--no-first-run','--no-default-browser-check','--disable-extensions','--disable-background-networking','--enable-unsafe-swiftshader','--user-data-dir='+profile,'--window-size=960,600','about:blank'],{windowsHide:true,stdio:'ignore'});
+const wait=ms=>new Promise(r=>setTimeout(r,ms));
+let socket, result=[];
+try{
+  let port;
+  for(let i=0;i<80;i++){try{port=(await readFile(join(profile,'DevToolsActivePort'),'utf8')).split('\n')[0];if(port)break}catch{} await wait(250);}
+  if(!port)throw new Error('Chrome debug port unavailable');
+  const pages=await (await fetch('http://127.0.0.1:'+port+'/json/list')).json();
+  socket=new WebSocket(pages.find(x=>x.type==='page').webSocketDebuggerUrl);
+  await new Promise((r,j)=>{socket.addEventListener('open',r,{once:true});socket.addEventListener('error',j,{once:true});});
+  let id=0; const pending=new Map(), errors=[], log=[];
+  socket.addEventListener('message',e=>{const m=JSON.parse(e.data);if(m.id){const p=pending.get(m.id);pending.delete(m.id);m.error?p?.reject(m.error):p?.resolve(m.result);}else if(m.method==='Runtime.exceptionThrown'){errors.push(m.params.exceptionDetails.exception?.description??m.params.exceptionDetails.text);}else if(m.method==='Runtime.consoleAPICalled'&&m.params.type==='error'){errors.push(m.params.args.map(a=>a.value??a.description).join(' '));}});
+  const call=(method,params={})=>new Promise((resolve,reject)=>{const i=++id;pending.set(i,{resolve,reject});socket.send(JSON.stringify({id:i,method,params}));setTimeout(()=>{if(pending.delete(i))reject(new Error('CDP timeout '+method));},60000).unref();});
+  const evaluate=async(expression)=>{const a=await call('Runtime.evaluate',{expression,returnByValue:true,awaitPromise:true});if(a.exceptionDetails)throw Error(a.exceptionDetails.exception?.description??a.exceptionDetails.text);return a.result.value;};
+  await call('Page.enable');await call('Runtime.enable');
+  await call('Emulation.setDeviceMetricsOverride',{width:1280,height:800,deviceScaleFactor:1,mobile:false});
+  const waitFor=async(fn,label,max=300)=>{for(let i=0;i<max;i++){const value=await fn();if(value)return value;await wait(150);}throw new Error('Timed out: '+label);};
+  const get=expression=>evaluate("(()=>{const s=window.__ashTestGame?.scene.getScenes(true)[0];if(!s?.position)return null;return "+expression+"})()");
+  const shot=async(name)=>{const data=await call('Page.captureScreenshot',{format:'png',captureBeyondViewport:false});await writeFile(join(out,name+'.png'),Buffer.from(data.data,'base64'));};
+  const press=async(key,code=key,number)=>{
+    const fields={key,code,windowsVirtualKeyCode:number??key.toUpperCase().charCodeAt(0)};
+    await call('Input.dispatchKeyEvent',{type:'keyDown',...fields});
+    await call('Input.dispatchKeyEvent',{type:'keyUp',...fields});
+    await wait(120);
+  };
+  const mouse=async(type,x,y,extra={})=>call('Input.dispatchMouseEvent',{type,x,y,...extra});
+  const click=async selector=>{
+    const point=await evaluate(`(()=>{const e=document.querySelector(${JSON.stringify(selector)});if(!e||e.disabled||e.hidden)return null;e.scrollIntoView({block:'nearest'});const r=e.getBoundingClientRect();return r.width&&r.height?{x:r.x+r.width/2,y:r.y+r.height/2}:null})()`);
+    if(!point)throw Error('Missing/disabled: '+selector);
+    await mouse('mouseMoved',point.x,point.y);
+    await mouse('mousePressed',point.x,point.y,{button:'left',clickCount:1});
+    await mouse('mouseReleased',point.x,point.y,{button:'left',clickCount:1});
+  };
+  const modal=()=>evaluate("!document.querySelector('#shade').hidden");
+  const vital=key=>evaluate(`Number(document.querySelector('[data-vital="${key}"]').textContent)`);
+  const stock=kind=>get(`s.stock['${kind}']`);
+  const openKind=()=>get('s.openUnit?.kind??null');
+  const label=selector=>evaluate(`document.querySelector(${JSON.stringify(selector)})?.textContent??''`);
+  const openTarget=async(kind)=>{
+    // Read scene geometry to point at the actual visible object. No position,
+    // cargo, scene state or server commands are modified by test code.
+    const candidates=await get(`(()=>{let u=s.units.find(p=>p.kind===${JSON.stringify(kind)});if(!u)return [];
+       const cam=s.cameras.main,a=cam.getWorldPoint(0,0),b=cam.getWorldPoint(1,1);
+       const points=[];
+       for(const y of [0,-5,-9,-18,-28,-36,-46])for(const x of [0,-4,4,-10,10]){
+         points.push({x:(u.view.x+x-a.x)/(b.x-a.x),y:(u.view.y+y-a.y)/(b.y-a.y)});
+       }return points;})()`);
+    for(const point of candidates){
+      if(point.x<0||point.x>1280||point.y<0||point.y>800)continue;
+      await mouse('mouseMoved',point.x,point.y);
+      if(await get(`s.targetUnit()?.kind===${JSON.stringify(kind)}`)){
+        await mouse('mousePressed',point.x,point.y,{button:'right',clickCount:1});
+        await mouse('mouseReleased',point.x,point.y,{button:'right',clickCount:1});
+        await waitFor(async()=>await openKind()===kind,kind+' open');
+        return;
+      }
+    }
+    throw Error('Could not point at '+kind);
+  };
+  const check=(condition,message)=>{if(!condition)throw Error(message);};
+  const bagNumber=key=>evaluate(`Number(document.querySelector('[data-bag="${key}"]').textContent)`);
+  const unitRead=(kind,property)=>get(`s.units.find(p=>p.kind===${JSON.stringify(kind)})?.[${JSON.stringify(property)}]`);
+  const exactProgress=()=>evaluate("(()=>{const fill=document.getElementById('machine-progress'),label=parseFloat(document.getElementById('machine-progress-value').textContent);return Math.abs(100*fill.getBoundingClientRect().width/fill.parentElement.clientWidth-label)<2})()");
+  const status=()=>get("({health:s.health,modules:s.expedition?.rocketModules??s.snapshot?.cave?.rocketModules,stage:s.expedition?.sample?.stage??s.snapshot?.cave?.expedition?.stage})");
+  const fixtureBag={ore:8,metal:45,stone:25,fiber:15,crystal:30,alloy:25};
+  const terrain=createTerrain(8237);
+  const placeAt=async(kind,key,x,y)=>{
+    if(key!==null)await press(String(key),'Digit'+key,48+key);else{await press('i','KeyI',73);await waitFor(modal,kind+' inventory');await click('[data-tab=bag]');await click('#cards [data-item='+kind+']');await click('#place');}
+    await waitFor(()=>get(`s.building===${JSON.stringify(kind)}`),kind+' ghost');
+    const before=await get(`s.units.filter(p=>p.kind===${JSON.stringify(kind)}).length`);
+    const yaw=await get('s.viewAngle'),p=withTerrain(terrain,()=>withYaw(yaw,()=>projectSurface(x+16,y+16)));
+    const point=await get(`(()=>{const cam=s.cameras.main,a=cam.getWorldPoint(0,0),b=cam.getWorldPoint(1,1);
+      const q={x:(${p.x}-a.x)/(b.x-a.x),y:(${p.y}-a.y)/(b.y-a.y)};
+      // Height lens and camera smoothing can offset a theoretical projection;
+      // use the actual in-game picker to find the intended valid tile.
+      let nearest=null,best=Infinity;
+      for(let dy=-150;dy<=150;dy+=6)for(let dx=-150;dx<=150;dx+=6){
+        const point={x:q.x+dx,y:q.y+dy},cell=s.getCell(point);
+        if(cell?.x!==${x}||cell?.y!==${y}||s.placementError(cell))continue;
+        const d=Math.hypot(dx,dy);if(d<best){nearest={...point,cell,reason:''};best=d;}
+      }
+      return nearest??{...q,cell:s.getCell(q),reason:s.placementError(s.getCell(q))};
+    })()`);
+    check(point?.cell?.x===x&&point?.cell?.y===y&&!point.reason,'bad placement '+kind+' '+JSON.stringify(point));
+    await mouse('mouseMoved',point.x,point.y);
+    await mouse('mousePressed',point.x,point.y,{button:'left',clickCount:1});
+    await mouse('mouseReleased',point.x,point.y,{button:'left',clickCount:1});
+    await waitFor(()=>get(`s.units.filter(p=>p.kind===${JSON.stringify(kind)}).length===${before+1}`),kind+' build');
+    if(kind==='belt')await press('Escape','Escape',27);
+  };
+  const openCraft=async(kind)=>{
+    await press('i','KeyI',73);await waitFor(modal,'inventory');
+    await click('[data-tab=craft]');await click('[data-recipe='+kind+']');
+    await waitFor(()=>evaluate("!document.querySelector('#craft').disabled"),kind+' recipe enabled');
+  };
+  let room,playerId,mode;
+  const setPosition=async(x,y)=>{
+    // Fixture-only displacement to exercise rejection paths without depending
+    // on route timing. Ordinary production, crafting and positive actions below
+    // all pass through actual mouse/key events.
+    if(mode==='online'){
+      const player=room.match.players.get(playerId);Object.assign(player,{x,y});player.input={x:0,y:0};player.moveQueue.length=0;
+    }else if(mode==='local'){
+      await evaluate(`(()=>{const p=window.__ashTestLocalMatch.players.get('local');Object.assign(p,{x:${x},y:${y}});p.input={x:0,y:0};p.moveQueue.length=0;return true})()`);
+    }else{
+      await get(`(()=>{s.position={x:${x},y:${y}};s.drawPlayer?.();return true})()`);
+    }
+    await waitFor(()=>get(`Math.hypot(s.position.x-${x},s.position.y-${y})<1`),'fixture position');
+    await wait(350);
+  };
+  const prepare=async(name,url)=>{
+    room=null;playerId=null;mode=name;
+    await call('Page.navigate',{url:'about:blank'});await waitFor(()=>evaluate("location.href==='about:blank'"),'blank document');
+    await call('Storage.clearDataForOrigin',{origin:base,storageTypes:'local_storage'});
+    await call('Page.navigate',{url:base+url+'&qaFresh=1'});
+    await waitFor(()=>get('!!s.position&&!!s.cameraAnchor&&!!s.stock&&!!s.refreshUI'),name+' ready');
+    if(name==='solo'){
+      const saved=await get("(()=>{s.saveProgress();const key=Object.keys(localStorage).find(k=>k.startsWith('ashfall.world.'));return {key,data:JSON.parse(localStorage.getItem(key))}})()");
+      check(saved?.data?.seed===8237,'failed to read actual save structure');
+      const data={...saved.data,bag:{...saved.data.bag,...fixtureBag},health:70,sample:{stage:'delivered',carrier:null},rocketModules:0};
+      const script=await call('Page.addScriptToEvaluateOnNewDocument',{source:`if(location.origin===${JSON.stringify(base)})localStorage.setItem(${JSON.stringify(saved.key)},${JSON.stringify(JSON.stringify(data))});`});
+      await call('Page.reload');
+      await waitFor(async()=>await get('!!s.cameraAnchor&&s.health===70&&s.expedition?.sample?.stage==="delivered"')&&await bagNumber('metal')===fixtureBag.metal,'solo fixture loaded');
+      await call('Page.removeScriptToEvaluateOnNewDocument',{identifier:script.identifier});
+    }else if(name==='online'){
+      const connected=await waitFor(()=>get("s.connectionStatus==='connected'&&s.session.roomId&&{room:s.session.roomId,id:s.session.playerId}"),'online room');
+      room=matchMaker.getLocalRoomById(connected.room);playerId=connected.id;
+      const player=room.match.players.get(playerId);
+      Object.assign(player.bag,fixtureBag);player.health=70;room.match.expedition={stage:'delivered',carrier:null};room.match.rocketModules=0;
+    }else{
+      await evaluate(`(()=>{const m=window.__ashTestLocalMatch;if(!m)throw Error('Local fixture instrumentation missing');const p=m.players.get('local');Object.assign(p.bag,${JSON.stringify(fixtureBag)});p.health=70;m.expedition={stage:'delivered',carrier:null};m.rocketModules=0;return true})()`);
+    }
+    await waitFor(async()=>{const s=await status();return s.health===70&&s.stage==='delivered'&&await bagNumber('metal')===fixtureBag.metal;},name+' fixture applied');
+    check(await bagNumber('alloy')===fixtureBag.alloy&&await stock('workbench')===0&&await stock('battery')===0,'fixture preloaded new buildings');
+    await wait(450);
+  };
+  const craftOne=async kind=>{const before=await stock(kind);await openCraft(kind);await click('#craft');await waitFor(async()=>await stock(kind)===before+1,kind+' actual craft');await press('Escape','Escape',27);};
+  const inspectT=async(kind,x,y)=>{await setPosition(x,y);await openTarget(kind);};
+  const close=()=>press('Escape','Escape',27);
+  const floor=()=>get('s.layout?.sector??s.caveSector??0');
+  const activeCave=()=>get('s.sys.settings.key==="Cave"||s.zone==="cave"');
+  const claims=()=>get("s.snapshot?.cave?.roomEventClaims??[...(s.expedition?.roomEvents??[])]");
+  const setHealth=async hp=>{
+    if(mode==='online')room.match.players.get(playerId).health=hp;
+    else if(mode==='local')await evaluate(`window.__ashTestLocalMatch.players.get('local').health=${hp}`);
+    else await get(`(()=>{s.health=${hp};if(s.base)s.base.health=${hp};return true})()`);
+    await waitFor(()=>get(`s.health===${hp}`),'fixture health');
+  };
+  const clearRoomDanger=async sector=>{
+    // Hazard isolation fixture only, not a played clear. All claims, tools,
+    // damage, trial and passage commands still use the real browser input.
+    if(mode==='online'){const c=room.match.caves.get(sector);c.enemies=[];c.vents=[];}
+    else if(mode==='local')await evaluate(`(()=>{const c=window.__ashTestLocalMatch.caves.get(${sector});c.enemies=[];c.vents=[];return true})()`);
+    else await get("(()=>{for(const e of s.enemies)e.view?.destroy();s.enemies=[];s.vents=[];return true})()");
+    await wait(250);
+  };
+  const scenarios=[['solo','/?seed=8237'],['local','/?coop=local&seed=8237'],['online','/?coop=online&seed=8237']].filter(([name])=>!process.env.UI_MODE||process.env.UI_MODE===name);
+  for(const [name,url] of scenarios){errors.length=0;const steps=[],screens=[];
+    try{
+      await prepare(name,url);console.log(name,'ready');
+      if(!process.env.WALL_ONLY){
+      await openTarget('relay');await click('#machine-scanner');await waitFor(async()=>(await status()).stage==='installed','actual analyzer installed');await close();
+      await placeAt('machine',5,1344,960);await placeAt('turret',6,960,928);await placeAt('turret',6,1248,832);
+      for(const [kind,x,y] of [['battery',1024,928],['dampener',1248,896],['workbench',1216,992],['feeder',1088,1088]]){
+        await craftOne(kind);await setPosition(1120,1010);await placeAt(kind,null,x,y);console.log(name,'built',kind);
+      }
+      await setPosition(1120,1010);
+      // Rotate the newly installed one-cell loader twice so its input faces west.
+      await inspectT('feeder',1088,1053);let dir=await unitRead('feeder','dir');for(let i=0;dir!==0&&i<4;i++){await click('#machine-output');await wait(150);dir=await unitRead('feeder','dir');}check(dir===0,'feeder direction');
+      check(await evaluate("Boolean(document.querySelector('#machine-filter'))"),'filter control missing');await click('#machine-filter');await press('ArrowDown','ArrowDown',40);await press('ArrowDown','ArrowDown',40);await press('Enter','Enter',13);await waitFor(async()=>await unitRead('feeder','filter')==='crystal','actual filter selection');await close();
+      await setPosition(1120,1010);await placeAt('belt',2,1120,1088);await inspectT('belt',1120,1051);dir=await unitRead('belt','dir');for(let i=0;dir!==0&&i<4;i++){await click('#machine-output');await wait(150);dir=await unitRead('belt','dir');}check(dir===0,'belt direction');await close();
+      await setPosition(1120,1010);await placeAt('crate',4,1152,1088);await inspectT('crate',1056,1055);await click('[data-resource=crystal] [data-put]');await click('[data-resource=crystal] [data-put]');await close();
+      await waitFor(()=>get("s.units.find(p=>p.kind==='crate'&&p.x===1152)?.crystal===2"),'actual warehouse → filtered loader → belt → warehouse',250);steps.push('craft, build and route two physically loaded crystals through the filtered warehouse feeder');
+      await inspectT('machine',1310,992);await waitFor(()=>get("s.units.find(p=>p.kind==='battery')?.elapsed>1000"),'reserve charged');await click('#machine-power');await waitFor(()=>get("s.units.find(p=>p.kind==='machine')?.enabled===false&&s.units.find(p=>p.kind==='battery')?.powered&&s.units.find(p=>p.kind==='turret')?.powered"),'battery preserves actual powered machinery');await click('#machine-power');await close();steps.push('generator off retains real powered network via reserve; generator restores recharge');
+      await inspectT('dampener',1320,905);await click('[data-resource=crystal] [data-put]');await waitFor(()=>get("s.units.find(p=>p.kind==='dampener')?.crystal===1"),'dampener fuel');await close();
+      await inspectT('workbench',1300,1010);await click('[data-gear=suit]');await waitFor(()=>get('s.gear?.suit===1'),'actual suit upgrade');await click('[data-gear=cutter]');await waitFor(()=>get('s.gear?.cutter===1'),'actual cutter upgrade');await shot(name+'-workbench');await close();steps.push('powered workbench actually spends resources and installs both personal gear upgrades');
+      await press('i','KeyI',73);await waitFor(modal,'journal inventory');await click('[data-tab=journal]');check(await evaluate("document.querySelector('#journal-goals').textContent.includes('Надёжная энергосеть')&&document.querySelector('#journal-summary').textContent.includes('Костюм 1/2')"),'actual journal progress');await shot(name+'-journal');await close();
+      await setPosition(1120,1010);await shot(name+'-base');for(let i=0;i<4;i++){const yaw=await get('s.viewAngle');await press('e','KeyE',69);await waitFor(()=>get(`Math.abs(s.viewAngle-(${yaw+90}))<.2`),'base camera turn');await shot(name+'-base-'+i);}steps.push('journal and new building art visible in four camera angles');
+      }
+      // Travel between zones through the real entrance and shaft actions; the
+      // approach positions are fixtures to isolate the new room mechanics.
+      await setPosition(terrain.entry.x,terrain.entry.y);await press('t','KeyT',84);await waitFor(activeCave,'cave entrance');await waitFor(async()=>await floor()===1,'first floor');await clearRoomDanger(1);
+      const l1=surveyCave(1,8237),pool=roomEventSites(l1).find(e=>e.kind==='pool');
+      const dig=l1.digSites[0],cols=l1.grid[0].length,first=dig.ids[0],second=dig.ids[1];
+      const gx=(first%cols+.5)*64,gy=(Math.floor(first/cols)+.5)*64,dxWall=(gx-(dig.x+.5)*64)/64,dyWall=(gy-(dig.y+.5)*64)/64;
+      await setPosition(gx-dxWall*48,gy-dyWall*48);await shot(name+'-wall-before');await press('f','KeyF',70);
+      await waitFor(()=>get(`!(s.snapshot?.cave?.veins??s.veins).some(v=>v.id===${first})&&s.layout.open(${gx},${gy})`),'first actual wall cell removed');
+      await shot(name+'-wall-after');
+      const nx=(second%cols+.5)*64,ny=(Math.floor(second/cols)+.5)*64;
+      await setPosition(nx-dxWall*48,ny-dyWall*48);await press('f','KeyF',70);await waitFor(()=>get(`!(s.snapshot?.cave?.veins??s.veins).some(v=>v.id===${second})&&s.layout.open(${nx},${ny})`),'second actual wall cell removed');await shot(name+'-wall-expanded');
+      steps.push('two successive solid wall tiles excavated with real F, collision cleared');
+      if(process.env.WALL_ONLY){
+        for(let i=0;i<4;i++){const yaw=await get('s.viewAngle');await press('e','KeyE',69);await waitFor(()=>get(`Math.abs(s.viewAngle-(${yaw+90}))<.2`),'excavated camera turn');await shot(name+'-wall-yaw-'+i);}
+        await setPosition(l1.exit.x,l1.exit.y);await press('t','KeyT',84);await waitFor(async()=>!(await activeCave()),'return from excavation');
+        if(name==='solo'){await get("(s.saveProgress(),true)");await call('Page.reload');await waitFor(()=>get('!!s.cameraAnchor&&!!s.refreshUI'),'reload excavation save');}
+        await setPosition(terrain.entry.x,terrain.entry.y);await press('t','KeyT',84);await waitFor(activeCave,'reenter excavated cave');await waitFor(()=>get(`s.layout.open(${gx},${gy})&&s.layout.open(${nx},${ny})`),'excavation persisted on reentry');
+        steps.push('all four camera turns and persistent open wall after reentry');
+        const gl=await get('s.game.renderer.gl?.getError()??0');result.push({name,steps,errors:[...errors],gl});console.log(JSON.stringify(result.at(-1)));
+        if(name!=='solo')await get("(async()=>{await s.session.close();return true})()");continue;
+      }
+      await setPosition(pool.x,pool.y);await setHealth(50);await press('t','KeyT',84);await waitFor(async()=>await get('s.health')===85&&(await claims()).includes(pool.id),'real healing pool interaction');await shot(name+'-pool-used');await press('t','KeyT',84);check(await get('s.health')===85,'pool awarded twice');
+      const shaft=shaftSite(l1);await setPosition(shaft.x,shaft.y);await press('t','KeyT',84);await waitFor(async()=>await floor()===2,'second floor');await clearRoomDanger(2);
+      const l2=surveyCave(2,8237),pocket=l2.pockets[0],dx=Math.sign(pocket.x-pocket.gate.x),dy=Math.sign(pocket.y-pocket.gate.y);await setPosition(pocket.gate.x-dx*48,pocket.gate.y-dy*48);await shot(name+'-sealed-pocket');await press('f','KeyF',70);await waitFor(()=>get(`!(s.snapshot?.cave?.veins??s.veins).some(v=>v.id===${pocket.gateId})`),'actual sealed vein mining');await setPosition(pocket.x,pocket.y);await press('t','KeyT',84);await waitFor(async()=>(await claims()).includes(pocket.id),'actual pocket reward');await shot(name+'-excavated');steps.push('real T pool is one-time; real F removes the solid rock plug; real T claims hidden chamber');
+      const anomaly=roomEventSites(l2).find(e=>e.kind==='anomaly');check(Boolean(anomaly),'seed has no anomaly');await setPosition(anomaly.x,anomaly.y);await setHealth(100);await press('t','KeyT',84);await waitFor(()=>get('!!(s.snapshot?.cave?.roomTrial?.active??s.expedition?.roomTrial?.active)'),'real trial starts');
+      await waitFor(()=>get('!!(s.snapshot?.cave?.roomTrial?.active?.pulse??s.expedition?.roomTrial?.active?.pulse)'),'locked pulse shown');await shot(name+'-trial-warning');
+      // Four possible hits are survivable; stay in chamber and let actual
+      // authoritative pulses resolve. No manufactured reward or completion.
+      await waitFor(()=>get(`(s.snapshot?.cave?.roomTrial?.ready??[...(s.expedition?.roomTrial?.ready??[])]).includes(${JSON.stringify(anomaly.id)})`),'trial completes through simulation',300);await press('t','KeyT',84);await waitFor(async()=>(await claims()).includes(anomaly.id),'actual trial reward claimed');await shot(name+'-trial-cleared');steps.push('real T starts timed four-pulse chamber and claims reward only after simulation completes');
+      // Return through both actual passage interactions. The solo save must
+      // retain the new personal modifications and chamber claim.
+      await setPosition(l2.exit.x,l2.exit.y);await press('t','KeyT',84);await waitFor(async()=>await floor()===1,'ascend first');await setPosition(l1.exit.x,l1.exit.y);await press('t','KeyT',84);await waitFor(async()=>!(await activeCave()),'return surface');
+      if(name==='solo'){await get("(s.saveProgress(),true)");await call('Page.reload');await waitFor(()=>get('s.gear?.suit===1&&s.gear?.cutter===1&&s.expedition?.levels?.[2]?.roomEvents?.has(\''+pocket.id+'\')'),'save reload gear + room claim');}
+      // Teleport only for visual/streaming fixture in distant outer biome.
+      const outer=terrain.frontier.sites.find(s=>s.kind==='spire');await setPosition(outer.x,outer.y);await waitFor(()=>get('s.surfaceGroundStream?.loaded?.size>=5'),'outer terrain chunks prepared');await shot(name+'-outer-spire');await press('m','KeyM',77);await waitFor(()=>evaluate("!document.querySelector('#surface-survey').hidden"),'expanded map');await shot(name+'-map');await press('m','KeyM',77);steps.push('far world tile streams in, survey opens, no lost prior progress');
+      const gl=await get('s.game.renderer.gl?.getError()??0');result.push({name,steps,errors:[...errors],gl});console.log(JSON.stringify(result.at(-1)));if(name!=='solo')await get("(async()=>{await s.session.close();return true})()");
+    }catch(error){console.error(name,error.message,errors);await shot(name+'-failed').catch(()=>{});result.push({name,steps,errors:[...errors,error.message]});throw error;}
+  }
+}finally{socket?.close();browser.kill();server.close();await writeFile(join(out,'report.json'),JSON.stringify(result,null,2));await gameServer.gracefullyShutdown(false);
+ if(resolve(profile).startsWith(resolve(tmpdir())+sep+'ashfall-dot-smoke-'))await rm(profile,{recursive:true,force:true,maxRetries:3,retryDelay:200}).catch(()=>{});
+}
+if(result.length!==(process.env.UI_MODE?1:3)||result.some(r=>r.errors.length||r.gl))process.exitCode=1;

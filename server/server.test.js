@@ -114,7 +114,7 @@ test('two connected players see the same cave and a vein is awarded only once', 
   // teleported to the centre of a random far-away crystal, where new fauna
   // or vents can legitimately cancel mining. Test atomic mining, not combat.
   const cave=room.match.cave;
-  const vein=[...cave.veins].sort((a,b)=>Math.hypot(a.x-cave.layout.exit.x,a.y-cave.layout.exit.y)-Math.hypot(b.x-cave.layout.exit.x,b.y-cave.layout.exit.y))[0];
+  const vein=cave.veins.filter(v=>!v.excavation&&!v.sealed).sort((a,b)=>Math.hypot(a.x-cave.layout.exit.x,a.y-cave.layout.exit.y)-Math.hypot(b.x-cave.layout.exit.x,b.y-cave.layout.exit.y))[0];
   const near=Array.from({length:8},(_,i)=>({x:vein.x+Math.cos(i*Math.PI/4)*34,y:vein.y+Math.sin(i*Math.PI/4)*34})).find(p=>caveCanStand(cave.layout,cave.veins,p.x,p.y)&&cave.vents.every(v=>Math.hypot(p.x-v.x,p.y-v.y)>55));
   assert.ok(near);Object.assign(a,near);Object.assign(b,near);
   first.send(COMMAND_MESSAGE,{type:'mine',id:2,targetId:null});

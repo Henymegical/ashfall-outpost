@@ -5,6 +5,7 @@ const distance=(a,b)=>Math.hypot(a.x-b.x,a.y-b.y);
 export function caveCanStand(layout,veins,x,y,r=RADIUS){
   if(!layout.open(x,y,r))return false;
   return !veins.some(vein=>{
+    if(vein.excavation)return false;
     const v=vein.center??vein;
     const dx=Math.max(0,Math.abs(x-v.x)-16),dy=Math.max(0,Math.abs(y-v.y)-16);
     return dx*dx+dy*dy<r*r;

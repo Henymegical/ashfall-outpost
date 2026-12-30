@@ -21,7 +21,7 @@ export function shaftSite(layout){
   const [x,y,d]=queue[i],p=centerOf(x,y);
   if(d>=5&&grid[y][x]==='.'&&layout.open(p.x,p.y,25)&&(!sample||distance(sample,p)>TILE*2)&&(!warden||distance(warden,p)>TILE*1.25)&&rooms.slice(2).some(r=>Math.hypot((x-r.x)/r.rx,(y-r.y)/r.ry)<.85))candidates.push({...p,id:y*grid[y].length+x,d});
   for(const [dx,dy] of [[1,0],[-1,0],[0,1],[0,-1]]){
-   const a=x+dx,b=y+dy,k=a+','+b;if(seen.has(k)||!grid[b]?.[a]||grid[b][a]==='#')continue;
+   const a=x+dx,b=y+dy,k=a+','+b;if(seen.has(k)||!grid[b]?.[a]||['#','d'].includes(grid[b][a]))continue;
    seen.add(k);queue.push([a,b,d+1]);
   }
  }

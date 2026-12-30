@@ -89,7 +89,7 @@ export function closestMiningVisual(scene,x,y,kind){
  for(const p of props){
    if(!cave&&p.kind!==kind)continue;if(!cave&&p.kind==='deposit'&&p.reserve<=0)continue;
    const cx=p.center?.x??(p.x+(p.w??0)/2),cy=p.center?.y??(p.y+(p.h??0)/2),d=(cx-x)**2+(cy-y)**2;
-   if(d<dist){best={x:cx,y:cy,kind:cave?'crystal':kind};dist=d;}
+   if(d<dist){best={x:cx,y:cy,kind:cave?(p.excavation||p.sealed?'stone':'crystal'):kind};dist=d;}
  }return best;
 }
 function machines(scene,fx,time){

@@ -52,7 +52,7 @@ test('optional resonance trial locks four dodgeable impacts, resets if abandoned
   const pulse=state.active?.pulse;if(pulse&&pulse.deadline>state.active.elapsed){lock??={x:pulse.x,y:pulse.y};a.x=event.x+(pulse.x>=event.x?-76:76);a.y=event.y;assert.equal(pulse.x,lock.x);assert.equal(pulse.y,lock.y);}
   const burst=stepRoomTrial(layout,state,[a],50);if(burst){hits++;assert.ok(Math.hypot(a.x-burst.x,a.y-burst.y)>TRIAL_PULSE_RADIUS);lock=null;}
  }
- assert.equal(hits,4);assert.deepEqual(trialSnapshot(state),{active:null,ready:[event.id]});Object.assign(a,{x:event.x,y:event.y});assert.equal(claimRoomEvent(layout,claimed,[],a,event.id,state).moved,2+event.reward.crystal);assert.equal(a.bag.alloy,2);assert.equal(claimRoomEvent(layout,claimed,[],b,event.id,state).error,'room-event-used');
+ assert.equal(hits,4);assert.deepEqual(trialSnapshot(state),{active:null,ready:[event.id]});Object.assign(a,{x:event.x,y:event.y});assert.equal(claimRoomEvent(layout,claimed,[],a,event.id,state).moved,Object.values(event.reward).reduce((a,b)=>a+b,0));assert.equal(a.bag.alloy,2);assert.equal(claimRoomEvent(layout,claimed,[],b,event.id,state).error,'room-event-used');
 });
 
 test('a deep sealed pocket is a real one-entrance excavation; the reward is hidden and blocked until the plug is removed',()=>{

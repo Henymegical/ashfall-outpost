@@ -5,7 +5,7 @@ import {fieldFinds,collectFieldFind} from './frontier-find.js';
 import {healAtStation,assembleRocketModule,packMedgel,useMedgel} from './base-services.js';
 import {caveOf,sectorOf} from './cave-sector.js';
 import {makeExpedition,claimSample,finishSampleTrip,installSample,sampleSite} from './expedition.js';
-import {createSurfaceEcology,advanceSurfaceEcology,createRaid,isRaidEnemy,stepSurfaceEnemy,surfaceNoise,surfaceProfile} from './surface-ecology.js';
+import {createSurfaceEcology,advanceSurfaceEcology,createRaid,isRaidEnemy,stepSurfaceEnemy,surfaceNoise,surfaceProfile,surfaceLoot} from './surface-ecology.js';
 import {canUpgradeScanner} from './actions.js';
 import {
   BUILD_RANGE, INTERACT_RANGE, damageNaturalResource, mineOre, MINE_DURATION,
@@ -417,8 +417,7 @@ function updateCombat(match, dt) {
     if (match.enemies.includes(target)) {
       if (damageCreature(target, time)) {
         match.enemies.splice(match.enemies.indexOf(target), 1);
-        const loot=surfaceProfile(target.kind).loot;
-        if(round.bag&&loot)round.bag[loot]=(round.bag[loot]??0)+1;
+        if(round.bag)for(const [key,n] of Object.entries(surfaceLoot(target)))round.bag[key]=(round.bag[key]??0)+n;
       }
     } else if (round.bag) damageNature(match, target, round.bag);
   });
