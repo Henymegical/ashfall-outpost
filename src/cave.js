@@ -148,10 +148,14 @@ export class Cave extends Phaser.Scene {
     }).setScrollFactor(0).setDepth(20001);
     this.keys = this.input.keyboard.addKeys('W,A,S,D,UP,LEFT,DOWN,RIGHT,T,F,K');
     // Remember short taps that can occur entirely between two rendered frames.
-    this.medgelPressed=false;
-    const medgelDown=(_,event)=>{if(!event.repeat&&this.sys.isActive()&&!event.target?.closest?.('input,textarea,[contenteditable=true]'))this.medgelPressed=true;};
-    this.keys.K.on('down',medgelDown);
-    this.events.once('shutdown',()=>{this.keys.K.off('down',medgelDown);this.medgelPressed=false;});
+    // One-shot actions must survive a complete press/release between frames.
+    // Movement remains held-state based; cave F still starts exactly one vein.
+    this.caveKeyPresses=new Set();const handlers={};
+    for(const key of ['T','F','K']){
+      handlers[key]=(_,event)=>{if(!event.repeat&&this.sys.isActive()&&!event.target?.closest?.('input,textarea,[contenteditable=true]'))this.caveKeyPresses.add(key);};
+      this.keys[key].on('down',handlers[key]);
+    }
+    this.events.once('shutdown',()=>{for(const key of Object.keys(handlers))this.keys[key].off('down',handlers[key]);this.caveKeyPresses.clear();});
     bindOrbit(this);
     this.input.keyboard.addCapture(['UP', 'LEFT', 'DOWN', 'RIGHT']);
   }
@@ -338,8 +342,7 @@ export class Cave extends Phaser.Scene {
     this.base.advanceBase(time,delta,true);
     if(this.base.phase==='lost'){this.returning=true;this.scene.stop();return;}
     const k = this.keys;
-    if(this.medgelPressed){
-      this.medgelPressed=false;
+    if(this.caveKeyPresses.delete('K')){
       const patient={zone:'cave',health:this.health,bag:gameState,medgelUntil:this.base.medgelUntil};
       const result=useMedgel(patient,this.game.loop.time);this.health=patient.health;this.base.health=this.health;this.base.medgelUntil=patient.medgelUntil;
       this.medgelNotice=result.error?({'no-medgel':'Нет биогеля','full':'Здоровье полное','medgel-cooldown':'Инъектор перезаряжается'}[result.error]??'Недоступно'):'Биогель: +'+result.moved+' здоровья';this.medgelNoticeAt=time;if(!result.error)this.base.saveProgress?.();
@@ -361,7 +364,7 @@ export class Cave extends Phaser.Scene {
 
     const distance = point => Math.hypot(point.x - this.position.x, point.y - this.position.y);
     const atExit = distance(this.layout.exit) < 55;
-    const interact=Phaser.Input.Keyboard.JustDown(k.T);
+    const interact=this.caveKeyPresses.delete('T');
     const site=this.layout.sector===1?sampleSite(this.layout):null;
     const passage=chooseCavePassage(this.layout,this.position,this.expedition.sample);
     const nearSample=this.expedition.sample.stage==='available'&&site&&distance(site)<SAMPLE_RANGE;
@@ -383,7 +386,7 @@ export class Cave extends Phaser.Scene {
     const vein = this.veins
       .filter(candidate => distance(candidate.center) < mineRange)
       .sort((a, b) => distance(a.center) - distance(b.center))[0];
-    if (Phaser.Input.Keyboard.JustDown(k.F) && vein && !moving && !this.mining) {
+    if (this.caveKeyPresses.delete('F') && vein && !moving && !this.mining) {
       const aim = project(vein.center.x - x, vein.center.y - y);
       aim.y+=this.layout.relief.height(x,y)-this.layout.relief.height(vein.center.x,vein.center.y);
       const length = Math.hypot(aim.x, aim.y);
