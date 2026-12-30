@@ -1,3 +1,4 @@
+import {prepareCaveExcavation} from '../../../src/cave-excavation-worker-client.js';
 import {excavationOpen,excavationDuration,caveMineTarget,caveMiningAim} from '../../../shared/simulation/cave-excavation.js';
 import {paintSurfaceHazards} from '../../../src/surface-hazard-visual.js';
 import {createGear,gearMiningTime,gearSummary} from '../../../shared/simulation/expedition-gear.js';
@@ -395,7 +396,7 @@ export class Coop extends SurfaceView {
       this.lastMapKey='';
     }
     this.dust=driftingDust(this,!surface);
-    const corners = footprint(0, 0, surface ? WIDTH : zone==='cave' ? 36*64 : FACILITY.width, surface ? HEIGHT : zone==='cave' ? 28*64 : FACILITY.length);
+    const corners = footprint(0, 0, surface ? WIDTH : zone==='cave' ? this.caveLayout.relief.width : FACILITY.width, surface ? HEIGHT : zone==='cave' ? this.caveLayout.relief.heightUnits : FACILITY.length);
     const xs=corners.map(p=>p.x),ys=corners.map(p=>p.y);
     const bounds=surface?surfaceBounds(WIDTH,HEIGHT):{left:Math.min(...xs),right:Math.max(...xs),top:Math.min(...ys),bottom:Math.max(...ys)};
     this.cameras.main.setBackgroundColor(surface ? '#17111d' : zone==='cave'?(this.caveSector===2?'#191018':this.caveSector===3?'#100e1e':'#100f18'):'#18121f')
@@ -440,6 +441,10 @@ export class Coop extends SurfaceView {
         if(vein.view.visible!==visible){vein.view.setVisible(visible);vein.glow?.setLightActive(visible);vein.source?.setLightActive(visible);vein.view.excavationCover?.setVisible(visible);}
       }
       if(this.layout.dug.size!==previousDug)refreshExcavatedWalls(this);
+      // A peer can prepare the same material while another player excavates.
+      // Keep local speculation first, and never apply a stale map version.
+      const targets=snapshot.cave.excavationTargets??[],g=this.caveGroundMaterial;
+      if(g&&targets.length&&!g.pendingPreparation&&!targets.includes(g.prepared?.id))prepareCaveExcavation(this,targets[0]);
     }
     if (this.building && !this.stock[this.building]) this.select(false);
     const finished = snapshot.phase === 'won' || snapshot.phase === 'lost';

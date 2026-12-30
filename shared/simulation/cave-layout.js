@@ -6,6 +6,8 @@ import {generateGrotto} from './grotto.js';
 import { randomSource, RADIUS } from './world.js';
 
 export const TILE = 64;
+export const CAVE_PADDING=5,CAVE_GEOMETRY_VERSION=2,LEGACY_CAVE_COLS=36,LEGACY_CAVE_ROWS=28;
+export const remapLegacyCaveId=(id,padding=CAVE_PADDING)=>Number.isInteger(id)&&id>=0&&id<LEGACY_CAVE_COLS*LEGACY_CAVE_ROWS?(Math.floor(id/LEGACY_CAVE_COLS)+padding)*(LEGACY_CAVE_COLS+2*padding)+id%LEGACY_CAVE_COLS+padding:null;
 export const centerOf = (col, row) => ({ x: (col + .5) * TILE, y: (row + .5) * TILE });
 
 function legacyCave(sector) {
@@ -37,23 +39,34 @@ function legacyCave(sector) {
 }
 
 export function surveyCave(sector,seed=activeTerrain.seed){
-  const {grid,rooms}=seed===null?legacyCave(sector):generateGrotto(seed,sector);
+  let {grid,rooms}=seed===null?legacyCave(sector):generateGrotto(seed,sector);
   // The return passage is the south wall of the starter grotto, not a prop
   // floating in its centre. Spawn remains one walkable tile inside the cave.
   const exitCol=rooms[0].x;let exitRow=rooms[0].y;
   while(grid[exitRow+1]?.[exitCol]&&grid[exitRow+1][exitCol]!=='#')exitRow++;
   grid[exitRow][exitCol]='e';
-  const exit=centerOf(exitCol,exitRow),pockets=appendSealedPockets(grid,rooms,seed,sector),digSites=appendExcavation(grid,rooms,seed,sector),dug=new Set();
-  function open(x,y,r=RADIUS) {
+  let exit=centerOf(exitCol,exitRow),pockets=appendSealedPockets(grid,rooms,seed,sector),digSites=appendExcavation(grid,rooms,seed,sector);
+  const padding=seed===null?0:CAVE_PADDING,dug=new Set();
+  if(padding){
+    const original=grid,oldCols=original[0].length,cols=oldCols+padding*2,rows=original.length+padding*2;
+    const remap=id=>(Math.floor(id/oldCols)+padding)*cols+id%oldCols+padding;
+    const point=p=>({...p,x:p.x+padding*TILE,y:p.y+padding*TILE});
+    grid=Array.from({length:rows},()=>Array(cols).fill('#'));
+    for(let y=0;y<original.length;y++)for(let x=0;x<oldCols;x++)grid[y+padding][x+padding]=original[y][x];
+    rooms=rooms.map(r=>({...r,x:r.x+padding,y:r.y+padding}));exit=point(exit);
+    pockets=pockets.map(p=>({...point(p),gate:point(p.gate),gateId:remap(p.gateId),cells:p.cells.map(remap)}));
+    digSites=digSites.map(p=>({...p,x:p.x+padding,y:p.y+padding,ids:p.ids.map(remap)}));
+  }
+  function open(x,y,r=RADIUS,allowDug=true) {
     for(let j=Math.floor((y-r)/TILE);j<=Math.floor((y+r)/TILE);j++)
       for(let i=Math.floor((x-r)/TILE);i<=Math.floor((x+r)/TILE);i++){
         const cell=grid[j]?.[i];
-        if(cell&&(!['#','d'].includes(cell)||dug.has(j*grid[0].length+i)))continue;
+        if(cell&&(!['#','d'].includes(cell)||allowDug&&dug.has(j*grid[0].length+i)))continue;
         const dx=x-Math.max(i*TILE,Math.min(x,(i+1)*TILE));
         const dy=y-Math.max(j*TILE,Math.min(y,(j+1)*TILE));
         if(dx*dx+dy*dy<r*r)return false;
       }
     return true;
   }
-  return { sector, grid, rooms, exit, open, pockets,digSites,dug, relief:createCaveRelief(grid,rooms,exit,seed,sector) };
+  return { sector, seed, padding,geometryVersion:padding?CAVE_GEOMETRY_VERSION:1,grid, rooms, exit, open,nativeOpen:(x,y,r=RADIUS)=>open(x,y,r,false), pockets,digSites,dug, relief:createCaveRelief(grid,rooms,exit,seed,sector) };
 }

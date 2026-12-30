@@ -13,3 +13,14 @@ test('room events survive save/load separately on each depth with safe old-save 
  selectCaveProgress(base,1);assert.equal(base.expedition.roomEvents.size,0);base.expedition.roomEvents.add('room-1-2');selectCaveProgress(base,2);base.expedition.roomEvents.add('room-2-3');
  const restored=loadCaveProgress({caveLevels:encodeCaveProgress(base.expedition.levels)});assert.deepEqual([...restored[1].roomEvents],['room-1-2']);assert.deepEqual([...restored[2].roomEvents],['room-2-3']);
 });
+
+import {migrateCaveProgress} from './expedition-progress.js';
+import {surveyCave,remapLegacyCaveId,CAVE_PADDING,CAVE_GEOMETRY_VERSION} from '../shared/simulation/cave-layout.js';
+test('larger rock envelope migrates exact old tile IDs once without changing kills or chamber claims',()=>{
+ const raw={caveLevels:{1:{kills:[3,7],visited:[36*4+5,36*22+4],depleted:[36*5+4],roomEvents:['pool-1'],trialReady:[]}}};
+ const levels=loadCaveProgress(raw),p=levels[1],layout=surveyCave(1,10000),old=p.depleted;
+ assert.equal(layout.padding,CAVE_PADDING);assert.equal(layout.grid[0].length,36+CAVE_PADDING*2);
+ assert.ok(migrateCaveProgress(p,layout));assert.equal(p.depleted,old);assert.deepEqual([...p.depleted],[remapLegacyCaveId(36*5+4)]);assert.deepEqual([...p.kills],[3,7]);assert.deepEqual([...p.roomEvents],['pool-1']);
+ assert.equal(p.geometryVersion,CAVE_GEOMETRY_VERSION);assert.equal(migrateCaveProgress(p,layout),false);
+ const restored=loadCaveProgress({caveLevels:encodeCaveProgress(levels)})[1];assert.equal(migrateCaveProgress(restored,layout),false);assert.deepEqual([...restored.depleted],[...p.depleted]);
+});

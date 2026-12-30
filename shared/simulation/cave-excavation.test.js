@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import {surveyCave,centerOf} from './cave-layout.js';
 import {excavationDuration,excavationReward,excavationOpen} from './cave-excavation.js';
 import {createMatch,addPlayer,applyCommand,stepMatch} from './match.js';
-import {caveCanStand} from './cave.js';
+import {caveCanStand,stepCaveMining} from './cave.js';
 import {readSnapshot} from '../protocol/index.js';
 import {projectMatch} from '../protocol/match-state.js';
 test('every floor has deterministic solid deposits opening one tile at a time; original cave routes remain open',()=>{
@@ -92,4 +92,29 @@ test('cursor selects the actual exposed workface in all four camera orientations
   const pos=centerOf(3+dx,3+dy),target=wallMineCandidate(l,pos,id);assert.ok(target);
   withYaw(yaw,()=>{const screen=l.relief.project(target.x+dx*29,target.y+dy*29,23);assert.equal(caveMiningAim(l,[],pos,screen),'wall:'+id);});
  }
+});
+test('a saved shaft approaching the old boundary in world 10000 can continue into the new rock envelope',()=>{
+ const m=createMatch(0,10000),c=m.cave,p=addPlayer(m,'boundary'),l=c.layout,cols=l.grid[0].length,pad=l.padding;
+ // Find an open cell with a straight rock strip to the former left edge.
+ let lane;
+ for(let y=pad+1;y<pad+27&&!lane;y++)for(let x=pad+2;x<pad+12&&!lane;x++){
+  if(l.grid[y][x]!=='.')continue;
+  if(Array.from({length:x-pad},(_,i)=>l.grid[y][pad+i]).every(cell=>cell==='#'||cell==='d'))lane={x,y};
+ }
+ assert.ok(lane);const {x,y}=lane;
+ // Model already excavated cells from an old save up to its protected x=0 rim.
+ for(let i=pad+1;i<x;i++)l.dug.add(y*cols+i);
+ Object.assign(p,centerOf(pad+1,y),{zone:'cave',caveSector:1});c.enemies=[];c.vents=[];
+ const oldRim=y*cols+pad;assert.ok(wallMineCandidate(l,p,oldRim));
+ const dig=id=>{assert.equal(applyCommand(m,p,{type:'mine',targetId:'wall:'+id}).error,null);for(let n=0;n<excavationDuration/50;n++)stepMatch(m);assert.ok(l.dug.has(id));};
+ dig(oldRim);Object.assign(p,centerOf(pad,y));const beyond=y*cols+pad-1;assert.ok(wallMineCandidate(l,p,beyond));dig(beyond);assert.ok(l.open((pad-.5)*64,(y+.5)*64));
+});
+test('a miner can shift along the selected workface but leaving tool range cancels excavation',()=>{
+ const m=createMatch(0,10000),p=addPlayer(m,'sliding'),c=m.cave,l=c.layout,cols=l.grid[0].length;
+ const site=l.digSites[0],id=site.ids[0],wall=centerOf(id%cols,Math.floor(id/cols)),from=centerOf(site.x,site.y);
+ Object.assign(p,from,{zone:'cave',caveSector:1});c.enemies=[];c.vents=[];
+ assert.equal(applyCommand(m,p,{type:'mine',targetId:'wall:'+id}).error,null);p.moving=true;
+ const dx=(wall.x-from.x)/64,dy=(wall.y-from.y)/64;p.x-=dy*8;p.y+=dx*8;
+ stepCaveMining(m,p,50);assert.ok(p.mining?.elapsed>0);
+ Object.assign(p,{x:from.x-dx*100,y:from.y-dy*100});p.moving=true;stepCaveMining(m,p,50);assert.equal(p.mining,null);assert.ok(!l.dug.has(id));
 });

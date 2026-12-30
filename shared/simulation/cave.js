@@ -69,8 +69,9 @@ export function startCaveMining(match,player,targetId=null) {
   return null;
 }
 export function stepCaveMining(match,player,dt) {
-  if(player.moving)player.mining=null;
   if(!player.mining)return;
+  const activeCave=caveOf(match,player),activeTarget=player.mining.target;
+  if(player.moving&&(!activeTarget.excavation||!wallMineCandidate(activeCave.layout,player,activeTarget.id))){player.mining=null;return;}
   player.mining.elapsed+=dt;
   if(player.mining.elapsed<gearMiningTime(player.gear,mineableTime(player.mining.target)))return;
   const target=player.mining.target,cave=caveOf(match,player);

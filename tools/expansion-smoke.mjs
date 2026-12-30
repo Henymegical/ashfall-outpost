@@ -12,7 +12,7 @@ import {tmpdir} from 'node:os';
 import {join,resolve,extname,sep} from 'node:path';
 import {spawn} from 'node:child_process';
 import {existsSync} from 'node:fs';
-const root=resolve(process.argv[2]||'dist'), label=process.argv[3]||'current';
+const root=resolve(process.argv[2]||'dist'), label=process.argv[3]||'current',seed=Number(process.env.EXPANSION_SEED??8237)>>>0;
 if(!/^[a-zA-Z0-9_-]+$/.test(label))throw Error('Use an alphanumeric benchmark label');
 const out=resolve('.dot-reports/expansion-smoke-'+label);
 const candidates=[process.env.CHROME_PATH, 'C:/Program Files/Google/Chrome/Application/chrome.exe','C:/Program Files (x86)/Microsoft/Edge/Application/msedge.exe','/Applications/Google Chrome.app/Contents/MacOS/Google Chrome','/usr/bin/google-chrome','/usr/bin/chromium'];
@@ -112,7 +112,17 @@ try{
   const exactProgress=()=>evaluate("(()=>{const fill=document.getElementById('machine-progress'),label=parseFloat(document.getElementById('machine-progress-value').textContent);return Math.abs(100*fill.getBoundingClientRect().width/fill.parentElement.clientWidth-label)<2})()");
   const status=()=>get("({health:s.health,modules:s.expedition?.rocketModules??s.snapshot?.cave?.rocketModules,stage:s.expedition?.sample?.stage??s.snapshot?.cave?.expedition?.stage})");
   const fixtureBag={ore:8,metal:45,stone:25,fiber:15,crystal:30,alloy:25};
-  const terrain=createTerrain(8237);
+  const terrain=createTerrain(seed);
+  const oldTunnel=process.env.MIGRATION_ONLY?(()=>{
+    const l=surveyCave(1,seed),pad=l.padding,cols=l.grid[0].length;
+    for(let y=pad+1;y<pad+27;y++)for(let x=pad+2;x<pad+12;x++){
+      if(l.grid[y][x]!=='.'||!Array.from({length:x-pad},(_,i)=>l.grid[y][pad+i]).every(c=>c==='#'||c==='d'))continue;
+      const depleted=Array.from({length:x-pad-1},(_,i)=>(y-pad)*36+i+1);
+      return {y,pad,cols,depleted,oldRim:y*cols+pad,beyond:y*cols+pad-1};
+    }
+    throw Error('No old boundary tunnel fixture');
+  })():null;
+
   const placeAt=async(kind,key,x,y)=>{
     if(key!==null)await press(String(key),'Digit'+key,48+key);else{await press('i','KeyI',73);await waitFor(modal,kind+' inventory');await click('[data-tab=bag]');await click('#cards [data-item='+kind+']');await click('#place');}
     await waitFor(()=>get(`s.building===${JSON.stringify(kind)}`),kind+' ghost');
@@ -165,8 +175,9 @@ try{
     await waitFor(()=>get('!!s.position&&!!s.cameraAnchor&&!!s.stock&&!!s.refreshUI'),name+' ready');
     if(name==='solo'){
       const saved=await get("(()=>{s.saveProgress();const key=Object.keys(localStorage).find(k=>k.startsWith('ashfall.world.'));return {key,data:JSON.parse(localStorage.getItem(key))}})()");
-      check(saved?.data?.seed===8237,'failed to read actual save structure');
+      check(saved?.data?.seed===seed,'failed to read actual save structure');
       const data={...saved.data,bag:{...saved.data.bag,...fixtureBag},health:70,sample:{stage:'delivered',carrier:null},rocketModules:0};
+      if(oldTunnel){data.depleted=oldTunnel.depleted;data.caveLevels={1:{geometryVersion:1,kills:[],visited:oldTunnel.depleted,depleted:oldTunnel.depleted,roomEvents:[],trialReady:[]}};}
       const script=await call('Page.addScriptToEvaluateOnNewDocument',{source:`if(location.origin===${JSON.stringify(base)})localStorage.setItem(${JSON.stringify(saved.key)},${JSON.stringify(JSON.stringify(data))});`});
       await call('Page.reload');
       await waitFor(async()=>await get('!!s.cameraAnchor&&s.health===70&&s.expedition?.sample?.stage==="delivered"')&&await bagNumber('metal')===fixtureBag.metal,'solo fixture loaded');
@@ -203,7 +214,7 @@ try{
     else await get("(()=>{for(const e of s.enemies)e.view?.destroy();s.enemies=[];s.vents=[];return true})()");
     await wait(250);
   };
-  const scenarios=[['solo','/?seed=8237'],['local','/?coop=local&seed=8237'],['online','/?coop=online&seed=8237']].filter(([name])=>!process.env.UI_MODE||process.env.UI_MODE===name);
+  const scenarios=[['solo','/?seed='+seed],['local','/?coop=local&seed='+seed],['online','/?coop=online&seed='+seed]].filter(([name])=>!process.env.UI_MODE||process.env.UI_MODE===name);
   for(const [name,url] of scenarios){errors.length=0;const steps=[],screens=[];
     try{
       await prepare(name,url);console.log(name,'ready');
@@ -229,7 +240,22 @@ try{
       // Travel between zones through the real entrance and shaft actions; the
       // approach positions are fixtures to isolate the new room mechanics.
       await setPosition(terrain.entry.x,terrain.entry.y);await press('t','KeyT',84);await waitFor(activeCave,'cave entrance');await waitFor(async()=>await floor()===1,'first floor');await clearRoomDanger(1);
-      const l1=surveyCave(1,8237),pool=roomEventSites(l1).find(e=>e.kind==='pool');
+      const l1=surveyCave(1,seed),pool=roomEventSites(l1).find(e=>e.kind==='pool');
+      if(oldTunnel){
+        check(name==='solo','migration fixture is solo only');
+        const {y,pad,oldRim,beyond}=oldTunnel,py=(y+.5)*64,px=(pad+1.5)*64;
+        check(await get(`s.layout.open(${px},${py})&&s.expedition.levels[1].geometryVersion===2`),'old excavation migrated before entry');
+        const aim=async(x,y)=>{const point=await get(`(()=>{const p=s.layout.relief.project(${x}+29,${y},23),cam=s.cameras.main,a=cam.getWorldPoint(0,0),b=cam.getWorldPoint(1,1);return {x:(p.x-a.x)/(b.x-a.x),y:(p.y-a.y)/(b.y-a.y)}})()`);await mouse('mouseMoved',point.x,point.y);};
+        await setPosition(px,py);await shot(name+'-old-boundary-before');
+        const rx=(pad+.5)*64,bx=(pad-.5)*64;
+        await aim(rx,py);await press('f','KeyF',70);await waitFor(()=>get(`s.layout.open(${rx},${py})`),'old protected rim now diggable');
+        await setPosition(rx,py);await aim(bx,py);await press('f','KeyF',70);await waitFor(()=>get(`s.layout.open(${bx},${py})`),'new bedrock beyond old map opens');
+        await shot(name+'-new-boundary-after');steps.push('old 36-column save tunnel migrated; real F mined old rim and a cell beyond old map');
+        await setPosition(l1.exit.x,l1.exit.y);await press('t','KeyT',84);await waitFor(async()=>!(await activeCave()),'return from migrated cave');await get("(s.saveProgress(),true)");await call('Page.reload');await waitFor(()=>get('!!s.cameraAnchor&&!!s.refreshUI'),'reload migrated save');
+        await setPosition(terrain.entry.x,terrain.entry.y);await press('t','KeyT',84);await waitFor(activeCave,'reenter migrated cave');await waitFor(()=>get(`s.layout.open(${rx},${py})&&s.layout.open(${bx},${py})`),'migration and extensions persist');
+        const gl=await get('s.game.renderer.gl?.getError()??0');result.push({name,steps,errors:[...errors],gl});console.log(JSON.stringify(result.at(-1)));continue;
+      }
+
       const cols=l1.grid[0].length,findOrdinary=()=>{
         for(let y=3;y<l1.grid.length-3;y++)for(let x=3;x<cols-3;x++){
           if(l1.grid[y][x]!=='.')continue;
@@ -259,7 +285,7 @@ try{
       }
       await setPosition(pool.x,pool.y);await setHealth(50);await press('t','KeyT',84);await waitFor(async()=>await get('s.health')===85&&(await claims()).includes(pool.id),'real healing pool interaction');await shot(name+'-pool-used');await press('t','KeyT',84);check(await get('s.health')===85,'pool awarded twice');
       const shaft=shaftSite(l1);await setPosition(shaft.x,shaft.y);await press('t','KeyT',84);await waitFor(async()=>await floor()===2,'second floor');await clearRoomDanger(2);
-      const l2=surveyCave(2,8237),pocket=l2.pockets[0],dx=Math.sign(pocket.x-pocket.gate.x),dy=Math.sign(pocket.y-pocket.gate.y);await setPosition(pocket.gate.x-dx*48,pocket.gate.y-dy*48);await shot(name+'-sealed-pocket');await press('f','KeyF',70);await waitFor(()=>get(`!(s.snapshot?.cave?.veins??s.veins).some(v=>v.id===${pocket.gateId})`),'actual sealed vein mining');await setPosition(pocket.x,pocket.y);await press('t','KeyT',84);await waitFor(async()=>(await claims()).includes(pocket.id),'actual pocket reward');await shot(name+'-excavated');steps.push('real T pool is one-time; real F removes the solid rock plug; real T claims hidden chamber');
+      const l2=surveyCave(2,seed),pocket=l2.pockets[0],dx=Math.sign(pocket.x-pocket.gate.x),dy=Math.sign(pocket.y-pocket.gate.y);await setPosition(pocket.gate.x-dx*48,pocket.gate.y-dy*48);await shot(name+'-sealed-pocket');await press('f','KeyF',70);await waitFor(()=>get(`!(s.snapshot?.cave?.veins??s.veins).some(v=>v.id===${pocket.gateId})`),'actual sealed vein mining');await setPosition(pocket.x,pocket.y);await press('t','KeyT',84);await waitFor(async()=>(await claims()).includes(pocket.id),'actual pocket reward');await shot(name+'-excavated');steps.push('real T pool is one-time; real F removes the solid rock plug; real T claims hidden chamber');
       const anomaly=roomEventSites(l2).find(e=>e.kind==='anomaly');check(Boolean(anomaly),'seed has no anomaly');await setPosition(anomaly.x,anomaly.y);await setHealth(100);await press('t','KeyT',84);await waitFor(()=>get('!!(s.snapshot?.cave?.roomTrial?.active??s.expedition?.roomTrial?.active)'),'real trial starts');
       await waitFor(()=>get('!!(s.snapshot?.cave?.roomTrial?.active?.pulse??s.expedition?.roomTrial?.active?.pulse)'),'locked pulse shown');await shot(name+'-trial-warning');
       // Four possible hits are survivable; stay in chamber and let actual

@@ -86,6 +86,7 @@ test('two actual clients excavate an ordinary unmarked wall with one reward and 
  const oldStone=pa.bag.stone+pb.bag.stone;
  const one=send(a,'mine',{targetId:'wall:'+lane.target,...scope(pa,m)}),two=send(b,'mine',{targetId:'wall:'+lane.target,...scope(pb,m)});
  assert.equal(await result(a,one),null);assert.equal(await result(b,two),null);
+ await until(()=>snap(b).cave.excavationTargets.includes(lane.target),'peer sees currently worked wall');
  await until(()=>snap(a).cave.excavated.includes(lane.target)&&snap(b).cave.excavated.includes(lane.target),'both clients receive open rock');
  assert.equal(pa.bag.stone+pb.bag.stone,oldStone+excavationReward(1,lane.target).stone);
  assert.equal(await result(a,send(a,'mine',{targetId:'wall:'+lane.target,...scope(pa,m)})),'no-resource');

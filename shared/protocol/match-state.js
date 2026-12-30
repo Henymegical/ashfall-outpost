@@ -6,7 +6,7 @@ import { PROTOCOL_VERSION } from './index.js';
 import { naturalResources, propId } from '../simulation/world.js';
 
 export function projectMatch(match) {
-  const level=c=>({sector:c.sector,shaftSite:shaftSite(c.layout),veins:c.veins,excavated:[...(c.layout.dug??[])],vents:c.vents,enemies:c.enemies,spores:c.spores,shots:c.shots,roomEventClaims:[...(c.claimedRoomEvents??[])],roomTrial:trialSnapshot(c.roomTrial)});
+  const level=c=>({sector:c.sector,shaftSite:shaftSite(c.layout),veins:c.veins,excavated:[...(c.layout.dug??[])],excavationTargets:[...new Set([...match.players.values()].filter(p=>p.zone==='cave'&&(p.caveSector??1)===c.sector&&p.mining?.target.excavation).map(p=>p.mining.target.id))],vents:c.vents,enemies:c.enemies,spores:c.spores,shots:c.shots,roomEventClaims:[...(c.claimedRoomEvents??[])],roomTrial:trialSnapshot(c.roomTrial)});
   return {
     version: PROTOCOL_VERSION,
     epoch: match.epoch,

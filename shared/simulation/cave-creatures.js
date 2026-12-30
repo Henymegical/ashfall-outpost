@@ -47,7 +47,7 @@ function distances(layout){
 function site(layout,room,profile,occupied,arena=false){
   const grid=layout.grid,home=center(room.x-1,room.y),candidates=[];
   const clear=p=>{
-    if(!layout.open(p.x,p.y,profile.radius))return false;
+    if(!(layout.nativeOpen??layout.open)(p.x,p.y,profile.radius))return false;
     if(occupied.some(o=>Math.hypot(p.x-o.x,p.y-o.y)<profile.radius+o.radius+12))return false;
     for(let j=Math.floor((p.y-64)/64);j<=Math.floor((p.y+64)/64);j++)for(let i=Math.floor((p.x-64)/64);i<=Math.floor((p.x+64)/64);i++){
       if(!['h','c'].includes(grid[j]?.[i]))continue;
@@ -64,7 +64,7 @@ function site(layout,room,profile,occupied,arena=false){
       let reach=0;
       if(arena)for(let a=0;a<8;a++){
         const dx=Math.cos(a*Math.PI/4),dy=Math.sin(a*Math.PI/4);
-        for(let r=24;r<=profile.pulseRadius+24;r+=16){if(!layout.open(p.x+dx*r,p.y+dy*r,10))break;reach++;}
+        for(let r=24;r<=profile.pulseRadius+24;r+=16){if(!(layout.nativeOpen??layout.open)(p.x+dx*r,p.y+dy*r,10))break;reach++;}
       }
       candidates.push({...p,score:reach*1000-Math.hypot(i,j)*64-((Math.abs(i)+Math.abs(j))*.01)});
     }

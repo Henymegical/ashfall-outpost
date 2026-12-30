@@ -114,6 +114,15 @@ function caveMaterialSampler(layout,map,tile,params,distance=caveDistanceField(m
  return (i,j,pixels,k)=>{
     const sy=y0+(j+.5)*sampleStep,gy=sy*sqrt2,sx=x0+(i+.5)*sampleStep,x=sx*cos-gy*sin,y=sx*sin+gy*cos;
     const open=caveFloor(map,x,y,tile),d=Math.abs(distance(x,y));
+    // The shell formula is exactly constant once its two attenuation
+    // ranges reach zero. The new outer bedrock envelope need not evaluate
+    // detailed height/noise for millions of dark texels.
+    if(!open&&d>=132){
+      pixels[k]=16+(sector===2?12*.42:sector===3?-5*.45:0);
+      pixels[k+1]=15+(sector===2?3*.42:sector===3?-2*.45:0);
+      pixels[k+2]=24+(sector===2?-5*.42:sector===3?12*.45:0);
+      pixels[k+3]=255;return;
+    }
         const macro=noise(x/132,y/119),stone=noise(x/35+13,y/30-9),grain=hash(i,j)-.5;
         const z=height(x,y),cool=1-smooth((z+24)/46);
         let r,g,b;
@@ -202,36 +211,51 @@ export function paintCaveMaterial(scene,map,tile){
 // The same procedural material sampler paints both original and newly exposed
 // terrain, including the surrounding unwalkable shell and real wall shadows.
 // No dark overlay, revealed rectangle, or full scene regeneration.
-export function patchCaveGroundMaterial(scene,newMap){
- const started=performance.now(),g=scene.caveGroundMaterial;if(!g)return;const profile={};
- const changed=[];
- for(let y=0;y<newMap.length;y++)for(let x=0;x<newMap[y].length;x++)if(g.map[y][x]!==newMap[y][x])changed.push({x,y});
- if(!changed.length)return;
- const {params,material,tex,ctx,base,img,pixels,bw,bh,tile}=g,{c,s,tilt,x0,y0,sampleStep}=params;
+export function computeCaveGroundPatch(layout,newMap,g,changed){
+ const started=performance.now(),profile={};
+ const {params,material,pixels,bw,bh,tile}=g,{c,s,tilt,x0,y0,sampleStep}=params;
  const xMin=Math.min(...changed.map(p=>p.x*tile))-176,xMax=Math.max(...changed.map(p=>(p.x+1)*tile))+176;
  const yMin=Math.min(...changed.map(p=>p.y*tile))-176,yMax=Math.max(...changed.map(p=>(p.y+1)*tile))+176;
  const points=[[xMin,yMin],[xMax,yMin],[xMax,yMax],[xMin,yMax]].map(([x,y])=>({x:x*c-y*s,y:(x*s+y*c)*tilt}));
  const left=clamp(Math.floor((Math.min(...points.map(p=>p.x))-x0)/sampleStep)-2,0,bw-1),right=clamp(Math.ceil((Math.max(...points.map(p=>p.x))-x0)/sampleStep)+2,1,bw);
  const top=clamp(Math.floor((Math.min(...points.map(p=>p.y))-y0)/sampleStep)-2,0,bh-1),bottom=clamp(Math.ceil((Math.max(...points.map(p=>p.y))-y0)/sampleStep)+2,1,bh);
- g.distance.update(newMap,changed);profile.distance=performance.now()-started;const sample=caveMaterialSampler(scene.layout,newMap,tile,params,g.distance);
+ g.distance.update(newMap,changed);profile.distance=performance.now()-started;const sample=caveMaterialSampler(layout,newMap,tile,params,g.distance);
  for(let j=top;j<bottom;j++)for(let i=left;i<right;i++)sample(i,j,pixels,(j*bw+i)*4);
  profile.base=performance.now()-started-profile.distance;
  const ratio=sampleStep/material.step;
  const a=Math.max(0,Math.floor(left*ratio)),b=Math.max(0,Math.floor(top*ratio)),w=Math.min(g.w-a,Math.ceil(right*ratio)-a),h=Math.min(g.h-b,Math.ceil(bottom*ratio)-b);
- const fine=ctx.createImageData(w,h),patchX0=material.x0+a*material.step,patchY0=material.y0+b*material.step;
+ const fine={width:w,height:h,data:new Uint8ClampedArray(w*h*4)},patchX0=material.x0+a*material.step,patchY0=material.y0+b*material.step;
  materialRegion(pixels,bw,bh,a,b,w,h,ratio,fine.data);
  profile.upsample=performance.now()-started-profile.distance-profile.base;
  const inverse=(u,v)=>({x:u*c+(v/tilt)*s,y:(v/tilt)*c-u*s});
  const world=[inverse(patchX0,patchY0),inverse(patchX0+w*material.step,patchY0),inverse(patchX0,patchY0+h*material.step),inverse(patchX0+w*material.step,patchY0+h*material.step)];
  const worldBounds={left:Math.min(...world.map(p=>p.x))-4,right:Math.max(...world.map(p=>p.x))+4,top:Math.min(...world.map(p=>p.y))-4,bottom:Math.max(...world.map(p=>p.y))+4};
- const updated={...material,layout:{...scene.layout,grid:newMap},patchX0,patchY0,worldBounds};
+ const updated={...material,layout:{...layout,grid:newMap},patchX0,patchY0,worldBounds};
  applyCaveStoneMaterial(fine.data,w,h,updated);
  const local={...updated,x0:patchX0,y0:patchY0};
  bakeCaveStoneChips(fine.data,w,h,local);bakeCaveVentFissures(fine.data,w,h,local);
  profile.detail=performance.now()-started-profile.distance-profile.base-profile.upsample;
- const uploadStart=performance.now();ctx.putImageData(fine,a,b);profile.canvasWrite=performance.now()-uploadStart;profile.mode=uploadOpaqueRegion(scene.game?.renderer,tex,fine,a,b);profile.upload=performance.now()-uploadStart-profile.canvasWrite;
- g.map=newMap;g.material=updated;scene.lastExcavationMaterialMs=performance.now()-started;scene.lastExcavationMaterialProfile=profile;
-
+ return {a,b,w,h,left,top,right,bottom,data:fine.data,updated,profile};
+}
+export function patchCaveGroundMaterial(scene,newMap){
+ const started=performance.now(),g=scene.caveGroundMaterial;if(!g)return;
+ const changed=[];
+ for(let y=0;y<newMap.length;y++)for(let x=0;x<newMap[y].length;x++)if(g.map[y][x]!==newMap[y][x])changed.push({x,y});
+ if(!changed.length)return;
+ const id=changed.length===1?changed[0].y*newMap[0].length+changed[0].x:-1;
+ let result,profile;
+ if(g.prepared?.id===id&&g.prepared.version===(g.version??0)){
+  result=g.prepared.result;profile={prepared:true,workerMs:result.workerMs,...result.profile};
+  const distStart=performance.now();g.distance.update(newMap,changed);profile.distance=performance.now()-distStart;
+  const {left,top,right,bottom,low}=result,width=(right-left)*4;
+  for(let y=top;y<bottom;y++)g.pixels.set(low.subarray((y-top)*width,(y-top+1)*width),(y*g.bw+left)*4);
+  result.updated={...g.material,layout:{...scene.layout,grid:newMap}};
+ }else{result=computeCaveGroundPatch(scene.layout,newMap,g,changed);profile={prepared:false,...result.profile};}
+ const {a,b,w,h,data,updated}=result;
+ const fine=g.ctx.createImageData(w,h);fine.data.set(data);
+ const uploadStart=performance.now();g.ctx.putImageData(fine,a,b);profile.canvasWrite=performance.now()-uploadStart;profile.mode=uploadOpaqueRegion(scene.game?.renderer,g.tex,fine,a,b);profile.upload=performance.now()-uploadStart-profile.canvasWrite;
+ g.map=newMap;g.material=updated;g.version=(g.version??0)+1;g.prepared=null;g.pendingPreparation=null;
+ scene.lastExcavationMaterialMs=performance.now()-started;scene.lastExcavationMaterialProfile=profile;
 }
 // Every exposed tile edge belongs to a continuous oriented contour. At a
 // corner, both neighbouring edges share the *same* bevel and cap vertices.

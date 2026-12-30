@@ -10,17 +10,17 @@ test('256 caves are connected with deposits intact and have a safe exit',()=>{
     const {grid,rooms,exit}=surveyCave(1,seed);
     assert.deepEqual(grid,surveyCave(1,seed).grid);
     unique.add(grid.flat().join(''));
-    const queue=[[rooms[0].x,rooms[0].y]],seen=new Set();
+    const cols=grid[0].length,queue=[[rooms[0].x,rooms[0].y]],seen=new Set();
     for(let i=0;i<queue.length;i++){
-      const [x,y]=queue[i],id=y*36+x;
+      const [x,y]=queue[i],id=y*cols+x;
       if(seen.has(id)||['#','c'].includes(grid[y][x]))continue;
       seen.add(id);
       queue.push([x+1,y],[x-1,y],[x,y+1],[x,y-1]);
     }
     for(const [j,row] of grid.entries())for(const [i,tile] of row.entries()){
       if(tile==='#')continue;
-      if(tile==='c')assert.ok([1,-1,36,-36].some(k=>seen.has(j*36+i+k)));
-      else assert.ok(seen.has(j*36+i),'isolated cell in '+seed);
+      if(tile==='c')assert.ok([1,-1,cols,-cols].some(k=>seen.has(j*cols+i+k)));
+      else assert.ok(seen.has(j*cols+i),'isolated cell in '+seed);
       if(tile==='h'||tile==='c'){
         const p=centerOf(i,j);
         assert.ok(Math.hypot(exit.x-p.x,exit.y-64-p.y)>200);

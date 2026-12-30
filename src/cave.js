@@ -1,3 +1,4 @@
+import {prepareCaveExcavation} from './cave-excavation-worker-client.js';
 import {pocketAccessible} from '../shared/simulation/cave-events.js';
 import {mineableTime,rewardExcavation,excavationOpen,caveMineTarget,caveMiningAim,wallMineCandidate} from '../shared/simulation/cave-excavation.js';
 import {caveExcavationMap} from './cave-excavation-visual.js';
@@ -7,7 +8,7 @@ import {paintRoomEvents,paintTrialPulse} from './cave-event-visual.js';
 import {useMedgel} from '../shared/simulation/base-services.js';
 import {baseRadio,defenseTelemetry} from './expedition-alert.js';
 import {caveArrival,chooseCavePassage,shaftSite,crystalYield,sectorTitle} from '../shared/simulation/cave-sector.js';
-import {selectCaveProgress} from './expedition-progress.js';
+import {selectCaveProgress,migrateCaveProgress} from './expedition-progress.js';
 import {paintCaveShaft} from './expedition-visual.js';
 import {sampleSite,claimSample,finishSampleTrip,scannerBonus,SAMPLE_RANGE} from '../shared/simulation/expedition.js';
 import {paintExpeditionSample,sampleHint,hideExpeditionHUD} from './expedition-visual.js';
@@ -105,6 +106,7 @@ export class Cave extends Phaser.Scene {
     this.base = this.scene.get('Planet');
     const progress=selectCaveProgress(this.base,sector);
     this.layout = surveyCave(sector);
+    migrateCaveProgress(progress,this.layout);
     this.sampleVisual=null;this.shaftVisual=null;this.roomEventViews=null;this.roomEventMarkers=[];this.roomEventNoticeAt=-Infinity;
     this.lastMapKey='';
     this.enemies = [];
@@ -375,7 +377,7 @@ export class Cave extends Phaser.Scene {
       const groundDirection = caveDirection(this.layout.relief,x,y,direction.x,direction.y);
       moveActor(this.position,groundDirection,Math.min(delta,50),
         (px,py)=>caveCanStand(this.layout,this.veins,px,py));
-      if(Math.hypot(this.position.x-x,this.position.y-y)>.01)this.mining = null;
+      if(Math.hypot(this.position.x-x,this.position.y-y)>.01&&this.mining&&(!this.mining.vein.excavation||!wallMineCandidate(this.layout,this.position,this.mining.vein.id)))this.mining=null;
     }
     const actuallyMoving=Math.hypot(this.position.x-x,this.position.y-y)>.01;
 
@@ -416,13 +418,14 @@ export class Cave extends Phaser.Scene {
     const selected=caveMineTarget(this.layout,this.veins,this.position,targetId);
     const vein=selected?(selected.center?selected:{...selected,center:{x:selected.x,y:selected.y}}):null;
     if(this.caveKeyPresses.delete('F'))this.mineIntentUntil=time+300;
-    if (time<=this.mineIntentUntil && vein && !actuallyMoving && !this.mining) {
+    if (time<=this.mineIntentUntil && vein && (!actuallyMoving||vein.excavation) && !this.mining) {
       this.mineIntentUntil=-Infinity;
       const aim = project(vein.center.x - x, vein.center.y - y);
       aim.y+=this.layout.relief.height(x,y)-this.layout.relief.height(vein.center.x,vein.center.y);
       const length = Math.hypot(aim.x, aim.y);
       if (length) this.facing = { x: aim.x / length, y: aim.y / length };
       this.mining = { vein, elapsed: 0 };
+      if(vein.excavation)prepareCaveExcavation(this,vein.id);
     }
     let hint = atExit ? (this.layout.sector>1?'T — подняться выше':'T — на поверхность') : vein ? vein.excavation?'F — копать стену · наведи курсор на породу':vein.sealed?'F — вскрыть хрупкую породу':'F — добыть кристаллы' : 'Выход отмечен тёплым светом';
     if (time - this.lastMinedAt < 1500) hint = this.lastExcavationReward??(this.lastMinedSealed?'Скрытый проход открыт · +3 камня':'Добыто '+gearCrystalYield(this.base.gear,this.layout.sector,crystalYield(this.layout.sector))+' кристалла');
