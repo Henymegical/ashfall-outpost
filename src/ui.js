@@ -1,3 +1,4 @@
+import {dockKey,dockRange,dockMaterials,configureDockRoute,DOCK_STAGE} from '../shared/simulation/surface-transport.js';
 import {surfaceRawMaterials} from '../shared/simulation/surface-geology.js';
 import {freightUpgradeRecipe,freightReach} from '../shared/simulation/freight.js';
 import {MAX_CAVE_SECTOR} from '../shared/simulation/cave-sector.js';
@@ -125,7 +126,7 @@ export function setupUI(scene,{bag=soloBag,dispatch}={}){
   const sampleStage=()=>expeditionUIProgress(scene).sampleStage;
   const statusOf=p=>buildingStatus(p,{coreHealth:bag.coreHealth,health:scene.health,scanner:scanner(),
     rocketModules:rocketModules(),sampleStage:sampleStage(),
-    units:scene.units??[],online:scene.snapshot?.online??scene.online,powerOverride:scene.powerOverride});
+    units:scene.units??[],online:scene.snapshot?.online??scene.online,powerOverride:scene.powerOverride,surfaceTransport:scene.snapshot?.surfaceTransport??scene.surfaceTransport});
   let resourceFilter='owned';
   const groupedKeys=new Set(MATERIAL_GROUPS.flatMap(g=>g.keys));
   const groups=[...MATERIAL_GROUPS,...(resourceKeys.some(k=>!groupedKeys.has(k))?[{id:'other',name:'Другие материалы',keys:resourceKeys.filter(k=>!groupedKeys.has(k))}]:[])];
@@ -330,6 +331,7 @@ export function setupUI(scene,{bag=soloBag,dispatch}={}){
       +(p.kind==='assembler'?'<label class="machine-filter">Операция<select id="assembly-process">'+ASSEMBLY.map(r=>'<option value="'+r.id+'">'+r.name+'</option>').join('')+'</select></label><small class="muted">Выход и входы зависят от выбранной операции. Смена сбрасывает незавершённый цикл, но не материалы.</small>':'')
       +(p.kind==='feeder'?'<label class="machine-filter">Фильтр загрузки<select id="machine-filter">'+conveyorResources.map(k=>'<option value="'+k+'">'+resources[k]+'</option>').join('')+'</select></label>':'')
       +(p.kind==='drill'?'<label class="machine-filter">Сырьё под головкой<select id="machine-filter"><option value="auto">Авто · предпочтение минералу</option>'+surfaceRawMaterials.map(k=>'<option value="'+k+'">'+resources[k]+'</option>').join('')+'</select></label><small class="muted">Выбор ограничен четырьмя реальными клетками под буром. Буфер общий на 8 единиц.</small>':'')
+      +(p.kind==='dock'?'<label class="machine-filter">Получатель<select id="dock-route"></select></label><label class="machine-filter">Материал отправки<select id="machine-filter">'+dockMaterials.map(k=>'<option value="'+k+'">'+resources[k]+'</option>').join('')+'</select></label><small id="dock-route-hint" class="muted"></small>':'')
       +(p.kind==='relay'&&(dispatch||scene.upgradeScanner)?'<button id="machine-scanner" class="scanner-action">Сканер / находка · J</button>':'')
       +(p.kind==='relay'&&Number.isFinite(rocketModules())&&(dispatch||scene.assembleRocketCore)?'<button id="machine-rocket" class="scanner-action">Подготовка будущей экспедиции</button><small id="rocket-hint" class="muted"></small>':'')
       +(p.kind==='medbay'&&(dispatch||scene.healAt)?'<button id="machine-heal" class="primary">Лечиться · +40 HP</button>':'')
@@ -346,6 +348,11 @@ export function setupUI(scene,{bag=soloBag,dispatch}={}){
       const process=event.target.value;action('assembly-process',{unitId:p.id,process},()=>{const ok=setAssemblyProcess(p,process);scene.saveProgress?.();return ok},()=> 'Операция изменена');
     };
     if(el('machine-filter'))el('machine-filter').onchange=event=>{const key=event.target.value;action('filter',{unitId:p.id,resource:key},()=>{if(p.filter!==key&&p.kind==='drill'){p.elapsed=0;p.deposit=undefined;}p.filter=key;scene.saveProgress?.();return true},()=> 'Фильтр: '+(key==='auto'?'Авто':resources[key]));};
+    if(el('dock-route'))el('dock-route').onchange=event=>{
+      const targetId=event.target.value;
+      if(dispatch)dispatch('dock-route',{unitId:p.id,targetId},()=>targetId?'Маршрут выбран':'Терминал принимает груз');
+      else {const r=configureDockRoute(scene.units??[],p,targetId,rocketModules()??0);feedback(r.error?({'route-too-far':'Слишком длинный маршрут','research-incomplete':'Нужна 4-я ступень программы'}[r.error]??'Маршрут недоступен'):targetId?'Маршрут выбран':'Терминал принимает груз');if(!r.error)scene.saveProgress?.();scene.updateStatus();}
+    };
     if(el('machine-scanner'))el('machine-scanner').onclick=()=>{
       if(dispatch)dispatch('scanner',{});
       else {scene.upgradeScanner?.();if(scene.notice)feedback(scene.notice);scene.updateStatus();}
@@ -415,7 +422,7 @@ export function setupUI(scene,{bag=soloBag,dispatch}={}){
     el('machine-power').setAttribute('aria-pressed',String(p.enabled));
     el('machine-power').classList.toggle('enabled',Boolean(p.enabled&&p.powered));
     el('machine-power').classList.toggle('awaiting-power',Boolean(p.enabled&&!p.powered));
-    if(el('machine-output'))setText(el('machine-output'),'Выход '+outputArrow(p.dir)+' '+((p.portLane??0)+1)+'/'+outputLanes(p)+' · Z');
+    if(el('machine-output')){el('machine-output').disabled=p.kind==='dock'&&Boolean(p.routeTo);setText(el('machine-output'),p.kind==='dock'&&p.routeTo?'Выход через капсулу':'Выход '+outputArrow(p.dir)+' '+((p.portLane??0)+1)+'/'+outputLanes(p)+' · Z');}
     if(el('freight-upgrade')){
       const recipe=freightUpgradeRecipe(p);
       setText(el('freight-upgrade'),recipe?recipe.name:'Линия охватывает все глубины');
@@ -424,6 +431,17 @@ export function setupUI(scene,{bag=soloBag,dispatch}={}){
     }
     if(el('assembly-process')&&document.activeElement!==el('assembly-process'))el('assembly-process').value=p.process||'wire';
     if(el('machine-filter')&&document.activeElement!==el('machine-filter'))el('machine-filter').value=p.filter??(p.kind==='drill'?'auto':'ore');
+    if(el('dock-route')){
+      const select=el('dock-route'),reach=dockRange(rocketModules()??0),destinations=(scene.units??[]).filter(d=>d.kind==='dock'&&d.hp>0&&d!==p).map(d=>({key:dockKey(d),distance:Math.hypot(d.x-p.x,d.y-p.y),x:d.x,y:d.y})).sort((a,b)=>a.distance-b.distance);
+      const key=JSON.stringify([destinations,p.routeTo,reach]);if(select.dataset.key!==key){
+        select.dataset.key=key;select.replaceChildren(new Option('Приём / выдача на конвейер',''));
+        for(const d of destinations){const o=new Option('Терминал '+d.x+', '+d.y+' · '+Math.round(d.distance)+' ед.',d.key);o.disabled=d.distance>reach;select.add(o);}
+        if(p.routeTo&&!destinations.some(d=>d.key===p.routeTo))select.add(new Option('Получатель утрачен · '+p.routeTo.split(':').slice(1).join(', '),p.routeTo));
+        select.value=p.routeTo??'';
+      }
+      if(document.activeElement!==select)select.value=p.routeTo??'';
+      setText(el('dock-route-hint'),'Партия до 8 · зарядка 3 с · длина маршрута до '+reach+' ед. · капсула движется физически.');
+    }
     const onCore=p.kind==='relay'&&canUpgradeScanner(scene.position,scene.units??[]);
     const delivered=sampleStage()==='delivered',scannerComplete=scanner()>=3;
     if(el('machine-scanner')){

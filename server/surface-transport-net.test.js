@@ -1,0 +1,48 @@
+import assert from 'node:assert/strict';
+import {test} from 'node:test';
+import {setTimeout as delay} from 'node:timers/promises';
+import {matchMaker} from '@colyseus/core';
+import {Client} from '@colyseus/sdk';
+import {createServer} from './server.js';
+import {COMMAND_MESSAGE,RESULT_MESSAGE,ROOM_NAME,PROTOCOL_VERSION,readSnapshot} from '../shared/protocol/index.js';
+import {unit} from '../shared/simulation/factory.js';
+import {placementError} from '../shared/simulation/actions.js';
+import {canStand} from '../shared/simulation/world.js';
+import {withTerrain} from '../shared/simulation/terrain.js';
+import {dockKey} from '../shared/simulation/surface-transport.js';
+async function until(fn,label,tries=500){for(let i=0;i<tries;i++){const value=fn();if(value)return value;await delay(25);}assert.fail('Timeout: '+label);}
+test('two actual SDK peers build real cargo terminals, authorize a distant route and see physical cargo wait and arrive exactly once',{timeout:35000},async t=>{
+ const {server,transport}=createServer({gracefullyShutdown:false});await server.listen(0,'127.0.0.1');t.after(()=>server.gracefullyShutdown(false));
+ const endpoint='http://127.0.0.1:'+transport.server.address().port,opts={version:PROTOCOL_VERSION,seed:10000};
+ const a=await new Client(endpoint).create(ROOM_NAME,opts),b=await new Client(endpoint).joinById(a.roomId,opts),events=new Map([[a,[]],[b,[]]]);
+ for(const c of [a,b])c.onMessage(RESULT_MESSAGE,r=>events.get(c).push(r));let id=0;
+ const send=async(c,type,extra={})=>{const n=++id;c.send(COMMAND_MESSAGE,{type,id:n,...extra});return until(()=>events.get(c).find(r=>r.id===n),'command '+type);};
+ const snap=c=>readSnapshot(c.state.toJSON(),c.sessionId);
+ await until(()=>a.state?.players?.size===2&&b.state?.players?.size===2,'two peers');
+ const m=matchMaker.getLocalRoomById(a.roomId).match,pa=m.players.get(a.sessionId),pb=m.players.get(b.sessionId);
+ Object.assign(pa,{x:1320,y:1020});assert.equal((await send(a,'build',{kind:'machine',x:1344,y:960,dir:2,portLane:0})).error,null);
+ const candidates=[];withTerrain(m.terrain,()=>{for(let y=192;y<1800;y+=32)for(let x=160;x<2048;x+=32){const d=unit('dock',x,y),p={x:x+110,y:y+32};if(canStand(p.x,p.y,m.props,10)&&!placementError(d,d,p,m.props,m.oreCells))candidates.push({d,p});}});
+ let pair;for(const x of candidates){const y=candidates.find(v=>Math.hypot(v.d.x-x.d.x,v.d.y-x.d.y)>=700&&Math.hypot(v.d.x-x.d.x,v.d.y-x.d.y)<1400);if(y){pair=[x,y];break;}}
+ assert.ok(pair,'legal two distant dock foundations');
+ const [p,q]=pair,build=(c,d)=>send(c,'build',{kind:'dock',x:d.x,y:d.y,dir:2,portLane:0});
+ Object.assign(pa,p.p);assert.equal((await build(a,p.d)).error,'research-incomplete');
+ m.rocketModules=4;assert.equal((await build(a,p.d)).error,null);Object.assign(pb,q.p);assert.equal((await build(b,q.d)).error,null);
+ const [sourceId,source]=[...m.unitsById].find(([,u])=>u.kind==='dock'&&u.x===p.d.x&&u.y===p.d.y),[destId,dest]=[...m.unitsById].find(([,u])=>u.kind==='dock'&&u.x===q.d.x&&u.y===q.d.y);
+ pa.bag.hematite=8;assert.equal((await send(a,'transfer',{unitId:sourceId,direction:'deposit',resource:'hematite',quantity:8})).moved,8);
+ assert.equal((await send(a,'filter',{unitId:sourceId,resource:'hematite'})).error,null);
+ assert.equal((await send(a,'dock-route',{unitId:sourceId,targetId:dockKey(dest)})).error,null);
+ await until(()=>[a,b].every(c=>snap(c).surfaceTransport.carriers.some(v=>v.source===dockKey(source)&&v.count===8)),'actual cargo in transit');
+ const carrier=m.surfaceTransport.carriers[0],origin={x:carrier.x,y:carrier.y};assert.equal(source.hematite,0);assert.equal(pa.bag.hematite,0);assert.equal(m.research.surfaceFreight,0);
+ assert.equal((await send(b,'power',{unitId:destId})).error,null);
+ await until(()=>Math.hypot(carrier.x-origin.x,carrier.y-origin.y)>80,'real movement between dock coordinates');
+ const peer=await new Client(endpoint).joinById(a.roomId,opts);peer.onMessage(RESULT_MESSAGE,()=>{});
+ await until(()=>peer.state?.players?.size===3&&snap(peer).surfaceTransport.carriers.some(v=>v.id===carrier.id&&v.count===8),'late peer sees actual in-flight cargo');assert.deepEqual([...peer.state.bags.keys()],[peer.sessionId]);
+ await until(()=>[a,b].every(c=>snap(c).surfaceTransport.carriers.some(v=>v.id===carrier.id&&v.status==='waiting-power'&&v.count===8)),'wait at actual disabled receiver');
+ assert.equal(dest.hematite,0);assert.equal(m.research.surfaceFreight,0);
+ assert.equal((await send(b,'power',{unitId:destId})).error,null);
+ await until(()=>[a,b,peer].every(c=>snap(c).units[destId].hematite===8&&snap(c).research.surfaceFreight===8),'real delivery and qualification replicated');
+ assert.equal(pb.bag.hematite,0);assert.equal(pa.bag.hematite,0);
+ await until(()=>m.surfaceTransport.carriers.length===0,'capsule physically returned empty');
+ assert.equal((await send(b,'transfer',{unitId:destId,direction:'withdraw',resource:'hematite',quantity:8})).moved,8);assert.equal(pb.bag.hematite,8);assert.equal(dest.hematite,0);
+ await peer.leave();await a.leave();await b.leave();
+});

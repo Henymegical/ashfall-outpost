@@ -1,3 +1,5 @@
+import {dockKey,activeDockCarrier} from '../../../shared/simulation/surface-transport.js';
+import {updateSurfaceCargoVisual,hideSurfaceCargoVisual} from '../../../src/surface-transport-visual.js';
 import {initClientRemoteSurface,advanceClientRemoteSurface} from '../../../src/remote-surface-state.js';
 import {updateUndergroundSeams,disposeUndergroundSeams,prepareSurfacePassage} from '../../../src/underground-seams-visual.js';
 import {annexVisible} from '../../../shared/simulation/cave-annexes.js';
@@ -104,6 +106,7 @@ const errors = {
   'not-ready':'Загрузи волокно и дождись готовности',
   'analyzer-required':'Сначала установи анализатор',
   'research-incomplete':'Сначала выполни технологические испытания',
+  'route-too-far':'Слишком длинный грузовой маршрут; нужен промежуточный терминал',
   'gear-complete':'Снаряжение уже полностью модернизировано',
   'shaft-locked':'Нужен глубинный анализатор на базе',
   'sample-unavailable': 'Образец уже забран',
@@ -122,6 +125,7 @@ const actionMessages = {
   scanner: 'Сканирование обновлено',
   'sample-claim': 'Глубинный образец получен. Вернись к выходу!',
   'rocket-module':'Технологическая ступень подтверждена',
+  'dock-route':'Маршрут терминала обновлён','dock-recover':'Груз капсулы забран',
   heal:'Здоровье восстановлено',
   'gear-upgrade':'Модернизация установлена',
 };
@@ -545,8 +549,8 @@ export class Coop extends SurfaceView {
     const pressed=String(snapshot.online);
     if(el('power').getAttribute('aria-pressed')!==pressed)el('power').setAttribute('aria-pressed',pressed);
     el('restart').disabled=this.connectionStatus !== 'connected';
-    const machine=inspectionUIKey(this.openUnit);
-    const key=JSON.stringify([this.health,this.gear,this.bag,this.stock,this.building,this.selected,this.inBag,machine,
+    const machine=inspectionUIKey(this.openUnit),activeCargo=this.openUnit?.kind==='dock'?activeDockCarrier(snapshot.surfaceTransport,this.openUnit):null,cargoKey=activeCargo?[activeCargo.id,activeCargo.status,activeCargo.count,Math.round(activeCargo.x/64),Math.round(activeCargo.y/64)]:null;
+    const key=JSON.stringify([this.health,this.gear,this.bag,this.stock,this.building,this.selected,this.inBag,machine,cargoKey,this.openUnit?.kind==='dock'?this.units.filter(u=>u.kind==='dock').map(u=>[dockKey(u),u.hp]):null,
       snapshot.cave?.scanner,snapshot.cave?.rocketModules,snapshot.research,snapshot.cave?.expedition?.stage,snapshot.cave?.expeditionSummary,snapshot.cave?.surfaceFinds?.filter(f=>f.collected).length,snapshot.online,snapshot.powerOverride,this.openUnit?.kind==='relay'?this.units.map(u=>[u.kind,u.x,u.y,u.powered,u.enabled]):this.openUnit?this.units.filter(unit=>unit.powered).length:0]);
     if(key!==this.lastUIKey){this.lastUIKey=key;this.refreshUI();}
   }
@@ -642,6 +646,7 @@ export class Coop extends SurfaceView {
         }
       }
     }
+    updateSurfaceCargoVisual(this,snapshot.surfaceTransport,time,p=>interpolatedEntity(this.renderPair,p,s=>s.surfaceTransport?.carriers.find(c=>c.id===p.id)));
     this.paintShots(Object.values(snapshot.rounds));paintSurfaceHazards(this,snapshot.cave.surfaceHazards,this.renderPair?.time??snapshot.time);
 
     updateCaveMouthLabel(this,this.caveMouth);
@@ -666,6 +671,7 @@ export class Coop extends SurfaceView {
     this.captureMovementInput(now);
     this.renderPair=this.timeline.sample(now,delta);
     this.drawAvatars(time, delta);
+    if(this.zone!=='surface'&&this.surfaceCargoViews?.size)hideSurfaceCargoVisual(this);
     if (this.zone === 'surface') {
       prepareSurfacePassage(this);this.drawSurface(time, delta);surfaceExpeditionHUD(this,this.snapshot.cave.expedition,this.session.playerId,this.caveMouth);updateSurfaceSurvey(this,time);paintFieldFinds(this,this.snapshot.cave.surfaceFinds);}
     else if(this.zone==='facility') {

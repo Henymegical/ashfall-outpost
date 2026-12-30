@@ -108,3 +108,10 @@ test('furnace status distinguishes missing graphite from complete inputs with bl
  const filled={...p,resonite:1,iron:8};assert.equal(buildingStatus(filled).title,'Выход заполнен');assert.equal(smeltingPlan(filled).rows.find(r=>r.id==='iron').state,'full');
  const ready={...filled,iron:0};assert.equal(buildingStatus(ready).title,'Восстановление гематита');assert.equal(smeltingPlan(ready).rows.find(r=>r.id==='iron').state,'active');
 });
+test('surface freight terminal presents actual shared buffer, receiver state and a real cargo position',()=>{
+ const a={...unit('dock',0,0),powered:true,routeTo:'dock:960:0',filter:'hematite',hematite:4,elapsed:3000},b={...unit('dock',960,0),powered:true};
+ const base=buildingStatus(a,{units:[a,b],surfaceTransport:{carriers:[]}});assert.equal(base.cargoCapacity,16);assert.equal(base.cargo,4);assert.equal(base.title,'Готов к отправке');
+ const carrier={source:'dock:0:0',target:'dock:960:0',id:'surface-cargo:1',x:528,y:32,resource:'hematite',count:8,returning:false,status:'outbound'};
+ const state=buildingStatus(a,{units:[a,b],surfaceTransport:{carriers:[carrier]}});assert.equal(state.title,'Груз в пути');assert.equal(state.progress,.5);assert.match(state.detail,/Гематит ×8/);
+ assert.equal(buildingStatus(b,{units:[a,b]}).title,'Приёмный терминал');
+});

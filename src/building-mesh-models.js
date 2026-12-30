@@ -1,6 +1,6 @@
 // Rigid low-poly visual bodies. Coordinates are in the same world units as
 // the existing sprite artists; no simulation or placement fields are changed.
-export const MESH_KINDS=Object.freeze(['relay','drill','furnace','machine','turret']);
+export const MESH_KINDS=Object.freeze(['relay','drill','furnace','machine','turret','dock']);
 export const isMeshKind=kind=>MESH_KINDS.includes(kind);
 // Design rule, not a list of arbitrary exceptions: a rigid modeled object
 // must occupy strictly more than four construction-grid cells.
@@ -112,6 +112,28 @@ class Model {
     for(let i=0;i<4;i++)this.panels(-19+i*6,22,3,10,10,C.ink);this.panels(8,22,12,10,10,C.dark);
     const pipe=0xb47c66;this.beam([-24,-14,19],[-28,-14,19],2,pipe);this.beam([-28,-14,19],[-28,12,19],2,pipe);this.beam([-28,12,19],[-24,12,9],2,pipe);
     this.cylinder(-7,-2,31,14,1,C.ink,C.ink,12);this.cylinder(-7,-2,32,11.5,.5,0x453747,0x453747,12);
+  }
+  dock(w,h){
+    this.shade(w,h);this.box(-w*.46,-h*.43,w*.92,h*.86,0,6,[0x777079,0x4b4352,0x30313e]);
+    // Flat receiving cradle remains open above; the control cabinet and
+    // slender guidance masts are actual depth-tested rigid geometry.
+    this.box(-w*.40,-h*.33,w*.56,h*.66,6,6,[0x586e73,0x3c4b57,0x293640]);
+    this.cylinder(-w*.12,0,12,17,1.8,0x384f59,0x2d3d47,16);
+    this.cylinder(-w*.12,0,13.8,13.2,.7,0x657d7e,0x43545b,16);
+    this.cylinder(-w*.12,0,14.5,9.5,.5,0x2a414b,0x2a414b,14);
+    for(const sign of [-1,1]){
+      const x=-w*.12+sign*21;this.box(x-3,-h*.31,6,6,12,9,[0xb19a84,0x6a5a58,0x413d46]);
+      this.cylinder(x,-h*.31+3,21,1.9,22,C.steel,0x4b5964,7);
+      this.box(x-3,-h*.31,6,6,43,3,[0xb4c9c4,0x536e71,C.dark]);
+      this.box(x-2,h*.33-3,4,6,12,5,[0xd3ac70,0x6e6250,C.dark]);
+    }
+    const bx=w*.25,by=-h*.31;
+    this.box(bx-11,by,22,h*.62,6,25,[0xa08676,0x6b575b,0x433e49]);
+    this.box(bx-9,by+2,18,h*.62-4,31,3,[0x8c9793,0x54676b,C.dark]);
+    this.panels(bx-7,by+h*.62+.4,14,12,13,0x344c55);
+    for(let i=0;i<3;i++)this.panels(bx-8+i*6,by+h*.62+.8,4,27,2,0x9caf9e);
+    this.beam([bx-7,by+2,34],[bx-7,by+2,47],1.6,C.steel);
+    this.cylinder(bx-7,by+2,47,3,2,0xb7d2c3,0x6d8784,8);
   }
   turret(w,h){
     this.chassis(w,h);

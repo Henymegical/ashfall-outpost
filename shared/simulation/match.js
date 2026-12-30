@@ -1,3 +1,4 @@
+import {DOCK_STAGE,dockMaterials,createSurfaceTransport,configureDockRoute,stepSurfaceTransport,recoverSurfaceCargo} from './surface-transport.js';
 import {surfaceRawMaterials} from './surface-geology.js';
 import {createGroundResearch} from './ground-research.js';
 import {createRemoteWorld,reconcileRemoteWorld,recordRemoteProp,activeRemoteHazards} from './remote-world.js';
@@ -56,7 +57,7 @@ function initialize(epoch){
     unitsById: new Map(units.map(building => [propId(building), building])),
     natureById: new Map(props.filter(prop => naturalResources[prop.kind]).map(prop => [propId(prop), prop])),
     oreCells: props.filter(prop => prop.kind === 'deposit'),
-    players: new Map(), enemies: [], rounds: [], visibleRounds: [], cave,caves:new Map([[1,cave]]), expedition:activeTerrain.seed===null?makeExpedition():makeExploration(),rocketModules:0,research:activeTerrain.seed===null?null:createGroundResearch(),
+    players: new Map(), enemies: [], rounds: [], visibleRounds: [], cave,caves:new Map([[1,cave]]), expedition:activeTerrain.seed===null?makeExpedition():makeExploration(),rocketModules:0,research:activeTerrain.seed===null?null:createGroundResearch(),surfaceTransport:createSurfaceTransport(),
     surfaceFinds,surfaceHazards:baseSurfaceHazards,baseSurfaceHazards,ecology:createSurfaceEcology(activeTerrain),threatLevel:0,epoch, nextId: 0, time: 0, phase: 'prepare', wave: 0, nextWaveAt: FIRST_WAVE_DELAY, scanner:0,
     coreHealth: CORE_HEALTH, online: supply(units), powerOverride:false, hasCore: true,
   };
@@ -157,6 +158,7 @@ export function transferCargo(match, player, request) {
 function build(match, player, command) {
   const { kind, x, y, dir, portLane } = command;
   if (x % CELL || y % CELL) return 'outside-grid';
+  if(kind==='dock'&&match.rocketModules<DOCK_STAGE)return 'research-incomplete';
   if (!player.stock[kind]) return 'no-stock';
   const building = unit(kind, x, y, dir, portLane);
   const error = placementError({ x, y }, building, player, match.props, match.oreCells);
@@ -375,7 +377,9 @@ function apply(match,player,command){
     case 'gear-upgrade': return upgradeGear(match.unitsById.get(command.unitId),player,command.kind,match.expedition);
     case 'freight-upgrade': return upgradeFreight(match.unitsById.get(command.unitId),player);
     case 'assembly-process': {const station=match.unitsById.get(command.unitId);if(station?.kind!=='assembler')return {error:'no-target'};if(distanceToProp(player,station)>STORAGE_RANGE)return {error:'out-of-range'};return {error:setAssemblyProcess(station,command.process)?null:'unavailable'};}
-    case 'filter': {const station=match.unitsById.get(command.unitId);if(!station||!['feeder','drill'].includes(station.kind))return {error:'no-target'};if(distanceToProp(player,station)>STORAGE_RANGE)return {error:'out-of-range'};const valid=station.kind==='drill'?command.resource==='auto'||surfaceRawMaterials.includes(command.resource):conveyorResources.includes(command.resource);if(!valid)return {error:'unavailable'};if(station.filter!==command.resource&&station.kind==='drill'){station.elapsed=0;station.deposit=undefined;}station.filter=command.resource;return {error:null};}
+    case 'filter': {const station=match.unitsById.get(command.unitId);if(!station||!['feeder','drill','dock'].includes(station.kind))return {error:'no-target'};if(distanceToProp(player,station)>STORAGE_RANGE)return {error:'out-of-range'};const valid=station.kind==='drill'?command.resource==='auto'||surfaceRawMaterials.includes(command.resource):station.kind==='dock'?dockMaterials.includes(command.resource):conveyorResources.includes(command.resource);if(!valid)return {error:'unavailable'};if(station.filter!==command.resource&&station.kind==='drill'){station.elapsed=0;station.deposit=undefined;}station.filter=command.resource;return {error:null};}
+    case 'dock-route': {const station=match.unitsById.get(command.unitId);if(!station||station.kind!=='dock')return {error:'no-target'};if(distanceToProp(player,station)>STORAGE_RANGE)return {error:'out-of-range'};return configureDockRoute(match.units,station,command.targetId,match.rocketModules);}
+    case 'dock-recover': return recoverSurfaceCargo(match.surfaceTransport,player,command.targetId);
     case 'field-collect': return collectFieldFind(match.surfaceFinds,player,command.targetId);
     case 'medgel-pack': return packMedgel(match.unitsById.get(command.unitId),player);
     case 'heal': return healAtStation(match.unitsById.get(command.unitId),player);
@@ -544,6 +548,7 @@ function advance(match,dt){
   syncRemoteSurface(match);
   if(match.units.some(u=>u.kind==='battery'))match.online=advanceEnergy(match.units,dt,match.powerOverride,match.research);
   if (match.hasCore||match.powerOverride) tick(match.units, dt, match.oreCells,match);
+  stepSurfaceTransport(match.units,match.surfaceTransport,dt,match.research);
   if(match.ecology){
     const players=[...match.players.values()].filter(p=>p.connected&&p.zone==='surface');
     const {sleep,awake}=reconcileSurfaceFauna(match.ecology,{units:match.units,props:match.props,enemies:match.enemies,players});

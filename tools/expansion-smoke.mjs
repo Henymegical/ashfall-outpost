@@ -85,10 +85,11 @@ try{
   const stock=kind=>get(`s.stock['${kind}']`);
   const openKind=()=>get('s.openUnit?.kind??null');
   const label=selector=>evaluate(`document.querySelector(${JSON.stringify(selector)})?.textContent??''`);
-  const openTarget=async(kind)=>{
+  const openTarget=async(kind,x=null,y=null)=>{
+    const select="p.kind==="+JSON.stringify(kind)+(x===null?"":"&&p.x==="+x+"&&p.y==="+y);
     // Read scene geometry to point at the actual visible object. No position,
     // cargo, scene state or server commands are modified by test code.
-    const candidates=await get(`(()=>{let u=s.units.find(p=>p.kind===${JSON.stringify(kind)});if(!u)return [];
+    const candidates=await get(`(()=>{let u=s.units.find(p=>${select});if(!u)return [];
        const cam=s.cameras.main,a=cam.getWorldPoint(0,0),b=cam.getWorldPoint(1,1);
        const points=[];
        for(const y of [0,-5,-9,-18,-28,-36,-46])for(const x of [0,-4,4,-10,10]){
@@ -97,10 +98,10 @@ try{
     for(const point of candidates){
       if(point.x<0||point.x>1280||point.y<0||point.y>800)continue;
       await mouse('mouseMoved',point.x,point.y);
-      if(await get(`s.targetUnit()?.kind===${JSON.stringify(kind)}`)){
+      if(await get(`((p)=>p&&${select})(s.targetUnit())`)){
         await mouse('mousePressed',point.x,point.y,{button:'right',clickCount:1});
         await mouse('mouseReleased',point.x,point.y,{button:'right',clickCount:1});
-        await waitFor(async()=>await openKind()===kind,kind+' open');
+        await waitFor(async()=>await get("((p)=>p&&"+select+")(s.openUnit)"),kind+' open');
         return;
       }
     }
@@ -111,7 +112,7 @@ try{
   const unitRead=(kind,property)=>get(`s.units.find(p=>p.kind===${JSON.stringify(kind)})?.[${JSON.stringify(property)}]`);
   const exactProgress=()=>evaluate("(()=>{const fill=document.getElementById('machine-progress'),label=parseFloat(document.getElementById('machine-progress-value').textContent);return Math.abs(100*fill.getBoundingClientRect().width/fill.parentElement.clientWidth-label)<2})()");
   const status=()=>get("({health:s.health,modules:s.expedition?.rocketModules??s.snapshot?.cave?.rocketModules,stage:s.expedition?.sample?.stage??s.snapshot?.cave?.expedition?.stage})");
-  const fixtureBag=process.env.FOLLOW_ONLY?{ore:0,metal:0,stone:0,fiber:0,crystal:0,alloy:0,hematite:0,mechanism:3,circuit:1,cell:2,wire:10}:(process.env.FREIGHT_ONLY||process.env.INDUSTRY_ONLY)?{ore:0,metal:0,stone:0,fiber:0,crystal:0,alloy:0,hematite:0,mechanism:2,wire:4,cell:1}:process.env.ASSEMBLY_ONLY?{ore:0,metal:0,stone:3,fiber:0,crystal:2,alloy:3,hematite:4,cuprite:6,cassiterite:2,resonite:7,sulfur:2}:process.env.GEOLOGY_ONLY?{ore:4,metal:0,stone:0,fiber:0,crystal:0,alloy:0}:{ore:8,metal:45,stone:25,fiber:15,crystal:30,alloy:25};
+  const fixtureBag=process.env.DOCK_ONLY?{ore:0,metal:45,stone:25,fiber:15,crystal:30,alloy:25,hematite:8}:process.env.FOLLOW_ONLY?{ore:0,metal:0,stone:0,fiber:0,crystal:0,alloy:0,hematite:0,mechanism:3,circuit:1,cell:2,wire:10}:(process.env.FREIGHT_ONLY||process.env.INDUSTRY_ONLY)?{ore:0,metal:0,stone:0,fiber:0,crystal:0,alloy:0,hematite:0,mechanism:2,wire:4,cell:1}:process.env.ASSEMBLY_ONLY?{ore:0,metal:0,stone:3,fiber:0,crystal:2,alloy:3,hematite:4,cuprite:6,cassiterite:2,resonite:7,sulfur:2}:process.env.GEOLOGY_ONLY?{ore:4,metal:0,stone:0,fiber:0,crystal:0,alloy:0}:{ore:8,metal:45,stone:25,fiber:15,crystal:30,alloy:25};
   const terrain=createTerrain(seed);
   const oldTunnel=process.env.MIGRATION_ONLY?(()=>{
     const l=surveyCave(1,seed),pad=l.padding,cols=l.grid[0].length;
@@ -176,22 +177,22 @@ try{
     if(name==='solo'){
       const saved=await get("(()=>{s.saveProgress();const key=Object.keys(localStorage).find(k=>k.startsWith('ashfall.world.'));return {key,data:JSON.parse(localStorage.getItem(key))}})()");
       check(saved?.data?.seed===seed,'failed to read actual save structure');
-      const data={...saved.data,bag:{...saved.data.bag,...fixtureBag},health:70,sample:{stage:(process.env.GEOLOGY_ONLY||process.env.DEPTH_ONLY||process.env.ASSEMBLY_ONLY||process.env.FAR_ONLY||process.env.FREIGHT_ONLY||process.env.INDUSTRY_ONLY||process.env.FOLLOW_ONLY||process.env.DEEP_FAUNA_ONLY||process.env.MAP_ONLY||process.env.ANNEX_ONLY||process.env.REMOTE_ONLY||process.env.MINERAL_ONLY||process.env.RESEARCH_ONLY||process.env.SURFACE_ART_ONLY||process.env.PASSAGE_ONLY)?'open':'delivered',carrier:null},rocketModules:0};
+      const data={...saved.data,bag:{...saved.data.bag,...fixtureBag},health:70,sample:{stage:(process.env.GEOLOGY_ONLY||process.env.DEPTH_ONLY||process.env.ASSEMBLY_ONLY||process.env.FAR_ONLY||process.env.FREIGHT_ONLY||process.env.INDUSTRY_ONLY||process.env.FOLLOW_ONLY||process.env.DEEP_FAUNA_ONLY||process.env.MAP_ONLY||process.env.ANNEX_ONLY||process.env.REMOTE_ONLY||process.env.DOCK_ONLY||process.env.MINERAL_ONLY||process.env.RESEARCH_ONLY||process.env.SURFACE_ART_ONLY||process.env.PASSAGE_ONLY)?'open':'delivered',carrier:null},rocketModules:0};
       if(oldTunnel){data.depleted=oldTunnel.depleted;data.caveLevels={1:{geometryVersion:1,kills:[],visited:oldTunnel.depleted,depleted:oldTunnel.depleted,roomEvents:[],trialReady:[]}};}
       const script=await call('Page.addScriptToEvaluateOnNewDocument',{source:`if(location.origin===${JSON.stringify(base)})localStorage.setItem(${JSON.stringify(saved.key)},${JSON.stringify(JSON.stringify(data))});`});
       await call('Page.reload');
       await waitFor(async()=>await get('!!s.cameraAnchor&&s.health===70&&s.expedition?.sample?.stage==="open"')&&await bagNumber('metal')===fixtureBag.metal,'solo fixture loaded');
       await call('Page.removeScriptToEvaluateOnNewDocument',{identifier:script.identifier});
-      if(!process.env.GEOLOGY_ONLY&&!process.env.DEPTH_ONLY&&!process.env.ASSEMBLY_ONLY&&!process.env.FAR_ONLY&&!process.env.FREIGHT_ONLY&&!process.env.INDUSTRY_ONLY&&!process.env.FOLLOW_ONLY&&!process.env.DEEP_FAUNA_ONLY&&!process.env.MAP_ONLY&&!process.env.ANNEX_ONLY&&!process.env.REMOTE_ONLY&&!process.env.MINERAL_ONLY&&!process.env.RESEARCH_ONLY&&!process.env.SURFACE_ART_ONLY&&!process.env.PASSAGE_ONLY)await get("(s.expedition.sample={stage:'delivered',carrier:null},true)");
+      if(!process.env.GEOLOGY_ONLY&&!process.env.DEPTH_ONLY&&!process.env.ASSEMBLY_ONLY&&!process.env.FAR_ONLY&&!process.env.FREIGHT_ONLY&&!process.env.INDUSTRY_ONLY&&!process.env.FOLLOW_ONLY&&!process.env.DEEP_FAUNA_ONLY&&!process.env.MAP_ONLY&&!process.env.ANNEX_ONLY&&!process.env.REMOTE_ONLY&&!process.env.DOCK_ONLY&&!process.env.MINERAL_ONLY&&!process.env.RESEARCH_ONLY&&!process.env.SURFACE_ART_ONLY&&!process.env.PASSAGE_ONLY)await get("(s.expedition.sample={stage:'delivered',carrier:null},true)");
     }else if(name==='online'){
       const connected=await waitFor(()=>get("s.connectionStatus==='connected'&&s.session.roomId&&{room:s.session.roomId,id:s.session.playerId}"),'online room');
       room=matchMaker.getLocalRoomById(connected.room);playerId=connected.id;
       const player=room.match.players.get(playerId);
-      Object.assign(player.bag,fixtureBag);player.health=70;room.match.expedition={stage:(process.env.GEOLOGY_ONLY||process.env.DEPTH_ONLY||process.env.ASSEMBLY_ONLY||process.env.FAR_ONLY||process.env.FREIGHT_ONLY||process.env.INDUSTRY_ONLY||process.env.FOLLOW_ONLY||process.env.DEEP_FAUNA_ONLY||process.env.MAP_ONLY||process.env.ANNEX_ONLY||process.env.REMOTE_ONLY||process.env.MINERAL_ONLY||process.env.RESEARCH_ONLY||process.env.SURFACE_ART_ONLY||process.env.PASSAGE_ONLY)?'open':'delivered',carrier:null};room.match.rocketModules=0;
+      Object.assign(player.bag,fixtureBag);player.health=70;room.match.expedition={stage:(process.env.GEOLOGY_ONLY||process.env.DEPTH_ONLY||process.env.ASSEMBLY_ONLY||process.env.FAR_ONLY||process.env.FREIGHT_ONLY||process.env.INDUSTRY_ONLY||process.env.FOLLOW_ONLY||process.env.DEEP_FAUNA_ONLY||process.env.MAP_ONLY||process.env.ANNEX_ONLY||process.env.REMOTE_ONLY||process.env.DOCK_ONLY||process.env.MINERAL_ONLY||process.env.RESEARCH_ONLY||process.env.SURFACE_ART_ONLY||process.env.PASSAGE_ONLY)?'open':'delivered',carrier:null};room.match.rocketModules=0;
     }else{
-      await evaluate(`(()=>{const m=window.__ashTestLocalMatch;if(!m)throw Error('Local fixture instrumentation missing');const p=m.players.get('local');Object.assign(p.bag,${JSON.stringify(fixtureBag)});p.health=70;m.expedition={stage:${JSON.stringify((process.env.GEOLOGY_ONLY||process.env.DEPTH_ONLY||process.env.ASSEMBLY_ONLY||process.env.FAR_ONLY||process.env.FREIGHT_ONLY||process.env.INDUSTRY_ONLY||process.env.FOLLOW_ONLY||process.env.DEEP_FAUNA_ONLY||process.env.MAP_ONLY||process.env.ANNEX_ONLY||process.env.REMOTE_ONLY||process.env.MINERAL_ONLY||process.env.RESEARCH_ONLY||process.env.SURFACE_ART_ONLY||process.env.PASSAGE_ONLY)?'open':'delivered')},carrier:null};m.rocketModules=0;return true})()`);
+      await evaluate(`(()=>{const m=window.__ashTestLocalMatch;if(!m)throw Error('Local fixture instrumentation missing');const p=m.players.get('local');Object.assign(p.bag,${JSON.stringify(fixtureBag)});p.health=70;m.expedition={stage:${JSON.stringify((process.env.GEOLOGY_ONLY||process.env.DEPTH_ONLY||process.env.ASSEMBLY_ONLY||process.env.FAR_ONLY||process.env.FREIGHT_ONLY||process.env.INDUSTRY_ONLY||process.env.FOLLOW_ONLY||process.env.DEEP_FAUNA_ONLY||process.env.MAP_ONLY||process.env.ANNEX_ONLY||process.env.REMOTE_ONLY||process.env.DOCK_ONLY||process.env.MINERAL_ONLY||process.env.RESEARCH_ONLY||process.env.SURFACE_ART_ONLY||process.env.PASSAGE_ONLY)?'open':'delivered')},carrier:null};m.rocketModules=0;return true})()`);
     }
-    await waitFor(async()=>{const s=await status();return s.health===70&&s.stage===((process.env.GEOLOGY_ONLY||process.env.DEPTH_ONLY||process.env.ASSEMBLY_ONLY||process.env.FAR_ONLY||process.env.FREIGHT_ONLY||process.env.INDUSTRY_ONLY||process.env.FOLLOW_ONLY||process.env.DEEP_FAUNA_ONLY||process.env.MAP_ONLY||process.env.ANNEX_ONLY||process.env.REMOTE_ONLY||process.env.MINERAL_ONLY||process.env.RESEARCH_ONLY||process.env.SURFACE_ART_ONLY||process.env.PASSAGE_ONLY)?'open':'delivered')&&await bagNumber('metal')===fixtureBag.metal;},name+' fixture applied');
+    await waitFor(async()=>{const s=await status();return s.health===70&&s.stage===((process.env.GEOLOGY_ONLY||process.env.DEPTH_ONLY||process.env.ASSEMBLY_ONLY||process.env.FAR_ONLY||process.env.FREIGHT_ONLY||process.env.INDUSTRY_ONLY||process.env.FOLLOW_ONLY||process.env.DEEP_FAUNA_ONLY||process.env.MAP_ONLY||process.env.ANNEX_ONLY||process.env.REMOTE_ONLY||process.env.DOCK_ONLY||process.env.MINERAL_ONLY||process.env.RESEARCH_ONLY||process.env.SURFACE_ART_ONLY||process.env.PASSAGE_ONLY)?'open':'delivered')&&await bagNumber('metal')===fixtureBag.metal;},name+' fixture applied');
     check(await bagNumber('alloy')===fixtureBag.alloy&&await stock('workbench')===5&&await stock('battery')===5,'fixture preloaded new buildings');
     await wait(450);
   };
@@ -219,7 +220,7 @@ try{
   for(const [name,url] of scenarios){errors.length=0;const steps=[],screens=[];
     try{
       await prepare(name,url);console.log(name,'ready');
-      if(!process.env.WALL_ONLY&&!process.env.GEOLOGY_ONLY&&!process.env.DEPTH_ONLY&&!process.env.ASSEMBLY_ONLY&&!process.env.FAR_ONLY&&!process.env.FREIGHT_ONLY&&!process.env.INDUSTRY_ONLY&&!process.env.FOLLOW_ONLY&&!process.env.DEEP_FAUNA_ONLY&&!process.env.MAP_ONLY&&!process.env.ANNEX_ONLY&&!process.env.REMOTE_ONLY&&!process.env.MINERAL_ONLY&&!process.env.RESEARCH_ONLY&&!process.env.SURFACE_ART_ONLY&&!process.env.PASSAGE_ONLY){
+      if(!process.env.WALL_ONLY&&!process.env.GEOLOGY_ONLY&&!process.env.DEPTH_ONLY&&!process.env.ASSEMBLY_ONLY&&!process.env.FAR_ONLY&&!process.env.FREIGHT_ONLY&&!process.env.INDUSTRY_ONLY&&!process.env.FOLLOW_ONLY&&!process.env.DEEP_FAUNA_ONLY&&!process.env.MAP_ONLY&&!process.env.ANNEX_ONLY&&!process.env.REMOTE_ONLY&&!process.env.DOCK_ONLY&&!process.env.MINERAL_ONLY&&!process.env.RESEARCH_ONLY&&!process.env.SURFACE_ART_ONLY&&!process.env.PASSAGE_ONLY){
       await openTarget('relay');await click('#machine-scanner');await waitFor(async()=>(await status()).stage==='installed','actual analyzer installed');await close();
       await placeAt('machine',5,1344,960);await placeAt('turret',6,960,928);await placeAt('turret',6,1248,832);
       for(const [kind,x,y] of [['battery',1024,928],['dampener',1248,896],['workbench',1216,992],['feeder',1088,1088]]){
@@ -498,6 +499,38 @@ try{
         await click('#freight-upgrade');await waitFor(async()=>await unitRead('freight','freightLevel')===1,'actual line upgrade');await shot(name+'-lift-upgraded');await close();
         steps.push('real freight lift built at natural mouth; actual F mined hematite, selected shipment in cave, real delayed surface delivery, withdrew once, manufactured-parts line upgrade');
         const gl=await get('s.game.renderer.gl?.getError()??0');result.push({name,steps,errors:[...errors],gl});console.log(JSON.stringify(result.at(-1)));
+        if(name!=='solo')await get("(async()=>{await s.session.close();return true})()");continue;
+      }
+      if(process.env.DOCK_ONLY){
+        if(mode==='online'){room.match.ecology.groups=[];room.match.enemies=[];room.match.surfaceHazards=[];room.match.rocketModules=4;}
+        else if(mode==='local')await evaluate("(()=>{const m=window.__ashTestLocalMatch;m.ecology.groups=[];m.enemies=[];m.surfaceHazards=[];m.rocketModules=4;return true})()");
+        else await get("(()=>{s.ecology.groups=[];s.enemies=[];s.surfaceHazards=[];s.expedition.rocketModules=4;return true})()");
+        const {canStand,createProps}=await import('../shared/simulation/world.js'),{unit}=await import('../shared/simulation/factory.js'),{placementError}=await import('../shared/simulation/actions.js'),{dockKey,dockMaterials}=await import('../shared/simulation/surface-transport.js');
+        await setPosition(1320,1020);await placeAt('machine',5,1344,960);
+        const initial=await get("s.units.map(p=>({kind:p.kind,x:p.x,y:p.y,w:p.w,h:p.h,hp:p.hp}))"),candidates=[];
+        withTerrain(terrain,()=>{const ps=[...createProps(),...initial],ore=ps.filter(p=>p.kind==='deposit');for(let y=192;y<1800;y+=32)for(let x=160;x<2048;x+=32){const d=unit('dock',x,y),p={x:x+110,y:y+32};if(canStand(p.x,p.y,ps,10)&&!placementError(d,d,p,ps,ore))candidates.push({d,p});}});
+        let pair;for(const x of candidates){const y=candidates.find(v=>Math.hypot(v.d.x-x.d.x,v.d.y-x.d.y)>=1200&&Math.hypot(v.d.x-x.d.x,v.d.y-x.d.y)<1600);if(y){pair=[x,y];break;}}
+        check(pair,'two legal cargo dock foundations');const [a,b]=pair;
+        await setPosition(a.p.x,a.p.y);await placeAt('dock',null,a.d.x,a.d.y);
+        await setPosition(b.p.x,b.p.y);await placeAt('dock',null,b.d.x,b.d.y);
+        const props=(d,k)=>get("s.units.find(p=>p.kind==='dock'&&p.x==="+d.x+"&&p.y==="+d.y+")?.["+JSON.stringify(k)+"]");
+        const cargo=()=>get("(s.snapshot?.surfaceTransport??s.surfaceTransport)?.carriers?.[0]??null");
+        await setPosition(a.p.x,a.p.y);await openTarget('dock',a.d.x,a.d.y);
+        for(let i=0;i<8;i++){await click('[data-resource=hematite] [data-put]');await waitFor(async()=>await props(a.d,'hematite')===i+1,'deposit real hematite');}
+        await click('#machine-filter');await press('Home','Home',36);for(let n=0;n<dockMaterials.indexOf('hematite');n++)await press('ArrowDown','ArrowDown',40);await press('Enter','Enter',13);await waitFor(()=>props(a.d,'filter').then(v=>v==='hematite'),'actual cargo selection');
+        await click('#dock-route');await press('End','End',35);await press('Enter','Enter',13);await waitFor(()=>props(a.d,'routeTo').then(v=>v===dockKey(b.d)),'real receiving terminal selected');
+        const launched=await waitFor(async()=>{const c=await cargo();return c?.count===8&&c;},'real loaded carrier launches');await shot(name+'-dock-source');
+        check(await bagNumber('hematite')===0&&await props(a.d,'hematite')===0,'cargo left player and source exactly once');
+        await click('#close');await waitFor(async()=>!(await modal()),'source inspection closed');await click('#surface-survey-toggle');await waitFor(()=>evaluate("!document.querySelector('#surface-survey').hidden"),'route map');await click('[data-survey-mode=local]');await shot(name+'-cargo-route');await click('#surface-survey header button');
+        await waitFor(async()=>{const c=await cargo();return c&&Math.hypot(c.x-launched.x,c.y-launched.y)>40||await props(b.d,'hematite')===8;},'physical flight across world');
+        await setPosition(b.p.x,b.p.y);await waitFor(()=>props(b.d,'hematite').then(v=>v===8),'actual destination cargo');await shot(name+'-dock-arrival');await openTarget('dock',b.d.x,b.d.y);
+        for(let i=0;i<8;i++){await click('[data-resource=hematite] [data-take]');await waitFor(async()=>await bagNumber('hematite')===i+1,'withdraw exact cargo');}
+        check(await props(b.d,'hematite')===0&&await props(a.d,'hematite')===0,'no duplicate cargo');await close();
+        await waitFor(async()=>!(await cargo()),'empty capsule physically returned');
+        if(mode==='solo'){await get('(s.saveProgress(),true)');await call('Page.reload');await waitFor(()=>props(a.d,'routeTo').then(v=>v===dockKey(b.d)),'real saved route');check(await bagNumber('hematite')===8,'cargo bag survived actual reload');}
+        const research=await get('(s.snapshot?.research??s.research)?.surfaceFreight');check(research===8,'actual distant arrival research');
+        steps.push('two real dock builds; real terminal UI cargo/filter/route, motion and destination, exact withdrawal, empty return, map and persistence');
+        const gl=await get('s.game.renderer.gl?.getError()??0');result.push({name,steps,errors:[...errors],gl,research,pair});console.log(JSON.stringify(result.at(-1)));
         if(name!=='solo')await get("(async()=>{await s.session.close();return true})()");continue;
       }
       if(process.env.MINERAL_ONLY){

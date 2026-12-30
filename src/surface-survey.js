@@ -1,3 +1,4 @@
+import {dockKey} from '../shared/simulation/surface-transport.js';
 import {MATERIALS} from '../shared/simulation/materials.js';
 import {surveyGrid,fullSurfaceSurvey,revealSurvey,surfaceSurveyRange,revealBeaconCoverage} from './surface-survey-state.js';
 import {activeTerrain,terrainOverviewHeight,projectSurface} from '../shared/simulation/terrain.js';
@@ -9,7 +10,7 @@ const siteColors={grove:'#92c8a9',basalt:'#e0a77c',shard:'#ba97e7',basin:'#84cbd
 function createPanel(){
  let panel=document.getElementById('surface-survey');if(panel)return panel;
  panel=document.createElement('aside');panel.id='surface-survey';panel.hidden=true;panel.setAttribute('aria-label','Разведывательная карта');
- panel.innerHTML='<header><div><span>ПОЛЕВАЯ КАРТОГРАФИЯ</span><strong>Поверхность</strong></div><button type="button" title="Закрыть карту" aria-label="Закрыть карту">×</button></header><div class="survey-modes"><button data-survey-mode="world">Континент</button><button data-survey-mode="region">Район</button><button data-survey-mode="local">Поблизости</button><button class="survey-clear">Снять метку</button></div><canvas width="420" height="340"></canvas><div class="survey-legend"><span><i style="background:#ffbc83"></i> База</span><span><i style="background:#95dfd1"></i> Пещера</span><span><i style="background:#f5eedb"></i> Игрок</span><span><i style="background:#b66e63"></i> Гематит</span><span><i style="background:#b97856"></i> Куприт</span><span><i style="background:#b6d5ca"></i> Кварц</span></div><div class="survey-summary"></div><small>Полная карта поверхности · M — закрыть</small>';
+ panel.innerHTML='<header><div><span>ПОЛЕВАЯ КАРТОГРАФИЯ</span><strong>Поверхность</strong></div><button type="button" title="Закрыть карту" aria-label="Закрыть карту">×</button></header><div class="survey-modes"><button data-survey-mode="world">Континент</button><button data-survey-mode="region">Район</button><button data-survey-mode="local">Поблизости</button><button class="survey-clear">Снять метку</button></div><canvas width="420" height="340"></canvas><div class="survey-legend"><span><i style="background:#ffbc83"></i> База</span><span><i style="background:#95dfd1"></i> Пещера</span><span><i style="background:#f5eedb"></i> Игрок</span><span><i style="background:#b66e63"></i> Гематит</span><span><i style="background:#b97856"></i> Куприт</span><span><i style="background:#b6d5ca"></i> Кварц</span><span><i style="background:#d9af80"></i> Терминал</span></div><div class="survey-summary"></div><small>Полная карта поверхности · M — закрыть</small>';
  document.body.append(panel);return panel;
 }
 function makeMapButton(){
@@ -70,6 +71,14 @@ function paint(scene,survey){
  ctx.drawImage(survey.terrain.canvas,0,0);
  ctx.strokeStyle='#536375';ctx.lineWidth=1;ctx.strokeRect(ox,oy,view.cols*scale,view.rows*scale);
  const marker=(p,color,label,size=3)=>{if(!inside(p))return;ctx.fillStyle=color;ctx.beginPath();ctx.arc(x(p),y(p),size,0,Math.PI*2);ctx.fill();ctx.strokeStyle='#17212a';ctx.stroke();if(label){ctx.font='10px system-ui';ctx.fillStyle=color;ctx.fillText(label,Math.min(width-65,x(p)+5),Math.max(12,y(p)-4));}};
+ const docks=(scene.units??[]).filter(p=>p.kind==='dock'&&p.hp>0),dockByKey=new Map(docks.map(p=>[dockKey(p),p])),center=p=>({x:p.x+p.w/2,y:p.y+p.h/2});
+ if(docks.length){
+  ctx.save();ctx.beginPath();ctx.rect(ox,oy,view.cols*scale,view.rows*scale);ctx.clip();ctx.setLineDash([4,3]);ctx.lineWidth=1;ctx.strokeStyle='#c9a47799';
+  for(const d of docks){const dest=dockByKey.get(d.routeTo);if(!dest)continue;const a=center(d),b=center(dest);ctx.beginPath();ctx.moveTo(x(a),y(a));ctx.lineTo(x(b),y(b));ctx.stroke();}
+  ctx.restore();
+  for(const d of docks)marker(center(d),'#d9af80',view.mode==='local'||Math.hypot(d.x-scene.position.x,d.y-scene.position.y)<1800?'Терминал':'',3);
+  for(const c of (scene.snapshot?.surfaceTransport??scene.surfaceTransport)?.carriers??[])marker(c,c.count?'#a6e0d1':'#9aa9be',view.mode==='local'&&c.count?(MATERIALS[c.resource]?.short??'Груз')+' ×'+c.count:'',2.4);
+ }
  for(const mast of scene.units??[])if(mast.kind==='beacon'&&mast.powered&&mast.hp>0)marker({x:mast.x+mast.w/2,y:mast.y+mast.h/2},'#c5e0b0','Маяк',3);
  const core=scene.units?.find(u=>u.kind==='relay');if(core)marker({x:core.x+core.w/2,y:core.y+core.h/2},'#ffbc83','База',4);
  const mouth=activeTerrain.mouth;marker({x:mouth.x+mouth.w/2,y:mouth.y+mouth.h/2},'#95dfd1','Пещера',4);

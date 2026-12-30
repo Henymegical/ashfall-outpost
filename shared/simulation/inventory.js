@@ -1,3 +1,4 @@
+import {DOCK_BUFFER,dockMaterials} from './surface-transport.js';
 import {surfaceRawMaterials} from './surface-geology.js';
 import {freightResources} from './freight.js';
 // Shared production and inventory rules. The UI never mutates counts directly.
@@ -7,7 +8,7 @@ export const resourceKeys=Object.keys(resources);
 export const STORAGE_CAPACITY=120;
 export const FIELD_MEDGEL_LIMIT=3;
 export const BUFFER_CAPACITY=8;
-export const machineKinds=['drill','furnace','crate','synth','medbay','repairbay','dampener','feeder','fabricator','assembler','freight'];
+export const machineKinds=['drill','furnace','crate','synth','medbay','repairbay','dampener','feeder','fabricator','assembler','freight','dock'];
 export const conveyorResources=resourceKeys.filter(k=>k!=='medgel');
 
 export const recipes={
@@ -30,6 +31,7 @@ export const recipes={
   assembler:{ingredients:{iron:2,copper:2,alloy:2,stone:3},yield:1},
   freight:{ingredients:{mechanism:2,wire:2,metal:4,stone:4},yield:1},
   caveprobe:{ingredients:{mechanism:1,wire:2,cell:1,alloy:1},yield:1},
+  dock:{ingredients:{mechanism:2,wire:2,cell:1,matrix:1,metal:4},yield:1},
 };
 export function craftLimit(kind,bag){
   const recipe=recipes[kind];
@@ -49,20 +51,21 @@ export function totalCargo(p){
   return resourceKeys.reduce((n,key)=>n+(p[key]??0),0);
 }
 export function machineResources(p){
-  return p.kind==='crate'?resourceKeys:['belt','feeder'].includes(p.kind)?conveyorResources:p.kind==='furnace'?smeltingMaterials:p.kind==='assembler'?assemblyMaterials:p.kind==='freight'?freightResources:p.kind==='drill'?surfaceRawMaterials:p.kind==='synth'?['metal','crystal','alloy']:p.kind==='fabricator'?['resonite','membrane','alloy','matrix']:p.kind==='medbay'?['fiber']:p.kind==='repairbay'?['ore']:p.kind==='dampener'?['crystal']:[];
+  return p.kind==='crate'?resourceKeys:['belt','feeder'].includes(p.kind)?conveyorResources:p.kind==='furnace'?smeltingMaterials:p.kind==='assembler'?assemblyMaterials:p.kind==='freight'?freightResources:p.kind==='dock'?dockMaterials:p.kind==='drill'?surfaceRawMaterials:p.kind==='synth'?['metal','crystal','alloy']:p.kind==='fabricator'?['resonite','membrane','alloy','matrix']:p.kind==='medbay'?['fiber']:p.kind==='repairbay'?['ore']:p.kind==='dampener'?['crystal']:[];
 }
 export function capacity(p,key){
   if(p.kind==='crate'&&resourceKeys.includes(key))return STORAGE_CAPACITY;
+  if(p.kind==='dock'&&dockMaterials.includes(key))return DOCK_BUFFER;
   if((p.kind==='freight'&&freightResources.includes(key))||(p.kind==='assembler'&&assemblyMaterials.includes(key))||(p.kind==='furnace'&&smeltingMaterials.includes(key))||(p.kind==='drill'&&surfaceRawMaterials.includes(key)))return BUFFER_CAPACITY;
   if(['belt','feeder'].includes(p.kind)&&conveyorResources.includes(key))return 1;
   if(p.kind==='synth'&&['metal','crystal','alloy'].includes(key)||p.kind==='medbay'&&key==='fiber'||p.kind==='repairbay'&&key==='ore'||p.kind==='dampener'&&key==='crystal'||p.kind==='fabricator'&&['resonite','membrane','alloy','matrix'].includes(key))return BUFFER_CAPACITY;
   return 0;
 }
 export function freeCapacity(p,key){
-  return Math.max(0,capacity(p,key)-(p.kind==='crate'||p.kind==='drill'||['belt','feeder'].includes(p.kind)?totalCargo(p):p[key]??0));
+  return Math.max(0,capacity(p,key)-(p.kind==='crate'||p.kind==='drill'||p.kind==='dock'||['belt','feeder'].includes(p.kind)?totalCargo(p):p[key]??0));
 }
 export function acceptsDeposit(p,key){
-  return (p.kind==='crate'&&resourceKeys.includes(key))||(p.kind==='furnace'&&smeltingInputs.includes(key))||(p.kind==='assembler'&&assemblyAccepts(p,key))||(p.kind==='synth'&&['metal','crystal'].includes(key))||(p.kind==='medbay'&&key==='fiber')||(p.kind==='repairbay'&&key==='ore')||(p.kind==='dampener'&&key==='crystal')||(p.kind==='fabricator'&&['resonite','membrane','alloy'].includes(key));
+  return (p.kind==='crate'&&resourceKeys.includes(key))||(p.kind==='dock'&&dockMaterials.includes(key))||(p.kind==='furnace'&&smeltingInputs.includes(key))||(p.kind==='assembler'&&assemblyAccepts(p,key))||(p.kind==='synth'&&['metal','crystal'].includes(key))||(p.kind==='medbay'&&key==='fiber')||(p.kind==='repairbay'&&key==='ore')||(p.kind==='dampener'&&key==='crystal')||(p.kind==='fabricator'&&['resonite','membrane','alloy'].includes(key));
 }
 const quantity=n=>n===Infinity?Infinity:Number.isSafeInteger(n)&&n>0?n:0;
 export function depositResource(p,bag,key,n=Infinity){

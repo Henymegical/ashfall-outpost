@@ -1,3 +1,4 @@
+import {createSurfaceTransport,serializeSurfaceTransport} from '../shared/simulation/surface-transport.js';
 import {createGroundResearch} from '../shared/simulation/ground-research.js';
 import {remoteSavedState} from './remote-surface-state.js';
 import {ROCKET_MODULES} from '../shared/simulation/base-services.js';
@@ -43,7 +44,7 @@ export function serializeWorld(s){
   const units=s.units.map(p=>Object.fromEntries(Object.keys(unit(p.kind,p.x,p.y,p.dir,p.portLane)).map(k=>[k,p[k]])));
   const {sector,scanner,kills,visited}=s.expedition;
   return {generator:GENERATOR_VERSION,starterStockVersion:STARTER_STOCK_VERSION,surfaceFrontier:3,remoteFrontier:1,remoteState:remoteSavedState(s.remoteWorld),surfaceSurveyCols:Math.ceil(s.surfaceSurvey?.cols??(s.seed===null?INNER_WIDTH:CONTINENT_WIDTH)/(s.seed===null?64:256)),surfaceSurveyCell:s.surfaceSurvey?.cell??(s.seed===null?64:256),seed:s.seed,resources,units,bag:{...gameState},
-    position:{...s.position},health:s.health,gear:createGear(s.gear),research:createGroundResearch(s.research),stock:s.stock,savedHp:s.savedHp,equipped:s.equipped,
+    position:{...s.position},health:s.health,gear:createGear(s.gear),research:createGroundResearch(s.research),surfaceTransport:serializeSurfaceTransport(s.surfaceTransport),stock:s.stock,savedHp:s.savedHp,equipped:s.equipped,
     wave:s.wave,phase:s.phase,enemies:s.enemies.map(persistedSurfaceEnemy),surfaceEcology:saveSurfaceEcology(s.ecology),surfaceSurvey:[...(s.surfaceSurvey?.visited??s.savedSurfaceSurvey??[])],surfaceFinds:(s.surfaceFinds??[]).filter(f=>f.collected).map(f=>f.id),
     sector,scanner,kills:[...kills],visited:[...visited],depleted:[...s.depletedCaveVeins],sample:s.expedition.sample,rocketModules:s.expedition.rocketModules??0,caveLevels:encodeCaveProgress(s.expedition.levels??{1:{kills,visited,depleted:s.depletedCaveVeins}})};
 }
@@ -58,7 +59,7 @@ export function restoreWorld(s,data,preview){
     return true;
   });
   s.units=data.units.map(p=>Object.assign(unit(p.kind,p.x,p.y,p.dir,p.portLane),p));
-  s.savedHp=data.savedHp;s.gear=createGear(data.gear);s.research=createGroundResearch(data.research);
+  s.savedHp=data.savedHp;s.gear=createGear(data.gear);s.research=createGroundResearch(data.research);s.surfaceTransport=createSurfaceTransport(data.surfaceTransport);
   s.equipped=data.equipped;
   if(!preview)s.position={...data.position};
   s.depletedCaveVeins=new Set(data.depleted);

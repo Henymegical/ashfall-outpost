@@ -5,7 +5,7 @@ import {MAX_CAVE_SECTOR} from '../simulation/cave-sector.js';
 import { slots } from '../simulation/factory.js';
 import { resourceKeys,conveyorResources } from '../simulation/inventory.js';
 
-export const PROTOCOL_VERSION = 31;
+export const PROTOCOL_VERSION = 32;
 export const ROOM_NAME = 'outpost';
 export const COMMAND_MESSAGE = 'command';
 export const RESULT_MESSAGE = 'command-result';
@@ -66,6 +66,8 @@ export function parseCommand(value) {
     }
     case 'freight-upgrade': return entityId(unitId)?{type,id,unitId}:null;
     case 'assembly-process': return entityId(unitId)&&assemblyRecipe(value.process)?{type,id,unitId,process:value.process}:null;
+    case 'dock-route': return entityId(unitId)&&(targetId===''||entityId(targetId))?{type,id,unitId,targetId}:null;
+    case 'dock-recover': return entityId(targetId)?{type,id,targetId}:null;
     case 'filter': return entityId(unitId)&&(resource==='auto'||conveyorResources.includes(resource))?{type,id,unitId,resource}:null;
     case 'rotate':
     case 'demolish':
@@ -114,7 +116,7 @@ export const playerFields = [
 ];
 export const unitFields = [
   'kind', 'x', 'y', 'w', 'h', 'dir', 'portLane', 'inDir', 'powered', 'enabled', 'elapsed',
-  'hp', 'maxHp', 'flashUntil', 'aimAngle', 'filter', 'process','freightLevel','freightDepth','freightCount', ...resourceKeys,
+  'hp', 'maxHp', 'flashUntil', 'aimAngle', 'filter', 'process','freightLevel','freightDepth','freightCount','routeTo', ...resourceKeys,
 ];
 export const enemyFields = ['x', 'y', 'dx', 'dy', 'moving', 'health', 'attackAt', 'flashUntil', 'kind', 'raid', 'maxHealth', 'windupStart', 'windupUntil', 'lastAttackAt', 'aimX', 'aimY'];
 export const roundFields = ['x', 'y', 'endX', 'endY', 'time', 'duration', 'source', 'ownerId', 'commandId'];
@@ -162,7 +164,7 @@ export function readSnapshot(state, playerId) {
     rounds: selectEntities(state.rounds, roundFields),
     natural: selectEntities(state.natural, naturalFields),
     reserves: { ...state.reserves },
-    cave,caveNeighbors,research:typeof state.research==='string'?JSON.parse(state.research||'null'):null,
+    cave,caveNeighbors,surfaceTransport:{carriers:Object.values(state.surfaceCarriers??{}).map(v=>typeof v==='string'?JSON.parse(v):v)},research:typeof state.research==='string'?JSON.parse(state.research||'null'):null,
     bag: personal ? selectFields(personal, resourceKeys) : null,
     stock: personal ? selectFields(personal.stock, slots) : null,
   };

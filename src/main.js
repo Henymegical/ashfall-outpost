@@ -1,3 +1,5 @@
+import {DOCK_STAGE,createSurfaceTransport,stepSurfaceTransport,nearbyRecoverableCargo,recoverSurfaceCargo} from '../shared/simulation/surface-transport.js';
+import {updateSurfaceCargoVisual,surfaceCargoHint} from './surface-transport-visual.js';
 import {createGroundResearch} from '../shared/simulation/ground-research.js';
 import {initSoloRemoteSurface,advanceSoloRemoteSurface} from './remote-surface-state.js';
 import {recordRemoteProp} from '../shared/simulation/remote-world.js';
@@ -78,7 +80,7 @@ class Planet extends Phaser.Scene {
     this.props.push({ ...caveMouth });registerPropIndex(this.props);
     this.surfaceFinds=fieldFinds(activeTerrain,this.props,save?.surfaceFinds);this.surfaceHazards=surfaceHazardSites(activeTerrain,this.props,this.surfaceFinds);this.baseSurfaceHazards=this.surfaceHazards;this.hazardHits=new Map();
     this.depletedCaveVeins = new Set();
-    this.gear=createGear();this.research=createGroundResearch();this.expedition = {sector:1, scanner:0, kills:new Set(), visited:new Set(), sample:makeExploration(),rocketModules:0};
+    this.gear=createGear();this.research=createGroundResearch();this.surfaceTransport=createSurfaceTransport();this.expedition = {sector:1, scanner:0, kills:new Set(), visited:new Set(), sample:makeExploration(),rocketModules:0};
     this.caveEnteredAt = null;this.portalCooldownUntil=0;
     const cavePreview=!returning&&new URLSearchParams(location.search).get("spawn")==="cave";
     this.position = { ...(position || (cavePreview?caveEntry:returning ? surfaceReturn : SPAWN)) };
@@ -209,6 +211,7 @@ class Planet extends Phaser.Scene {
         return;
       }
 
+      const cargo=nearbyRecoverableCargo(this.surfaceTransport,this.position);if(cargo){const result=recoverSurfaceCargo(this.surfaceTransport,{...this.position,zone:'surface',bag:gameState},cargo.id);if(!result.error){this.message('Груз капсулы · +'+result.moved);this.updateStatus();this.saveProgress?.();}return;}
       const find=nearbyFieldFind(this.surfaceFinds,this.position);
       if(find){const r=collectFieldFind(this.surfaceFinds,{...this.position,bag:gameState},find.id);if(!r.error){this.message(find.name+' · +'+r.moved);this.updateStatus();this.saveProgress?.();}return;}
       const hovered=this.pointerInGame?this.targetUnit():null;
@@ -298,7 +301,7 @@ class Planet extends Phaser.Scene {
   assembleRocketCore(){
     if(!this.atSurveyCore()){this.message('Подойди к ядру');return {error:'out-of-range'};}
     const result=assembleRocketModule(this.expedition.rocketModules??0,this.expedition.sample,gameState,{research:this.research,units:this.units});
-    if(!result.error){this.expedition.rocketModules=(this.expedition.rocketModules??0)+result.moved;this.message('Выполнена ступень подготовки '+this.expedition.rocketModules+'/'+ROCKET_MODULES+(this.expedition.rocketModules===4?' · открыт привод жилы':''));this.saveProgress?.();}
+    if(!result.error){this.expedition.rocketModules=(this.expedition.rocketModules??0)+result.moved;this.message('Выполнена ступень подготовки '+this.expedition.rocketModules+'/'+ROCKET_MODULES+(this.expedition.rocketModules===4?' · открыты привод жилы и грузовой терминал':''));this.saveProgress?.();}
     else this.message({'analyzer-required':'Сначала установи анализатор','full':'Наземная подготовка завершена','research-incomplete':'Сначала выполни технологические испытания','materials':'Не хватает материалов следующей ступени'}[result.error]??'Не удалось подтвердить ступень');
     this.updateStatus();return result;
   }
@@ -533,7 +536,7 @@ class Planet extends Phaser.Scene {
     this.drawPlayer();
     const mineTarget=this.mining?.target;
     actorVfx(this,'player',this.position.x,this.position.y,walked,time,mineTarget?{x:mineTarget.x+(mineTarget.w??0)/2,y:mineTarget.y+(mineTarget.h??0)/2,kind:mineTarget.kind,material:mineTarget.kind==='deposit'?surfaceOreKey(mineTarget):undefined}:null);
-    updateWorldVfx(this,time,delta);
+    updateWorldVfx(this,time,delta);updateSurfaceCargoVisual(this,this.surfaceTransport,time);
     this.updateSurfaceCamera(delta,walked);
     if(this.openUnit&&Math.floor(time/150)!==this.lastMachineUI){
       this.lastMachineUI=Math.floor(time/150);this.refreshUI();
@@ -604,7 +607,7 @@ class Planet extends Phaser.Scene {
     }else if(this.atSurveyCore() && this.expedition.scanner<3 && gameState.metal>=2){
       hint='J — улучшить сканер · 4 кристалла + 2 слитка';
     }else hint='Q / E — камера · T — взаимодействие · Z — поворот выхода';
-    const find=nearbyFieldFind(this.surfaceFinds,this.position);if(find&&!this.building)hint='T — собрать '+find.name;
+    const find=nearbyFieldFind(this.surfaceFinds,this.position);if(find&&!this.building)hint='T — собрать '+find.name;const cargoHint=surfaceCargoHint(this.surfaceTransport,this.position);if(cargoHint&&!this.building)hint=cargoHint.text;
     if(this.mining)hint=(this.mining.target.kind==='deposit'?'Добыча: '+surfaceOreName(this.mining.target):'Разбор препятствия')+' · '+Math.min(100,Math.floor(100*this.mining.elapsed/gearMiningTime(this.gear,MINE_DURATION)))+'%';
     if(this.grid.visible)hint+=' · Высота '+Math.round(terrainHeight((cell?.x??this.position.x)+ (cell?CELL/2:0),(cell?.y??this.position.y)+(cell?CELL/2:0)));
     if(this.time.now<this.until)hint=this.notice;
@@ -628,6 +631,7 @@ class Planet extends Phaser.Scene {
     const {w,h,kind}=this.ghost;
     if(x+w>WIDTH||y+h>HEIGHT)return 'За границей';
     if(kind==='caveprobe')return 'Разворачивается только в пещере';
+    if(kind==='dock'&&(this.expedition?.rocketModules??0)<DOCK_STAGE)return 'Нужна 4-я ступень наземной программы';
     if(kind==='freight'){
       if(this.units.some(p=>p.kind==='freight'))return 'Подъёмник уже установлен';
       const dx=Math.max(0,caveMouth.x-(x+w/2),(x+w/2)-caveMouth.x-caveMouth.w),dy=Math.max(0,caveMouth.y-(y+h/2),(y+h/2)-caveMouth.y-caveMouth.h);
@@ -685,6 +689,7 @@ class Planet extends Phaser.Scene {
     this.lastBaseFrame=time;const dt=Math.min(delta,100);advanceSoloRemoteSurface(this,away);
     if(this.units.some(u=>u.kind==='battery')){const online=advanceEnergy(this.units,dt,this.powerOverride,this.research);if(online!==this.online)this.refreshPower();}
     if(this.hasCore()||this.powerOverride)tick(this.units,dt,this.oreCells,gameState,this.enemies,this.research);
+    if(stepSurfaceTransport(this.units,this.surfaceTransport,dt,this.research).changed)this.saveProgress?.();
     advanceSoloCaveIndustry(this,dt);
     const players=away?[]:[this.position],{sleep,awake}=reconcileSurfaceFauna(this.ecology,{units:this.units,props:this.props,enemies:this.enemies,players});
     if(sleep.length){const gone=new Set(sleep);for(const e of sleep)e.view?.destroy();this.enemies=this.enemies.filter(e=>!gone.has(e));}

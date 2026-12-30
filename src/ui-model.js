@@ -1,3 +1,4 @@
+import {DOCK_BUFFER,DOCK_CHARGE_MS,dockKey,activeDockCarrier} from '../shared/simulation/surface-transport.js';
 import {surfaceOreName,surfaceRawMaterials} from '../shared/simulation/surface-geology.js';
 import {freightReach,freightDuration,freightCargoDescription} from '../shared/simulation/freight.js';
 import {smeltingPlan,smeltingDescription,assemblyState,assemblyDescription} from '../shared/simulation/materials.js';
@@ -12,13 +13,13 @@ import {CORE_HEALTH,distanceToProp} from '../shared/simulation/world.js';
 const categoryNames={
   drill:'Добыча',belt:'Логистика',furnace:'Производство',crate:'Хранение',
   machine:'Энергия',turret:'Оборона',relay:'Штаб',lamp:'Освещение',
-  synth:'Производство',medbay:'Снабжение',repairbay:'Обслуживание',battery:'Энергия',dampener:'Оборона',feeder:'Логистика',workbench:'Исследования',fabricator:'Производство',beacon:'Разведка',assembler:'Производство',freight:'Логистика',caveprobe:'Подземное освоение',
+  synth:'Производство',medbay:'Снабжение',repairbay:'Обслуживание',battery:'Энергия',dampener:'Оборона',feeder:'Логистика',workbench:'Исследования',fabricator:'Производство',beacon:'Разведка',assembler:'Производство',freight:'Логистика',caveprobe:'Подземное освоение',dock:'Логистика',
 };
 const roles={
   drill:'Автоматическая добыча',belt:'Транспорт',furnace:'Переработка руды',
   crate:'Общее хранилище',machine:'Источник энергии',turret:'Автономная защита',
   relay:'Центр аванпоста',lamp:'Локальный свет',
-  synth:'Резонансный сплав',medbay:'Восстановление здоровья',repairbay:'Автономный ремонт базы',battery:'Резервное энергоснабжение',dampener:'Подавление фауны',feeder:'Автоматическая загрузка из склада',workbench:'Персональные модернизации',fabricator:'Углеродный композит',beacon:'Удалённая картография',assembler:'Сборка компонентов',freight:'Доставка из пещеры',caveprobe:'Подземная добыча',
+  synth:'Резонансный сплав',medbay:'Восстановление здоровья',repairbay:'Автономный ремонт базы',battery:'Резервное энергоснабжение',dampener:'Подавление фауны',feeder:'Автоматическая загрузка из склада',workbench:'Персональные модернизации',fabricator:'Углеродный композит',beacon:'Удалённая картография',assembler:'Сборка компонентов',freight:'Доставка из пещеры',caveprobe:'Подземная добыча',dock:'Грузовая магистраль поверхности',
 };
 export const isInspectableBuilding=p=>Boolean(p&&Object.hasOwn(items,p.kind));
 export function buildingProfile(kind){
@@ -53,7 +54,7 @@ export function recipeState(kind,quantity,bag={},stock={}){
     })};
 }
 const clamp=v=>Math.max(0,Math.min(1,Number(v)||0));
-export function buildingStatus(p,{coreHealth,scanner,health=100,rocketModules,sampleStage,units=[],online,powerOverride}={}){
+export function buildingStatus(p,{coreHealth,scanner,health=100,rocketModules,sampleStage,units=[],online,powerOverride,surfaceTransport=null}={}){
   const connected=Boolean(p.powered),switched=Boolean(p.enabled);
   const local=p.kind==='machine'||p.kind==='lamp';
   const powerText=!switched?'Отключено':!connected?'Нет питания':local?'Автономно':'В сети';
@@ -61,10 +62,30 @@ export function buildingStatus(p,{coreHealth,scanner,health=100,rocketModules,sa
   const powerState=!switched?'Выключено вручную':!connected?'Требуется питание сети':local?'Не требует питания сети':'Получает питание';
   const hpMax=p.kind==='relay'?CORE_HEALTH:(p.maxHp??100);
   const hp=Math.max(0,Math.min(hpMax,p.kind==='relay'?(coreHealth??p.hp??hpMax):(p.hp??hpMax)));
-  const cargo=totalCargo(p),resourceList=machineResources(p),sharedCargo=p.kind==='crate'||p.kind==='drill'||['belt','feeder'].includes(p.kind);
-  const cargoCapacity=sharedCargo?(p.kind==='crate'?STORAGE_CAPACITY:p.kind==='drill'?BUFFER_CAPACITY:1):resourceList.reduce((n,k)=>n+capacity(p,k),0);
+  const cargo=totalCargo(p),resourceList=machineResources(p),sharedCargo=p.kind==='crate'||p.kind==='drill'||p.kind==='dock'||['belt','feeder'].includes(p.kind);
+  const cargoCapacity=sharedCargo?(p.kind==='crate'?STORAGE_CAPACITY:p.kind==='drill'?BUFFER_CAPACITY:p.kind==='dock'?DOCK_BUFFER:1):resourceList.reduce((n,k)=>n+capacity(p,k),0);
   let title=powerText,detail=powerState,progress=null,progressLabel='';
   switch(p.kind){
+    case 'dock':{
+      const carrier=activeDockCarrier(surfaceTransport,p),dest=units.find(d=>d.kind==='dock'&&dockKey(d)===p.routeTo&&d.hp>0);
+      if(carrier){
+        const status={outbound:'Груз в пути',returning:'Возвращается капсула','waiting-power':'Ожидает питание получателя','waiting-buffer':'Получатель заполнен',stranded:'Капсула ожидает возвращения груза'};
+        title=status[carrier.status]??'Капсула в рейсе';
+        const receiver=units.find(d=>d.kind==='dock'&&dockKey(d)===(carrier.returning?carrier.source:carrier.target)),from=units.find(d=>d.kind==='dock'&&dockKey(d)===(carrier.returning?carrier.target:carrier.source));
+        const remain=receiver?Math.hypot(receiver.x+receiver.w/2-carrier.x,receiver.y+receiver.h/2-carrier.y):null;
+        const total=receiver&&from?Math.hypot(receiver.x-from.x,receiver.y-from.y):0;
+        detail=(carrier.count?(resources[carrier.resource]??'Сырьё')+' ×'+carrier.count:'Пустая капсула')+(remain!==null?' · осталось '+Math.round(remain)+' ед.':' · станция недоступна');
+        progress=remain!==null&&total>0?clamp(1-remain/total):null;progressLabel='Физический маршрут';
+      }else if(p.routeTo){
+        detail='Отправка '+(resources[p.filter]??'материала')+(dest?' · '+Math.round(Math.hypot(p.x-dest.x,p.y-dest.y))+' ед.':' · получатель недоступен');
+        if(connected)title=!dest?'Нет получателя':p.elapsed<DOCK_CHARGE_MS?'Зарядка капсулы':(p[p.filter]??0)>0?'Готов к отправке':'Ожидает сырьё';
+        progress=clamp((p.elapsed??0)/DOCK_CHARGE_MS);progressLabel='Зарядка';
+      }else{
+        detail='Приём груза · автоматический выход на соседнюю клетку';
+        if(connected)title='Приёмный терминал';progress=clamp(cargo/DOCK_BUFFER);progressLabel='Общий буфер';
+      }
+      break;
+    }
     case 'drill':
       detail=(p.deposit?surfaceOreName(p.deposit)+' · ':surfaceRawMaterials.includes(p.filter)?'Выбран: '+surfaceOreName({material:p.filter})+' · ':'')+'Запас жилы: '+(p.deposit?.reserve??0)+' · цикл 4 с';
       if(connected){title=cargo>=BUFFER_CAPACITY?'Выход заполнен':!(p.deposit?.reserve>0)?(surfaceRawMaterials.includes(p.filter)?'Нет выбранного сырья':'Залежь истощена'):'Добыча: '+surfaceOreName(p.deposit);}
@@ -168,7 +189,7 @@ export function buildingStatus(p,{coreHealth,scanner,health=100,rocketModules,sa
 // Only fields visible on the inspection panel invalidate it. Include dynamic
 // resources so a future resource or building recipe doesn't require a UI fork.
 export function inspectionUIKey(p){
-  return p?[p.id,p.kind,p.enabled,p.powered,p.dir,p.portLane,p.hp,p.maxHp,p.filter,p.process,p.freightLevel,p.freightDepth,p.freightCount,
+  return p?[p.id,p.kind,p.enabled,p.powered,p.dir,p.portLane,p.hp,p.maxHp,p.filter,p.process,p.routeTo,p.freightLevel,p.freightDepth,p.freightCount,
     ...resourceKeys.map(k=>p[k]??0),Math.floor((p.elapsed??0)/100),p.deposit?.reserve]:[];
 }
 

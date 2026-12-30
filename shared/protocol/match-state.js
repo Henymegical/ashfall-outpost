@@ -38,6 +38,7 @@ export function projectMatch(match) {
     caveActivity:Object.fromEntries([...caves].map(([n,c])=>[n,activity(c)])),
     // Surface landmarks and hazards are independent from cave-floor movement.
     // More distant geography no longer inflates every combat or mining patch.
+    surfaceCarriers:Object.fromEntries((match.surfaceTransport?.carriers??[]).map(c=>[c.id,JSON.stringify(c)])),
     surface:JSON.stringify({surfaceFinds:match.surfaceFinds??[],surfaceHazards:match.surfaceHazards??[],raidSignal:match.ecology?.raidSignal??'probe',raidKind:match.ecology?.lastRaidKind??'probe'}),
     players: Object.fromEntries([...match.players].map(([id, player]) => [id, {
       ...player,
@@ -49,7 +50,7 @@ export function projectMatch(match) {
       ...unit,
       inDir: unit.inDir ?? unit.dir,
       flashUntil: unit.flashUntil ?? 0,
-      aimAngle: unit.aimAngle ?? 0,filter:unit.filter??'ore',process:unit.process??'',
+      aimAngle: unit.aimAngle ?? 0,filter:unit.filter??'ore',process:unit.process??'',routeTo:unit.routeTo??'',
     }])),
     enemies: Object.fromEntries(match.enemies.map(enemy => [enemy.id, {
       ...enemy,kind:enemy.kind??'',raid:enemy.raid!==false,maxHealth:enemy.maxHealth??3,

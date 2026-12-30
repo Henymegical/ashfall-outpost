@@ -161,3 +161,15 @@ test('the 65k solo save stores sparse remote tombstones and reserves, not the un
  const restored={seed:10000,props:createProps(),units:[],enemies:[],oreCells:[]};restoreWorld(restored,data,false);restored.oreCells=restored.props.filter(q=>q.kind==='deposit');initSoloRemoteSurface(restored,data);
  assert.ok(!restored.props.some(q=>propId(q)===nid));assert.equal(restored.oreCells.find(q=>propId(q)===oid).reserve,11);
 }));
+
+test('solo save retains physical in-flight payload, dock route and research without duplication',()=>{
+ withTerrain(createTerrain(10000),()=>{
+  const a=unit('dock',160,192),b=unit('dock',1120,192);a.routeTo='dock:1120:192';a.filter='hematite';b.hematite=2;
+  const scene={seed:10000,position:{x:1110,y:1002},props:createProps(),units:[a,b],enemies:[],stock:{dock:3},research:{surfaceFreight:8},depletedCaveVeins:new Set(),expedition:{sector:1,scanner:0,kills:new Set(),visited:new Set()},
+    surfaceTransport:{nextId:1,carriers:[{id:'surface-cargo:1',source:'dock:160:192',target:'dock:1120:192',x:600,y:224,resource:'hematite',count:6,status:'outbound',returning:false}]}};
+  const data=JSON.parse(JSON.stringify(serializeWorld(scene))),copy={props:createProps()};restoreWorld(copy,data,false);
+  assert.equal(copy.units[0].routeTo,a.routeTo);assert.equal(copy.units[0].filter,'hematite');assert.equal(copy.units[1].hematite,2);
+  assert.deepEqual(copy.surfaceTransport,scene.surfaceTransport);assert.equal(copy.research.surfaceFreight,8);
+  assert.equal(copy.units.reduce((n,u)=>n+(u.hematite??0),0)+copy.surfaceTransport.carriers[0].count,8);
+ });
+});

@@ -24,7 +24,7 @@ class UnitState extends Schema {}
 defineTypes(UnitState, {
   kind: 'string', x: 'uint16', y: 'uint16', w: 'uint16', h: 'uint16', dir: 'uint8', portLane: 'uint8',
   inDir: 'uint8', powered: 'boolean', enabled: 'boolean', elapsed: 'uint16', hp: 'uint8', maxHp: 'uint8',
-  flashUntil: 'number', aimAngle: 'float32', filter:'string',process:'string',freightLevel:'uint8',freightDepth:'uint8',freightCount:'uint8', ...fieldsOfType(resourceKeys, 'uint16'),
+  flashUntil: 'number', aimAngle: 'float32', filter:'string',process:'string',routeTo:'string',freightLevel:'uint8',freightDepth:'uint8',freightCount:'uint8', ...fieldsOfType(resourceKeys, 'uint16'),
 });
 
 class EnemyState extends Schema {}
@@ -49,7 +49,7 @@ defineTypes(CaveActivityState,{order:'string',enemies:{map:'string'},events:'str
 export class RoomState extends Schema {
   constructor() {
     super();
-    for (const key of ['players', 'units', 'enemies', 'rounds', 'natural', 'reserves', 'bags', 'caveLevels','caveActivity']) {
+    for (const key of ['players', 'units', 'enemies', 'rounds', 'natural', 'reserves', 'bags', 'caveLevels','caveActivity','surfaceCarriers']) {
       this[key] = new MapSchema();
     }
   }
@@ -59,7 +59,7 @@ defineTypes(RoomState, {
   version: 'uint16', epoch: 'number', time: 'number', phase: 'string', wave: 'uint16', nextWaveAt: 'number', cave:'string',surface:'string',research:'string',
   coreHealth: 'uint8', online: 'boolean', powerOverride: 'boolean', hasCore: 'boolean',threatLevel:'uint8', players: { map: PlayerState },
   units: { map: UnitState }, enemies: { map: EnemyState }, rounds: { map: RoundState },
-  natural: { map: NaturalState }, reserves: { map: 'uint8' }, bags: { map: BagState }, caveLevels: { map: 'string' }, caveActivity:{map:CaveActivityState},
+  natural: { map: NaturalState }, reserves: { map: 'uint8' }, bags: { map: BagState }, caveLevels: { map: 'string' }, caveActivity:{map:CaveActivityState},surfaceCarriers:{map:'string'},
 });
 view()(RoomState.prototype, 'bags');
 
@@ -97,6 +97,8 @@ export function syncRoomState(state, match) {
     for(const id of floor.enemies.keys())if(!Object.hasOwn(raw.enemies,id))floor.enemies.delete(id);
     for(const [id,value] of Object.entries(raw.enemies))if(floor.enemies.get(id)!==value)floor.enemies.set(id,value);
   }
+  for(const id of state.surfaceCarriers.keys())if(!Object.hasOwn(source.surfaceCarriers,id))state.surfaceCarriers.delete(id);
+  for(const [id,value] of Object.entries(source.surfaceCarriers))if(state.surfaceCarriers.get(id)!==value)state.surfaceCarriers.set(id,value);
   syncEntities(state.players, source.players, PlayerState, playerFields);
   syncEntities(state.units, source.units, UnitState, unitFields);
   syncEntities(state.enemies, source.enemies, EnemyState, enemyFields);

@@ -1,3 +1,5 @@
+import {DOCK_STAGE} from '../../shared/simulation/surface-transport.js';
+import {surfaceCargoHint} from '../../src/surface-transport-visual.js';
 import {surfaceOreName} from '../../shared/simulation/surface-geology.js';
 import {refreshSurfaceGrid} from '../../src/surface-build-grid.js';
 import {nearbyFieldFind} from '../../shared/simulation/frontier-find.js';
@@ -144,7 +146,7 @@ export class SurfaceView extends Phaser.Scene {
     }else if(canUpgradeScanner(this.position,this.units) && this.snapshot?.cave?.scanner<3 && this.bag.metal>=2){
       hint='J — улучшить сканер · 4 кристалла + 2 слитка';
     }else hint='Q / E — камера · T — взаимодействие · Z — поворот выхода';
-    const find=nearbyFieldFind(this.snapshot?.cave?.surfaceFinds,this.motion?.position??this.position);if(find&&!this.building)hint='T — собрать '+find.name;
+    const find=nearbyFieldFind(this.snapshot?.cave?.surfaceFinds,this.motion?.position??this.position);if(find&&!this.building)hint='T — собрать '+find.name;const cargoHint=surfaceCargoHint(this.snapshot?.surfaceTransport??this.surfaceTransport,this.motion?.position??this.position);if(cargoHint&&!this.building)hint=cargoHint.text;
     if(this.mining)hint=(this.mining.target.kind==='deposit'?'Добыча: '+surfaceOreName(this.mining.target):'Разбор препятствия')+' · '+Math.min(100,Math.floor(100*this.mining.elapsed/gearMiningTime(this.gear,MINE_DURATION)))+'%';
     if(this.grid.visible)hint+=' · Высота '+Math.round(terrainHeight((cell?.x??this.position.x)+(cell?CELL/2:0),(cell?.y??this.position.y)+(cell?CELL/2:0)));
     if(this.time.now<this.until)hint=this.notice;
@@ -163,6 +165,7 @@ export class SurfaceView extends Phaser.Scene {
   }
 
   placementError(cell) {
+    if(this.ghost?.kind==='dock'&&(this.snapshot?.cave?.rocketModules??this.expedition?.rocketModules??0)<DOCK_STAGE)return 'Нужна 4-я ступень наземной программы';
     const code = placementError(cell, this.ghost, this.position, this.props, this.oreCells);
     return placementMessages[code] ?? '';
   }

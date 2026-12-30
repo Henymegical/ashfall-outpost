@@ -1,3 +1,4 @@
+import {DOCK_CHARGE_MS} from '../shared/simulation/surface-transport.js';
 import {surfaceOreKey,surfaceOrePalette} from '../shared/simulation/surface-geology.js';
 import {totalCargo} from '../shared/simulation/inventory.js';
 import {materialColors,smeltingJob} from '../shared/simulation/materials.js';
@@ -495,6 +496,25 @@ function freight(g,w,h){
   box(g,-7,-13,14,24,48,8,[0x7b8886,0x4d6264,0x354752]);
   for(const x of [-14,-6,2,10])panel(g,x,23.5,4,10,7,0xb79a72,false);
 }
+function dock(g,w,h){
+  shadow(g,w*.82,h*.63);box(g,-w*.46,-h*.43,w*.92,h*.86,0,6,[0x777079,0x4b4352,0x30313e]);
+  box(g,-w*.40,-h*.33,w*.56,h*.66,6,6,[0x586e73,0x3c4b57,0x293640]);
+  // The receiving cradle is open above, with downward contact shadow,
+  // inset rubberized pad and warm edge marks.
+  const pad=point(-w*.12,0,14.5);ellipse(g,pad.x,pad.y,36,19,0x384f59,true);
+  ellipse(g,pad.x,pad.y,28,14,0x657d7e,true);ellipse(g,pad.x,pad.y,19,10,0x2a414b,true);
+  for(const sign of [-1,1]){
+    const x=-w*.12+sign*21;box(g,x-3,-h*.31,6,6,12,9,[0xb19a84,0x6a5a58,0x413d46]);
+    post(g,x,-h*.31+3,21,22,1.9,0x829394);box(g,x-3,-h*.31,6,6,43,3,[0xb4c9c4,0x536e71,C.dark]);
+    box(g,x-2,h*.33-3,4,6,12,5,[0xd3ac70,0x6e6250,C.dark]);
+  }
+  const bx=w*.25,by=-h*.31;
+  box(g,bx-11,by,22,h*.62,6,25,[0xa08676,0x6b575b,0x433e49]);
+  box(g,bx-9,by+2,18,h*.62-4,31,3,[0x8c9793,0x54676b,C.dark]);
+  panel(g,bx-7,by+h*.62+.4,14,12,13,0x344c55);
+  for(let i=0;i<3;i++)panel(g,bx-8+i*6,by+h*.62+.8,4,27,2,0x9caf9e,false);
+  post(g,bx-7,by+2,34,13,1.6,C.steel);box(g,bx-10,by-1,6,6,47,2,[0xb7d2c3,0x6d8784,C.dark]);
+}
 function caveprobe(g,w,h){
  chassis(g,w,h);box(g,-13,-13,26,26,3,7,[0x677c83,0x435865,0x333e49]);
  box(g,-10,-10,20,20,10,9,[0xa4a69a,0x67777a,0x454e56]);
@@ -785,7 +805,7 @@ function tree(g,w,h,r) {
     poly(g,0x64364e,[xy(0,2),xy(x-4,-3),xy(x+j*5,-10),xy(x+5,-3)],true);
   }
 }
-const heights = {relay:100,machine:52,crate:36,belt:5,furnace:70,drill:63,turret:34,ruin:99,rock:24,tree:54,crystal:35,deposit:0,lamp:43,synth:62,medbay:47,repairbay:52,battery:54,dampener:74,feeder:34,workbench:64,fabricator:66,beacon:84,assembler:64,freight:68,caveprobe:36};
+const heights = {relay:100,machine:52,crate:36,belt:5,furnace:70,drill:63,turret:34,ruin:99,rock:24,tree:54,crystal:35,deposit:0,lamp:43,synth:62,medbay:47,repairbay:52,battery:54,dampener:74,feeder:34,workbench:64,fabricator:66,beacon:84,assembler:64,freight:68,caveprobe:36,dock:49};
 const equipment = new Set(Object.keys(items));
 export const isEquipmentProp=kind=>equipment.has(kind);
 export function artAngle({kind,x,y}){
@@ -834,7 +854,7 @@ export function createProp(scene,prop,forceSprite=false,reuse=null,textureOnly=f
       else if(kind==='deposit') ore(g,w,h,r,surfaceOreKey(prop));
       else if(kind==='rock'||kind==='crystal') rock(g,w,h,r,kind==='crystal',style);
       else if(kind==='tree') style==='standard'?tree(g,w,h,r):frontierPlant(g,w,h,r,style);
-      else ({relay,machine,drill,turret,ruin,crate,belt,furnace,lamp:lantern,synth,medbay,repairbay,battery,dampener,feeder,workbench,fabricator,beacon,assembler,freight,caveprobe})[kind](g,w,h);
+      else ({relay,machine,drill,turret,ruin,crate,belt,furnace,lamp:lantern,synth,medbay,repairbay,battery,dampener,feeder,workbench,fabricator,beacon,assembler,freight,caveprobe,dock})[kind](g,w,h);
     },reuse,scene.surfaceRelief&&kind!=='deposit'&&kind!=='belt',textureOnly);
   if(textureOnly)return view;
   prop.view=view;
@@ -942,8 +962,8 @@ export function paintEquipment(prop,angle=prop.aimAngle||0) {
   }else drawMechanism(new PixelBrush(marker.clear()),prop,angle);
   if(outputs.includes(kind)&&kind!=='belt'){
     const indicator=prop.portMarker??=view.scene.add.graphics().setPosition(view.x,view.y).setDepth(view.depth>19000?19999:19000);
-    if(!ghost)indicator.setVisible(view.visible);
-    const state=cameraSettings.yaw+':'+prop.dir+':'+prop.portLane+':'+prop.powered;
+    if(!ghost)indicator.setVisible(view.visible&&!(kind==='dock'&&prop.routeTo));
+    const state=cameraSettings.yaw+':'+prop.dir+':'+prop.portLane+':'+prop.powered+':'+(prop.routeTo??'');
     if(prop.portState!==state){
       prop.portState=state;
       outputIndicator(new PixelBrush(indicator.clear()),prop);
@@ -954,7 +974,7 @@ export function paintEquipment(prop,angle=prop.aimAngle||0) {
 export function equipmentIcon(scene,p){
   const view=createProp(scene,p,true);
   const canvas=document.createElement('canvas');
-  const size=p.kind==='relay'?190:p.kind==='belt'?48:102;
+  const size=p.kind==='relay'?190:p.kind==='dock'?138:p.kind==='belt'?48:102;
   canvas.width=canvas.height=96;
   const ctx=canvas.getContext('2d');
   ctx.imageSmoothingEnabled=false;
@@ -974,7 +994,7 @@ export function equipmentIcon(scene,p){
 function drawMechanism(g,prop,angle){
   const {kind,w,h}=prop;
   const t=prop.frame||0, on=prop.powered;
-  if(outputs.includes(kind)) transport(g,prop,t);
+  if(outputs.includes(kind)&&!(kind==='dock'&&prop.routeTo)) transport(g,prop,t);
   if(kind==='lamp'){
     const p=point(0,0,35);
     ellipse(g,p.x,p.y,15,12,on?0xffbe75:0x493b48,false,on?.23:.3);
@@ -1036,6 +1056,11 @@ function drawMechanism(g,prop,angle){
     const p=point(-9,-7,36);poly(g,0x20323c,[xy(p.x-7,p.y-4),xy(p.x+5,p.y-7),xy(p.x+8,p.y),xy(p.x-4,p.y+4)]);
     if(on)for(let i=0;i<3;i++)line(g,i===t%3?0xffd5a5:0x92b7b2,1.6,xy(p.x-5+i*3,p.y-1),xy(p.x-3+i*3,p.y-2));
     faceLamp(g,-15,24.7,10,7,4,on);
+  }else if(kind==='dock'){
+    const charge=Math.min(3,Math.floor((prop.elapsed??0)/DOCK_CHARGE_MS*3)),x=w*.25,y=-h*.31+h*.62+.9;
+    for(let i=0;i<3;i++)faceLamp(g,x-8+i*6,y,27,4,3,on&&i<charge,0x96b7a9,0xd3e9cf);
+    const p=point(-w*.12,0,15);
+    if(on){ellipse(g,p.x,p.y,25,11,prop.routeTo?0xc7ab75:0x9fcabd,false,.12);g.fillStyle(prop.routeTo?0xf0c27c:0xc2e4d7,.76).fillRect(p.x-1.6,p.y-1.6,3.2,3.2);}
   }else if(kind==='battery'){
     const charge=Math.max(0,Math.min(3,Math.floor((prop.elapsed??0)/15000+.999)));
     for(const [i,x] of [-18,-1,16].entries())faceLamp(g,x,23.4,10,8,7,i<charge,0x91b3a5,0xd7f4d0);
