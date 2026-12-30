@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {buildingStatus,inspectionTarget,recipeState,isInspectableBuilding,buildingProfile,inspectionUIKey} from './ui-model.js';
+import {baseServiceFeedback,buildingStatus,inspectionTarget,recipeState,isInspectableBuilding,buildingProfile,inspectionUIKey} from './ui-model.js';
 import {createStartingUnits,unit,slots} from '../shared/simulation/factory.js';
 import {CORE_HEALTH} from '../shared/simulation/world.js';
 
@@ -78,4 +78,18 @@ test('expedition machines show synthesis, charged healing and rocket progress wi
   assert.equal(relay.progress,1/3);
   assert.equal(relay.progressLabel,'Ракетный узел 1 / 3');
   assert.match(relay.detail,/Образец установлен/);
+});
+
+test('delivered sample status, capped heal estimate and authoritative service feedback are precise',()=>{
+  const relay=buildingStatus(unit('relay',0,0),{scanner:0,rocketModules:0,sampleStage:'delivered'});
+  assert.match(relay.detail,/Образец доставлен/);
+  assert.doesNotMatch(relay.detail,/Нужен образец/);
+  const med=buildingStatus({kind:'medbay',enabled:true,powered:true,fiber:1,elapsed:4500},{health:80});
+  assert.equal(med.canHeal,true);assert.equal(med.healAmount,20);
+  assert.equal(baseServiceFeedback('heal',{error:null,moved:20}),'Медстанция: +20 здоровья');
+  assert.equal(baseServiceFeedback('heal',{error:'full'}),'Здоровье полное');
+  assert.equal(baseServiceFeedback('rocket-module',{error:null,moved:1}),'Модуль ракетного ядра собран');
+  assert.match(baseServiceFeedback('rocket-module',{error:'full'}),/три модуля/);
+  assert.equal(baseServiceFeedback('transfer',{error:null,moved:1}),null);
+  assert.equal(baseServiceFeedback('heal',{error:'out-of-range'}),null);
 });

@@ -36,7 +36,7 @@ import { drawBuildGrid, SurfaceView } from '../surface-view.js';
 import { createProp, ground, paintEquipment, placeActor } from '../primitives.js';
 import { drawRounds } from '../projectiles.js';
 import { setupUI } from '../ui.js';
-import { inspectionUIKey } from '../../../src/ui-model.js';
+import { baseServiceFeedback, inspectionUIKey } from '../../../src/ui-model.js';
 import { bindControls } from './controls.js';
 import { Cave, caveMouth, drawCaveMouth, updateCaveMouthLabel } from '../../../src/cave.js';
 import { surveyCave } from '../../../shared/simulation/cave-layout.js';
@@ -81,7 +81,7 @@ const actionMessages = {
   repair: 'Постройка отремонтирована',
   demolish: 'Постройка в рюкзаке',
   'start-wave': 'Существа атакуют! Защити ядро',
-  scanner: 'Сканер улучшен',
+  scanner: 'Сканирование обновлено',
   'sample-claim': 'Глубинный образец получен. Вернись к выходу!',
   'rocket-module':'Модуль ракетного ядра собран',
   heal:'Здоровье восстановлено',
@@ -184,8 +184,9 @@ export class Coop extends SurfaceView {
         if (!result.error && action.type === 'build' && action.fields.kind !== 'belt' && this.building === action.fields.kind) {
           this.select(false);
         }
-        let message = errors[result.error] ?? (result.error ? 'Действие недоступно' : '');
-        if (!result.error) {
+        const serviceMessage=baseServiceFeedback(action.type,result);
+        let message = serviceMessage??errors[result.error]??(result.error ? 'Действие недоступно' : '');
+        if (!result.error&&!serviceMessage) {
           if (action.label) message = action.label(result.moved);
           else if (result.moved) message = `Перемещено: ${result.moved}`;
           else message = actionMessages[action.type] ?? '';

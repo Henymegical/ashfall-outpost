@@ -76,7 +76,7 @@ export function buildingStatus(p,{coreHealth,scanner,health=100,rocketModules,sa
       progress=clamp(p.elapsed/5000);progressLabel='Цикл синтеза';
       break;
     case 'medbay':
-      detail='1 волокно → +40 HP · заряд 4,5 с';
+      detail='1 волокно → до +40 HP · заряд 4,5 с';
       if(connected){title=!p.fiber?'Нужны волокна':p.elapsed>=4500?'Готова к лечению':'Заряд медстанции';}
       progress=clamp(p.elapsed/4500);progressLabel='Заряд';
       break;
@@ -103,7 +103,7 @@ export function buildingStatus(p,{coreHealth,scanner,health=100,rocketModules,sa
     case 'relay':
       title='Управление аванпостом';detail='Сканер: '+(scanner??0)+' / 3';
       if(Number.isFinite(rocketModules)){
-        detail+=' · '+(sampleStage==='installed'?'Образец установлен':'Нужен образец из пещеры');
+        detail+=' · '+(sampleStage==='installed'?'Образец установлен':sampleStage==='delivered'?'Образец доставлен · установи анализатор':sampleStage==='carried'?'Образец ещё в экспедиции':'Нужен образец из пещеры');
         progress=clamp(rocketModules/3);progressLabel='Ракетный узел '+rocketModules+' / 3';
       }else{progress=clamp((scanner??0)/3);progressLabel='Сканер';}
       break;
@@ -115,6 +115,7 @@ export function buildingStatus(p,{coreHealth,scanner,health=100,rocketModules,sa
   }
   return {connected,switched,powerText,powerTone,powerState,hp,hpMax,healthFraction:clamp(hp/hpMax),
     title,detail,progress,progressLabel,cargo,cargoCapacity,sharedCargo,resourceList,
+    healAmount:Math.max(0,Math.min(40,100-health)),
     canHeal:p.kind==='medbay'&&connected&&health<100&&p.fiber>0&&p.elapsed>=4500};
 }
 
@@ -123,4 +124,15 @@ export function buildingStatus(p,{coreHealth,scanner,health=100,rocketModules,sa
 export function inspectionUIKey(p){
   return p?[p.id,p.kind,p.enabled,p.powered,p.dir,p.portLane,p.hp,p.maxHp,
     ...resourceKeys.map(k=>p[k]??0),Math.floor((p.elapsed??0)/100),p.deposit?.reserve]:[];
+}
+
+// The authoritative result uses 'moved' for quantities of several different
+// actions, including restored health and assembled modules. Only transfers
+// should be presented as moved cargo.
+export function baseServiceFeedback(type,result){
+  if(result.error==='full')return {heal:'Здоровье полное','rocket-module':'Все три модуля ракетного ядра собраны',scanner:'Сканер полностью настроен'}[type]??null;
+  if(result.error)return null;
+  if(type==='heal')return Number.isFinite(result.moved)?'Медстанция: +'+result.moved+' здоровья':'Здоровье восстановлено';
+  if(type==='rocket-module')return 'Модуль ракетного ядра собран';
+  return null;
 }

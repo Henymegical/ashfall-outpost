@@ -300,7 +300,9 @@ export function setupUI(scene,{bag=soloBag,dispatch}={}){
     el('machine-cycle').hidden=s.progress===null;
     setText(el('machine-progress-label'),s.progressLabel);
     setText(el('machine-progress-value'),s.progress===null?'':Math.round(s.progress*100)+'%');
-    el('machine-progress').style.width=(s.progress??0)*100+'%';
+    const cycle=el('machine-progress'),progress=s.progress??0,last=Number(cycle.dataset.progress);
+    cycle.style.transitionDuration=Number.isFinite(last)&&progress<last-.1?'0ms':'';
+    cycle.style.width=progress*100+'%';cycle.dataset.progress=String(progress);
     setText(el('machine-health-value'),s.hp+' / '+s.hpMax);
     const meter=el('machine-health');
     meter.style.width=s.healthFraction*100+'%';meter.classList.toggle('critical',s.healthFraction<=.3);
@@ -310,20 +312,26 @@ export function setupUI(scene,{bag=soloBag,dispatch}={}){
     el('machine-power').classList.toggle('awaiting-power',Boolean(p.enabled&&!p.powered));
     if(el('machine-output'))setText(el('machine-output'),'Выход '+outputArrow(p.dir)+' '+((p.portLane??0)+1)+'/'+outputLanes(p)+' · Z');
     const onCore=p.kind==='relay'&&canUpgradeScanner(scene.position,scene.units??[]);
-    if(el('machine-scanner'))el('machine-scanner').disabled=!onCore;
+    const delivered=sampleStage()==='delivered',scannerComplete=scanner()>=3;
+    if(el('machine-scanner')){
+      const scannerReady=delivered||!scannerComplete&&(bag.crystal??0)>=4&&(bag.metal??0)>=2;
+      el('machine-scanner').disabled=!onCore||!scannerReady;
+      setText(el('machine-scanner'),delivered?'Установить анализатор · J':scannerComplete?'Сканер полностью настроен':'Улучшить сканер · J');
+    }
     if(el('machine-rocket')){
       const modules=rocketModules(),complete=modules>=3,hasSample=sampleStage()==='installed';
       const hasMaterials=(bag.alloy??0)>=2&&(bag.crystal??0)>=1&&(bag.metal??0)>=2;
       el('machine-rocket').disabled=!onCore||complete||!hasSample||!hasMaterials;
       setText(el('machine-rocket'),complete?'Ракетный узел готов':'Собрать модуль '+(modules+1)+' / 3');
-      setText(el('rocket-hint'),complete?'Узел собран':!hasSample?'Сначала установи образец из пещеры':
+      setText(el('rocket-hint'),complete?'Узел собран':!hasSample?(delivered?'Установи доставленный анализатор':'Сначала доставь и установи образец'):
         'Сплав '+(bag.alloy??0)+'/2 · кристалл '+(bag.crystal??0)+'/1 · слитки '+(bag.metal??0)+'/2');
     }
     if(el('machine-heal')){
       el('machine-heal').disabled=!s.canHeal;
-      setText(el('machine-heal'),scene.health>=100?'Здоровье полное':'Лечиться · +40 HP');
+      setText(el('machine-heal'),s.healAmount===0?'Здоровье полное':'Лечиться · +'+s.healAmount+' HP');
     }
-    setText(el('machine-action-hint'),p.kind==='relay'?(onCore?'Сканер помогает исследовать пещеру':'Подойди ближе для улучшения сканера'):s.powerState);
+    setText(el('machine-action-hint'),p.kind==='relay'?(!onCore?'Подойди ближе для обслуживания ядра':delivered?'Образец на базе · установка бесплатна':scannerComplete?'Сканер полностью настроен':
+      'Сканер: кристаллы '+(bag.crystal??0)+'/4 · слитки '+(bag.metal??0)+'/2'):s.powerState);
     setText(el('cargo-capacity'),s.cargoCapacity?s.cargo+' / '+s.cargoCapacity+' ед.':'');
     for(const row of el('transfer-table').querySelectorAll('.transfer-row')){
       const k=row.dataset.resource,accepts=acceptsDeposit(p,k);
