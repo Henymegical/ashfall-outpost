@@ -389,7 +389,7 @@ export class Cave extends Phaser.Scene {
       if (length) this.facing = { x: aim.x / length, y: aim.y / length };
       this.mining = { vein, elapsed: 0 };
     }
-    let hint = atExit ? 'T — на поверхность' : vein ? 'F — добыть кристаллы' : 'Выход отмечен тёплым светом';
+    let hint = atExit ? (this.layout.sector>1?'T — подняться выше':'T — на поверхность') : vein ? 'F — добыть кристаллы' : 'Выход отмечен тёплым светом';
     if (time - this.lastMinedAt < 1500) hint = 'Добыто '+crystalYield(this.layout.sector)+' кристалла';
     if (this.mining) {
       this.mining.elapsed += Math.min(delta, 50);
@@ -404,7 +404,7 @@ export class Cave extends Phaser.Scene {
         gameState.crystal += crystalYield(this.layout.sector);
         this.lastMinedAt = time;
         this.mining = null;
-        hint = 'Добыто 2 кристалла';
+        hint = 'Добыто '+crystalYield(this.layout.sector)+' кристалла';
       }
     }
     if(time-this.lastEncounterRewardAt<2600)hint='Хранитель повержен · +'+this.lastEncounterReward+' кристаллов';
