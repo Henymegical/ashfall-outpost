@@ -1,0 +1,117 @@
+// Rigid low-poly visual bodies. Coordinates are in the same world units as
+// the existing sprite artists; no simulation or placement fields are changed.
+export const MESH_KINDS=Object.freeze(['relay','drill','furnace','machine','turret']);
+export const isMeshKind=kind=>MESH_KINDS.includes(kind);
+// Design rule, not a list of arbitrary exceptions: a rigid modeled object
+// must occupy strictly more than four construction-grid cells.
+export const meshFootprintEligible=(w,h,cell=32)=>Number.isFinite(w*h)&&w>0&&h>0&&w*h>4*cell*cell;
+export const buildingMeshEligible=(kind,w,h,cell=32)=>isMeshKind(kind)&&meshFootprintEligible(w,h,cell);
+const C={ink:0x151926,dark:0x303541,side:0x56515c,metal:0xa37866,light:0xdbab88,edge:0xffd69f,steel:0x829394};
+class Model {
+  constructor(){this.vertices=[];this.shadow=[];this.lines=[];}
+  line(a,b,color,alpha=1){const rgb=[(color>>16&255)/255,(color>>8&255)/255,(color&255)/255];for(const p of [a,b])this.lines.push(...p,...rgb,alpha);}
+  tri(a,b,c,color,alpha=1,shadow=false){const rgb=[(color>>16&255)/255,(color>>8&255)/255,(color&255)/255],v=shadow?this.shadow:this.vertices;for(const p of [a,b,c])v.push(...p,...rgb,alpha);}
+  quad(a,b,c,d,co,alpha=1,shadow=false){this.tri(a,b,c,co,alpha,shadow);this.tri(a,c,d,co,alpha,shadow);}
+  box(x,y,w,h,z,H,p=[C.metal,C.side,C.dark]){
+    const a=[x,y,z],b=[x+w,y,z],c=[x+w,y+h,z],d=[x,y+h,z],A=[x,y,z+H],B=[x+w,y,z+H],Cc=[x+w,y+h,z+H],D=[x,y+h,z+H];
+    this.quad(a,b,B,A,p[1]);this.quad(b,c,Cc,B,p[2]);this.quad(c,d,D,Cc,p[1]);this.quad(d,a,A,D,p[2]);this.quad(A,B,Cc,D,p[0]);this.quad(a,d,c,b,p[2]);
+    // Inked structural edges and restrained lit top bevels, like PixelBrush.
+    // Thin cladding plates get details of their own, not a heavy outline.
+    if(w>=3&&h>=3&&H>=2){
+      const bottom=[a,b,c,d],top=[A,B,Cc,D];
+      for(let i=0;i<4;i++){const j=(i+1)%4;this.line(bottom[i],bottom[j],C.ink);this.line(bottom[i],top[i],C.ink);this.line(top[i],top[j],C.ink);}
+      if(w>6&&h>6){const inset=Math.min(1.6,w*.12,h*.12),Z=z+H+.12;
+        this.line([x+inset,y+inset,Z],[x+w-inset,y+inset,Z],C.edge,.65);
+        this.line([x+inset,y+inset,Z],[x+inset,y+h-inset,Z],C.edge,.65);
+      }
+    }
+    // Same industrial service seams, vents and rivets as the original box painter.
+    if(H>14&&h>17&&w>16){
+      for(const side of [x-.12,x+w+.12]){
+        for(const v of [.14,.78]){
+          this.line([side,y+v*h,z+H*.12],[side,y+v*h,z+H*.88],C.ink);
+          this.line([side,y+v*h+1.6,z+H*.16],[side,y+v*h+1.6,z+H*.82],C.steel,.65);
+        }
+        for(let i=0;i<4;i++){const Z=z+H*(.24+i*.12);this.line([side,y+h*.24,Z],[side,y+h*.64,Z],0x211d2b);this.line([side,y+h*.24,Z+1.3],[side,y+h*.64,Z+1.3],C.steel,.38);}
+        this.line([side,y+h*.24,z+H*.76],[side,y+h*.46,z+H*.76],0xffb66e,.85);
+      }
+      const Y=y-.12;
+      for(let i=0;i<4;i++){const Z=z+H*(.26+i*.13);this.line([x+w*.16,Y,Z],[x+w*.65,Y,Z],C.ink);this.line([x+w*.16,Y,Z+1.3],[x+w*.65,Y,Z+1.3],C.steel,.45);}
+      for(const v of [.25,.72]){this.line([x+w*.85-1.6,Y,z+H*v],[x+w*.85+1.6,Y,z+H*v],C.ink);this.line([x+w*.85-.4,Y,z+H*v+.6],[x+w*.85+.8,Y,z+H*v+.6],C.light);}
+    }
+  }
+  cylinder(x,y,z,r,h,top,side,n=10,r2=r){
+    for(let i=0;i<n;i++){const a=i*2*Math.PI/n,b=(i+1)*2*Math.PI/n;
+      const P=[x+r*Math.cos(a),y+r*Math.sin(a),z],Q=[x+r*Math.cos(b),y+r*Math.sin(b),z],A=[x+r2*Math.cos(a),y+r2*Math.sin(a),z+h],B=[x+r2*Math.cos(b),y+r2*Math.sin(b),z+h];
+      const k=.82+.18*(.5+.5*Math.cos(a+.6)),shade=((side>>16&255)*k<<16)|((side>>8&255)*k<<8)|(side&255)*k;
+      this.quad(P,Q,B,A,shade);this.tri([x,y,z+h],A,B,top);
+      if(r2>=3){this.line(A,B,C.ink);if(i<n/2)this.line([x+(r2-.8)*Math.cos(a),y+(r2-.8)*Math.sin(a),z+h+.15],[x+(r2-.8)*Math.cos(b),y+(r2-.8)*Math.sin(b),z+h+.15],C.edge,.38);}
+      if(r>=3&&h>3)this.line(P,Q,C.ink);
+    }
+  }
+  panels(x,y,w,z,h,color){this.box(x,y,w,.65,z,h,[color,color,color]);if(w>5&&h>4){const Y=y+.69;this.line([x,Y,z],[x+w,Y,z],C.ink);this.line([x+w,Y,z],[x+w,Y,z+h],C.ink);this.line([x,Y,z+h],[x+w,Y,z+h],C.ink);this.line([x,Y,z],[x,Y,z+h],C.ink);}}
+  dish(x,y,z){
+    // Sculpted shallow receiver, pale rim, dark recessed bowl and feed support.
+    const n=16,point=(r,a,h)=>[x+r*Math.cos(a),y+r*Math.sin(a),z+h+Math.cos(a)*r*.18];
+    for(let i=0;i<n;i++){
+      const a=i*2*Math.PI/n,b=(i+1)*2*Math.PI/n,oa=point(17,a,4),ob=point(17,b,4),ia=point(12,a,3),ib=point(12,b,3);
+      this.quad(point(11,a,0),point(11,b,0),ob,oa,0x6a4b5a);
+      this.quad(oa,ob,ib,ia,0xdb9f89);this.tri([x,y,z+1],ia,ib,i<8?0x865567:0x9e6d75);
+      this.line(oa,ob,C.ink);this.line(ia,ib,0xb77e72);if(i<7)this.line(point(15,a,4.2),point(15,b,4.2),C.edge,.85);
+    }
+    this.beam([x,y,z+3],[x+7,y-4,z+17],1.4,C.ink);this.cylinder(x+7,y-4,z+16,2.4,2,C.light,C.ink,8);
+  }
+  beam(a,b,r,color){ // rectangular support with true depth, not a projected line
+    const dx=b[0]-a[0],dy=b[1]-a[1],l=Math.hypot(dx,dy)||1,nx=-dy/l*r,ny=dx/l*r;
+    const A=[a[0]+nx,a[1]+ny,a[2]-r],B=[a[0]-nx,a[1]-ny,a[2]-r],C=[b[0]-nx,b[1]-ny,b[2]-r],D=[b[0]+nx,b[1]+ny,b[2]-r],E=[A[0],A[1],A[2]+2*r],F=[B[0],B[1],B[2]+2*r],G=[C[0],C[1],C[2]+2*r],H=[D[0],D[1],D[2]+2*r];
+    this.quad(A,B,F,E,C.dark);this.quad(B,C,G,F,C.side);this.quad(C,D,H,G,C.dark);this.quad(D,A,E,H,C.side);this.quad(E,F,G,H,color);
+  }
+  shade(w,h){for(const [scale,alpha] of [[1.1,.12],[.94,.18],[.78,.24]]){for(let i=0;i<20;i++){const a=i*Math.PI/10,b=(i+1)*Math.PI/10;this.tri([6,8,0],[6+w*scale*.55*Math.cos(a),8+h*scale*.55*Math.sin(a),0],[6+w*scale*.55*Math.cos(b),8+h*scale*.55*Math.sin(b),0],0x121520,alpha,true);}}}
+  chassis(w,h){
+    this.shade(w,h);this.box(-w*.44,-h*.43,w*.88,h*.86,0,6,[0x725964,0x42343e,0x332935]);
+    for(const x of [-w*.39,w*.27])for(const y of [-h*.37,h*.25]){this.box(x,y,w*.12,h*.12,5,7,[0x9a7778,0x644953,0x473641]);this.cylinder(x+w*.06,y+h*.06,12,1.1,.8,C.light,C.ink,6);}
+    for(let i=0;i<5;i++)this.panels(-w*.28+i*w*.115,h*.43+.4,w*.045,2,2,i%2?0x584b48:0xcb9b65);
+  }
+  relay(w,h){
+    this.chassis(w,h);const x=-w*.35,y=-h*.27,a=w*.7,b=h*.55;
+    this.box(x,y,a,b,6,36);this.box(x-2,y-2,a+4,b+4,42,6,[C.light,C.side,C.dark]);this.box(x+5,y+5,a-10,b-10,48,4,[0x7d5965,0x604653,0x4d3948]);
+    this.box(-w*.46,-h*.04,w*.11,h*.27,6,18,[0x80626b,0x51404d,0x392c39]);this.box(w*.35,h*.08,w*.10,h*.23,6,19,[0x8e5153,0x683c48,0x472d3a]);
+    this.panels(x,y+b,a,27,8,0x9e4c52);this.panels(-19,y+b+.9,38,7,30,C.dark);this.panels(-15,y+b+1.8,30,9,24,0x72515d);this.panels(-12,y+b+2.7,24,31,5,0x402d37);this.panels(-13,y+b+3.6,26,10,5,0x412f43);this.panels(-1,y+b+3.6,2,14,15,C.ink);
+    for(const u of [-28,32]){this.panels(u,y+b+.8,8,7,31,0xa27b7b);this.cylinder(u+4,y+b+2,32,1,.6,C.light,C.ink,6);}
+    for(let i=0;i<4;i++){this.panels(x+.8,y+b+.8,10,12+i*5,2,0x2a2530);this.box(x-.8,y+8,.9,19,15+i*5,2,[C.ink,C.ink,C.ink]);this.box(x+a+.1,y+8,.9,19,15+i*5,2,[C.ink,C.ink,C.ink]);}
+    for(const u of [-31,24])this.box(u,-24,7,48,52,2,[0xb58078,0x624456,C.dark]);
+    this.cylinder(-w*.23,h*.05,52,3.5,30,0x9e7976,0x755a56,8);this.cylinder(-w*.23,h*.05,82,1.7,12,C.steel,C.side,8);
+    this.cylinder(w*.1,-h*.08,52,16,2,C.dark,C.ink);this.cylinder(w*.1,-h*.08,54,4,19,C.steel,C.side,8);
+    this.dish(w*.1,-h*.08,73);
+  }
+  drill(w,h){
+    this.shade(w*.82,h*.72);
+    for(const x of [-w*.43,w*.29]){this.box(x,-h*.39,w*.14,h*.78,3,11,[0x63505c,0x43333f,0x2d2731]);for(let i=0;i<5;i++)this.box(x-1,-h*.38+i*h*.15,w*.16,3,14,2,[0x9a7479,0x553e4b,0x44333e]);}
+    this.box(-w*.43,-h*.37,w*.18,h*.26,14,14,[0x9d7770,0x694e56,0x493b48]);this.box(-w*.43,-h*.37,w*.18,h*.17,28,3,[C.steel,0x544652,0x40333f]);
+    for(const x of [-w*.36,w*.36]){this.box(x-5,-5,10,10,14,31,[0x9b8585,0x66505e,0x493b48]);this.box(x-6,-6,12,12,12,5,[0x9a7778,0x69515a,0x41343e]);this.box(x-6,-6,12,12,42,5,[C.light,C.side,C.dark]);}
+    this.box(-w*.43,-6,w*.86,12,45,7,[0xa68b82,0x73535b,0x4b3544]);this.box(-9,-9,18,18,50,11,[0xbb8b76,0x785457,0x4b3544]);this.box(-7,-7,14,14,61,3,[0x8c8586,0x61555e,0x40343e]);
+    for(let i=0;i<3;i++)this.box(-4+i*4,-5,1.2,10,64,.8,[0x4e3d48,0x4e3d48,0x4e3d48]);
+    // The existing animated auger remains a separate effects layer.
+  }
+  furnace(w,h){
+    this.chassis(w,h);this.box(-23,-23,46,46,5,26,[0x916267,0x764750,0x423243]);this.box(-25,-25,50,50,30,5,[0xb58071,0x68434c,C.dark]);
+    for(const x of [-21,15])this.panels(x,24,6,6,24,0x97706b);
+    this.panels(-13,24,26,8,17,C.ink);for(let i=0;i<3;i++)this.panels(-10,25,20,10+i*5,2,0x754443);
+    this.cylinder(10,-10,35,8,23,0x644755,0x513b4b,12);this.cylinder(10,-10,52,10,6,0x98675d,0x644755,12);this.cylinder(10,-10,58,7,1,C.ink,C.ink,12);
+    for(let j=0;j<4;j++)this.box(-18,-12+j*7,13,2,35,.9,[C.ink,C.ink,C.ink]);
+  }
+  machine(w,h){
+    this.chassis(w,h);this.box(-23,-22,46,43,6,19,[0xad765e,0x81504b,C.dark]);this.box(-23,-20,32,36,25,5,[0x8a7074,0x614658,C.dark]);
+    for(const x of [13,21]){this.cylinder(x,-12,24,3,21,C.steel,C.side,8);this.cylinder(x,-12,43,4,4,C.dark,C.side,8);}
+    for(let i=0;i<4;i++)this.panels(-19+i*6,22,3,10,10,C.ink);this.panels(8,22,12,10,10,C.dark);
+    const pipe=0xb47c66;this.beam([-24,-14,19],[-28,-14,19],2,pipe);this.beam([-28,-14,19],[-28,12,19],2,pipe);this.beam([-28,12,19],[-24,12,9],2,pipe);
+    this.cylinder(-7,-2,31,14,1,C.ink,C.ink,12);this.cylinder(-7,-2,32,11.5,.5,0x453747,0x453747,12);
+  }
+  turret(w,h){
+    this.chassis(w,h);
+    for(const [x,y] of [[-w*.28,h*.24],[w*.28,h*.24],[0,-h*.32]]){this.beam([x,y,6],[0,0,18],3,C.steel);this.box(x-5,y-5,10,10,4,4);}
+    this.cylinder(0,0,12,15,2,C.dark,C.ink,12);this.cylinder(0,0,14,13,5,C.metal,C.side,12);
+    // Keep the existing animated head art and effects above the base.
+  }
+}
+export function buildingMeshModel(kind,w,h){if(!isMeshKind(kind))return null;const m=new Model();m[kind](w,h);return {vertices:new Float32Array(m.vertices),shadow:new Float32Array(m.shadow),lines:new Float32Array(m.lines)};}

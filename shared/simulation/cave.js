@@ -1,10 +1,10 @@
 import {worldShot} from './shot.js';
 import { surveyCave, centerOf, TILE } from './cave-layout.js';
 import { project, unproject } from './projection.js';
-import { SPAWN, RADIUS } from './world.js';
+import { SPAWN, RADIUS, distanceToProp } from './world.js';
 import { launchRound, carbine } from './combat.js';
 
-import {CAVE_ENTRY} from './terrain.js';
+import {CAVE_ENTRY,CAVE_MOUTH} from './terrain.js';
 export {CAVE_ENTRY};
 const distance = (a,b) => Math.hypot(a.x-b.x,a.y-b.y);
 
@@ -114,9 +114,13 @@ export function stepCaveCreature(layout,veins,e,target,time,ms){
   return event;
 }
 
+export const CAVE_APPROACH_RANGE=48;
+export const caveMouthDistance=(position,mouth=CAVE_MOUTH)=>distanceToProp(position,mouth);
+export const canEnterSurfaceCave=(position,mouth=CAVE_MOUTH)=>caveMouthDistance(position,mouth)<=CAVE_APPROACH_RANGE;
+
 export function enterCave(match, player) {
   if (player.zone === 'surface') {
-    if(distance(player,match.terrain?.entry??CAVE_ENTRY)>=62)return 'out-of-range';
+    if(!canEnterSurfaceCave(player,match.terrain?.mouth??CAVE_MOUTH))return 'out-of-range';
     const start={x:match.cave.layout.exit.x,y:match.cave.layout.exit.y-TILE};
     const occupied=[...match.players.values()].filter(other=>other!==player && other.zone==='cave');
     const spawn=[[0,0],[24,0],[-24,0],[0,-24]]

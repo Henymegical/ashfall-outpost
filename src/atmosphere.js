@@ -1,3 +1,5 @@
+import {fogPreference} from './fog-settings.js';
+import {stemContactShadow} from './contact-shadow.js';
 import { randomSource } from './world.js';
 import { project, basis, cameraSettings } from './projection.js';
 import {CAVE_ENTRY,projectSurface,terrainHeight,activeTerrain} from '../shared/simulation/terrain.js';
@@ -172,6 +174,12 @@ export function driftingDust(scene, underground) {
     {name:'ash-fog-air',depth:18989,alpha:underground?.05:.07,scale:[4.2,2.7],parallax:.61,zoomPower:.65,vx:underground?.013:.024,vy:underground?-.002:.005},
   ].map((p,i)=>({...p,view:scene.add.tileSprite(0,0,camera.width,camera.height,fogTexture(scene,underground,i))
     .setOrigin(0).setName(p.name).setScrollFactor(0).setDepth(p.depth).setAlpha(p.alpha)}));
+  const fogState={enabled:true,updates:0,banks:mist.banks,layers};scene.fogState=fogState;
+  const unsubscribeFog=fogPreference.subscribe(enabled=>{
+    fogState.enabled=enabled;for(const {view} of layers)view.setVisible(enabled);
+    mist.group?.setVisible(enabled);
+    if(!enabled)for(const bank of mist.banks)bank.view.setVisible(false);
+  });
   const ink=scene.add.graphics().setName('ash-motes').setScrollFactor(0).setDepth(19000);
   // In the cave, there is no air outside the represented interior. Keep the
   // moving mist in the walkable silhouette rather than washing the black void.
@@ -216,6 +224,7 @@ export function driftingDust(scene, underground) {
       width=w;height=h;
     }
     const gust=underground?0:Math.pow(Math.max(0,Math.sin(elapsed*.000052-1.6)),8);
+    if(fogState.enabled){fogState.updates++;
     // Positions live in map coordinates. Project the same drifting banks at
     // every camera angle, then cull them before any visible alpha/size work.
     for(const bank of mist.banks){
@@ -242,6 +251,7 @@ export function driftingDust(scene, underground) {
       view.tilePositionY=wrapPhase(t.phaseY+2.1*Math.sin(elapsed*.00048+layer.parallax*11),256);
       view.setAlpha(layer.alpha*(.92+gust*.29+.08*Math.sin(elapsed*.00047+layer.parallax*9)));
     }
+    }
     ink.setPosition(left,top).setScale(z).clear();
     const t=atmosphereTransform(cx,cy,w,h,zoom,elapsed,moteLayer);
     const pw=periodX*t.k,ph=periodY*t.k;
@@ -264,14 +274,14 @@ export function driftingDust(scene, underground) {
     }
   };
   camera.on('prerender',render);
-  ink.once('destroy',()=>{camera.off('prerender',render);if(mist.group?.scene)mist.group.clearMask();mistMask?.destroy();maskShape?.destroy();});
+  ink.once('destroy',()=>{unsubscribeFog();camera.off('prerender',render);if(mist.group?.scene)mist.group.clearMask();mistMask?.destroy();maskShape?.destroy();});
   return time=>{
     if(started===null)started=time;
     elapsed=time-started;
   };
 }
 export function surveyCamp(scene) {
-  const ground=scene.add.graphics().setDepth(-2.8);
+  const ground=scene.add.graphics().setDepth(-2.8).setName('survey-mushrooms');
   ground.orbitAnchor=()=>{ground.clear();
   const random=randomSource(819);
   // A worn trace through the ash, using the local terrain material rather
@@ -299,7 +309,9 @@ export function surveyCamp(scene) {
         h:5+random()*12,w:4+random()*7,lean:(random()-.5)*8});
     }
     stems.sort((a,b)=>a.y-b.y);
-    flora.fillStyle(0x1e1b28,.53).fillEllipse(p.x+2,p.y+2,25,9);
+    // Every visible stem owns its shadow, even at the edge of a colony.
+    for(const {x,y,w} of stems)for(const sh of stemContactShadow(x,y,w))
+      flora.fillStyle(0x1e1b28,sh.alpha).fillEllipse(sh.x,sh.y,sh.w,sh.h);
     for(const {x,y,h,w,lean} of stems){
       const tx=x+lean,ty=y-h;
       flora.lineStyle(3.2,0x282630).lineBetween(x,y,tx,ty+1);

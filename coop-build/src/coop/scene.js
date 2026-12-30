@@ -25,7 +25,7 @@ import { createProp, ground, paintEquipment, placeActor } from '../primitives.js
 import { drawRounds } from '../projectiles.js';
 import { setupUI } from '../ui.js';
 import { bindControls } from './controls.js';
-import { Cave, caveMouth, caveEntry, drawCaveMouth } from '../../../src/cave.js';
+import { Cave, caveMouth, drawCaveMouth, updateCaveMouthLabel } from '../../../src/cave.js';
 import { surveyCave } from '../../../shared/simulation/cave-layout.js';
 import { surveyCamp, driftingDust } from '../../../src/atmosphere.js';
 
@@ -302,7 +302,7 @@ export class Coop extends SurfaceView {
       surveyCamp(this);
       this.caveMouth = { ...caveMouth };
       drawCaveMouth(this,this.caveMouth);
-      const marker=projectSurface(caveEntry.x,caveMouth.y+caveMouth.h/2);
+      const marker=projectSurface(caveMouth.x+caveMouth.w/2,caveMouth.y+caveMouth.h/2);
       this.caveLabel=this.add.text(marker.x,marker.y-28,'[T] Пещера',{
         fontFamily:'monospace',fontSize:'14px',color:'#b7ebd8',backgroundColor:'#1b2029',
       }).setDepth(20001).setOrigin(.5);
@@ -528,7 +528,7 @@ export class Coop extends SurfaceView {
     }
     this.paintShots(Object.values(snapshot.rounds));
 
-    this.caveLabel.setVisible(Phaser.Math.Distance.BetweenPoints(this.position, caveEntry) < 275);
+    updateCaveMouthLabel(this,this.caveMouth);
     this.drawCellPreview();
   }
 

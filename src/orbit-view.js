@@ -1,8 +1,9 @@
+import {updateBuildingMeshView,meshCoversActor} from './building-mesh-renderer.js';
 import {isSurfaceBillboard} from './surface-billboard.js';
 import {projectShot} from '../shared/simulation/shot.js';
 import {Orbit,cameraSettings,withYaw,basis,reproject} from './projection.js';
 import {projectSurface,surfaceLine} from '../shared/simulation/terrain.js';
-import {propArtAngle,createProp,paintEquipment} from './primitives.js';
+import {propArtAngle,createProp,paintEquipment,updatePropHitArea} from './primitives.js';
 import {rotateWalls} from './cave-visual.js';
 
 const orbit=new Orbit();
@@ -16,14 +17,13 @@ export function bindOrbit(scene){
 function refreshProp(scene,p,{s,c,tilt}){
   const center=projectSurface(p.x+p.w/2,p.y+p.h/2);
   if(p.kind==='cave'){
-    p.view.setPosition(center.x,center.y);
-    p.glow?.setPosition(center.x,center.y+8);
-    scene.caveLabel.setPosition(center.x,center.y-28);
-    p.front=center.y+22;p.top=center.y-24;
+    p.redrawMouth?.();
     return;
   }
-  const yaw=propArtAngle(p,true);
-  if(p.viewYaw!==yaw){
+  const yaw=p.view.gpuMesh?cameraSettings.yaw:propArtAngle(p,true);
+  if(p.view.gpuMesh){
+    updateBuildingMeshView(p.view,yaw);p.viewYaw=yaw;updatePropHitArea(p);
+  }else if(p.viewYaw!==yaw){
     const old=p.view;
     withYaw(yaw,()=>createProp(scene,p));
     p.view.setAlpha(old.alpha).setVisible(old.visible);
@@ -100,6 +100,7 @@ const masks=new WeakMap();
 export function coversPlayer(prop,actor){
   const v=prop.view;
   if(!v.texture||actor.y>=prop.front||actor.y+5<prop.top||Math.abs(actor.x-v.x)>prop.halfWidth+15)return false;
+  if(v.gpuMesh)return meshCoversActor(v,actor);
   const source=v.texture.getSourceImage();
   if(!source.getContext)return false;
   let mask=masks.get(source);

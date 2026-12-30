@@ -1,3 +1,7 @@
+import {stoneContactShadow,anchoredShadowOffset} from './contact-shadow.js';
+import {drillForegroundSide,mergeRows,withDrillMask} from './drill-occlusion.js';
+import {meshEnabled,createBuildingMeshView} from './building-mesh-renderer.js';
+import {relayPodOrder} from './relay-visual.js';
 import {explorerVisualState} from './actor-visual-state.js';
 import {isSurfaceBillboard,isSurfaceDecal} from './surface-billboard.js';
 import {groundDecal} from './ground-decal.js';
@@ -88,7 +92,7 @@ function post(g,x,y,z,h,r=3,color=C.steel) {
   ellipse(g,p.x,p.y-h,r*2,r*1.35,color,true);
 }
 function shadow(g,w,h,extra=0) {
-  const sun=project(7+extra,10);
+  const raw=project(7+extra,10),sun=anchoredShadowOffset(raw.x,raw.y,w,h);
   for(let i=3;i>0;i--)ellipse(g,sun.x*i/3,sun.y*i/3,w*(.92+i*.1),h*(.69+i*.09),C.shadow,false,.15);
   ellipse(g,sun.x,sun.y,w*1.06,h*.68,C.shadow,false,.28);
   ellipse(g,1,1,w*.88,h*.62,0x211a26,false,.48);
@@ -201,6 +205,13 @@ function chassis(g,w,h) {
 function relay(g,w,h) {
   chassis(g,w,h);
   const x=-w*.35,y=-h*.27,a=w*.7,b=h*.55;
+  // The pods are attached to opposite X faces, outside the main housing.
+  // Their depth order follows the view direction, not the declaration order.
+  const [rear,front]=relayPodOrder(cameraSettings.yaw);
+  const pod=side=>side<0
+    ?box(g,-w*.46,-h*.04,w*.11,h*.27,6,18,[0x80626b,0x51404d,0x392c39])
+    :box(g,w*.35,h*.08,w*.10,h*.23,6,19,[0x8e5153,0x683c48,0x472d3a]);
+  pod(rear);
   box(g,x,y,a,b,6,36);
   box(g,x-2,y-2,a+4,b+4,42,6,[C.light,C.side,C.dark]);
   box(g,x+5,y+5,a-10,b-10,48,4,[0x7d5965,0x604653,0x4d3948]);
@@ -222,8 +233,7 @@ function relay(g,w,h) {
     bolt(g,dx+4,y+b+1,32);
   }
   for(let i=0;i<4;i++) panel(g,x+.8,y+b+.6,10,12+i*5,2,0x2a2530,false);
-  box(g,-w*.46,-h*.04,w*.17,h*.27,6,18,[0x80626b,0x51404d,0x392c39]);
-  box(g,w*.27,h*.08,w*.18,h*.23,6,19,[0x8e5153,0x683c48,0x472d3a]);
+  pod(front);
   post(g,-w*.23,h*.05,52,30,3.5,0x9e7976);
   post(g,-w*.23,h*.05,82,12,1.7,C.steel);
   const p=point(w*.1,-h*.08,52);
@@ -329,23 +339,39 @@ function outputIndicator(g,p){
   path(g,C.ink,5,arrow);
   path(g,p.powered?0xffc483:0x94818a,2,arrow);
 }
-function drill(g,w,h) {
-  // Open-frame rig: no floor plate underneath the auger.
-  shadow(g,w*.75,h*.48);
-  for(const x of [-w*.43,w*.29]) {
-    box(g,x,-h*.39,w*.14,h*.78,3,11,[0x63505c,0x43333f,0x2d2731]);
-    for(let i=0;i<5;i++) box(g,x-1,-h*.38+i*h*.15,w*.16,3,14,2,[0x9a7479,0x553e4b,0x44333e]);
-  }
-  // Compact control cabinet on one rail; the space behind the shaft is open.
+function drillRail(g,w,h,side){
+  const x=side<0?-w*.43:w*.29;
+  box(g,x,-h*.39,w*.14,h*.78,3,11,[0x63505c,0x43333f,0x2d2731]);
+  for(let i=0;i<5;i++) box(g,x-1,-h*.38+i*h*.15,w*.16,3,14,2,[0x9a7479,0x553e4b,0x44333e]);
+}
+function drillCabinet(g,w,h){
   box(g,-w*.43,-h*.37,w*.18,h*.26,14,14,[0x9d7770,0x694e56,0x493b48]);
   box(g,-w*.43,-h*.37,w*.18,h*.17,28,3,[C.steel,0x544652,0x40333f]);
-  // The head is suspended from a mechanically continuous gantry, with
-  // uprights seated on the runners and a motor bolted onto the crossbeam.
-  for(const x of [-w*.36,w*.36]){
-    box(g,x-5,-5,10,10,14,31,[0x9b8585,0x66505e,0x493b48]);
-    box(g,x-6,-6,12,12,12,5,[0x9a7778,0x69515a,0x41343e]);
-    box(g,x-6,-6,12,12,42,5,[C.light,C.side,C.dark]);
+}
+function drillSupport(g,w,side){
+  const x=side*w*.36;
+  box(g,x-5,-5,10,10,14,31,[0x9b8585,0x66505e,0x493b48]);
+  box(g,x-6,-6,12,12,12,5,[0x9a7778,0x69515a,0x41343e]);
+  box(g,x-6,-6,12,12,42,5,[C.light,C.side,C.dark]);
+}
+const drillMasks=new Map();
+export function drillFrontMask(w,h,yaw){
+  const angle=(yaw%360+360)%360,key=w+':'+h+':'+angle;
+  if(!drillMasks.has(key)){
+    const g=new PixelBrush({fillStyle(){},fillRect(){}});g.opaqueRows=new Map();
+    withYaw(yaw,()=>{
+      const side=drillForegroundSide(yaw);
+      drillRail(g,w,h,side);if(side<0)drillCabinet(g,w,h);drillSupport(g,w,side);
+    });
+    drillMasks.set(key,mergeRows(g.opaqueRows));
   }
+  return drillMasks.get(key);
+}
+function drill(g,w,h) {
+  // Both runners are still part of the original cached 2.5D frame.
+  shadow(g,w*.75,h*.48);
+  drillRail(g,w,h,-1);drillRail(g,w,h,1);drillCabinet(g,w,h);
+  drillSupport(g,w,-1);drillSupport(g,w,1);
   const x=0,y=0;
   box(g,-w*.43,y-6,w*.86,12,45,7,[0xa68b82,0x73535b,0x4b3544]);
   box(g,x-9,y-9,18,18,50,11,[0xbb8b76,0x785457,0x4b3544]);
@@ -425,14 +451,21 @@ function lantern(g,w,h){
   box(g,-6,-6,12,12,40,3,[0x988075,0x594a50,0x453944]);
 }
 function rock(g,w,h,r,crystal=false) {
-  shadow(g,w*1.1,h*.85);
   const n=crystal?5:3;
   const variant=Math.floor(r()*3);
   const facets=[[0x789fc3,0x494871,0xc8e1ff],[0x70b0a7,0x3f777b,0xc0ebe1],[0x8c98c5,0x575886,0xded6fb]][variant];
-  if(crystal) ellipse(g,2,1,w*.9,h*.53,facets[0],false,.19);
+  const fragments=[];
   for(let i=0;i<n;i++){
     const p=point((r()-.5)*w*.6,(r()-.5)*h*.65);
     const s=w*(.16+r()*.16),z=crystal?(12+r()*21):(6+r()*10);
+    fragments.push({p,s,z});
+  }
+  // The fragment positions vary within each cell. Shade their real contact
+  // patches first, not an arbitrary ellipse centered on the entire cell.
+  for(const {p,s} of fragments)for(const sh of stoneContactShadow(p.x,p.y,s))
+    ellipse(g,sh.x,sh.y,sh.w,sh.h,C.shadow,false,sh.alpha);
+  if(crystal) ellipse(g,2,1,w*.9,h*.53,facets[0],false,.19);
+  for(const {p,s,z} of fragments){
     const a=xy(p.x-s,p.y-2),b=xy(p.x-s*.4,p.y-z),c=xy(p.x+s*.31,p.y-z*.83),d=xy(p.x+s,p.y-3),e=xy(p.x+s*.26,p.y+s*.34),f=xy(p.x-s*.33,p.y+s*.39);
     if(crystal){
       poly(g,0x5c3249,[a,b,c,d,e,f],true);
@@ -450,7 +483,9 @@ function rock(g,w,h,r,crystal=false) {
   }
 }
 function tree(g,w,h,r) {
-  shadow(g,w*.88,h*.62);
+  // The plant grows from a small central root; its canopy does not cast a
+  // detached, dark oval the size of the whole placement cell.
+  shadow(g,w*.65,h*.44);
   const form=Math.floor(r()*3);
   const height=Math.min(53,w*(.65+r()*.62)), lean=project((r()-.5)*w*.36,w*.13).x;
   const count=form===2?3:4+Math.floor(r()*2);
@@ -502,10 +537,11 @@ export function artAngle({kind,x,y}){
 export function propArtAngle(prop,surface=false){
   return surface&&(isSurfaceBillboard(prop.kind)||isSurfaceDecal(prop.kind))?BASE_YAW:artAngle(prop);
 }
-export function createProp(scene,prop) {
-  const snapped=propArtAngle(prop,scene.surfaceRelief);
+export function createProp(scene,prop,forceSprite=false) {
+  const mesh=!forceSprite&&meshEnabled(scene,prop.kind,prop.w,prop.h);
+  const snapped=mesh?cameraSettings.yaw:propArtAngle(prop,scene.surfaceRelief);
   if(cameraSettings.yaw!==snapped){
-    const view=withYaw(snapped,()=>createProp(scene,prop));
+    const view=withYaw(snapped,()=>createProp(scene,prop,forceSprite));
     const p=(scene.surfaceRelief?projectSurface:project)(prop.x+prop.w/2,prop.y+prop.h/2);
     if(scene.surfaceRelief&&isSurfaceBillboard(prop.kind)){
       const base=footprint(-prop.w/2,-prop.h/2,prop.w,prop.h);
@@ -522,7 +558,7 @@ export function createProp(scene,prop) {
   const variation=['tree','rock','crystal','deposit'].includes(kind)?Math.abs(seed+Math.floor(x/32)*7+Math.floor(y/32)*13)%17:0;
   const margin=Math.max(...base.map(p=>p.x))+18,dy=Math.max(...base.map(p=>p.y));
   const yaw=snapped;
-  const view=pixelImage(scene,[kind,w,h,variation,(yaw%360+360)%360].join('-'),center.x,center.y,
+  const view=mesh?createBuildingMeshView(scene,kind,w,h,center.x,center.y,heights[kind]):pixelImage(scene,[kind==='relay'?'relay-v2':isSurfaceBillboard(kind)?kind+'-contact-v2':kind,w,h,variation,(yaw%360+360)%360].join('-'),center.x,center.y,
     -margin,-dy-heights[kind]-18,margin,dy+18,g=>{
       const r=rnd(w*431+variation*7919);
       if(kind==='deposit') ore(g,w,h,r);
@@ -545,14 +581,16 @@ export function createProp(scene,prop) {
   prop.artHalfWidth=prop.halfWidth;
   prop.viewYaw=yaw;
   view.setDepth(kind==='deposit'?-2:kind==='belt'?-1.5:10000+prop.front);
-  if(equipment.has(kind)){
-    const front=base.findIndex(p=>p.y===dy);
-    const left=(front+1)%4,right=(front+3)%4;
-    const area=new Phaser.Geom.Polygon([top[left],top[(front+2)%4],top[right],base[right],base[front],base[left]]
-      .map(p=>xy(p.x/view.scaleX+view.displayOriginX,p.y/view.scaleY+view.displayOriginY)));
-    view.setInteractive(area,Phaser.Geom.Polygon.Contains);
-  }
+  if(equipment.has(kind)) updatePropHitArea(prop);
   return view;
+}
+export function updatePropHitArea(prop){
+  const {w,h,kind,view}=prop,base=footprint(-w/2,-h/2,w,h);
+  const top=base.map(p=>xy(p.x,p.y-heights[kind])),dy=Math.max(...base.map(p=>p.y));
+  const front=base.findIndex(p=>p.y===dy),left=(front+1)%4,right=(front+3)%4;
+  const area=new Phaser.Geom.Polygon([top[left],top[(front+2)%4],top[right],base[right],base[front],base[left]]
+    .map(p=>xy(p.x/view.scaleX+view.displayOriginX,p.y/view.scaleY+view.displayOriginY)));
+  if(view.input)view.input.hitArea=area;else view.setInteractive(area,Phaser.Geom.Polygon.Contains);
 }
 function lamp(g,p,on,w=11,h=5){
   if(on) ellipse(g,p.x,p.y,w*2.6,h*3.1,C.amber,false,.12);
@@ -612,7 +650,7 @@ export function paintEquipment(prop,angle=prop.aimAngle||0) {
 }
 
 export function equipmentIcon(scene,p){
-  const view=createProp(scene,p);
+  const view=createProp(scene,p,true);
   const canvas=document.createElement('canvas');
   const size=p.kind==='relay'?190:p.kind==='belt'?48:102;
   canvas.width=canvas.height=96;
@@ -670,9 +708,17 @@ function drawMechanism(g,prop,angle){
     if(hot) smoke(g,point(10,-10,60),t);
   }else if(kind==='drill'){
     const active=on && prop.ore<8 && prop.deposit?.reserve>0;
-    auger(g,w,h,active?(prop.animTime??t*90)/75%3:0);
-    if(active) chips(g,point(0,0,1),t);
-    faceLamp(g,-w*.40,-h*.11+.2,w*.12,21,4,on);
+    const yaw=prop.viewYaw??cameraSettings.yaw;
+    // The animation must use the exact same quantized projection as the frame;
+    // otherwise the legs and the mask drift relative to one another mid-orbit.
+    withYaw(yaw,()=>{
+      const paint=()=>{
+        auger(g,w,h,active?(prop.animTime??t*90)/75%3:0);
+        if(active) chips(g,point(0,0,1),t);
+      };
+      if(prop.view?.gpuMesh)paint();else withDrillMask(g,drillFrontMask(w,h,yaw),paint);
+      faceLamp(g,-w*.40,-h*.11+.2,w*.12,21,4,on);
+    });
   }else if(kind==='turret'){
     const a=xy(Math.cos(angle),Math.sin(angle)), n=xy(-a.y,a.x);
     const kick=on && prop.nextShot && prop.nextShot-prop.view.scene.time.now>735?3:0;

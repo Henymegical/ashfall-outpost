@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { createMatch, addPlayer, applyCommand, stepMatch } from './match.js';
-import { CAVE_ENTRY,caveCanStand,stepCaveCreature,createCaveCreature } from './cave.js';
+import { CAVE_ENTRY,caveCanStand,stepCaveCreature,createCaveCreature,canEnterSurfaceCave,caveMouthDistance } from './cave.js';
 import { projectMatch } from '../protocol/match-state.js';
 import { readSnapshot } from '../protocol/index.js';
 import { project } from './projection.js';
@@ -162,4 +162,26 @@ test('dash recovery preserves trajectory and locomotion while blocking another a
   stepCaveCreature(layout,[],e,{x:e.x+170,y:e.y},1050,50);
   assert.ok(e.x>before.x);
   assert.equal(e.charge,0);
+});
+
+
+test('cave entrance can be reached from every side, with identical range in all seeded worlds',async()=>{
+  const {createTerrain,withTerrain}=await import('./terrain.js');
+  const {canStand,createProps,RADIUS}=await import('./world.js');
+  for(const seed of Array.from({length:64},(_,i)=>i).concat(123,8237,null)){
+    const terrain=createTerrain(seed),mouth=terrain.mouth,cx=mouth.x+mouth.w/2,cy=mouth.y+mouth.h/2;
+    const props=withTerrain(terrain,()=>[...createProps(),mouth]);
+    for(const [dx,dy] of [[1,0],[1,1],[0,1],[-1,1],[-1,0],[-1,-1],[0,-1],[1,-1]]){
+      const p={x:cx+dx*(mouth.w/2+RADIUS+4),y:cy+dy*(mouth.h/2+RADIUS+4)};
+      assert.ok(canStand(p.x,p.y,props),`blocked approach seed ${seed}: ${dx},${dy}`);
+      assert.ok(canEnterSurfaceCave(p,mouth));assert.ok(caveMouthDistance(p,mouth)<48);
+    }
+    assert.ok(!canEnterSurfaceCave({x:cx,y:cy-mouth.h/2-49},mouth));
+  }
+  const match=createMatch(0,123),p=addPlayer(match,'approach');const mouth=match.terrain.mouth,cx=mouth.x+mouth.w/2,cy=mouth.y+mouth.h/2;
+  for(const [dx,dy] of [[1,0],[0,1],[-1,0],[0,-1]]){
+    Object.assign(p,{x:cx+dx*(mouth.w/2+15),y:cy+dy*(mouth.h/2+15),zone:'surface'});
+    assert.equal(applyCommand(match,p,{type:'cave-door'}).error,null);assert.equal(p.zone,'cave');
+    Object.assign(p,match.cave.layout.exit);assert.equal(applyCommand(match,p,{type:'cave-door'}).error,null);
+  }
 });

@@ -4,9 +4,10 @@ import {enableHeightLens,cameraRenderZoom} from './height-lens.js';
 import {projectShot,worldAim,worldShot} from '../shared/simulation/shot.js';
 import {bindOrbit,updateOrbit} from './orbit-view.js';
 import {SurfaceCameraRig} from './surface-camera.js';
-import {caveCanStand,createCaveCreature,stepCaveCreature} from '../shared/simulation/cave.js';
+import {caveCanStand,createCaveCreature,stepCaveCreature,canEnterSurfaceCave,caveMouthDistance} from '../shared/simulation/cave.js';
 import Phaser from 'phaser';
 import { PixelBrush } from './pixel-brush.js';
+import {terrainMaterialColor} from './terrain-visual.js';
 import { paintCaveMaterial, createCaveWalls, updateCaveOcclusion } from './cave-visual.js';
 import {caveActorVisible,createCaveExit,updateCaveEnvironment,paintVentMouth,drawCaveVent,drawCaveAttack,drawCaveSpore} from './cave-effects.js';
 import { surveyCave, TILE as tile, centerOf } from './cave-layout.js';
@@ -20,37 +21,60 @@ import { gameState, randomSource, moveActor, SPAWN } from './world.js';
 import { tick } from './factory.js';
 
 export {CAVE_MOUTH as caveMouth,CAVE_ENTRY as caveEntry};
-export const caveEntryRange = 62;
 
 const mineRange = 56;
 const mineDuration = 1100;
 const dist = (a,b) => Math.hypot(a.x-b.x,a.y-b.y);
 
-export function drawCaveMouth(scene, prop) {
-  // A collapsed sinkhole in the terrain depression, not a standing arch.
-  const foot=projectSurface(prop.x+prop.w/2,prop.y+prop.h/2);
-  const view=scene.add.graphics({x:foot.x,y:foot.y}).setDepth(-.75);
-  const g=new PixelBrush(view);
-  const ring=[[-45,-2],[-38,-15],[-21,-23],[5,-24],[28,-16],[43,-6],[45,5],[29,17],[2,22],[-24,16],[-40,9]];
-  const shape=(scale,dy=0)=>ring.map(([x,y])=>({x:x*scale,y:y*scale+dy}));
-  g.fillStyle(0x28232f,.9).fillPoints(shape(1.12,2),true);
-  g.fillStyle(0x73616f).fillPoints(shape(1),true);
-  g.fillStyle(0x4b3b50).fillPoints(shape(.87,1),true);
-  g.fillStyle(0x292733).fillPoints(shape(.70,3),true);
-  g.fillStyle(0x13121d).fillPoints(shape(.56,5),true);
-  g.fillStyle(0x0d111a).fillPoints(shape(.44,5),true);
-  // Exposed strata along the front lip, cracks and descending mineral trail.
-  g.lineStyle(2,0xa18a88,.7).strokePoints(shape(1).slice(0,6),false);
-  g.lineStyle(2,0x211d2b,.85).strokePoints(shape(.84,1).slice(5),false);
-  for(const [x,y] of [[-36,-10],[-24,-19],[6,-21],[29,-13],[38,6],[-24,15]]){
-    g.lineStyle(1.6,0x241e30,.8).lineBetween(x,y,x*.75,y*.7+2);
-  }
-  for(const [x,y,h] of [[-34,6,9],[26,12,10],[34,3,7]]){
-    g.fillStyle(0x365457).fillPoints([{x:x-3,y},{x,y:y-h},{x:x+4,y:y-2},{x:x+1,y:y+2}],true);
-    g.lineStyle(1.6,0x8cccc0,.7).lineBetween(x,y-h,x+1,y-2);
-  }
-  prop.glow=lightPool(scene,foot.x,foot.y+8,78,36,0x467c79,.48,-.80);
-  Object.assign(prop,{view,halfWidth:45,front:foot.y+22,top:foot.y-24});
+export function drawCaveMouth(scene,prop){
+  const cx=prop.x+prop.w/2,cy=prop.y+prop.h/2;
+  const view=scene.add.graphics().setDepth(-.75).setName('cave-mouth');
+  // Asymmetric natural fissure, entirely in the existing cave-mouth collider.
+  // Every stone point is fixed to terrain, so the opening turns as ground does.
+  const ring=[[-28,-5],[-24,-12],[-13,-16],[-4,-13],[9,-16],[21,-10],[28,-2],[23,7],[12,13],[1,15],[-12,12],[-23,8]];
+  const redraw=()=>{
+    const foot=projectSurface(cx,cy),g=new PixelBrush(view.clear().setPosition(foot.x,foot.y));
+    const point=(x,y,drop=0)=>{const p=projectSurface(cx+x,cy+y);return {x:p.x-foot.x,y:p.y-foot.y+drop};};
+    const outer=ring.map(([x,y])=>point(x,y));
+    const inner=ring.map(([x,y],i)=>point(x*(.63+(i%3)*.035)-1,y*.61+1,2.5));
+    const deep=ring.map(([x,y])=>point(x*.53-1,y*.49+1,5));
+    g.fillStyle(terrainMaterialColor(cx,cy,-20)).fillPoints(outer,true);
+    for(let i=0;i<ring.length;i++){
+      const j=(i+1)%ring.length,mx=(ring[i][0]+ring[j][0])/2,my=(ring[i][1]+ring[j][1])/2;
+      const shade=-4+(-mx*.31-my*.42)+((i*17)%9-4);
+      g.fillStyle(terrainMaterialColor(cx+mx,cy+my,shade)).fillPoints([outer[i],outer[j],inner[j],inner[i]],true);
+      if(i%3!==1){g.lineStyle(1.6,terrainMaterialColor(cx+mx,cy+my,shade+12),.65).lineBetween(outer[i].x,outer[i].y,outer[j].x,outer[j].y);}
+    }
+    g.fillStyle(0x171820).fillPoints(inner,true);
+    g.fillStyle(0x10121a).fillPoints(deep,true);
+    // Broken ledges, not a human-built rim, with one tiny mineral streak.
+    for(const [x,y,dx,dy] of [[-25,0,-5,2],[-12,-16,-4,-3],[17,-12,4,-3],[23,6,5,2],[-15,12,-4,3]]){
+      const a=point(x,y),b=point(x+dx,y+dy);
+      g.lineStyle(1.6,terrainMaterialColor(cx+x,cy+y,-17),.7).lineBetween(a.x,a.y,b.x,b.y);
+    }
+    const a=point(-20,-8),b=point(-17,-10);
+    g.lineStyle(1.6,0x697d78,.5).lineBetween(a.x,a.y,b.x,b.y);
+    prop.halfWidth=Math.max(...outer.map(p=>Math.abs(p.x)))+2;
+    prop.front=foot.y+Math.max(...outer.map(p=>p.y));prop.top=foot.y+Math.min(...outer.map(p=>p.y));
+    return foot;
+  };
+  Object.assign(prop,{view,redrawMouth:redraw});redraw();
+}
+
+export function updateCaveMouthLabel(scene,mouth=CAVE_MOUTH){
+  const label=scene.caveLabel,position=scene.motion?.position??scene.position;
+  if(!label||!position)return;
+  const near=canEnterSurfaceCave(position,mouth),center=projectSurface(mouth.x+mouth.w/2,mouth.y+mouth.h/2);
+  label.setVisible(caveMouthDistance(position,mouth)<275);
+  const foot=projectSurface(position.x,position.y);
+  // Position the hint away from the approaching character's silhouette.
+  // Small hysteresis avoids jumping labels when approaching from the side.
+  if(!near)label.caveBelow=false;
+  else if(foot.y<center.y-8)label.caveBelow=true;
+  else if(foot.y>center.y+12)label.caveBelow=false;
+  const title=near?'[T] Войти в пещеру':'Пещера';
+  if(label.text!==title)label.setText(title);
+  label.setPosition(center.x,center.y+(label.caveBelow?25:-25));
 }
 
 export class Cave extends Phaser.Scene {

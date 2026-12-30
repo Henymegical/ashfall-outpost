@@ -1,0 +1,124 @@
+import {buildingMeshModel,buildingMeshEligible} from './building-mesh-models.js';
+import {basis,cameraSettings} from './projection.js';
+import {PIXEL_SIZE} from './pixel-brush.js';
+import {CELL} from '../shared/simulation/world.js';
+
+// Experimental hybrid: render the rigid mesh directly on the game's GPU into
+// a single small texture per type. Phaser composites that texture at the normal
+// scene depth; no raster atlas, readback, additional canvas or per-prop rebuild.
+const cache=new WeakMap();
+export function meshEnabled(scene,kind,w,h){
+  return scene.surfaceRelief&&buildingMeshEligible(kind,w,h,CELL)&&!!scene.game.renderer?.gl&&
+    new URLSearchParams(location.search).get('render')!=='2d';
+}
+const V=`precision highp float;
+attribute vec3 aPosition;attribute vec4 aColor;
+uniform vec2 uAxis;uniform float uTilt;uniform vec2 uExtent;uniform vec2 uOrigin;uniform float uDepthBias;
+varying vec4 vColor;
+void main(){
+ float d=aPosition.x*uAxis.y+aPosition.y*uAxis.x;
+ vec2 p=vec2(aPosition.x*uAxis.x-aPosition.y*uAxis.y,d*uTilt-aPosition.z);
+ // WebGL texture UV v=0 corresponds to the bottom row; store the image
+ // top there so Phaser can sample it using the ordinary sprite orientation.
+ gl_Position=vec4((p+uOrigin)/uExtent*2.0-1.0,-(d+aPosition.z)/300.0-uDepthBias,1.0);
+ vColor=aColor;
+}`;
+const F=`precision mediump float;varying vec4 vColor;void main(){gl_FragColor=vec4(vColor.rgb*vColor.a,vColor.a);}`;
+function program(gl){
+ const p=gl.createProgram();
+ for(const [type,src] of [[gl.VERTEX_SHADER,V],[gl.FRAGMENT_SHADER,F]]){
+   const shader=gl.createShader(type);gl.shaderSource(shader,src);gl.compileShader(shader);
+   if(!gl.getShaderParameter(shader,gl.COMPILE_STATUS))throw Error(gl.getShaderInfoLog(shader));
+   gl.attachShader(p,shader);gl.deleteShader(shader);
+ }
+ gl.bindAttribLocation(p,0,'aPosition');gl.bindAttribLocation(p,1,'aColor');gl.linkProgram(p);
+ if(!gl.getProgramParameter(p,gl.LINK_STATUS))throw Error(gl.getProgramInfoLog(p));
+ return {p,axis:gl.getUniformLocation(p,'uAxis'),tilt:gl.getUniformLocation(p,'uTilt'),extent:gl.getUniformLocation(p,'uExtent'),origin:gl.getUniformLocation(p,'uOrigin'),bias:gl.getUniformLocation(p,'uDepthBias')};
+}
+function context(scene){
+ const renderer=scene.game.renderer,gl=renderer.gl;let c=cache.get(renderer);
+ if(!c){
+   c={renderer,gl,models:new Map(),shader:program(gl),draws:0};cache.set(renderer,c);
+   scene.game.events.once('destroy',()=>{
+     for(const m of c.models.values()){gl.deleteBuffer(m.buffer);gl.deleteBuffer(m.shadowBuffer);gl.deleteBuffer(m.lineBuffer);gl.deleteFramebuffer(m.fbo);gl.deleteRenderbuffer(m.depth);}
+     gl.deleteProgram(c.shader.p);
+   });
+ }
+ return c;
+}
+function upload(gl,data){const b=gl.createBuffer();gl.bindBuffer(gl.ARRAY_BUFFER,b);gl.bufferData(gl.ARRAY_BUFFER,data,gl.STATIC_DRAW);return b;}
+function allocate(c,m){
+ const {gl}=c;m.buffer=upload(gl,m.model.vertices);m.shadowBuffer=upload(gl,m.model.shadow);m.lineBuffer=upload(gl,m.model.lines);
+ m.fbo=gl.createFramebuffer();m.depth=gl.createRenderbuffer();
+ gl.bindFramebuffer(gl.FRAMEBUFFER,m.fbo);gl.framebufferTexture2D(gl.FRAMEBUFFER,gl.COLOR_ATTACHMENT0,gl.TEXTURE_2D,m.tex.webGLTexture,0);
+ gl.bindRenderbuffer(gl.RENDERBUFFER,m.depth);gl.renderbufferStorage(gl.RENDERBUFFER,gl.DEPTH_COMPONENT16,m.width,m.height);gl.framebufferRenderbuffer(gl.FRAMEBUFFER,gl.DEPTH_ATTACHMENT,gl.RENDERBUFFER,m.depth);
+ if(gl.checkFramebufferStatus(gl.FRAMEBUFFER)!==gl.FRAMEBUFFER_COMPLETE)throw Error('Building mesh framebuffer incomplete');
+}
+function draw(c,m,yaw){
+ if(m.yaw===yaw&&c.gl.isFramebuffer(m.fbo))return;
+ const {gl,renderer}=c;if(gl.isContextLost())return;
+ // Called exclusively from scene create/update, never from an active draw.
+ // Flush Phaser first, restore its state and never touch its camera target.
+ renderer.pipelines.clear();
+ const previous=gl.getParameter(gl.FRAMEBUFFER_BINDING),vp=gl.getParameter(gl.VIEWPORT),scissor=gl.isEnabled(gl.SCISSOR_TEST),depthMask=gl.getParameter(gl.DEPTH_WRITEMASK);
+ try{
+  if(!gl.isProgram(c.shader.p))c.shader=program(gl);
+  if(!gl.isFramebuffer(m.fbo))allocate(c,m);
+  const a=basis(yaw),shader=c.shader;
+  gl.bindFramebuffer(gl.FRAMEBUFFER,m.fbo);gl.viewport(0,0,m.width,m.height);
+  gl.disable(gl.SCISSOR_TEST);gl.disable(gl.STENCIL_TEST);gl.disable(gl.CULL_FACE);gl.colorMask(true,true,true,true);
+  gl.depthMask(true);gl.clearColor(0,0,0,0);gl.clearDepth(1);gl.clear(gl.COLOR_BUFFER_BIT|gl.DEPTH_BUFFER_BIT);
+  gl.useProgram(shader.p);gl.uniform2f(shader.axis,a.c,a.s);gl.uniform1f(shader.tilt,a.tilt);gl.uniform2f(shader.extent,m.width*PIXEL_SIZE,m.height*PIXEL_SIZE);gl.uniform2f(shader.origin,m.ox*PIXEL_SIZE,m.oy*PIXEL_SIZE);
+  gl.uniform1f(shader.bias,0);
+  const pass=(b,count,mode=gl.TRIANGLES)=>{gl.bindBuffer(gl.ARRAY_BUFFER,b);gl.enableVertexAttribArray(0);gl.vertexAttribPointer(0,3,gl.FLOAT,false,28,0);gl.enableVertexAttribArray(1);gl.vertexAttribPointer(1,4,gl.FLOAT,false,28,12);gl.drawArrays(mode,0,count/7);};
+  gl.disable(gl.DEPTH_TEST);gl.depthMask(false);gl.enable(gl.BLEND);gl.blendFunc(gl.ONE,gl.ONE_MINUS_SRC_ALPHA);pass(m.shadowBuffer,m.model.shadow.length);
+  gl.enable(gl.DEPTH_TEST);gl.depthFunc(gl.LEQUAL);gl.depthMask(true);gl.disable(gl.BLEND);pass(m.buffer,m.model.vertices.length);
+  // Depth-tested ink and bevel lines, offset only enough to avoid z-fighting.
+  gl.enable(gl.BLEND);gl.blendFunc(gl.ONE,gl.ONE_MINUS_SRC_ALPHA);gl.depthMask(false);gl.uniform1f(shader.bias,.0015);gl.lineWidth(1);pass(m.lineBuffer,m.model.lines.length,gl.LINES);
+  gl.disableVertexAttribArray(0);gl.disableVertexAttribArray(1);
+  m.yaw=yaw;m.projected=null;m.draws++;c.draws++;
+ }finally{
+  gl.bindFramebuffer(gl.FRAMEBUFFER,previous);gl.depthMask(depthMask);gl.disable(gl.DEPTH_TEST);gl.enable(gl.BLEND);
+  renderer.pipelines.rebind();gl.viewport(...vp);if(scissor)gl.enable(gl.SCISSOR_TEST);else gl.disable(gl.SCISSOR_TEST);
+ }
+}
+export function createBuildingMeshView(scene,kind,w,h,x,y,artHeight){
+ const c=context(scene),{gl,renderer}=c,key='gpu-building-inked-'+kind+'-'+w+'-'+h;
+ let m=c.models.get(key);
+ if(!m){
+   const radius=Math.hypot(w,h)/2+18,dy=radius*Math.SQRT1_2+9;
+   const ox=Math.ceil(radius/PIXEL_SIZE),oy=Math.ceil((dy+artHeight+18)/PIXEL_SIZE),width=2*ox,height=oy+Math.ceil((dy+18)/PIXEL_SIZE);
+   const tex=renderer.createTexture2D(0,gl.NEAREST,gl.NEAREST,gl.CLAMP_TO_EDGE,gl.CLAMP_TO_EDGE,gl.RGBA,null,width,height,true,true,false);
+   scene.textures.addGLTexture(key,tex);
+   m={model:buildingMeshModel(kind,w,h),tex,width,height,ox,oy,yaw:NaN,draws:0};c.models.set(key,m);
+ }
+ draw(c,m,cameraSettings.yaw);
+ const view=scene.add.image(x,y,key).setScale(PIXEL_SIZE).setOrigin(m.ox/m.width,m.oy/m.height);
+ view.gpuMesh=m;return view;
+}
+export function updateBuildingMeshView(view,yaw){draw(context(view.scene),view.gpuMesh,yaw);}
+function projected(m){
+ if(m.projected)return m.projected;
+ const {c,s,tilt}=basis(m.yaw),v=m.model.vertices,out=[];
+ for(let i=0;i<v.length;i+=21){
+   const p=[];for(let j=i;j<i+21;j+=7)p.push([v[j]*c-v[j+1]*s,(v[j]*s+v[j+1]*c)*tilt-v[j+2]]);
+   const xs=p.map(q=>q[0]),ys=p.map(q=>q[1]);out.push({p,l:Math.min(...xs),r:Math.max(...xs),t:Math.min(...ys),b:Math.max(...ys)});
+ }return m.projected=out;
+}
+export function meshCoversActor(view,actor){
+ const m=view.gpuMesh;if(!m)return false;const ox=actor.x-view.x,oy=actor.y-view.y;
+ const spans=actor.occlusionSpans??[[-8,-31,8,0]];
+ // Same painted coverage rule as sprite art, but use projected opaque triangles
+ // instead of reading GPU pixels back to the CPU.
+ for(const {p,l,r,t,b} of projected(m)){
+   for(const [x0,y0,x1,y1] of spans){
+     const u=Math.max(l,ox+x0),v=Math.max(t,oy+y0),U=Math.min(r,ox+x1),V=Math.min(b,oy+y1);
+     if(u>U||v>V)continue;
+     const cross=(a,b,x,y)=>(b[0]-a[0])*(y-a[1])-(b[1]-a[1])*(x-a[0]);
+     for(let y=v;y<=V+.01;y+=Math.max(.5,Math.min(1.5,V-v||.5)))for(let x=u;x<=U+.01;x+=Math.max(.5,Math.min(1.5,U-u||.5))){
+       const a=cross(p[0],p[1],x,y),b=cross(p[1],p[2],x,y),c=cross(p[2],p[0],x,y);
+       if((a>=0&&b>=0&&c>=0)||(a<=0&&b<=0&&c<=0))return true;
+     }
+   }
+ }return false;
+}

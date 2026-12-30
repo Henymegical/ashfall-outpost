@@ -204,3 +204,8 @@ button:active:not(:disabled){filter:brightness(.91)}
 button.primary{background:linear-gradient(145deg,#b67851,#8a503d);border-color:#d39b6c;color:#fff4df}
 #build-kit summary::before{content:"";display:inline-block;width:6px;height:6px;background:var(--signal);margin-right:8px;box-shadow:0 0 8px #75c5b7;vertical-align:1px}
 @media(prefers-reduced-motion:reduce){button,.coop-link{transition:none}}
+
+/* Independent from HUD: accessible in solo caves and network zones. */
+#fog-toggle{position:fixed;right:12px;bottom:40px;z-index:2;padding:6px 10px;font-size:12px;line-height:1.35}
+#fog-toggle[aria-pressed=true]{color:var(--mint);border-color:#62877d}
+#fog-toggle[aria-pressed=false]{color:#a7a5af;border-color:#57535f}

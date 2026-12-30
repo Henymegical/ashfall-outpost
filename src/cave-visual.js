@@ -1,3 +1,4 @@
+import {applyCaveStoneMaterial,bakeCaveStoneChips} from './cave-floor-material.js';
 import {groundMesh} from './ground-mesh.js';
 import {basis,cameraSettings,footprint,project} from './projection.js';
 import {PixelBrush,PIXEL_SIZE} from './pixel-brush.js';
@@ -89,19 +90,24 @@ export function paintCaveMaterial(scene,map,tile){
   const corners=footprint(0,0,map[0].length*tile,map.length*tile);
   const x0=Math.floor(Math.min(...corners.map(p=>p.x)))-850,y0=Math.floor(Math.min(...corners.map(p=>p.y)))-700;
   const x1=Math.ceil(Math.max(...corners.map(p=>p.x)))+850,y1=Math.ceil(Math.max(...corners.map(p=>p.y)))+700;
-  const step=3.0,w=Math.ceil((x1-x0)/step),h=Math.ceil((y1-y0)/step);
+  // Same texel scale as the surface sprite material. Bake the expensive
+  // broad lighting at a lower resolution, then paint crisp mineral details
+  // on the final 1.6-world-unit canvas. One texture and one mesh at runtime.
+  const step=PIXEL_SIZE,sampleStep=3.2,w=Math.ceil((x1-x0)/step),h=Math.ceil((y1-y0)/step);
+  const bw=Math.ceil((x1-x0)/sampleStep),bh=Math.ceil((y1-y0)/sampleStep);
   let seed=0;for(const row of map)for(const ch of row)seed=(Math.imul(seed,31)+ch.charCodeAt(0))|0;
-  const key='ash-cave-material-v9-'+scene.sys.settings.key+'-'+seed+'-'+cameraSettings.yaw;
+  const key='ash-cave-material-v15-'+scene.sys.settings.key+'-'+seed+'-'+cameraSettings.yaw;
   if(!scene.textures.exists(key)){
     const tex=scene.textures.createCanvas(key,w,h),ctx=tex.context;
-    const img=ctx.createImageData(w,h),pixels=img.data,distance=caveDistanceField(map,tile);
+    const low=document.createElement('canvas');low.width=bw;low.height=bh;
+    const base=low.getContext('2d'),img=base.createImageData(bw,bh),pixels=img.data,distance=caveDistanceField(map,tile);
     const basalt=basaltField(map[0].length*tile,map.length*tile);
     const facet=caveSlopeFacets(scene.layout.relief);
     const {c:cos,s}=basis(),sin=-s,sqrt2=Math.SQRT2;
-    for(let j=0;j<h;j++){
-      const sy=y0+(j+.5)*step,gy=sy*sqrt2;
-      for(let i=0;i<w;i++){
-        const sx=x0+(i+.5)*step,x=sx*cos-gy*sin,y=sx*sin+gy*cos;
+    for(let j=0;j<bh;j++){
+      const sy=y0+(j+.5)*sampleStep,gy=sy*sqrt2;
+      for(let i=0;i<bw;i++){
+        const sx=x0+(i+.5)*sampleStep,x=sx*cos-gy*sin,y=sx*sin+gy*cos;
         const open=caveFloor(map,x,y,tile),d=Math.abs(distance(x,y));
         const macro=noise(x/132,y/119),stone=noise(x/35+13,y/30-9),grain=hash(i,j)-.5;
         const z=height(x,y),cool=1-smooth((z+24)/46);
@@ -138,11 +144,20 @@ export function paintCaveMaterial(scene,map,tile){
           g=15+fade*(near*10+pressure*3+tone);
           b=24+fade*(near*12+pressure*3+tone);
         }
-        const k=(j*w+i)*4;
+        const k=(j*bw+i)*4;
         pixels[k]=r;pixels[k+1]=g;pixels[k+2]=b;pixels[k+3]=255;
       }
     }
-    ctx.putImageData(img,0,0);tex.refresh();tex.setFilter(1);
+    base.putImageData(img,0,0);
+    ctx.imageSmoothingEnabled=true;
+    ctx.drawImage(low,0,0,bw*sampleStep/step,bh*sampleStep/step);
+    ctx.imageSmoothingEnabled=false;
+    const fine=ctx.getImageData(0,0,w,h);
+    const material={layout:scene.layout,seed,x0,y0,step,...basis()};
+    applyCaveStoneMaterial(fine.data,w,h,material);
+    bakeCaveStoneChips(fine.data,w,h,material);
+    ctx.putImageData(fine,0,0);
+    tex.refresh();tex.setFilter(1);
   }
   const image=scene.add.image(x0,y0,key).setOrigin(0).setScale(step).setDepth(-12);
   image.once('destroy',()=>{if(scene.textures.exists(key))scene.textures.remove(key);});

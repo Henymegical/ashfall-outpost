@@ -1,7 +1,7 @@
 import {isPrimaryPress,isSecondaryPress} from '../../../src/fire-input.js';
 import Phaser from 'phaser';
 import { INTERACT_RANGE } from '../../../shared/simulation/actions.js';
-import { CAVE_ENTRY } from '../../../shared/simulation/cave.js';
+import { canEnterSurfaceCave } from '../../../shared/simulation/cave.js';
 import { outputs, rotateOutput, slots } from '../../../shared/simulation/factory.js';
 import { machineKinds } from '../../../shared/simulation/inventory.js';
 import { propId } from '../../../shared/simulation/world.js';
@@ -57,7 +57,7 @@ export function bindControls(scene) {
       if(Phaser.Math.Distance.BetweenPoints(scene.position,scene.caveLayout.exit)<55)return send('cave-door');
       return;
     }
-    if(surface() && Phaser.Math.Distance.BetweenPoints(scene.position,CAVE_ENTRY)<62)return send('cave-door');
+    if(surface() && canEnterSurfaceCave(scene.position,scene.caveMouth))return send('cave-door');
     if (!surface()) return;
     const hovered = target();
     if (hovered && machineKinds.includes(hovered.kind)) return inspect(hovered);

@@ -1,3 +1,5 @@
+import {setupFogToggle} from './fog-settings.js';
+import {canEnterSurfaceCave} from '../shared/simulation/cave.js';
 import {canUpgradeScanner} from '../shared/simulation/actions.js';
 import {isPrimaryPress,isSecondaryPress,shotPose} from './fire-input.js';
 import {outputArrow} from './projection.js';
@@ -17,7 +19,7 @@ import { cameraSettings,project } from './projection.js';
 import {projectSurface,unprojectSurface,surfaceFootprint,surfaceLine,surfaceBounds,surfaceDirection,surfaceGrade,isLevelFootprint,terrainHeight,terrainLineClear} from '../shared/simulation/terrain.js';
 import {moveActor} from '../shared/simulation/world.js';
 import { Facility } from './facility.js';
-import { Cave, caveEntry, caveEntryRange, caveMouth, drawCaveMouth } from './cave.js';
+import { Cave, caveEntry, caveMouth, drawCaveMouth, updateCaveMouthLabel } from './cave.js';
 import { Coop } from '../coop-build/src/coop/scene.js';
 import { driftingDust, surveyCamp } from './atmosphere.js';
 import { ground, createProp, paintEquipment, placeActor } from './primitives.js';
@@ -107,10 +109,10 @@ class Planet extends Phaser.Scene {
       this.message(this.caveReport);
       this.updateStatus();
     });
-    const cave = projectSurface(caveEntry.x, caveMouth.y+caveMouth.h/2);
-    this.caveLabel = this.add.text(cave.x, cave.y - 28, 'Пещера', {
-      fontFamily: 'monospace', fontSize: '15px', color: '#b7ebd8',
-      backgroundColor: '#1b2029', padding: { x: 6, y: 4 },
+    const cave = projectSurface(caveMouth.x+caveMouth.w/2,caveMouth.y+caveMouth.h/2);
+    this.caveLabel = this.add.text(cave.x, cave.y - 21, 'Пещера', {
+      fontFamily: 'monospace', fontSize: '13px', color: '#b7ebd8',
+      backgroundColor: '#1b2029', padding: { x: 5, y: 3 },
     }).setOrigin(0.5).setDepth(20001).setVisible(false);
     this.player = this.add.graphics();
     this.drawPlayer();
@@ -166,7 +168,7 @@ class Planet extends Phaser.Scene {
     bind('R',()=>this.repair());
     bind('T',()=>{
       if(this.openUnit){this.toggleBag(false);return}
-      if(Phaser.Math.Distance.BetweenPoints(this.position,caveEntry)<caveEntryRange){
+      if(canEnterSurfaceCave(this.position,caveMouth)){
         this.select(false);
         this.mining=null;
         this.caveEnteredAt=this.game.loop.time;
@@ -451,10 +453,7 @@ class Planet extends Phaser.Scene {
     view.setZoom(Phaser.Math.Linear(view.zoom, cameraRenderZoom(view,this.zoom), 1 - Math.exp(-delta / 165)));
     this.dust(time);
     this.drawCellPreview();
-    const caveDistance = Phaser.Math.Distance.BetweenPoints(this.position, caveEntry);
-    this.caveLabel.setVisible(caveDistance < 275);
-    const caveLabel = caveDistance < caveEntryRange ? '[T] Войти в пещеру' : 'Пещера';
-    if(this.caveLabel.text!==caveLabel)this.caveLabel.setText(caveLabel);
+    updateCaveMouthLabel(this,caveMouth);
     for (const prop of this.props) {
       if(prop.kind==='deposit'||prop.kind==='belt')continue;
       const behind=coversPlayer(prop,this.player);
@@ -719,6 +718,7 @@ class Planet extends Phaser.Scene {
 
 }
 
+setupFogToggle();
 const game=new Phaser.Game({
   type: Phaser.AUTO,
   parent: 'game',
@@ -727,8 +727,9 @@ const game=new Phaser.Game({
   scene: new URLSearchParams(location.search).has('coop') ? [Coop] : [Planet, Facility, Cave],
 });
 
-if(new URLSearchParams(location.search).has('perf')){
+if(new URLSearchParams(location.search).get('perf')!=='off'){
   const meter=document.createElement('output');
+  meter.id='fps-meter';meter.textContent='FPS: ...';
   meter.style.cssText='position:fixed;bottom:8px;right:10px;background:#171421df;color:#abe0d5;font:12px monospace;padding:6px;pointer-events:none;z-index:50';
   document.body.append(meter);
   const frames=[];
