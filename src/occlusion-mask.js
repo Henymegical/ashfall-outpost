@@ -7,11 +7,19 @@ export function alphaCoverage(rgba){
  for(let i=0;i<bits.length;i++)bits[i]=+(rgba[i*4+3]>175);
  return bits;
 }
+// CPU and GPU Canvas source-over may round a few alpha values differently.
+// A conservative margin around the threshold uses the original exact readback.
+export function coverageNeedsReadback(rgba){
+ for(let i=3;i<rgba.length;i+=4)if(rgba[i]>=171&&rgba[i]<=180)return true;
+ return false;
+}
+export function cacheOcclusionMask(source,rgba){
+ const mask=alphaCoverage(rgba);masks.set(source,mask);return mask;
+}
 export function prepareOcclusionMask(source){
  if(!source?.getContext)return null;
  let mask=masks.get(source);if(mask)return mask;
  const ctx=source.getContext('2d');if(!ctx)return null;
- mask=alphaCoverage(ctx.getImageData(0,0,source.width,source.height).data);
- masks.set(source,mask);return mask;
+ return cacheOcclusionMask(source,ctx.getImageData(0,0,source.width,source.height).data);
 }
 export function spriteCoverage(source){return masks.get(source)??prepareOcclusionMask(source);}

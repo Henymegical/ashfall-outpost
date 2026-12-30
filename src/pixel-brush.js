@@ -1,4 +1,4 @@
-import {prepareOcclusionMask} from './occlusion-mask.js';
+import {prepareOcclusionMask,cacheOcclusionMask,coverageNeedsReadback} from './occlusion-mask.js';
 // Integer scanlines keep projected edges sharp at any camera zoom.
 // The same painter targets cached scenery and live Phaser graphics.
 export const PIXEL_SIZE = 1.6;
@@ -102,6 +102,16 @@ export class PixelBrush {
   }
 }
 
+// Reuse a CPU-backed alpha scratch canvas. The actual texture retains its
+// original painter, canvas and GPU upload path. Its integer fill rectangles
+// are mirrored only to derive coverage; no GPU texture readback is needed.
+let coverageCanvas;
+function alphaScratch(width,height){
+  if(typeof document==='undefined')return null;
+  coverageCanvas??=document.createElement('canvas');
+  coverageCanvas.width=width;coverageCanvas.height=height;
+  return coverageCanvas.getContext('2d',{willReadFrequently:true});
+}
 // Bounds are in projected world coordinates. The texture origin stays at the
 // ground contact point, including for asymmetric buildings and tall antennas.
 export function pixelImage(scene,key,x,y,left,top,right,bottom,paint,reuse=null,captureOcclusion=false,textureOnly=false) {
@@ -110,14 +120,24 @@ export function pixelImage(scene,key,x,y,left,top,right,bottom,paint,reuse=null,
     const tex=scene.textures.createCanvas(key,ox+Math.ceil(right/step),oy+Math.ceil(bottom/step));
     const ctx=tex.context;
     ctx.translate(ox,oy);
+    const source=tex.getSourceImage(),coverage=captureOcclusion?alphaScratch(source.width,source.height):null;
+    if(coverage){coverage.translate(ox,oy);coverage.fillStyle='#fff';}
     paint(new PixelBrush({
       fillStyle(color,alpha) {
         ctx.fillStyle='#'+color.toString(16).padStart(6,'0');
         ctx.globalAlpha=alpha;
+        if(coverage)coverage.globalAlpha=alpha;
       },
-      fillRect(a,b,w,h) { ctx.fillRect(Math.round(a/step),Math.round(b/step),Math.round(w/step),Math.round(h/step)); },
+      fillRect(a,b,w,h) {
+        const x=Math.round(a/step),y=Math.round(b/step),width=Math.round(w/step),height=Math.round(h/step);
+        ctx.fillRect(x,y,width,height);if(coverage)coverage.fillRect(x,y,width,height);
+      },
     },step));
-    if(captureOcclusion)prepareOcclusionMask(tex.getSourceImage());
+    if(coverage){
+      const rgba=coverage.getImageData(0,0,source.width,source.height).data;
+      if(coverageNeedsReadback(rgba))prepareOcclusionMask(source);
+      else cacheOcclusionMask(source,rgba);
+    }else if(captureOcclusion)prepareOcclusionMask(source);
     tex.refresh();
     tex.setFilter(1);
   }
