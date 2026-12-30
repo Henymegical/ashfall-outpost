@@ -81,9 +81,9 @@ test('real SDK peers on different depths decode isolated cave patch frames and k
  const frames=new Map();for(const c of room.clients){frames.set(c.sessionId,[]);const raw=c.raw.bind(c);c.raw=(data,...args)=>{if(data[0]===Protocol.ROOM_STATE_PATCH)frames.get(c.sessionId).push(data.byteLength);return raw(data,...args);};}
  const previous=a.state.toJSON(),target=m.caves.get(3).enemies[0];target.x+=.125;
  syncRoomState(room.state,m);room.broadcastPatch();await until(()=>snap(a).cave.enemies[0].x===target.x,'depth3 patch decoded');
- assert.equal(a.state.cave,previous.cave);assert.equal(a.state.caveLevels.get('2'),previous.caveLevels['2']);assert.equal(b.state.caveLevels.get('2'),previous.caveLevels['2']);
+ assert.equal(a.state.cave,previous.cave);assert.equal(a.state.surface,previous.surface);assert.equal(a.state.caveLevels.get('2'),previous.caveLevels['2']);assert.equal(b.state.caveLevels.get('2'),previous.caveLevels['2']);
  assert.deepEqual(snap(b).cave.enemies,m.caves.get(2).enemies);assert.deepEqual(snap(a).cave.enemies,m.caves.get(3).enemies);
- for(const c of [a,b]){const sizes=frames.get(c.sessionId);assert.equal(sizes.length,1);assert.ok(sizes[0]<Buffer.byteLength(previous.cave)*.9);t.diagnostic(`peer ${c===a?'depth3':'depth2'}: exact wire patch ${sizes[0]} B`);assert.deepEqual([...c.state.bags.keys()],[c.sessionId]);}
+ for(const c of [a,b]){const sizes=frames.get(c.sessionId);assert.equal(sizes.length,1);const legacyBytes=Buffer.byteLength(previous.cave)+Object.values(previous.caveLevels).reduce((n,v)=>n+Buffer.byteLength(v),0);assert.ok(sizes[0]<legacyBytes*.5&&sizes[0]<8500,`actual patch ${sizes[0]} vs merged ${legacyBytes}`);t.diagnostic(`peer ${c===a?'depth3':'depth2'}: exact wire patch ${sizes[0]} B`);assert.deepEqual([...c.state.bags.keys()],[c.sessionId]);}
  const previous3=a.state.caveLevels.get('3');m.caves.get(2).enemies[0].x+=.25;
  syncRoomState(room.state,m);room.broadcastPatch();await until(()=>snap(b).cave.enemies[0].x===m.caves.get(2).enemies[0].x,'depth2 decoded');
  assert.equal(a.state.caveLevels.get('3'),previous3);assert.equal(b.state.caveLevels.get('3'),previous3);
@@ -94,4 +94,12 @@ test('real SDK peers on different depths decode isolated cave patch frames and k
  syncRoomState(room.state,m);room.broadcastPatch();await until(()=>late.state?.caveLevels?.size===2&&late.state.players.has(late.sessionId),'late complete map');
  assert.equal(snap(late).cave.sector,1);assert.deepEqual([...late.state.bags.keys()],[late.sessionId]);
  await late.leave();await a.leave();await b.leave();
+});
+test('large surface geography patches independently of cave combat and remains visible to all readers',()=>{
+ const m=allCaves(),state=new RoomState();syncRoomState(state,m);
+ const before=state.toJSON();assert.equal(JSON.parse(before.cave).surfaceFinds,undefined);assert.ok(JSON.parse(before.surface).surfaceFinds.length>=24);
+ m.caves.get(1).enemies[0].x+=.125;syncRoomState(state,m);
+ assert.equal(state.surface,before.surface);assert.notEqual(state.cave,before.cave);
+ const cave=state.cave;m.surfaceFinds[0].collected=true;syncRoomState(state,m);
+ assert.equal(state.cave,cave);assert.notEqual(state.surface,before.surface);assert.equal(readSnapshot(state.toJSON(),'not-player').cave.surfaceFinds[0].collected,true);
 });

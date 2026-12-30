@@ -127,3 +127,11 @@ test('new expedition save keeps medical cargo and per-depth progress; legacy bag
   delete data.bag.medgel;delete data.bag.alloy;restoreWorld(copy,data,false);assert.equal(gameState.medgel,0);assert.equal(gameState.alloy,0);
  }finally{Object.assign(gameState,oldBag);}
 }));
+test('version two surface saves receive only new far nature and deposits; version three preserves a mined far object',()=>withTerrain(createTerrain(54),()=>{
+ const all=createProps(),old=all.filter(p=>p.x<5120&&p.y<4480),far=all.find(p=>p.x>8192&&p.kind==='rock'),ore=all.find(p=>p.x>8192&&p.kind==='deposit');assert.ok(far&&ore);
+ const scene={seed:54,position:{x:1110,y:1002},props:old,units:[],enemies:[],stock:{},depletedCaveVeins:new Set(),expedition:{sector:1,kills:new Set(),visited:new Set()}};
+ const v2=serializeWorld(scene);v2.surfaceFrontier=2;v2.surfaceSurveyCols=80;const restored={props:createProps(),seed:54};restoreWorld(restored,v2,false);
+ assert.ok(restored.props.some(p=>propId(p)===propId(far)));assert.equal(restored.props.find(p=>propId(p)===propId(ore)).reserve,48);
+ const v3=serializeWorld({...scene,props:restored.props.filter(p=>propId(p)!==propId(far))});const again={props:createProps(),seed:54};restoreWorld(again,v3,false);
+ assert.ok(!again.props.some(p=>propId(p)===propId(far)));assert.equal(again.props.find(p=>propId(p)===propId(ore)).reserve,48);
+}));

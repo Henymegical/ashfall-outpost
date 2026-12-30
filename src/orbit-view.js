@@ -1,10 +1,11 @@
+import {refreshSurfaceGrid} from './surface-build-grid.js';
 import {spriteCoverage} from './occlusion-mask.js';
 import {nearCamera} from './render-culling.js';
 import {updateBuildingMeshView,meshCoversActor} from './building-mesh-renderer.js';
 import {isSurfaceBillboard} from './surface-billboard.js';
 import {projectShot} from '../shared/simulation/shot.js';
 import {Orbit,cameraSettings,withYaw,basis,reproject} from './projection.js';
-import {projectSurface,surfaceLine,worldWidth,worldHeight} from '../shared/simulation/terrain.js';
+import {projectSurface} from '../shared/simulation/terrain.js';
 import {propArtAngle,createProp,paintEquipment,updatePropHitArea,isEquipmentProp,warmEquipmentArt} from './primitives.js';
 import {rotateWalls,ensureCaveWallVisibility} from './cave-visual.js';
 
@@ -52,22 +53,13 @@ function refreshSurface(scene){
   if(scene.grid)scene.grid.surfaceYawDirty=true;
   if(scene.grid?.visible)refreshSurfaceGrid(scene);
 }
-function refreshSurfaceGrid(scene){
-  const grid=scene.grid;if(!grid?.visible)return;
-  // The frontier has more than twice as many cells. There is no reason to
-  // rasterize its invisible build lattice after every camera turn.
-  grid.clear().lineStyle(1,0xc997ae,.15);
-  for(let x=0;x<=worldWidth;x+=32)grid.strokePoints(surfaceLine(x,0,x,worldHeight),false);
-  for(let y=0;y<=worldHeight;y+=32)grid.strokePoints(surfaceLine(0,y,worldWidth,y),false);
-  grid.surfaceYawDirty=false;
-}
 export function updateOrbit(scene,delta){
   const old=scene.viewAngle??cameraSettings.yaw;
   orbit.advance(delta);
   cameraSettings.yaw=orbit.yaw;
   scene.viewAngle=orbit.yaw;
   if(old===orbit.yaw){
-    if(scene.surfaceRelief&&scene.grid?.visible&&scene.grid.surfaceYawDirty)refreshSurfaceGrid(scene);
+    if(scene.surfaceRelief&&scene.grid?.visible)refreshSurfaceGrid(scene);
     if(scene.surfaceRelief&&!scene.inBag&&!scene.walking&&!scene.motion?.moving&&delta>0&&delta<21)warmEquipmentArt(scene);
     if(!scene.surfaceRelief&&scene.wallPages){ensureCaveWallVisibility(scene);if(scene.wallPages.next().done)scene.wallPages=null;}
     return;

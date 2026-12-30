@@ -1,14 +1,20 @@
 import {INNER_WIDTH,INNER_HEIGHT,FIRST_FRONTIER_WIDTH,FIRST_FRONTIER_HEIGHT} from '../shared/simulation/geography.js';
 
-// Keep the familiar four terrain tiles resident. Only the newly added outer
-// ring needs lazy preparation; each texture remains bounded and shares a
-// small margin at the seam. Geometry is still the exact global height field.
+// Preserve every established material boundary, then divide any farther
+// territory into bounded world tiles. IDs depend only on coordinate spans,
+// not the order in which the explorer visits them.
+export const LEGACY_OUTER_WIDTH=5120,LEGACY_OUTER_HEIGHT=4480,FAR_CHUNK_SPAN=1280;
+function axis(size,inner,first,outer){
+ const list=[0,...[inner,first,outer].filter(n=>n<size)];
+ for(let n=outer+FAR_CHUNK_SPAN;n<size;n+=FAR_CHUNK_SPAN)list.push(n);
+ list.push(size);return list;
+}
 export function surfaceChunks(width,height){
- const xs=[0,INNER_WIDTH,...(width>FIRST_FRONTIER_WIDTH?[FIRST_FRONTIER_WIDTH]:[]),width];
- const ys=[0,INNER_HEIGHT,...(height>FIRST_FRONTIER_HEIGHT?[FIRST_FRONTIER_HEIGHT]:[]),height];
+ const xs=axis(width,INNER_WIDTH,FIRST_FRONTIER_WIDTH,LEGACY_OUTER_WIDTH);
+ const ys=axis(height,INNER_HEIGHT,FIRST_FRONTIER_HEIGHT,LEGACY_OUTER_HEIGHT);
  const chunks=[];
  for(let j=0;j<ys.length-1;j++)for(let i=0;i<xs.length-1;i++){
-  const x=xs[i],y=ys[j],w=xs[i+1]-x,h=ys[j+1]-y;if(w>0&&h>0)chunks.push({id:`${i}-${j}`,i,j,x,y,w,h,outer:i>=2||j>=2});
+  const x=xs[i],y=ys[j],w=xs[i+1]-x,h=ys[j+1]-y;if(w>0&&h>0)chunks.push({id:`${i}-${j}`,i,j,x,y,w,h,outer:i>=2||j>=2,far:i>=3||j>=3});
  }
  return chunks;
 }
@@ -19,4 +25,11 @@ export function chunksToPrepare(chunks,loaded,position,radius,initial=false){
  if(!position)return [];
  const list=chunks.filter(c=>!loaded.has(c.id)).map(c=>({...c,distance:chunkDistance(c,position)})).sort((a,b)=>a.distance-b.distance);
  return initial?list.filter(c=>!c.outer||c.distance<=radius):list.filter(c=>c.distance<=radius+620);
+}
+// Hysteresis keeps texture upload work away from the visible edge. Never
+// retire a visible chunk, and keep the original camp's four materials cached
+// until the scene is explicitly disposed.
+export function chunksToRetire(chunks,loaded,position,radius){
+ if(!position)return [];
+ return chunks.filter(c=>c.outer&&loaded.has(c.id)&&chunkDistance(c,position)>radius+1480);
 }

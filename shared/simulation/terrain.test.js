@@ -82,7 +82,7 @@ import {createTerrain,withTerrain} from './terrain.js';
 import {withYaw} from './projection.js';
 test('expanded surface preserves bounded slope and invertible picking at frontier sites across 64 seeds and four yaws',()=>{
  for(let seed=0;seed<64;seed++){
-  const terrain=createTerrain(seed);assert.equal(terrain.width,5120);assert.equal(terrain.height,4480);
+  const terrain=createTerrain(seed,{extended:false});assert.equal(terrain.width,5120);assert.equal(terrain.height,4480);
   const h=terrain.heights;for(let y=0;y<h.length;y++)for(let x=0;x<h[y].length;x++){
    if(x+1<h[y].length)assert.ok(Math.abs(h[y][x+1]-h[y][x])<=13+1e-8);
    if(y+1<h.length)assert.ok(Math.abs(h[y+1][x]-h[y][x])<=13+1e-8);
@@ -96,7 +96,7 @@ test('expanded surface preserves bounded slope and invertible picking at frontie
  }
 });
 
-test('expanded surface broad-phase collision is identical to original circle-rectangle checks',()=>withTerrain(createTerrain(54),()=>{
+test('expanded surface broad-phase collision is identical to original circle-rectangle checks',()=>withTerrain(createTerrain(54,{extended:false}),()=>{
  const props=createProps(),old=(x,y,r)=>x>=r&&y>=r&&x<=5120-r&&y<=4480-r&&!props.some(p=>{
   if(p.kind==='belt'||p.kind==='deposit')return false;
   const cx=Math.max(p.x,Math.min(x,p.x+p.w)),cy=Math.max(p.y,Math.min(y,p.y+p.h));return (x-cx)**2+(y-cy)**2<r**2;

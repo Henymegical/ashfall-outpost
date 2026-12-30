@@ -1,5 +1,5 @@
 import {materialColors,smeltingJob} from '../shared/simulation/materials.js';
-import {surfaceChunks,chunkDistance,chunksToPrepare,groundViewRadius} from './surface-chunks.js';
+import {surfaceChunks,chunkDistance,chunksToPrepare,chunksToRetire,groundViewRadius} from './surface-chunks.js';
 import {frontierArtStyle} from './frontier-art.js';
 import {advanceDrillMotion,drillShake} from './drill-motion.js';
 import {graphicsSettings} from './graphics-settings.js';
@@ -121,7 +121,7 @@ export function ground(scene,width,height,indoors=false) {
   // have their own texture and culled terrain mesh; no giant world image.
   if(relief&&width>2240){
     scene.surfaceGroundStream?.dispose?.();
-    const chunks=surfaceChunks(width,height),loaded=new Set();
+    const chunks=surfaceChunks(width,height),loaded=new Set(),views=new Map();
     const buildChunk=({x,y,w,h,i,j,id})=>withYaw(BASE_YAW,()=>{
       if(loaded.has(id))return;loaded.add(id);
       const margin=32; // UV bleed at a shared texture boundary
@@ -133,7 +133,7 @@ export function ground(scene,width,height,indoors=false) {
       const key=`terrain-frontier-v2-${activeTerrain.seed}-${i}-${j}`;
       const image=pixelImage(scene,key,0,0,left-4,top-4,right+4,bottom+4,
         g=>paintSurfaceRelief(g,w,h,x,y,margin)).setDepth(-3);
-      groundMesh(image,w,h,true,{x,y});
+      groundMesh(image,w,h,true,{x,y});views.set(id,{image,key});
     });
     const camera=scene.cameras.main,radius=()=>groundViewRadius(camera.width,camera.height,Math.min(camera.zoom,scene.zoom??camera.zoom));
     for(const c of chunksToPrepare(chunks,loaded,scene.position??{x:1120,y:1010},radius(),true))buildChunk(c);
@@ -145,8 +145,13 @@ export function ground(scene,width,height,indoors=false) {
       // priority, while one extra tile is prepared ahead of normal movement.
       for(const c of needed.filter(c=>c.distance<=viewRadius))buildChunk(c);
       if(time-last>160){const c=needed.find(c=>!loaded.has(c.id));if(c){buildChunk(c);last=time;}}
+      if(width>5120||height>4480)for(const c of chunksToRetire(chunks,loaded,position,viewRadius)){
+        const v=views.get(c.id);v?.image.destroy();if(v)scene.textures.remove(v.key);views.delete(c.id);loaded.delete(c.id);
+      }
     };
-    scene.events.on('preupdate',stream);const dispose=()=>{scene.events.off('preupdate',stream);scene.events.off('shutdown',dispose);if(scene.surfaceGroundStream?.loaded===loaded)scene.surfaceGroundStream=null;};
+    scene.events.on('preupdate',stream);const dispose=()=>{scene.events.off('preupdate',stream);scene.events.off('shutdown',dispose);
+      if(width>5120||height>4480)for(const c of chunks.filter(c=>c.outer&&loaded.has(c.id))){const v=views.get(c.id);if(v?.image.scene)v.image.destroy();if(v)scene.textures.remove(v.key);views.delete(c.id);loaded.delete(c.id);}
+      if(scene.surfaceGroundStream?.loaded===loaded)scene.surfaceGroundStream=null;};
     scene.events.once('shutdown',dispose);scene.surfaceGroundStream={chunks,loaded,dispose};
     return;
   }

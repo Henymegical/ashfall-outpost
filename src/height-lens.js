@@ -1,3 +1,4 @@
+import {surfaceHeightWindow} from './surface-height-window.js';
 import Phaser from 'phaser';
 import {graphicsSettings} from './graphics-settings.js';
 import {finishUniforms,finishFunctions,bindFinishUniforms} from './graphics-finish-shader.js';
@@ -74,17 +75,18 @@ export function enableHeightLens(scene,camera,position,relief=null){
   const manager=scene.game.renderer?.pipelines;
   if(!manager||!camera.setPostPipeline)return null;
   if(camera.heightLens)return camera.heightLens;
-  const workspace={};
-  const key=relief?TEX+'-cave':`${TEX}-${worldWidth}x${worldHeight}`;
+  const workspace={},localSurface=!relief&&(worldWidth>5120||worldHeight>4480);
+  const key=relief?TEX+'-cave':localSurface?TEX+'-local-surface':`${TEX}-${worldWidth}x${worldHeight}`;
   const ground=relief?.project??projectSurface;
-  // Limit the global lens raster's work as the playable area grows. This
-  // remains much finer than the terrain's 32-unit triangles.
-  const make=()=>makeHeightField(relief?.width??worldWidth,relief?.heightUnits??worldHeight,!relief&&worldWidth>2240?16:12,true,workspace,relief);
+  let window=localSurface?surfaceHeightWindow(position,worldWidth,worldHeight,camera.width,camera.height,Math.min(camera.zoom,.75)):null;
+  const make=()=>makeHeightField(window?.width??relief?.width??worldWidth,window?.height??relief?.heightUnits??worldHeight,!relief&&worldWidth>2240?16:12,true,workspace,relief,window??{x:0,y:0});
   let f=make();
   const texture=scene.textures.exists(key)?scene.textures.get(key):scene.textures.createCanvas(key,f.w,f.h);
-  const ctx=texture.context,img=ctx.createImageData(f.w,f.h);
-  const rgba=new Uint32Array(img.data.buffer);
+  let img,rgba;
   function upload(){
+    if(texture.width!==f.w||texture.height!==f.h)texture.setSize(f.w,f.h);
+    const ctx=texture.context;
+    if(!img||img.width!==f.w||img.height!==f.h){img=ctx.createImageData(f.w,f.h);rgba=new Uint32Array(img.data.buffer);}
     for(let i=0;i<f.data.length;i++)rgba[i]=0xff000000|f.data[i];
     ctx.putImageData(img,0,0);texture.refresh();texture.setFilter(0);
   }
@@ -95,6 +97,10 @@ export function enableHeightLens(scene,camera,position,relief=null){
   const lens={field:f,texture,reference:f.heightAt(origin.x,origin.y),last:{x:position.x,y:position.y},original,
     rotate(){this.field=f=make();upload();},
     setPosition(p,delta=16,reset=false){
+      if(localSurface){
+        const next=surfaceHeightWindow(p,worldWidth,worldHeight,camera.width,camera.height,Math.min(camera.zoom,.75),window);
+        if(next!==window){window=next;this.field=f=make();upload();}
+      }
       const point=ground(p.x,p.y),target=f.heightAt(point.x,point.y);
       const jump=Math.hypot(p.x-this.last.x,p.y-this.last.y)>120;
       this.reference=reset||jump?target:this.reference+(target-this.reference)*(-Math.expm1(-Math.min(delta,100)/100));

@@ -9,7 +9,7 @@ import {fieldFinds} from './frontier-find.js';
 test('64 worlds have accessible resources, level camps and invertible slopes',()=>{
   const mouths=new Set();
   for(let seed=0;seed<64;seed++){
-    const world=createTerrain(seed);
+    const world=createTerrain(seed,{extended:false});
     mouths.add(JSON.stringify(world.entry));
     withTerrain(world,()=>{
       const props=[...createProps(),world.mouth,{kind:'relay',x:1088,y:832,w:128,h:128},{kind:'crate',x:1024,y:1088,w:64,h:32}];
@@ -83,7 +83,7 @@ test('outer ring preserves previous frontier and find positions while mineral la
 
 test('new continuous terrain sculpts hills and hollows within regions without changing IDs or protected level pads',()=>{
  for(const seed of [54,8237,10000]){
-  const old=createTerrain(seed,{classicRelief:true}),terrain=createTerrain(seed);
+  const old=createTerrain(seed,{classicRelief:true}),terrain=createTerrain(seed,{extended:false});
   const oldProps=withTerrain(old,createProps),newProps=withTerrain(terrain,createProps);assert.deepEqual(newProps,oldProps);
   const differences=[];
   for(let j=0;j<terrain.heights.length;j++)for(let i=0;i<terrain.heights[j].length;i++){

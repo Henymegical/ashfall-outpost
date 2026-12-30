@@ -6,7 +6,8 @@ export function frontierBiome(terrain,x,y){
  if(!isFrontier(x,y)||!terrain.frontier?.sites)return null;
  let best=null,weight=0;
  for(const site of terrain.frontier.sites){
-  const d=Math.hypot(x-site.x,y-site.y),u=1-smooth((d-site.radius*.48)/(site.radius*1.65));
+  const dx=x-site.x,dy=y-site.y;if(Math.abs(dx)>site.radius*2.13||Math.abs(dy)>site.radius*2.13)continue;
+  const d=Math.hypot(dx,dy),u=1-smooth((d-site.radius*.48)/(site.radius*1.65));
   if(u>weight){weight=u;best=site;}
  }
  return best?{site:best,weight:weight*smooth(Math.max(x-INNER_WIDTH,y-INNER_HEIGHT)/128)}:null;

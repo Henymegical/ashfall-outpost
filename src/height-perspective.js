@@ -47,18 +47,18 @@ export function blurHeightSamples(data,w,h,workspace={}){
 }
 // A continuous encoded height raster in the original projected plane. The CPU
 // picker and the GPU lens use the identical bilinear height samples.
-export function makeHeightField(width=2240,height=1920,step=12,rotating=false,workspace={},relief=null){
+export function makeHeightField(width=2240,height=1920,step=12,rotating=false,workspace={},relief=null,origin={x:0,y:0}){
   const terrain=relief??activeTerrain;
   const pad=rotating?40:850,diagonal=Math.hypot(width,height);
   let b,projected;
   if(rotating){
     const cols=width/32+1,rows=height/32+1,count=cols*rows;
-    if(workspace.terrain!==terrain||workspace.width!==width||workspace.height!==height){
+    if(workspace.terrain!==terrain||workspace.width!==width||workspace.height!==height||workspace.originX!==origin.x||workspace.originY!==origin.y){
       const base=new Float64Array(count*3);
       for(let j=0,k=0;j<rows;j++)for(let i=0;i<cols;i++,k++){
-        const x=i*32,y=j*32;base[k*3]=x;base[k*3+1]=y;base[k*3+2]=(relief?.height??terrainHeight)(x,y);
+        const x=origin.x+i*32,y=origin.y+j*32;base[k*3]=x;base[k*3+1]=y;base[k*3+2]=(relief?.height??terrainHeight)(x,y);
       }
-      Object.assign(workspace,{terrain,width,height,base});
+      Object.assign(workspace,{terrain,width,height,base,originX:origin.x,originY:origin.y});
     }
     projected=workspace.projected??=new Float64Array(count*2);
     if(projected.length!==count*2)projected=workspace.projected=new Float64Array(count*2);

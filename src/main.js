@@ -1,3 +1,5 @@
+import {initFarPropStream,isFarNatural} from './surface-prop-stream.js';
+import {refreshSurfaceGrid} from './surface-build-grid.js';
 import {surfaceHazardSites,surfaceHazardHit} from '../shared/simulation/surface-hazards.js';
 import {paintSurfaceHazards} from './surface-hazard-visual.js';
 import {createGear,upgradeGear,gearDamage,gearMiningTime} from '../shared/simulation/expedition-gear.js';
@@ -90,18 +92,13 @@ class Planet extends Phaser.Scene {
     this.grid = this.add.graphics().setDepth(-1).setVisible(false);
     this.grid.setVisible(Boolean(gridVisible));
     this.gridPreference = Boolean(gridVisible);
-    this.grid.lineStyle(1, 0xc997ae, 0.15);
-    for (let x = 0; x <= WIDTH; x += CELL) {
-      this.grid.strokePoints(surfaceLine(x,0,x,HEIGHT),false);
-    }
-    for (let y = 0; y <= HEIGHT; y += CELL) {
-      this.grid.strokePoints(surfaceLine(0,y,WIDTH,y),false);
-    }
+    refreshSurfaceGrid(this,this.grid,true);
     this.cellPreview = this.add.graphics().setDepth(20000);
     this.pointerInGame = false;
     this.input.on('pointermove', () => { this.pointerInGame = true; });
     this.input.on('gameout', () => { this.pointerInGame = false; });
-    this.props.forEach(prop=>this.drawProp(prop));
+    this.props.forEach(prop=>{if(!isFarNatural(prop))this.drawProp(prop);});
+    initFarPropStream(this,()=>this.props,p=>this.drawProp(p));
     const power=document.getElementById('power');
     this.input.mouse.disableContextMenu();
     this.refreshPower=()=>{
@@ -390,7 +387,7 @@ class Planet extends Phaser.Scene {
 
   naturalTarget(pointer=this.input.activePointer){
     const pos=this.cameras.main.getWorldPoint(pointer.x,pointer.y);
-    return this.props.filter(p=>naturalResources[p.kind] && pos.x>p.view.x-p.halfWidth && pos.x<p.view.x+p.halfWidth &&
+    return this.props.filter(p=>naturalResources[p.kind] && p.view?.scene && pos.x>p.view.x-p.halfWidth && pos.x<p.view.x+p.halfWidth &&
       pos.y>p.top && pos.y<p.front).sort((a,b)=>b.front-a.front)[0];
   }
 
@@ -412,7 +409,7 @@ class Planet extends Phaser.Scene {
       this.debris.push({x:center.x,y:center.y-4,vx:Math.cos(a)*speed,vy:Math.sin(a)*speed*.55,z:5+Math.random()*15,color,start:time});
     }
     if(p.hp<=0){
-      p.view.destroy();
+      p.view?.destroy();
       this.props.splice(this.props.indexOf(p),1);
       gameState[naturalResources[p.kind].resource]+=2;
       this.updateStatus();
@@ -422,7 +419,7 @@ class Planet extends Phaser.Scene {
   updateOreViews(){
     for(const p of this.oreCells){
       const alpha=p.reserve<=0?0:Math.min(1,.38+p.reserve/48*.62);
-      if(p.view.alpha!==alpha)p.view.setAlpha(alpha);
+      if(p.view?.scene&&p.view.alpha!==alpha)p.view.setAlpha(alpha);
     }
   }
 
@@ -518,7 +515,7 @@ class Planet extends Phaser.Scene {
     this.drawCellPreview();
     updateCaveMouthLabel(this,caveMouth);
     for (const prop of this.props) {
-      if(prop.kind==='deposit'||prop.kind==='belt')continue;
+      if(!prop.view?.scene||prop.kind==='deposit'||prop.kind==='belt')continue;
       const behind=coversPlayer(prop,this.player);
       prop.view.setAlpha(time < prop.flashUntil ? 0.45 : behind ? 0.4 : 1);
       prop.marker?.setAlpha(prop.view.alpha);

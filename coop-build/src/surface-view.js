@@ -1,3 +1,4 @@
+import {refreshSurfaceGrid} from '../../src/surface-build-grid.js';
 import {nearbyFieldFind} from '../../shared/simulation/frontier-find.js';
 import {canUpgradeScanner} from '../../shared/simulation/actions.js';
 import {outputArrow} from '../../src/projection.js';
@@ -20,13 +21,8 @@ const placementMessages = {
   'player-blocking': 'Отойди от клетки',
 };
 export function drawBuildGrid(scene, visible) {
-  const grid = scene.add.graphics().setDepth(-1).setVisible(visible).lineStyle(1, 0xc997ae, 0.15);
-  for (let x = 0; x <= WIDTH; x += CELL) {
-    grid.strokePoints(surfaceLine(x,0,x,HEIGHT),false);
-  }
-  for (let y = 0; y <= HEIGHT; y += CELL) {
-    grid.strokePoints(surfaceLine(0,y,WIDTH,y),false);
-  }
+  const grid = scene.add.graphics().setDepth(-1).setVisible(visible);
+  refreshSurfaceGrid(scene,grid,true);
   return grid;
 }
 
@@ -75,7 +71,7 @@ export class SurfaceView extends Phaser.Scene {
 
   naturalTarget(pointer=this.input.activePointer){
     const pos=this.cameras.main.getWorldPoint(pointer.x,pointer.y);
-    return this.props.filter(p=>naturalResources[p.kind] && pos.x>p.view.x-p.halfWidth && pos.x<p.view.x+p.halfWidth &&
+    return this.props.filter(p=>naturalResources[p.kind] && p.view?.scene && pos.x>p.view.x-p.halfWidth && pos.x<p.view.x+p.halfWidth &&
       pos.y>p.top && pos.y<p.front).sort((a,b)=>b.front-a.front)[0];
   }
 

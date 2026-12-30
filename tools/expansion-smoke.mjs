@@ -176,22 +176,22 @@ try{
     if(name==='solo'){
       const saved=await get("(()=>{s.saveProgress();const key=Object.keys(localStorage).find(k=>k.startsWith('ashfall.world.'));return {key,data:JSON.parse(localStorage.getItem(key))}})()");
       check(saved?.data?.seed===seed,'failed to read actual save structure');
-      const data={...saved.data,bag:{...saved.data.bag,...fixtureBag},health:70,sample:{stage:(process.env.GEOLOGY_ONLY||process.env.DEPTH_ONLY||process.env.ASSEMBLY_ONLY)?'open':'delivered',carrier:null},rocketModules:0};
+      const data={...saved.data,bag:{...saved.data.bag,...fixtureBag},health:70,sample:{stage:(process.env.GEOLOGY_ONLY||process.env.DEPTH_ONLY||process.env.ASSEMBLY_ONLY||process.env.FAR_ONLY)?'open':'delivered',carrier:null},rocketModules:0};
       if(oldTunnel){data.depleted=oldTunnel.depleted;data.caveLevels={1:{geometryVersion:1,kills:[],visited:oldTunnel.depleted,depleted:oldTunnel.depleted,roomEvents:[],trialReady:[]}};}
       const script=await call('Page.addScriptToEvaluateOnNewDocument',{source:`if(location.origin===${JSON.stringify(base)})localStorage.setItem(${JSON.stringify(saved.key)},${JSON.stringify(JSON.stringify(data))});`});
       await call('Page.reload');
       await waitFor(async()=>await get('!!s.cameraAnchor&&s.health===70&&s.expedition?.sample?.stage==="open"')&&await bagNumber('metal')===fixtureBag.metal,'solo fixture loaded');
       await call('Page.removeScriptToEvaluateOnNewDocument',{identifier:script.identifier});
-      if(!process.env.GEOLOGY_ONLY&&!process.env.DEPTH_ONLY&&!process.env.ASSEMBLY_ONLY)await get("(s.expedition.sample={stage:'delivered',carrier:null},true)");
+      if(!process.env.GEOLOGY_ONLY&&!process.env.DEPTH_ONLY&&!process.env.ASSEMBLY_ONLY&&!process.env.FAR_ONLY)await get("(s.expedition.sample={stage:'delivered',carrier:null},true)");
     }else if(name==='online'){
       const connected=await waitFor(()=>get("s.connectionStatus==='connected'&&s.session.roomId&&{room:s.session.roomId,id:s.session.playerId}"),'online room');
       room=matchMaker.getLocalRoomById(connected.room);playerId=connected.id;
       const player=room.match.players.get(playerId);
-      Object.assign(player.bag,fixtureBag);player.health=70;room.match.expedition={stage:(process.env.GEOLOGY_ONLY||process.env.DEPTH_ONLY||process.env.ASSEMBLY_ONLY)?'open':'delivered',carrier:null};room.match.rocketModules=0;
+      Object.assign(player.bag,fixtureBag);player.health=70;room.match.expedition={stage:(process.env.GEOLOGY_ONLY||process.env.DEPTH_ONLY||process.env.ASSEMBLY_ONLY||process.env.FAR_ONLY)?'open':'delivered',carrier:null};room.match.rocketModules=0;
     }else{
-      await evaluate(`(()=>{const m=window.__ashTestLocalMatch;if(!m)throw Error('Local fixture instrumentation missing');const p=m.players.get('local');Object.assign(p.bag,${JSON.stringify(fixtureBag)});p.health=70;m.expedition={stage:${JSON.stringify((process.env.GEOLOGY_ONLY||process.env.DEPTH_ONLY||process.env.ASSEMBLY_ONLY)?'open':'delivered')},carrier:null};m.rocketModules=0;return true})()`);
+      await evaluate(`(()=>{const m=window.__ashTestLocalMatch;if(!m)throw Error('Local fixture instrumentation missing');const p=m.players.get('local');Object.assign(p.bag,${JSON.stringify(fixtureBag)});p.health=70;m.expedition={stage:${JSON.stringify((process.env.GEOLOGY_ONLY||process.env.DEPTH_ONLY||process.env.ASSEMBLY_ONLY||process.env.FAR_ONLY)?'open':'delivered')},carrier:null};m.rocketModules=0;return true})()`);
     }
-    await waitFor(async()=>{const s=await status();return s.health===70&&s.stage===((process.env.GEOLOGY_ONLY||process.env.DEPTH_ONLY||process.env.ASSEMBLY_ONLY)?'open':'delivered')&&await bagNumber('metal')===fixtureBag.metal;},name+' fixture applied');
+    await waitFor(async()=>{const s=await status();return s.health===70&&s.stage===((process.env.GEOLOGY_ONLY||process.env.DEPTH_ONLY||process.env.ASSEMBLY_ONLY||process.env.FAR_ONLY)?'open':'delivered')&&await bagNumber('metal')===fixtureBag.metal;},name+' fixture applied');
     check(await bagNumber('alloy')===fixtureBag.alloy&&await stock('workbench')===5&&await stock('battery')===5,'fixture preloaded new buildings');
     await wait(450);
   };
@@ -219,7 +219,7 @@ try{
   for(const [name,url] of scenarios){errors.length=0;const steps=[],screens=[];
     try{
       await prepare(name,url);console.log(name,'ready');
-      if(!process.env.WALL_ONLY&&!process.env.GEOLOGY_ONLY&&!process.env.DEPTH_ONLY&&!process.env.ASSEMBLY_ONLY){
+      if(!process.env.WALL_ONLY&&!process.env.GEOLOGY_ONLY&&!process.env.DEPTH_ONLY&&!process.env.ASSEMBLY_ONLY&&!process.env.FAR_ONLY){
       await openTarget('relay');await click('#machine-scanner');await waitFor(async()=>(await status()).stage==='installed','actual analyzer installed');await close();
       await placeAt('machine',5,1344,960);await placeAt('turret',6,960,928);await placeAt('turret',6,1248,832);
       for(const [kind,x,y] of [['battery',1024,928],['dampener',1248,896],['workbench',1216,992],['feeder',1088,1088]]){
@@ -238,6 +238,28 @@ try{
       await press('i','KeyI',73);await waitFor(modal,'journal inventory');await click('[data-tab=journal]');check(await evaluate("document.querySelector('#journal-goals').textContent.includes('Надёжная энергосеть')&&document.querySelector('#journal-summary').textContent.includes('Костюм 1/3')"),'actual journal progress');await shot(name+'-journal');await close();
       await setPosition(1120,1010);await shot(name+'-base');for(let i=0;i<4;i++){const yaw=await get('s.viewAngle');await press('e','KeyE',69);await waitFor(()=>get(`Math.abs(s.viewAngle-(${yaw+90}))<.2`),'base camera turn');await shot(name+'-base-'+i);}steps.push('journal and new building art visible in four camera angles');
       }
+      if(process.env.FAR_ONLY){
+        const {canStand,createProps,propId}=await import('../shared/simulation/world.js'),{surfaceDirection}=await import('../shared/simulation/terrain.js');
+        const props=withTerrain(terrain,createProps);check(terrain.width>=16384&&terrain.height>=16384,'far continent dimensions');
+        const yaw=await get('s.viewAngle'),direction=withTerrain(terrain,()=>withYaw(yaw,()=>surfaceDirection(5100,3300,1,0)));
+        check(direction.x>.4,'initial angle points east');let start;
+        withTerrain(terrain,()=>{for(let y=512;y<3950&&!start;y+=64)if(Array.from({length:25},(_,i)=>i*12).every(d=>canStand(5050+direction.x*d,y+direction.y*d,props,12)))start={x:5050,y};});
+        check(Boolean(start),'clear seam approach');await setPosition(start.x,start.y);await shot(name+'-seam-before');
+        const fields={key:'d',code:'KeyD',windowsVirtualKeyCode:68};await call('Input.dispatchKeyEvent',{type:'keyDown',...fields});
+        await waitFor(()=>get('s.position.x>5180'),'actual keyboard walk crosses old map seam',160);await call('Input.dispatchKeyEvent',{type:'keyUp',...fields});await wait(250);await shot(name+'-seam-after');
+        const deposit=terrain.farDeposits.find(d=>d.x>10000&&d.y>6000),at={x:deposit.x+48,y:deposit.y+48};check(Boolean(deposit),'distant real deposit');
+        await setPosition(at.x,at.y);await waitFor(()=>get('s.surfaceGroundStream?.loaded?.size>=5&&s.farPropStream?.loaded>0'),'distant ground and natural art streamed');await shot(name+'-far-ground');
+        const before=await bagNumber('ore');await press('f','KeyF',70);await waitFor(async()=>await bagNumber('ore')>before,'real far mining');
+        await placeAt('lamp',8,deposit.x,deposit.y);await waitFor(()=>get(`s.units.some(p=>p.kind==='lamp'&&p.x===${deposit.x}&&p.y===${deposit.y})`),'far-coordinate actual placement');
+        for(let i=0;i<4;i++){const angle=await get('s.viewAngle');await press('e','KeyE',69);await waitFor(()=>get(`Math.abs(s.viewAngle-(${angle}+90))<.2`),'far camera orbit');await shot(name+'-far-yaw-'+i);}
+        await press('m','KeyM',77);await waitFor(()=>evaluate("!document.querySelector('#surface-survey').hidden"),'complete continent map');await shot(name+'-far-map');await press('m','KeyM',77);
+        const metrics=await get('({chunks:s.surfaceGroundStream.loaded.size,props:s.farPropStream.loaded,lens:s.cameras.main.heightLens?.field&&{w:s.cameras.main.heightLens.field.w,h:s.cameras.main.heightLens.field.h}})');
+        await setPosition(1120,1010);await waitFor(()=>get('s.surfaceGroundStream.loaded.size<=6&&s.farPropStream.loaded===0'),'distant art and ground retired at base');
+        await setPosition(at.x,at.y);await waitFor(()=>get(`s.units.some(p=>p.kind==='lamp'&&p.x===${deposit.x}&&p.y===${deposit.y})&&s.farPropStream.loaded>0`),'far building and terrain preserved after streaming out/back');await shot(name+'-far-return');
+        steps.push('keyboard crosses old world boundary; distant fixture travel, real mining and lamp placement beyond x10000; four yaws, full map, far art retirement and persistent return');
+        const gl=await get('s.game.renderer.gl?.getError()??0');result.push({name,steps,errors:[...errors],gl,metrics});console.log(JSON.stringify(result.at(-1)));
+        if(name!=='solo')await get("(async()=>{await s.session.close();return true})()");continue;
+      }
       if(process.env.ASSEMBLY_ONLY){
         await setPosition(1120,1010);await placeAt('machine',5,1344,960);await placeAt('furnace',3,1088,1088);await placeAt('turret',6,960,928);
         await setPosition(1120,1010);await openTarget('furnace');await shot(name+'-all-recipes');
@@ -247,7 +269,18 @@ try{
         await waitFor(async()=>await bagNumber('iron')===2&&await bagNumber('copper')===3&&await bagNumber('tin')===1&&await bagNumber('silicon')===1,'all refined materials carried');await close();
         await setPosition(1120,1010);await placeAt('assembler',null,1216,992);await setPosition(1300,1010);await openTarget('assembler');await shot(name+'-assembler-idle');
         const choose=async(id,index)=>{await click('#assembly-process');await press('Home','Home',36);for(let n=0;n<index;n++)await press('ArrowDown','ArrowDown',40);await press('Enter','Enter',13);await waitFor(async()=>await unitRead('assembler','process')===id,'selected '+id);};
-        const make=async(id,index,cost,qty)=>{await choose(id,index);for(const [key,n] of Object.entries(cost))for(let i=0;i<n;i++)await click('[data-resource='+key+'] [data-put]');await waitFor(async()=>await unitRead('assembler',id)===qty,'assembled '+id);await shot(name+'-output-'+id);for(let i=0;i<qty;i++)await click('[data-resource='+id+'] [data-take]');await waitFor(async()=>await unitRead('assembler',id)===0,'withdrew '+id);};
+        const transferPart=async(key,direction)=>{const before=await bagNumber(key),expected=before+(direction==='put'?-1:1);
+          // The recipe text can reflow after a preceding transfer during a
+          // very slow software-rendered frame. Re-find the actual button and
+          // verify the authoritative bag changed before sending another click.
+          for(let attempt=0;attempt<3;attempt++){
+            await click('[data-resource='+key+'] [data-'+direction+']');
+            for(let i=0;i<16;i++){if(await bagNumber(key)===expected)return;await wait(150);}
+            check(await bagNumber(key)===before,'unexpected transfer result '+key);
+          }
+          throw Error('Transfer click did not move '+key+' '+direction);
+        };
+        const make=async(id,index,cost,qty)=>{await choose(id,index);for(const [key,n] of Object.entries(cost))for(let i=0;i<n;i++)await transferPart(key,'put');await waitFor(async()=>await unitRead('assembler',id)===qty,'assembled '+id);await shot(name+'-output-'+id);for(let i=0;i<qty;i++)await transferPart(id,'take');await waitFor(async()=>await unitRead('assembler',id)===0,'withdrew '+id);};
         await make('wire',0,{copper:1},2);await make('contact',1,{copper:1,tin:1},2);await make('mechanism',2,{iron:2,alloy:1},1);await make('circuit',3,{silicon:1,wire:1,contact:1},1);
         await close();await setPosition(1120,1010);await shot(name+'-industrial-base');check(await bagNumber('mechanism')===1&&await bagNumber('circuit')===1,'actual parts in backpack');
         steps.push('powered furnace made iron, copper, tin, silicon; selected four actual assembly operations and withdrew conductor, contact, mechanism, circuit');

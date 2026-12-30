@@ -57,7 +57,7 @@ function paint(scene,survey){
  const core=scene.units?.find(u=>u.kind==='relay');if(core)marker({x:core.x+core.w/2,y:core.y+core.h/2},'#ffbc83','База',4);
  const mouth=activeTerrain.mouth;marker({x:mouth.x+mouth.w/2,y:mouth.y+mouth.h/2},'#95dfd1','Пещера',4);
  let found=0;
- for(const site of activeTerrain.frontier?.sites??[]){const id=Math.floor(site.y/CELL)*survey.cols+Math.floor(site.x/CELL);if(!survey.visited.has(id))continue;found++;const find=(scene.snapshot?.cave?.surfaceFinds??scene.surfaceFinds)?.find(f=>f.site===site.id);marker(site,find?.collected?'#647d80':siteColors[site.kind],SITE_NAMES[site.kind]?.split(' ')[0],3);}
+ for(const site of activeTerrain.frontier?.sites??[]){const id=Math.floor(site.y/CELL)*survey.cols+Math.floor(site.x/CELL);if(!survey.visited.has(id))continue;found++;const find=(scene.snapshot?.cave?.surfaceFinds??scene.surfaceFinds)?.find(f=>f.site===site.id);marker(site,find?.collected?'#647d80':siteColors[site.kind],Math.hypot(site.x-scene.position.x,site.y-scene.position.y)<1800?SITE_NAMES[site.kind]?.split(' ')[0]:'',site.far?2.2:3);}
  if(scene.snapshot)for(const [id,p] of Object.entries(scene.snapshot.players))if(id!==scene.session?.playerId&&p.connected&&p.zone==='surface')marker(p,'#e1aae4','',3);
  for(const h of (scene.snapshot?.cave?.surfaceHazards??scene.surfaceHazards??[])){const id=Math.floor(h.y/CELL)*survey.cols+Math.floor(h.x/CELL);if(survey.visited.has(id))marker(h,'#d7ae91','',2);}
  for(const e of (scene.snapshot?Object.values(scene.snapshot.enemies):scene.enemies??[])){

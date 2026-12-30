@@ -3,7 +3,7 @@ import {MAX_CAVE_SECTOR} from '../simulation/cave-sector.js';
 import { slots } from '../simulation/factory.js';
 import { resourceKeys,conveyorResources } from '../simulation/inventory.js';
 
-export const PROTOCOL_VERSION = 20;
+export const PROTOCOL_VERSION = 21;
 export const ROOM_NAME = 'outpost';
 export const COMMAND_MESSAGE = 'command';
 export const RESULT_MESSAGE = 'command-result';
@@ -12,7 +12,7 @@ export const TRANSFER = 'transfer';
 
 const integer = (value, min, max) => Number.isSafeInteger(value) && value >= min && value <= max;
 const entityId = value => typeof value === 'string' && value.length > 0 && value.length <= 64;
-const point = (x, y) => [x, y].every(n => Number.isFinite(n) && Math.abs(n) <= 8192);
+const point = (x, y) => [x, y].every(n => Number.isFinite(n) && Math.abs(n) <= 32768);
 
 export function parseCommand(value) {
   if (!value || typeof value !== 'object') return null;
@@ -43,7 +43,7 @@ export function parseCommand(value) {
     case 'craft':
       return slots.includes(kind) && integer(quantity, 1, 999) ? { type, id, kind, quantity } : null;
     case 'build':
-      return slots.includes(kind) && integer(x, 0, 8192) && integer(y, 0, 8192) &&
+      return slots.includes(kind) && integer(x, 0, 16384) && integer(y, 0, 16384) &&
         integer(dir, 0, 3) && integer(portLane, 0, 3) ? { type, id, kind, x, y, dir, portLane } : null;
     case 'gear-upgrade': return entityId(unitId)&&['suit','cutter'].includes(kind)?{type,id,unitId,kind}:null;
     case 'assembly-process': return entityId(unitId)&&assemblyRecipe(value.process)?{type,id,unitId,process:value.process}:null;
@@ -111,12 +111,13 @@ export function readSnapshot(state, playerId) {
   const personal = state.bags?.[playerId];
   const rawCave=JSON.parse(state.cave||'{}'),player=state.players?.[playerId];
   const {levels,...baseCave}=rawCave;
+  const surface=typeof state.surface==='string'?JSON.parse(state.surface||'{}'):{};
   const sector=player?.zone==='cave'?player.caveSector??1:1;
   const encoded=sector===1?undefined:state.caveLevels?.[sector];
   // Legacy plain snapshots are still accepted for offline fixtures; the
   // live room protocol requires matching client and server versions.
   const selected=typeof encoded==='string'?JSON.parse(encoded):sector!==1?levels?.[sector]:null;
-  const cave=selected?{...baseCave,...selected}:baseCave;
+  const cave=selected?{...baseCave,...surface,...selected}:{...baseCave,...surface};
   return {
     version: state.version,
     ...selectFields(state, matchFields),

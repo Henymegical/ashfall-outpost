@@ -1,3 +1,4 @@
+import {initFarPropStream,isFarNatural} from '../../../src/surface-prop-stream.js';
 import {describeMaterials} from '../../../shared/simulation/materials.js';
 import {prepareCaveExcavation} from '../../../src/cave-excavation-worker-client.js';
 import {excavationOpen,excavationDuration,caveMineTarget,caveMiningAim} from '../../../shared/simulation/cave-excavation.js';
@@ -322,7 +323,7 @@ export class Coop extends SurfaceView {
     disableHeightLens(this.cameras.main);this.heightLens=null;
     this.cameraAnchor=null;this.surfaceCamera=null;
     this.wallPages?.return?.();
-    this.surfaceGroundStream?.dispose?.();this.children.removeAll(true);this.roomEventViews=null;this.roomEventMarkers=[];this.fieldFindViews=null;this.sampleVisual=null;this.shaftVisual=null;hideExpeditionHUD();hideSurfaceSurvey(this);
+    this.surfaceGroundStream?.dispose?.();this.farPropStream?.dispose?.();this.children.removeAll(true);this.roomEventViews=null;this.roomEventMarkers=[];this.fieldFindViews=null;this.sampleVisual=null;this.shaftVisual=null;hideExpeditionHUD();hideSurfaceSurvey(this);
     resetWorldVfx(this);
     releaseCaveWallCache(this);
     this.caveDecor=[];this.wardenSite=null;this.caveVfx=null;this.layout=null;this.caveLayout=null;this.motion.relief=null;
@@ -360,10 +361,11 @@ export class Coop extends SurfaceView {
       }).setDepth(20001).setOrigin(.5);
       this.grid = drawBuildGrid(this, this.gridPreference);
       for (const prop of createProps()) {
-        createProp(this, prop);
+        if(!isFarNatural(prop))createProp(this, prop);
         this.staticProps.set(propId(prop), prop);
         if (prop.kind === 'deposit') this.oreCells.push(prop);
       }
+      initFarPropStream(this,()=>[...this.staticProps.values()],p=>createProp(this,p));
     } else if(zone==='facility') {
       this.grid = this.add.graphics().setVisible(false);
       this.cover = drawFacility(this);
@@ -462,16 +464,18 @@ export class Coop extends SurfaceView {
     let propsDirty=this.surfacePropsDirty,unitsDirty=this.surfacePropsDirty,reservesDirty=this.surfacePropsDirty;
     for(const [id,prop] of this.staticProps){
       const state=snapshot.natural[id];
+      const wasAlive=prop.kind==='deposit'||prop.hp>0;
       if(state)Object.assign(prop,state);
-      const visible=!state||state.hp>0;
-      if(prop.view.visible!==visible){
-        prop.view.setVisible(visible);prop.crystalLight?.setLightActive(visible);propsDirty=true;
+      const visible=prop.kind==='deposit'||prop.hp>0;
+      if(wasAlive!==visible)propsDirty=true;
+      if(prop.view?.scene&&prop.view.visible!==visible){
+        prop.view.setVisible(visible);prop.crystalLight?.setLightActive(visible);
       }
       if(prop.kind==='deposit'){
         const reserve=snapshot.reserves[id];
         if(prop.reserve!==reserve||prop.lastReserveVisual!==reserve){
           prop.reserve=reserve;prop.lastReserveVisual=reserve;reservesDirty=true;
-          prop.view.setAlpha(reserve?0.38+reserve/48*0.62:0);
+          prop.view?.setAlpha(reserve?0.38+reserve/48*0.62:0);
         }
       }
     }
@@ -492,7 +496,7 @@ export class Coop extends SurfaceView {
       if(building.kind==='drill'&&(newBuilding||moved||building.deposit===undefined||reservesDirty&&!(building.deposit?.reserve>0)))building.deposit=drillOre(building,this.oreCells)??null;
     }
     if(unitsDirty)this.units=[...this.unitViews.values()];
-    if(propsDirty)this.props=[...this.staticProps.values()].filter(p=>p.view.visible).concat(this.units,this.caveMouth?[this.caveMouth]:[]);
+    if(propsDirty)this.props=[...this.staticProps.values()].filter(p=>p.kind==='deposit'||p.hp>0).concat(this.units,this.caveMouth?[this.caveMouth]:[]);
     this.surfacePropsDirty=false;
     if(this.openUnit&&!this.near(this.openUnit,INTERACT_RANGE))this.toggleBag(false);
   }
@@ -568,7 +572,7 @@ export class Coop extends SurfaceView {
     const playerView = this.avatars.get(this.session.playerId);
     this.effects.clear();
     for (const prop of this.props) {
-      if (prop.kind === 'deposit' || prop.kind === 'belt') continue;
+      if (!prop.view?.scene || prop.kind === 'deposit' || prop.kind === 'belt') continue;
       const behind=coversPlayer(prop,playerView);
       const opacity=prop.flashUntil > snapshot.time ? 0.45 : behind ? 0.4 : 1;
       if(prop.view.alpha!==opacity)prop.view.setAlpha(opacity);

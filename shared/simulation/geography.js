@@ -4,6 +4,11 @@ export const GENERATOR_VERSION=1;
 export const INNER_WIDTH=2240,INNER_HEIGHT=1920;
 export const FIRST_FRONTIER_WIDTH=3520,FIRST_FRONTIER_HEIGHT=3200;
 export const FRONTIER_WIDTH=5120,FRONTIER_HEIGHT=4480;
+// The previous ring is the fixed save-compatible inhabited continent. New
+// coordinate-addressed outer sectors extend it without rerolling old props.
+export const EXTENDED_WIDTH=16384,EXTENDED_HEIGHT=16384;
+export const isFarFrontier=(x,y)=>x>=FRONTIER_WIDTH||y>=FRONTIER_HEIGHT;
+export const FAR_SECTOR=1280;
 export const isOuterFrontier=(x,y)=>x>=FIRST_FRONTIER_WIDTH||y>=FIRST_FRONTIER_HEIGHT;
 export const isFrontier=(x,y)=>x>=INNER_WIDTH||y>=INNER_HEIGHT;
 export function frontierGeography(seed){
@@ -29,6 +34,21 @@ export function frontierGeography(seed){
     if(kind==='spire'||kind==='basalt')deposits.push({kind:'deposit',x:Math.floor(x/32)*32-32,y:Math.floor(y/32)*32-32,w:96,h:96,outer:true});
   }
   return {regions,sites,deposits};
+}
+// Distant landmark identity derives from its grid sector, never array order.
+// The outer area between landmarks is continuous relief with natural deposits.
+export function extendedGeography(seed){
+ const sites=[],deposits=[],families=['basalt','grove','shard','marsh','spire','basin'];
+ for(let row=0;row<Math.ceil(EXTENDED_HEIGHT/2560);row++)for(let col=0;col<Math.ceil(EXTENDED_WIDTH/2560);col++){
+  const ax=col*2560+1280,ay=row*2560+1280;
+  if(ax>EXTENDED_WIDTH-400||ay>EXTENDED_HEIGHT-400||ax<FRONTIER_WIDTH+1280&&ay<FRONTIER_HEIGHT+1280)continue;
+  const r=randomSource(mixSeed(seed^Math.imul(col+1,0x6ab8f3cd)^Math.imul(row+1,0x27d4eb2d)));
+  if(r()<.24)continue;
+  const kind=families[Math.floor(r()*families.length)],x=ax+Math.floor((r()-.5)*16)*32,y=ay+Math.floor((r()-.5)*16)*32,radius=kind==='marsh'?320:kind==='grove'?300:255;
+  sites.push({id:`far:${col}:${row}`,kind,x,y,radius,far:true});
+  if(kind==='basalt'||kind==='shard'||kind==='spire'||kind==='basin')deposits.push({kind:'deposit',x:Math.floor(x/32)*32-32,y:Math.floor(y/32)*32-32,w:128,h:128,far:true});
+ }
+ return {sites,deposits};
 }
 export function randomSource(seed) {
   let state=seed;
@@ -68,11 +88,14 @@ export function geography(seed){
 
 export function populate(terrain,ores,resources){
   const {seed,entry,mouth}=terrain,r=randomSource(mixSeed(seed^0x71ae019d));
-  const outerOres=ores.filter(p=>isOuterFrontier(p.x,p.y)),props=ores.filter(p=>!isOuterFrontier(p.x,p.y));
+  const farOres=ores.filter(p=>isFarFrontier(p.x,p.y)),outerOres=ores.filter(p=>isOuterFrontier(p.x,p.y)&&!isFarFrontier(p.x,p.y)),props=ores.filter(p=>!isOuterFrontier(p.x,p.y));
   const occupied=[...ores,mouth,{x:entry.x-36,y:entry.y-10,w:72,h:44}];
   function place(x,y,w,kind,frontier=false){
     const h=Math.round(w*.77);
-    if(frontier==='outer'){
+    if(frontier==='far'){
+      if(!isFarFrontier(x,y)||x<40||y<40||x+w>terrain.width-40||y+h>terrain.height-40)return;
+      if(x<FRONTIER_WIDTH+64&&y<FRONTIER_HEIGHT+64)return;
+    }else if(frontier==='outer'){
       if((x<FIRST_FRONTIER_WIDTH+40&&y<FIRST_FRONTIER_HEIGHT+40)||x<40||y<40||x+w>FRONTIER_WIDTH-40||y+h>FRONTIER_HEIGHT-40)return;
     }else if(frontier){
       if(!isFrontier(x,y)||x<40||y<40||x+w>FIRST_FRONTIER_WIDTH-40||y+h>FIRST_FRONTIER_HEIGHT-40)return;
@@ -104,7 +127,7 @@ export function populate(terrain,ores,resources){
   const frontier=terrain.frontier;
   if(frontier){
     const random=randomSource(mixSeed(seed^0xf7318a3d));
-    for(const site of frontier.sites.filter(s=>!s.outer)){
+    for(const site of frontier.sites.filter(s=>!s.outer&&!s.far)){
       const preferred=site.kind==='grove'?'tree':site.kind==='shard'?'crystal':'rock';
       for(let i=0;i<42;i++){
         const a=random()*Math.PI*2,d=Math.sqrt(random())*site.radius;
@@ -129,6 +152,28 @@ export function populate(terrain,ores,resources){
     // Sparse rock/plant groups across the new ring, with substantial open
     // travel corridors instead of covering the farther world in static clutter.
     for(let i=0;i<170;i++)place(Math.round(outer()*FRONTIER_WIDTH),Math.round(outer()*FRONTIER_HEIGHT),24+Math.floor(outer()*7)*4,outer()<.48?'tree':outer()<.7?'rock':'crystal','outer');
+    props.push(...farOres);
+    if(terrain.width>FRONTIER_WIDTH){
+      // Independent, coordinate-addressed natural groups. Empty sectors remain
+      // genuinely traversable. Existing sites and their RNG are not touched.
+      for(let row=0;row<Math.ceil(terrain.height/FAR_SECTOR);row++)for(let col=0;col<Math.ceil(terrain.width/FAR_SECTOR);col++){
+        const left=col*FAR_SECTOR,top=row*FAR_SECTOR;
+        if(left+FAR_SECTOR<=FRONTIER_WIDTH&&top+FAR_SECTOR<=FRONTIER_HEIGHT)continue;
+        const rr=randomSource(mixSeed(seed^Math.imul(col+1,0x25a3fa91)^Math.imul(row+1,0x1746b2cf)));
+        for(let cluster=0;cluster<3;cluster++){
+          const cx=left+128+rr()*(FAR_SECTOR-256),cy=top+128+rr()*(FAR_SECTOR-256),family=rr()<.52?'rock':rr()<.8?'tree':'crystal';
+          for(let n=0;n<6;n++){
+            const a=rr()*Math.PI*2,d=rr()*155;
+            place(Math.round(cx+Math.cos(a)*d),Math.round(cy+Math.sin(a)*d),28+Math.floor(rr()*7)*4,rr()<.84?family:'rock','far');
+          }
+        }
+      }
+      for(const site of frontier.sites.filter(s=>s.far)){
+        const rr=randomSource(mixSeed(seed^Math.imul(site.x,173)^Math.imul(site.y,191))),kind=site.kind==='grove'||site.kind==='marsh'?'tree':site.kind==='shard'||site.kind==='spire'?'crystal':'rock';
+        for(let n=0;n<50;n++){const a=rr()*Math.PI*2,d=site.radius*Math.sqrt(rr());place(Math.round(site.x+Math.cos(a)*d),Math.round(site.y+Math.sin(a)*d),30+Math.floor(rr()*7)*4,rr()<.84?kind:'rock','far');}
+      }
+    }
+
   }
   return props;
 }
