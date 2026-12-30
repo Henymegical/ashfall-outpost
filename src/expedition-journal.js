@@ -1,0 +1,24 @@
+import {createGear,gearRecipe} from '../shared/simulation/expedition-gear.js';
+
+// Derive a journal from actual shared/solo state. No counters of completed
+// tasks are stored separately and no gameplay event can falsely mark a goal.
+export function journalState(scene){
+ const cave=scene.snapshot?.cave,exp=scene.expedition??{},levels=exp.levels??{},remote=cave?.expeditionSummary;
+ const finds=cave?.surfaceFinds??scene.surfaceFinds??[];
+ const units=scene.units??[],has=(kind,predicate=()=>true)=>units.some(p=>p.kind===kind&&predicate(p));
+ const stage=cave?.expedition?.stage??exp.sample?.stage??'available',gear=createGear(scene.gear);
+ const depths=remote?.depths??Object.keys(levels).map(Number),roomClaims=remote?.roomClaims??Object.values(levels).reduce((n,p)=>n+(p.roomEvents?.size??0),0);
+ const installed=stage==='installed',depth=Math.max(1,...depths),modules=cave?.rocketModules??exp.rocketModules??0;
+ return {stage,installed,depth,roomClaims,finds:finds.filter(f=>f.collected).length,sites:finds.length,modules,gear,
+  goals:[
+   {title:'Защитить аванпост',description:'Рабочая энергосеть и хотя бы одна активная турель',done:has('machine',p=>p.enabled)&&has('turret',p=>p.powered)},
+   {title:'Установить глубинный анализатор',description:stage==='delivered'?'J у ядра — применить находку':stage==='carried'?'Вернуться на поверхность с образцом':'Янтарный образец в первом гроте',done:installed},
+   {title:'Обжить более дальние районы',description:`Уникальных находок: ${finds.filter(f=>f.collected).length}/${finds.length}`,done:finds.length>0&&finds.every(f=>f.collected)},
+   {title:'Подготовить страждущие глубины',description:`Достигнута глубина ${depth}/3 · использовано находок камер: ${roomClaims}`,done:depth>=3},
+   {title:'Надёжная энергосеть',description:'Установи резервный накопитель и подай на него питание',done:has('battery')},
+   {title:'Автоматизировать снабжение',description:'Перегрузочный узел подаёт выбранный ресурс со склада на конвейер',done:has('feeder')},
+   {title:'Усилить защиту',description:'Резонансный глушитель и ремонтный узел работают на материалах экспедиций',done:has('dampener')&&has('repairbay')},
+   {title:'Собрать походное снаряжение',description:`Костюм ${gear.suit}/2 · резак ${gear.cutter}/2 · модернизации на верстаке`,done:gear.suit===2&&gear.cutter===2},
+   {title:'Начальная техническая ступень',description:`Экспериментальные компоненты ${modules}/3. Ракета — далёкая цель`,done:modules>=3},
+  ],nextGear:['suit','cutter'].map(kind=>({kind,...gearRecipe(kind,gear)}))};
+}

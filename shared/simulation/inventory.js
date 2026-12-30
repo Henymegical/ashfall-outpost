@@ -6,7 +6,7 @@ export const resourceKeys=Object.keys(resources);
 export const STORAGE_CAPACITY=120;
 export const FIELD_MEDGEL_LIMIT=3;
 export const BUFFER_CAPACITY=8;
-export const machineKinds=['drill','furnace','crate','synth','medbay','repairbay'];
+export const machineKinds=['drill','furnace','crate','synth','medbay','repairbay','dampener','feeder'];
 export const conveyorResources=['ore','metal','crystal','fiber','alloy'];
 
 export const recipes={
@@ -20,6 +20,10 @@ export const recipes={
   synth:{ingredients:{metal:3,stone:3,crystal:1},yield:1},
   medbay:{ingredients:{alloy:2,fiber:2,metal:2},yield:1},
   repairbay:{ingredients:{metal:3,stone:2,alloy:1},yield:1},
+  battery:{ingredients:{metal:4,alloy:2,crystal:2},yield:1},
+  feeder:{ingredients:{metal:2,stone:1,crystal:1},yield:1},
+  dampener:{ingredients:{metal:3,alloy:2,crystal:3},yield:1},
+  workbench:{ingredients:{metal:3,alloy:2,stone:2},yield:1},
 };
 export function craftLimit(kind,bag){
   const recipe=recipes[kind];
@@ -39,20 +43,20 @@ export function totalCargo(p){
   return resourceKeys.reduce((n,key)=>n+(p[key]??0),0);
 }
 export function machineResources(p){
-  return p.kind==='crate'?resourceKeys:p.kind==='belt'?conveyorResources:p.kind==='furnace'?['ore','metal']:p.kind==='drill'?['ore']:p.kind==='synth'?['metal','crystal','alloy']:p.kind==='medbay'?['fiber']:p.kind==='repairbay'?['ore']:[];
+  return p.kind==='crate'?resourceKeys:['belt','feeder'].includes(p.kind)?conveyorResources:p.kind==='furnace'?['ore','metal']:p.kind==='drill'?['ore']:p.kind==='synth'?['metal','crystal','alloy']:p.kind==='medbay'?['fiber']:p.kind==='repairbay'?['ore']:p.kind==='dampener'?['crystal']:[];
 }
 export function capacity(p,key){
   if(p.kind==='crate'&&resourceKeys.includes(key))return STORAGE_CAPACITY;
   if((p.kind==='furnace'&&['ore','metal'].includes(key))||(p.kind==='drill'&&key==='ore'))return BUFFER_CAPACITY;
-  if(p.kind==='belt'&&conveyorResources.includes(key))return 1;
-  if(p.kind==='synth'&&['metal','crystal','alloy'].includes(key)||p.kind==='medbay'&&key==='fiber'||p.kind==='repairbay'&&key==='ore')return BUFFER_CAPACITY;
+  if(['belt','feeder'].includes(p.kind)&&conveyorResources.includes(key))return 1;
+  if(p.kind==='synth'&&['metal','crystal','alloy'].includes(key)||p.kind==='medbay'&&key==='fiber'||p.kind==='repairbay'&&key==='ore'||p.kind==='dampener'&&key==='crystal')return BUFFER_CAPACITY;
   return 0;
 }
 export function freeCapacity(p,key){
-  return Math.max(0,capacity(p,key)-(p.kind==='crate'||p.kind==='belt'?totalCargo(p):p[key]??0));
+  return Math.max(0,capacity(p,key)-(p.kind==='crate'||['belt','feeder'].includes(p.kind)?totalCargo(p):p[key]??0));
 }
 export function acceptsDeposit(p,key){
-  return (p.kind==='crate'&&resourceKeys.includes(key))||(p.kind==='furnace'&&key==='ore')||(p.kind==='synth'&&['metal','crystal'].includes(key))||(p.kind==='medbay'&&key==='fiber')||(p.kind==='repairbay'&&key==='ore');
+  return (p.kind==='crate'&&resourceKeys.includes(key))||(p.kind==='furnace'&&key==='ore')||(p.kind==='synth'&&['metal','crystal'].includes(key))||(p.kind==='medbay'&&key==='fiber')||(p.kind==='repairbay'&&key==='ore')||(p.kind==='dampener'&&key==='crystal');
 }
 const quantity=n=>n===Infinity?Infinity:Number.isSafeInteger(n)&&n>0?n:0;
 export function depositResource(p,bag,key,n=Infinity){
@@ -66,7 +70,7 @@ export function withdrawResource(p,bag,key,n=Infinity){
   const moved=Math.min(quantity(n),p[key]??0,key==='medgel'?Math.max(0,FIELD_MEDGEL_LIMIT-(bag.medgel??0)):Infinity);
   if(moved>0){
     p[key]-=moved;bag[key]=(bag[key]??0)+moved;
-    if(p.kind==='belt'||(p.kind==='furnace'&&key==='ore'&&!p.ore)||(p.kind==='synth'&&(p.crystal<1||p.metal<2)&&key!=='alloy')||(p.kind==='medbay'&&!p.fiber))p.elapsed=0;
+    if(['belt','feeder'].includes(p.kind)||(p.kind==='furnace'&&key==='ore'&&!p.ore)||(p.kind==='synth'&&(p.crystal<1||p.metal<2)&&key!=='alloy')||(p.kind==='medbay'&&!p.fiber))p.elapsed=0;
   }
   return moved;
 }

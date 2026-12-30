@@ -19,7 +19,7 @@ test('seeded excavation has four ordinary roles and one distant reachable sector
     assert.deepEqual(spawns.slice(0,4).map(s=>s.species),['runner','spitter','skitter','bell']);
     const crystals=layout.grid.flatMap((row,y)=>row.flatMap((c,x)=>c==='c'?[{x:(x+.5)*64,y:(y+.5)*64}]:[]));
     for(const spawn of spawns){
-      assert.equal(spawn.room,spawn.id);assert.ok(spawn.id>=2);
+      assert.ok(spawn.id===spawn.room||spawn.id===100+spawn.room&&sector>1);assert.ok(spawn.id>=2);
       assert.ok(caveCanStand(layout,crystals,spawn.home.x,spawn.home.y,caveCreatureProfile(spawn).radius));
     }
     const boss=spawns.find(isCaveBoss);assert.ok(boss.id>=6);assert.equal(boss.species,sector===3?'crusher':'warden');
@@ -114,7 +114,7 @@ test('deep chamber shapes naturally host matching enemy roles while the first ex
  const types={gallery:'runner',rift:'spitter',vault:'bell',nest:'skitter'};
  for(const seed of [0,54,123,8237])for(const sector of [2,3]){
   const layout=surveyCave(sector,seed),late=caveCreatureSpawns(layout,sector).filter(s=>s.id>=6&&!isCaveBoss(s));
-  for(const spawn of late)assert.equal(spawn.species,types[layout.rooms[spawn.room].kind]);
+  for(const spawn of late)assert.equal(spawn.species,spawn.id>=100&&layout.rooms[spawn.room].kind==='vault'?'spindle':types[layout.rooms[spawn.room].kind]);
  }
 });
 
@@ -160,4 +160,11 @@ test('Crusher weakpoint and reward are authoritative, independent of client supp
  match.time=1000;boss.exposedUntil=1200;assert.equal(caveFire(match,player,command),null);assert.equal(deep.enemies.length,0);assert.equal(player.bag.crystal,previous+10);assert.equal(peer.bag.crystal,other);
  match.time=2000;assert.equal(caveFire(match,player,command),null);assert.equal(player.bag.crystal,previous+10);
  const a=readSnapshot(projectMatch(match),'first'),b=readSnapshot(projectMatch(match),'second');assert.equal(a.cave.sector,3);assert.equal(a.cave.enemies.length,0);assert.equal(b.cave.sector,1);assert.ok(b.cave.enemies.some(isCaveBoss));
+});
+
+test('deep Seismoweaver locks a remote ground burst at cast, not the moving player',()=>{
+ const layout={open:()=>true},e=createCaveCreature({x:0,y:0},109,'spindle',3);
+ stepCaveCreature(layout,[],e,{x:160,y:30},100,50);assert.equal(e.pulseX,160);assert.equal(e.pulseY,30);assert.equal(e.pulseAt,1460);
+ const warning=stepCaveCreature(layout,[],e,{x:160,y:110},1200,50);assert.equal(warning.burst,null);
+ const result=stepCaveCreature(layout,[],e,{x:160,y:110},1460,50);assert.ok(result.burst);assert.ok(caveBurstHits(layout,result.burst,{x:160,y:30}));assert.ok(!caveBurstHits(layout,result.burst,{x:160,y:110}));
 });

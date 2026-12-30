@@ -112,11 +112,12 @@ function aimSpore(e,profile,d,target,range,layout,time){
   e.aimSlope=((layout.relief?.height(target.x,target.y)??0)+10-e.aimZ)/Math.max(1,range);
   e.fanCount=e.species==='warden'?(caveCreatureFury(e)?5:3):1;
 }
-function armPulse(e,profile,time){
+function armPulse(e,profile,time,target){
   e.pulseDuration=profile.pulseWindup;e.pulseAt=time+e.pulseDuration;
-  e.pulseRadius=profile.pulseRadius;e.pulseX=e.x;e.pulseY=e.y;
+  e.pulseRadius=profile.pulseRadius;e.pulseX=e.species==='spindle'?target.x:e.x;e.pulseY=e.species==='spindle'?target.y:e.y;
 }
 function attackDecision(e,profile,range){
+  if(e.species==='spindle')return range<profile.range?'pulse':null;
   if(e.species==='crusher'){
     if(range<profile.pulseRadius*.92&&(e.attackCount%2===0||range<36))return 'pulse';
     if(range<profile.range)return 'charge';
@@ -182,7 +183,7 @@ export function stepCaveCreature(layout,veins,e,target,time,ms){
   if(attack){
     const d=face(target);e.attackCount=(e.attackCount??0)+1;
     if(attack==='spore')aimSpore(e,profile,d,target,range,layout,time);
-    else if(attack==='pulse')armPulse(e,profile,time);
+    else if(attack==='pulse')armPulse(e,profile,time,target);
     else if(species==='crusher')startCrusherCharge(layout,veins,e,profile,d,time);
     else e.charge=time+profile.chargeWindup;
     e.patrolGoal=null;e.patrolWait=0;

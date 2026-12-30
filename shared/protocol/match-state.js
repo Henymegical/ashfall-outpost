@@ -1,3 +1,4 @@
+import {trialSnapshot} from '../simulation/cave-events.js';
 import {shaftSite} from '../simulation/cave-sector.js';
 import {sampleSite} from '../simulation/expedition.js';
 import {GENERATOR_VERSION} from '../simulation/geography.js';
@@ -5,7 +6,7 @@ import { PROTOCOL_VERSION } from './index.js';
 import { naturalResources, propId } from '../simulation/world.js';
 
 export function projectMatch(match) {
-  const level=c=>({sector:c.sector,shaftSite:shaftSite(c.layout),veins:c.veins,vents:c.vents,enemies:c.enemies,spores:c.spores,shots:c.shots});
+  const level=c=>({sector:c.sector,shaftSite:shaftSite(c.layout),veins:c.veins,vents:c.vents,enemies:c.enemies,spores:c.spores,shots:c.shots,roomEventClaims:[...(c.claimedRoomEvents??[])],roomTrial:trialSnapshot(c.roomTrial)});
   return {
     version: PROTOCOL_VERSION,
     epoch: match.epoch,
@@ -19,7 +20,7 @@ export function projectMatch(match) {
     hasCore: match.hasCore,
     threatLevel: match.threatLevel??0,
     cave: JSON.stringify({
-      seed:match.terrain.seed,generator:GENERATOR_VERSION,sector:match.cave.sector, scanner:match.scanner, expedition:match.expedition,rocketModules:match.rocketModules??0,surfaceFinds:match.surfaceFinds??[], sampleSite:sampleSite(match.cave.layout), veins:match.cave.veins,
+      seed:match.terrain.seed,generator:GENERATOR_VERSION,sector:match.cave.sector, scanner:match.scanner, expedition:match.expedition,expeditionSummary:{depths:[...(match.caves??new Map([[1,match.cave]])).keys()],roomClaims:[...(match.caves??new Map([[1,match.cave]])).values()].reduce((n,c)=>n+(c.claimedRoomEvents?.size??0),0)},rocketModules:match.rocketModules??0,surfaceFinds:match.surfaceFinds??[],surfaceHazards:match.surfaceHazards??[],raidSignal:match.ecology?.raidSignal??'probe',raidKind:match.ecology?.lastRaidKind??'probe', sampleSite:sampleSite(match.cave.layout), veins:match.cave.veins,
       ...level(match.cave),
     }),
     // Independent schema map entries allow the encoder to patch only a floor
@@ -28,14 +29,14 @@ export function projectMatch(match) {
     players: Object.fromEntries([...match.players].map(([id, player]) => [id, {
       ...player,
       miningElapsed: player.mining?.elapsed ?? 0,
-      miningKind: player.mining?.target.kind ?? '',
+      miningKind: player.mining?.target.kind ?? '',suitLevel:player.gear?.suit??0,cutterLevel:player.gear?.cutter??0,
     }])),
     bags: Object.fromEntries([...match.players].map(([id, player]) => [id, { ...player.bag, stock: player.stock }])),
     units: Object.fromEntries([...match.unitsById].map(([id, unit]) => [id, {
       ...unit,
       inDir: unit.inDir ?? unit.dir,
       flashUntil: unit.flashUntil ?? 0,
-      aimAngle: unit.aimAngle ?? 0,
+      aimAngle: unit.aimAngle ?? 0,filter:unit.filter??'ore',
     }])),
     enemies: Object.fromEntries(match.enemies.map(enemy => [enemy.id, {
       ...enemy,kind:enemy.kind??'',raid:enemy.raid!==false,maxHealth:enemy.maxHealth??3,

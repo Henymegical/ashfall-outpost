@@ -1,7 +1,8 @@
+import {createGear} from '../shared/simulation/expedition-gear.js';
 import {loadCaveProgress,encodeCaveProgress,selectCaveProgress} from './expedition-progress.js';
 import {restoreExpedition} from '../shared/simulation/expedition.js';
 import {saveSurfaceEcology,persistedSurfaceEnemy} from '../shared/simulation/surface-ecology.js';
-import {GENERATOR_VERSION,isFrontier} from '../shared/simulation/geography.js';
+import {GENERATOR_VERSION,isFrontier,isOuterFrontier,FIRST_FRONTIER_WIDTH,INNER_WIDTH,FRONTIER_WIDTH} from '../shared/simulation/geography.js';
 import {gameState,propId,naturalResources,createBag,CORE_HEALTH} from './world.js';
 import {unit} from './factory.js';
 
@@ -37,22 +38,23 @@ export function serializeWorld(s){
   }
   const units=s.units.map(p=>Object.fromEntries(Object.keys(unit(p.kind,p.x,p.y,p.dir,p.portLane)).map(k=>[k,p[k]])));
   const {sector,scanner,kills,visited}=s.expedition;
-  return {generator:GENERATOR_VERSION,surfaceFrontier:1,seed:s.seed,resources,units,bag:{...gameState},
-    position:{...s.position},health:s.health,stock:s.stock,savedHp:s.savedHp,equipped:s.equipped,
+  return {generator:GENERATOR_VERSION,surfaceFrontier:2,surfaceSurveyCols:Math.ceil(s.surfaceSurvey?.cols??(s.seed===null?INNER_WIDTH:FRONTIER_WIDTH)/64),seed:s.seed,resources,units,bag:{...gameState},
+    position:{...s.position},health:s.health,gear:createGear(s.gear),stock:s.stock,savedHp:s.savedHp,equipped:s.equipped,
     wave:s.wave,phase:s.phase,enemies:s.enemies.map(persistedSurfaceEnemy),surfaceEcology:saveSurfaceEcology(s.ecology),surfaceSurvey:[...(s.surfaceSurvey?.visited??s.savedSurfaceSurvey??[])],surfaceFinds:(s.surfaceFinds??[]).filter(f=>f.collected).map(f=>f.id),
     sector,scanner,kills:[...kills],visited:[...visited],depleted:[...s.depletedCaveVeins],sample:s.expedition.sample,rocketModules:s.expedition.rocketModules??0,caveLevels:encodeCaveProgress(s.expedition.levels??{1:{kills,visited,depleted:s.depletedCaveVeins}})};
 }
 export function restoreWorld(s,data,preview){
-  Object.assign(gameState,createBag(),{coreHealth:CORE_HEALTH},data.bag);gameState.medgel=Math.max(0,Math.min(3,Number.isInteger(data.bag?.medgel)?data.bag.medgel:0));s.savedSurfaceSurvey=data.surfaceSurvey??[];
+  Object.assign(gameState,createBag(),{coreHealth:CORE_HEALTH},data.bag);gameState.medgel=Math.max(0,Math.min(3,Number.isInteger(data.bag?.medgel)?data.bag.medgel:0));const savedCols=Number.isSafeInteger(data.surfaceSurveyCols)&&data.surfaceSurveyCols>0?data.surfaceSurveyCols:(data.surfaceFrontier?FIRST_FRONTIER_WIDTH:INNER_WIDTH)/64,newCols=Math.ceil((s.seed===null?INNER_WIDTH:FRONTIER_WIDTH)/64);
+  s.savedSurfaceSurvey=(data.surfaceSurvey??[]).filter(n=>Number.isSafeInteger(n)&&n>=0).map(n=>Math.floor(n/savedCols)*newCols+n%savedCols);
   s.props=s.props.filter(p=>{
     const value=data.resources?.[propId(p)];
-    if(value===undefined&&!data.surfaceFrontier&&isFrontier(p.x,p.y))return true; // old saves lack all frontier IDs
+    if(value===undefined&&((!data.surfaceFrontier&&isFrontier(p.x,p.y))||(Number(data.surfaceFrontier??0)<2&&isOuterFrontier(p.x,p.y))))return true; // old saves lack all frontier IDs
     if(p.kind==='deposit')p.reserve=value;
     if(naturalResources[p.kind]){p.hp=value;return value>0;}
     return true;
   });
   s.units=data.units.map(p=>Object.assign(unit(p.kind,p.x,p.y,p.dir,p.portLane),p));
-  s.savedHp=data.savedHp;
+  s.savedHp=data.savedHp;s.gear=createGear(data.gear);
   s.equipped=data.equipped;
   if(!preview)s.position={...data.position};
   s.depletedCaveVeins=new Set(data.depleted);

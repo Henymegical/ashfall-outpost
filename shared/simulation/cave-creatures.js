@@ -7,6 +7,7 @@ const kinds={
   spitter:{name:'Нектарник',hp:3,radius:10,hitRadius:15,patrol:36,chase:0,range:290,sporeWindup:850,sporeRecover:2100,sporeDamage:13,shotHeight:10},
   skitter:{name:'Скользень',hp:2,radius:9,hitRadius:12,patrol:45,chase:115,range:90,chargeWindup:690,chargeTime:200,chargeSpeed:390,chargeDamage:13,recover:1450,coast:120},
   bell:{name:'Гулун',hp:4,radius:12,hitRadius:17,patrol:34,chase:64,pulseRadius:76,pulseWindup:1060,pulseDamage:16,pulseRecover:1550},
+  spindle:{name:'Сейсмопряд',hp:4,radius:12,hitRadius:17,patrol:28,chase:0,range:225,pulseRadius:58,pulseWindup:1360,pulseDamage:18,pulseRecover:2200},
   warden:{name:'Хранитель жил',boss:true,hp:14,radius:18,hitRadius:22,patrol:31,chase:63,pulseRadius:112,pulseWindup:1320,pulseDamage:24,pulseRecover:1480,range:300,sporeWindup:1200,sporeRecover:1900,sporeDamage:15,shotHeight:22,reward:4},
   crusher:{name:'Крушитель колонии',boss:true,hp:20,radius:22,hitRadius:28,patrol:29,chase:72,range:216,chargeWindup:1080,chargeTime:520,chargeSpeed:365,chargeDamage:25,contactRadius:34,recover:1900,wallRecover:2350,expose:1380,wallExpose:1840,pulseRadius:78,pulseWindup:940,pulseDamage:19,pulseRecover:1430,reward:6},
 };
@@ -88,6 +89,20 @@ export function caveCreatureSpawns(layout,sector=layout.sector??1){
     if(!home)continue;
     if(id!==boss?.id)occupied.push({...home,radius:profile.radius});
     result.push({id,species,home,room:id,sector});
+  }
+  // Deep nests have a small pack, and mineral vaults have a ranged
+  // ground-caster. Preserve every original room-index ID and spawn; new
+  // companion IDs occupy an independent deterministic range.
+  if(sector>1){
+    for(const kind of ['nest','vault']){
+      const available=layout.rooms.map((room,id)=>({room,id,path:path(room.x,room.y)})).filter(r=>r.id>=4&&r.id!==boss?.id&&r.room.kind===kind&&result.some(s=>s.id===r.id));
+      available.sort((a,b)=>a.path-b.path||a.id-b.id);
+      for(const {room,id} of available){
+        const species=kind==='vault'?'spindle':'skitter',profile=CAVE_CREATURES[species],home=site(layout,room,profile,occupied);
+        if(!home)continue;
+        occupied.push({...home,radius:profile.radius});result.push({id:100+id,species,home,room:id,sector});break;
+      }
+    }
   }
   return result;
 }

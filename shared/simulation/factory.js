@@ -1,3 +1,4 @@
+import {advanceReserve,advanceDampener,hasPoweredCore,hasGenerator,hasReserve} from './base-energy.js';
 import { CELL, oreAt } from './world.js';
 import {SYNTH_TIME,MED_READY,synthesisReady,advanceRepairStation} from './base-services.js';
 import { BUFFER_CAPACITY, freeCapacity, withdrawAll, conveyorResources, acceptsDeposit } from './inventory.js';
@@ -15,10 +16,14 @@ export const items = {
 items.synth=['Резонансный синтезатор',7,'Перерабатывает 2 слитка и 1 кристалл в резонансный сплав за 5 секунд. Подача через буфер, выход на конвейер.'];
 items.medbay=['Медстанция',5,'Загрузи волокно и подай питание. После подготовки восстанавливает до 40 здоровья рядом или упаковывает биогель (+25 HP в походе, K).'];
 items.repairbay=['Ремонтный узел',8,'Автоматически расходует 1 руду за 5 секунд на восстановление до 15 HP в радиусе 224. Сначала ремонтирует ядро, затем самую повреждённую постройку. Принимает руду с конвейера.'];
+items.battery=['Резервный накопитель',8,'Заряжается от рабочего генератора. Запас 45 с питает сеть при отключении генератора, пока ядро включено.'];
+items.feeder=['Перегрузочный узел',4,'Забирает выбранный материал со склада с обратной стороны и подаёт на конвейер по одному за 0,9 с. T — выбрать фильтр, Z — направление.'];
+items.dampener=['Резонансный глушитель',9,'Кристалл даёт 18 секунд поля, которое замедляет враждебную фауну в радиусе 192. Работает только при нападении и питании.'];
+items.workbench=['Экспедиционный верстак',8,'Персональные модернизации костюма и резака. Нужны питание, установленный анализатор и материалы из экспедиций.'];
 export const slots=Object.keys(items);
 export const directions=[[1,0],[0,1],[-1,0],[0,-1]];
-export const outputs=['drill','belt','furnace','synth'];
-export const footprints={belt:[1,1],crate:[2,1],drill:[2,2],furnace:[2,2],machine:[2,2],turret:[2,2],relay:[4,4],lamp:[1,1],synth:[2,2],medbay:[2,2],repairbay:[2,2]};
+export const outputs=['drill','belt','furnace','synth','feeder'];
+export const footprints={belt:[1,1],crate:[2,1],drill:[2,2],furnace:[2,2],machine:[2,2],turret:[2,2],relay:[4,4],lamp:[1,1],synth:[2,2],medbay:[2,2],repairbay:[2,2],battery:[2,2],dampener:[2,2],feeder:[1,1],workbench:[2,2]};
 export function outputLanes(p){return (p.dir%2===0?p.h:p.w)/CELL;}
 function laneOf(p){return Math.max(0,Math.min(outputLanes(p)-1,p.portLane??0));}
 export function outputCell(p){
@@ -56,7 +61,7 @@ const sameLayout=(record,p)=>record.unit===p&&record.kind===p.kind&&record.x===p
 function topology(units){
   let cache=networkTopology.get(units);
   if(cache&&cache.layout.length===units.length&&units.every((p,i)=>sameLayout(cache.layout[i],p)))return cache;
-  const incoming=new Map(),cells=new Map(),destinations=new Map(),headings=new Map();
+  const incoming=new Map(),cells=new Map(),destinations=new Map(),headings=new Map(),sources=new Map();
   for(const p of units){
     for(let x=p.x;x<p.x+p.w;x+=CELL)for(let y=p.y;y<p.y+p.h;y+=CELL)cells.set(x+','+y,p);
     if(outputs.includes(p.kind)){
@@ -66,11 +71,12 @@ function topology(units){
     }
   }
   for(const [p,key] of destinations)destinations.set(p,cells.get(key));
+  for(const p of units)if(p.kind==='feeder'){const [dx,dy]=directions[p.dir];sources.set(p,cells.get((p.x-dx*CELL)+','+(p.y-dy*CELL)));}
   for(const p of units)if(p.kind==='belt'){
     const dirs=(incoming.get(p.x+','+p.y)||[]).filter(dir=>dir!==(p.dir+2)%4);
     headings.set(p,dirs.includes(p.dir)?p.dir:dirs[0]??p.dir);
   }
-  cache={layout:units.map(p=>({unit:p,kind:p.kind,x:p.x,y:p.y,w:p.w,h:p.h,dir:p.dir,lane:p.portLane??0})),destinations,headings};
+  cache={layout:units.map(p=>({unit:p,kind:p.kind,x:p.x,y:p.y,w:p.w,h:p.h,dir:p.dir,lane:p.portLane??0})),destinations,headings,sources};
   networkTopology.set(units,cache);return cache;
 }
 function applyHeadings(network){for(const [belt,dir] of network.headings)belt.inDir=dir;}
@@ -87,21 +93,23 @@ export function drillOre(p,cells){
 export function unit(kind,x,y,dir=2,portLane=0) {
   const [cols,rows]=footprints[kind];
   const rotated=kind==='crate' && dir%2===1;
-  const p={kind,x,y,w:(rotated?rows:cols)*CELL,h:(rotated?cols:rows)*CELL,dir,portLane,hp:100,maxHp:100,enabled:true,ore:0,metal:0,stone:0,fiber:0,crystal:0,alloy:0,medgel:0,elapsed:0};
+  const p={kind,x,y,w:(rotated?rows:cols)*CELL,h:(rotated?cols:rows)*CELL,dir,portLane,hp:100,maxHp:100,enabled:true,ore:0,metal:0,stone:0,fiber:0,crystal:0,alloy:0,medgel:0,elapsed:0,filter:'ore'};
   p.portLane=laneOf(p);
   return p;
 }
 export function supply(units,powerOverride=false) {
   connectBelts(units);
-  const online=Boolean(powerOverride)||(units.some(p=>p.kind==='machine' && p.enabled) &&
-    units.some(p=>p.kind==='relay' && p.enabled));
+  const online=Boolean(powerOverride)||(hasPoweredCore(units)&&(hasGenerator(units)||hasReserve(units)));
   for(const p of units) p.powered=p.enabled && (online || p.kind==='machine' || p.kind==='lamp');
   return online;
+}
+export function advanceEnergy(units,dt,powerOverride=false){
+  advanceReserve(units,dt,powerOverride);return supply(units,powerOverride);
 }
 export function take(p, bag) {
   return withdrawAll(p,bag);
 }
-export function tick(units,dt,oreCells=[],baseState=null) {
+export function tick(units,dt,oreCells=[],baseState=null,enemies=baseState?.enemies??[]) {
   const network=topology(units);applyHeadings(network);
   for(const p of units) {
     if(!p.powered) continue;
@@ -117,10 +125,15 @@ export function tick(units,dt,oreCells=[],baseState=null) {
     if(p.kind==='synth'&&synthesisReady(p)){p.elapsed+=dt;if(p.elapsed>=SYNTH_TIME){p.metal-=2;p.crystal--;p.alloy++;p.elapsed-=SYNTH_TIME;p.pulse=6;}}
     if(p.kind==='medbay'&&p.fiber>0)p.elapsed=Math.min(MED_READY,p.elapsed+dt);
     if(p.kind==='repairbay')advanceRepairStation(p,units,dt,baseState);
-    if(p.kind==='belt'&&conveyorResources.some(k=>p[k]>0))p.elapsed=Math.min(900,p.elapsed+dt);
+    if(p.kind==='dampener')advanceDampener(p,enemies,dt);
+    if(p.kind==='feeder'&&!conveyorResources.some(k=>p[k]>0)){
+      const source=network.sources.get(p),key=conveyorResources.includes(p.filter)?p.filter:'ore';
+      if(source?.kind==='crate'&&source.powered&&source[key]>0){source[key]--;p[key]++;p.elapsed=0;source.pulse=6;}
+    }
+    if(['belt','feeder'].includes(p.kind)&&conveyorResources.some(k=>p[k]>0))p.elapsed=Math.min(900,p.elapsed+dt);
   }
   for(const p of units) {
-    if(!p.powered || !outputs.includes(p.kind) || (p.kind==='belt' && p.elapsed<900)) continue;
+    if(!p.powered || !outputs.includes(p.kind) || (['belt','feeder'].includes(p.kind) && p.elapsed<900)) continue;
     const cargo=p.kind==='synth'?'alloy':p.kind==='furnace'?'metal':p.kind==='drill'?'ore':conveyorResources.find(k=>p[k]>0);
     if(!p[cargo]) continue;
     const dest=network.destinations.get(p);
@@ -128,7 +141,7 @@ export function tick(units,dt,oreCells=[],baseState=null) {
     if((dest.kind==='belt'&&dest.inDir===p.dir&&freeCapacity(dest,cargo)>0)||(dest.kind!=='belt'&&acceptsDeposit(dest,cargo)&&freeCapacity(dest,cargo)>0)) {
       p[cargo]--;
       dest[cargo]++;
-      if(p.kind==='belt') p.elapsed=0;
+      if(['belt','feeder'].includes(p.kind)) p.elapsed=0;
       dest.pulse=6;
     }
   }
@@ -147,5 +160,5 @@ export function createStartingUnits() {
 }
 
 export function createStock() {
-  return { drill: 1, belt: 20, furnace: 1, crate: 2, machine: 1, turret: 2, relay: 0, lamp: 2, synth:0, medbay:0, repairbay:0 };
+  return { drill: 1, belt: 20, furnace: 1, crate: 2, machine: 1, turret: 2, relay: 0, lamp: 2, synth:0, medbay:0, repairbay:0, battery:0,dampener:0,feeder:0,workbench:0 };
 }

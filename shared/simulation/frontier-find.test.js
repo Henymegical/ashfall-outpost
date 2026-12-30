@@ -3,9 +3,9 @@ import assert from 'node:assert/strict';
 import {createTerrain,withTerrain} from './terrain.js';
 import {createProps,canStand} from './world.js';
 import {fieldFinds,collectFieldFind,nearbyFieldFind} from './frontier-find.js';
-test('six optional frontier finds are deterministic, walkable and do not move after collection',()=>{
+test('twelve optional frontier finds are deterministic, walkable and do not move after collection',()=>{
  for(const seed of [0,1,17,54,123,8237,999]){
-  const terrain=createTerrain(seed);withTerrain(terrain,()=>{const props=createProps(),a=fieldFinds(terrain,props);assert.equal(a.length,6);assert.deepEqual(a,fieldFinds(terrain,props));for(const f of a)assert.ok(canStand(f.x,f.y,props,24));const id=a[0].id,b=fieldFinds(terrain,props,[id]);assert.deepEqual(b[0],{...a[0],collected:true});});
+  const terrain=createTerrain(seed);withTerrain(terrain,()=>{const props=createProps(),a=fieldFinds(terrain,props);assert.equal(a.length,12);assert.deepEqual(a,fieldFinds(terrain,props));for(const f of a)assert.ok(canStand(f.x,f.y,props,24));const id=a[0].id,b=fieldFinds(terrain,props,[id]);assert.deepEqual(b[0],{...a[0],collected:true});});
  }
 });
 test('field finds are shared, range checked, and award small distinct resources only once',()=>{

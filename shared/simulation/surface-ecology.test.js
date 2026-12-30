@@ -47,7 +47,7 @@ test('base activity escalates raids without requiring player combat, and no core
   const raid=advanceSurfaceEcology(a,{...field(),units:small,props:[core],dt:50,hasCore:true});
   assert.equal(raid.raidStarted,true);assert.ok(raid.spawned.every(isRaidEnemy));
   const p={units:big,props:[],enemies:[],wave:6};const large=createRaid(createSurfaceEcology(terrain),p);
-  assert.ok(large.length>raid.spawned.length&&large.length<=5);
+  assert.ok(large.length>raid.spawned.length&&large.length<=8);
   assert.deepEqual(createRaid(createSurfaceEcology(terrain),p),large);
  });
 });

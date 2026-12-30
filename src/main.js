@@ -1,4 +1,8 @@
-import {createSurfaceEcology,advanceSurfaceEcology,createRaid,isRaidEnemy,stepSurfaceEnemy,restoreSurfaceEnemy,surfaceNoise,surfaceProfile,surfaceLocation,SITE_NAMES} from '../shared/simulation/surface-ecology.js';
+import {surfaceHazardSites,surfaceHazardHit} from '../shared/simulation/surface-hazards.js';
+import {paintSurfaceHazards} from './surface-hazard-visual.js';
+import {createGear,upgradeGear,gearDamage,gearMiningTime} from '../shared/simulation/expedition-gear.js';
+import {advanceEnergy} from '../shared/simulation/factory.js';
+import {createSurfaceEcology,advanceSurfaceEcology,createRaid,isRaidEnemy,stepSurfaceEnemy,restoreSurfaceEnemy,surfaceNoise,surfaceProfile,surfaceLocation,SITE_NAMES,RAID_NAMES} from '../shared/simulation/surface-ecology.js';
 import {stepEnemy,damagePlayer,damageBuilding,damageCreature,advanceRounds,fireTurret,turretTarget} from '../shared/simulation/combat.js';
 import {renderSurfaceCreature,drawSurfaceTell} from './surface-ecology-visual.js';
 import {activeTerrain} from '../shared/simulation/terrain.js';
@@ -60,9 +64,9 @@ class Planet extends Phaser.Scene {
     useTerrain(createTerrain(seed));
     this.props = createProps();
     this.props.push({ ...caveMouth });
-    this.surfaceFinds=fieldFinds(activeTerrain,this.props,save?.surfaceFinds);
+    this.surfaceFinds=fieldFinds(activeTerrain,this.props,save?.surfaceFinds);this.surfaceHazards=surfaceHazardSites(activeTerrain,this.props,this.surfaceFinds);this.hazardHits=new Map();
     this.depletedCaveVeins = new Set();
-    this.expedition = {sector:1, scanner:0, kills:new Set(), visited:new Set(), sample:makeExpedition(),rocketModules:0};
+    this.gear=createGear();this.expedition = {sector:1, scanner:0, kills:new Set(), visited:new Set(), sample:makeExpedition(),rocketModules:0};
     this.caveEnteredAt = null;
     const cavePreview=!returning&&new URLSearchParams(location.search).get("spawn")==="cave";
     this.position = { ...(position || (cavePreview?caveEntry:returning ? surfaceReturn : SPAWN)) };
@@ -256,6 +260,11 @@ class Planet extends Phaser.Scene {
   setPowerOverride(enabled){this.powerOverride=Boolean(enabled);this.refreshPower?.();}
 
   atSurveyCore(){ return canUpgradeScanner(this.position,this.units); }
+  upgradeFieldGear(p,kind){
+    const player={...this.position,zone:'surface',gear:this.gear,bag:gameState};const result=upgradeGear(p,player,kind,this.expedition.sample);
+    if(!result.error){this.gear=player.gear;this.saveProgress?.();this.updateStatus();}return result;
+  }
+
   healAt(p){
     const patient={...this.position,zone:'surface',health:this.health};
     const result=healAtStation(p,patient);if(!result.error){this.health=patient.health;this.message('Медстанция: +'+result.moved+' здоровья');this.saveProgress?.();}
@@ -436,7 +445,7 @@ class Planet extends Phaser.Scene {
   drawPlayer() {
     const pose=shotPose(this.facing,this.shotFacing,this.time.now,this.playerShotAt??-Infinity,this.weapon.cooldown,!this.equipped||Boolean(this.mining));
     placeActor(this.player, projectSurface(this.position.x, this.position.y),pose.facing,false, {
-      recoil:pose.recoil,equipment:this.mining?'drill':this.equipped?'carbine':null,aiming:pose.aiming, mining: this.mining?.elapsed/1100, moving: this.walking, moveFacing: this.facing, time: this.time.now,slope:surfaceGrade(this.position.x,this.position.y,this.facing.x,this.facing.y),
+      recoil:pose.recoil,equipment:this.mining?'drill':this.equipped?'carbine':null,aiming:pose.aiming, mining: this.mining?.elapsed/gearMiningTime(this.gear,1100),gear:this.gear, moving: this.walking, moveFacing: this.facing, time: this.time.now,slope:surfaceGrade(this.position.x,this.position.y,this.facing.x,this.facing.y),
     });
   }
 
@@ -469,7 +478,7 @@ class Planet extends Phaser.Scene {
     if(walked)this.mining=null;
     else if(this.mining){
       this.mining.elapsed+=delta;
-      if(this.mining.elapsed>=1100){
+      if(this.mining.elapsed>=gearMiningTime(this.gear,1100)){
         const target=this.mining.target;
         if(target.kind==='deposit' && target.reserve>0){gameState.ore++;target.reserve--;}
         else if(naturalResources[target.kind])this.damageNatural(target,time);
@@ -480,6 +489,9 @@ class Planet extends Phaser.Scene {
       }
     }
     this.advanceBase(time,delta);
+    const hazard=surfaceHazardHit(this.surfaceHazards,this.position,time,this.hazardHits);
+    if(hazard){const {health,respawn}=damagePlayer(this.health,gearDamage(this.gear,hazard.damage));this.health=health;this.playerFlashUntil=time+200;this.mining=null;if(respawn)this.position=respawn;this.updateStatus();}
+    paintSurfaceHazards(this,this.surfaceHazards,time);
     this.updateOreViews();
     const frame=Math.floor(time/33);
     if(frame!==this.frame){
@@ -597,7 +609,7 @@ class Planet extends Phaser.Scene {
   updateStatus(){
     status.textContent=!this.hasCore()?'Поставь ядро · 7':this.phase==='prepare'?
       'Сектор '+this.expedition.sector+' · Исследуй пещеру':
-      'Атака '+this.wave+' · Врагов '+this.enemies.filter(isRaidEnemy).length;
+      'Атака '+this.wave+' · '+(RAID_NAMES[this.ecology?.lastRaidKind]??'Фауна')+' · Врагов '+this.enemies.filter(isRaidEnemy).length;
     const elevation=Math.round(terrainHeight(this.position.x,this.position.y));
     const site=surfaceLocation(activeTerrain,this.position);
     status.textContent+=' · Высота '+(elevation>0?'+':'')+elevation;
@@ -627,7 +639,7 @@ class Planet extends Phaser.Scene {
     if(!raid.length){this.message('Атака уже идёт или нет места для существ');return;}
     this.wave++;this.phase='wave';
     this.enemies.push(...raid.map(enemy=>({...enemy,view:this.add.graphics()})));
-    this.notice='Существа атакуют! Защити ядро';this.message(this.notice);this.updateStatus();
+    this.notice=(RAID_NAMES[this.ecology?.lastRaidKind]??'Существа')+' атакуют! Защити ядро';this.message(this.notice);this.updateStatus();
   }
 
   // Exactly one call per game frame, regardless of inventory or active zone.
@@ -635,13 +647,14 @@ class Planet extends Phaser.Scene {
   advanceBase(time,delta,away=false){
     if(this.lastBaseFrame===time||this.phase==='lost'||this.phase==='won')return;
     this.lastBaseFrame=time;const dt=Math.min(delta,100);
-    if(this.hasCore()||this.powerOverride)tick(this.units,dt,this.oreCells,gameState);
+    if(this.units.some(u=>u.kind==='battery')){const online=advanceEnergy(this.units,dt,this.powerOverride);if(online!==this.online)this.refreshPower();}
+    if(this.hasCore()||this.powerOverride)tick(this.units,dt,this.oreCells,gameState,this.enemies);
     const info=advanceSurfaceEcology(this.ecology,{units:this.units,props:this.props,enemies:this.enemies,
       players:away?[]:[this.position],dt,hasCore:this.hasCore(),wave:this.wave});
     this.threatLevel=info.level;this.nextWaveIn=info.nextWaveIn;
     this.enemies.push(...info.spawned.map(enemy=>({...enemy,view:this.add.graphics()})));
     if(info.raidStarted){
-      this.phase='wave';this.wave++;if(!away)this.message('Существа атакуют! Защити ядро');
+      this.phase='wave';this.wave++;if(!away)this.message((RAID_NAMES[this.ecology?.lastRaidKind]??'Существа')+' атакуют! Защити ядро');
     }
     this.updateCombat(time,dt,away);
   }
@@ -714,7 +727,7 @@ class Planet extends Phaser.Scene {
       const {dx,dy,moving,attack}=(enemy.kind?stepSurfaceEnemy:stepEnemy)(enemy,player,this.units,this.props,time,delta,this.enemies);
       Object.assign(enemy,{dx,dy,moving});
       if(attack?.player&&player){
-        const {health,respawn}=damagePlayer(this.health,attack.damage??10);
+        const {health,respawn}=damagePlayer(this.health,gearDamage(this.gear,attack.damage??10));
         this.health=health;this.playerFlashUntil=time+200;
         if(respawn){this.position=respawn;this.mining=null;this.notice='Вы очнулись на базе';}
       }else if(attack?.building){

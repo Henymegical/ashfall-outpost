@@ -14,6 +14,7 @@
     <nav id="menu-tabs" class="menu-tabs" role="tablist" aria-label="Инвентарь">
       <button id="bag-tab" role="tab" data-tab="bag" aria-controls="bag-page" aria-selected="true">Рюкзак <span>01</span></button>
       <button id="craft-tab" role="tab" data-tab="craft" aria-controls="craft-page" aria-selected="false" tabindex="-1">Крафт <span>02</span></button>
+      <button id="journal-tab" role="tab" data-tab="journal" aria-controls="journal-page" aria-selected="false" tabindex="-1">Журнал <span>03</span></button>
     </nav>
     <div id="resources" aria-label="Ресурсы"></div>
     <section id="bag-page" role="tabpanel" aria-labelledby="bag-tab">
@@ -24,10 +25,12 @@
       <div class="craft-catalog">
         <div class="section-bar"><h3 class="section-title">Рецепты</h3><span id="recipe-count" class="muted"></span></div>
         <div id="recipe-filters" class="segmented" aria-label="Фильтр рецептов"><button data-filter="all" aria-pressed="true">Все</button><button data-filter="available" aria-pressed="false">Доступные</button></div>
+        <label class="recipe-category-filter"><span>Раздел</span><select id="recipe-category" aria-label="Раздел рецептов"><option value="all">Все категории</option></select></label>
         <div id="recipe-list" class="recipe-list"></div><p id="recipe-empty" class="muted empty-message" hidden>Пока не хватает сырья. Добудь ресурсы и возвращайся.</p>
       </div>
       <div id="recipe-detail" class="recipe-detail"></div>
     </section>
+    <section id="journal-page" role="tabpanel" aria-labelledby="journal-tab" hidden><div id="journal-summary"></div><div id="journal-goals"></div></section>
     <section id="machine-page" hidden>
       <div class="machine-intro"><span id="machine-class" class="eyebrow"></span><p id="machine-description"></p></div>
       <div id="machine-summary"></div>

@@ -1,3 +1,4 @@
+import {dampenerFactor} from './base-energy.js';
 import {surfaceDetour} from './surface-nav.js';
 import {mixSeed,randomSource} from './geography.js';
 import {canStand,distanceToProp} from './world.js';
@@ -11,14 +12,17 @@ export const SURFACE_SPECIES=Object.freeze({
   shellback:{health:5,speed:82,aggro:205,territory:235,reach:34,windup:650,cooldown:1650,damage:13,bodyRadius:11,loot:'stone'},
   bloom:{health:3,speed:0,aggro:92,territory:0,reach:68,windup:820,cooldown:2400,damage:12,bodyRadius:8,loot:'fiber'},
   mimic:{health:4,speed:35,aggro:126,territory:105,reach:74,windup:900,cooldown:2100,damage:14,bodyRadius:10,loot:'stone',arc:.7},
+  glider:{health:2,speed:195,aggro:205,territory:220,reach:25,windup:440,cooldown:1450,damage:7,bodyRadius:7,loot:'fiber',arc:.45},
+  roottrap:{health:5,speed:0,aggro:132,territory:0,reach:96,windup:1120,cooldown:2700,damage:17,bodyRadius:10,loot:'fiber',arc:.76},
   raider:{health:3,speed:115,aggro:160,territory:Infinity,reach:26,windup:500,cooldown:1350,damage:8,bodyRadius:8,loot:null},
 });
 export const surfaceProfile=kind=>SURFACE_SPECIES[kind]??SURFACE_SPECIES.raider;
 export const isRaidEnemy=enemy=>enemy.raid!==false;
 const distance=(a,b)=>Math.hypot(a.x-b.x,a.y-b.y);
 const clamp=(v,l,h)=>Math.max(l,Math.min(h,v));
-export const SITE_NAMES={grove:'Споровая роща',basalt:'Базальтовый гребень',shard:'Кристальная россыпь',basin:'Тихая впадина'};
-const MAX_NATIVE=24,MAX_RAIDERS=5;
+export const SITE_NAMES={grove:'Споровая роща',basalt:'Базальтовый гребень',shard:'Кристальная россыпь',basin:'Тихая впадина',spire:'Стеклянные башни',marsh:'Пепельная трясина'};
+const MAX_NATIVE=48,MAX_RAIDERS=8;
+export const RAID_NAMES={probe:'Разведчики',swarm:'Быстрый рой',armor:'Бронированная стая',flank:'Два направления'};
 export const TERRITORY_RECOVERY=5*60*1000;
 const ACTIVATION_DISTANCE=420,REST_DISTANCE=520;
 export function surfaceLocation(terrain,position){
@@ -32,12 +36,12 @@ export function createSurfaceEcology(terrain,saved){
     {id:'inner:watcher',x:720,y:1632,kinds:['shellback']},
     {id:'inner:bloom',x:416,y:448,kinds:['bloom','skitter']},
     {id:'inner:ridge',x:1376,y:288,kinds:['shellback']},
-    ...(terrain.frontier?.sites??[]).map(site=>({...site,kinds:site.kind==='grove'?['bloom','skitter','skitter']:site.kind==='shard'?['shellback','skitter']:site.kind==='basalt'?['shellback','mimic']:['bloom','bloom']})),
+    ...(terrain.frontier?.sites??[]).map(site=>({...site,kinds:site.kind==='grove'?['bloom','skitter','skitter']:site.kind==='shard'?['shellback','skitter']:site.kind==='basalt'?['shellback','mimic']:site.kind==='spire'?['glider','glider','glider','shellback']:site.kind==='marsh'?['roottrap','bloom','glider','glider']:['bloom','bloom']})),
   ].map(g=>({...g,phase:r()*Math.PI*2}));
   const rest=Object.fromEntries(groups.map(g=>[g.id,clamp(Number(saved?.rest?.[g.id])||0,0,TERRITORY_RECOVERY)]));
-  return {seed:terrain.seed,groups,rest,activated:new Set(saved?.activated??[]),raidClock:clamp(Number(saved?.raidClock)||0,0,180000),noise:clamp(Number(saved?.noise)||0,0,25),level:0};
+  return {seed:terrain.seed,groups,rest,activated:new Set(saved?.activated??[]),raidClock:clamp(Number(saved?.raidClock)||0,0,180000),noise:clamp(Number(saved?.noise)||0,0,25),level:0,raidSignal:saved?.raidSignal??'probe',lastRaidKind:saved?.lastRaidKind??'probe'};
 }
-export function saveSurfaceEcology(ecology){return ecology?{activated:[...ecology.activated],rest:{...ecology.rest},raidClock:ecology.raidClock,noise:ecology.noise}:null;}
+export function saveSurfaceEcology(ecology){return ecology?{activated:[...ecology.activated],rest:{...ecology.rest},raidClock:ecology.raidClock,noise:ecology.noise,raidSignal:ecology.raidSignal,lastRaidKind:ecology.lastRaidKind}:null;}
 export function surfaceNoise(ecology,amount){if(ecology)ecology.noise=clamp(ecology.noise+amount,0,25);}
 export function baseThreat(units,noise=0){
   const infrastructure=units.filter(u=>u.kind!=='belt'&&u.kind!=='crate'&&u.kind!=='relay');
@@ -51,7 +55,8 @@ export function baseThreat(units,noise=0){
     u.kind==='furnace'&&u.ore>0&&u.metal<8?.9:
     u.kind==='synth'&&u.crystal>0&&u.metal>=2&&u.alloy<8?1.15:
     u.kind==='medbay'&&u.fiber>0?.3:
-    u.kind==='repairbay'&&u.ore>0&&u.elapsed>0?.45:.12),0);
+    u.kind==='repairbay'&&u.ore>0&&u.elapsed>0?.45:
+    u.kind==='dampener'&&u.elapsed>0?.7:u.kind==='battery'&&u.elapsed<45000?.25:.12),0);
   const passive=Math.max(0,units.filter(u=>u.kind==='crate').length-1)*.12+units.filter(u=>u.kind==='belt').length*.04;
   const pressure=infrastructure.reduce((n,u)=>n+(u.kind==='turret'?.22:.42),0)+powered.reduce((n,u)=>n+(u.kind==='turret'?.12:.35),0)+working+passive+Math.min(noise,15)*.15;
   return {pressure,level:Math.min(5,Math.floor(pressure/2)),interval:Math.max(65000,185000-pressure*6500)};
@@ -76,21 +81,31 @@ function openPoint(anchor,angle,radius,props,others=[],minPlayerDistance=0,playe
   }
   return null;
 }
+export function raidPlan(ecology,units,wave=0,manual=false){
+ const threat=baseThreat(units,ecology?.noise??0);
+ const kind=wave<2?'probe':['swarm','armor','flank'][(((Math.imul(ecology?.seed??0,31)>>>0)%3)+(wave%3))%3];
+ const earlyCap=wave===0?(manual?3:2):wave===1?3:threat.level>=4?MAX_RAIDERS:5;
+ const extra=wave>=3&&threat.level>=4?2:0;
+ const count=clamp((manual?2:1)+Math.floor(threat.pressure/3)+Math.min(1,Math.floor(wave/3))+extra,1,earlyCap);
+ return {kind,count,threat};
+}
 export function createRaid(ecology,{units,props,enemies,players=[],wave=0,manual=false}){
   if(!ecology||enemies.some(isRaidEnemy))return [];
   const core=units.find(u=>u.kind==='relay');if(!core)return [];
-  const anchor={x:core.x+core.w/2,y:core.y+core.h/2},threat=baseThreat(units,ecology.noise);
-  const earlyCap=wave===0?(manual?3:2):wave===1?3:MAX_RAIDERS;
-  const count=clamp((manual?2:1)+Math.floor(threat.pressure/3)+Math.min(1,Math.floor(wave/3)),1,earlyCap);
+  const anchor={x:core.x+core.w/2,y:core.y+core.h/2},plan=raidPlan(ecology,units,wave,manual),{count,kind,threat}=plan;
   const r=randomSource(mixSeed(ecology.seed^Math.imul(wave+1,0x45d9f3b))),spawned=[];
   const heading=r()*Math.PI*2;
   for(let i=0;i<count;i++){
-    const p=openPoint(anchor,heading+(i-count/2)*.24,350+i*25,props,[...enemies,...spawned],145,players);
+    const offset=kind==='flank'&&i%2?Math.PI*.83:0;
+    const p=openPoint(anchor,heading+offset+(i-count/2)*.24,350+i*25,props,[...enemies,...spawned],145,players);
     if(!p)continue;
-    const kind=i>0&&threat.level>=3&&i%3===0?'shellback':i>0&&i%2===0?'skitter':'raider';
-    spawned.push(creature(kind,p,`raid:${wave+1}:${i}`,true));
+    const species=kind==='swarm'?(i%3===0?'raider':i%2===0?'glider':'skitter'):
+      kind==='armor'?(i%2===0?'shellback':'raider'):
+      kind==='flank'?(i%3===2?'glider':i%3===1?'skitter':'raider'):
+      i>0&&threat.level>=3&&i%3===0?'shellback':i>0&&i%2===0?'skitter':'raider';
+    spawned.push(creature(species,p,`raid:${wave+1}:${i}`,true));
   }
-  if(spawned.length)ecology.raidClock=0;
+  if(spawned.length){ecology.raidClock=0;ecology.lastRaidKind=kind;}
   return spawned;
 }
 // Returns new entities, never mutates the caller's enemy array. The timer
@@ -98,7 +113,7 @@ export function createRaid(ecology,{units,props,enemies,players=[],wave=0,manual
 export function advanceSurfaceEcology(ecology,{units,props,enemies,players=[],dt,hasCore,wave=0}){
   if(!ecology)return {spawned:[],raidStarted:false,level:0,nextWaveIn:Infinity};
   ecology.noise=Math.max(0,ecology.noise-dt*.000075);
-  const {level,interval}=baseThreat(units,ecology.noise);ecology.level=level;
+  const {level,interval}=baseThreat(units,ecology.noise);ecology.level=level;ecology.raidSignal=raidPlan(ecology,units,wave,false).kind;
   const spawned=[];let natives=enemies.filter(e=>!isRaidEnemy(e)).length;
   for(const g of ecology.groups){
     // A cleared colony regrows only after the area has been left alone for
@@ -180,7 +195,7 @@ function buildingTarget(enemy,units,profile){
 // A windup locks facing; a player can move away or sidestep the bite. A
 // rooted bloom instead threatens a local radius and never slides around.
 export function stepSurfaceEnemy(enemy,player,units,props,time,dt,neighbors=[]){
-  const p=surfaceProfile(enemy.kind),home={x:enemy.homeX,y:enemy.homeY};
+  const base=surfaceProfile(enemy.kind),factor=dampenerFactor(enemy,units),p=factor===1?base:{...base,speed:base.speed*factor},home={x:enemy.homeX,y:enemy.homeY};
   const near=player?distance(enemy,player):Infinity;
   const building=buildingTarget(enemy,units,p);
   const noisy=Boolean(player&&(player.mining||player.aimUntil>time));
@@ -189,7 +204,7 @@ export function stepSurfaceEnemy(enemy,player,units,props,time,dt,neighbors=[]){
   let target=targetsPlayer?player:building;
   if(!target&&enemy.raid&&player)target=player;
   const toPlayer=target===player&&Boolean(player),buildingProp=target?.prop;
-  if(enemy.kind==='bloom'&&target&&(toPlayer?near:distanceToProp(enemy,buildingProp))>p.reach+12)target=null;
+  if(['bloom','roottrap'].includes(enemy.kind)&&target&&(toPlayer?near:distanceToProp(enemy,buildingProp))>p.reach+12)target=null;
   let moving=false,attack=null;
   const face=()=>{const dx=target.x-enemy.x,dy=target.y-enemy.y,d=Math.hypot(dx,dy)||1;enemy.dx=dx;enemy.dy=dy;return {x:dx/d,y:dy/d};};
   const reach=()=>buildingProp?distanceToProp(enemy,buildingProp)<=p.reach*.75:distance(enemy,target)<=p.reach;
@@ -204,6 +219,14 @@ export function stepSurfaceEnemy(enemy,player,units,props,time,dt,neighbors=[]){
     }
   }else if(target){
     const d=face();
+    // The light gliders scatter after a snap, rather than crowding into
+    // the same stationary attack point. Their wings and flank handedness
+    // create a group rhythm without changing the existing melee contract.
+    if(enemy.kind==='glider'&&time<enemy.attackAt-p.cooldown*.42&&distance(enemy,target)<82){
+      const sign=(Number(String(enemy.id).split(':').at(-1))||0)%2?1:-1;
+      moving=move(enemy,{x:enemy.x-d.x*45-d.y*sign*60,y:enemy.y-d.y*45+d.x*sign*60},props,p.speed*.73,dt,null,neighbors);
+      enemy.moving=moving;return {dx:enemy.dx,dy:enemy.dy,moving,attack:null};
+    }
     if(reach()){
       if(time>=enemy.attackAt&&terrainLineClear(enemy,target,9,9)){
         enemy.aimX=d.x;enemy.aimY=d.y;enemy.windupStart=time;enemy.windupUntil=time+p.windup;

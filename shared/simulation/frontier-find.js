@@ -4,6 +4,8 @@ const TYPES={
  basalt:{name:'Осколок древнего сланца',resource:'stone',quantity:4},
  shard:{name:'Резонансный нарост',resource:'crystal',quantity:1},
  basin:{name:'Редкая порода из низины',resource:'ore',quantity:4},
+ spire:{name:'Сердцевина стеклянной башни',resource:'crystal',quantity:4},
+ marsh:{name:'Плотный мешок пылевой ткани',resource:'fiber',quantity:8},
 };
 export const FIELD_FIND_RANGE=52;
 export function fieldFinds(terrain,initialProps,collected=[]){

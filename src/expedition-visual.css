@@ -8,3 +8,7 @@
 #expedition-objective .expedition-preparation{padding-top:5px;border-top:1px solid #53605a66;color:#93c3b4}
 #expedition-objective .expedition-preparation.danger{color:#edaf80}
 #expedition-objective .expedition-preparation[hidden]{display:none}
+/* Match the onboard terminal without overwhelming the scenery. */
+#expedition-objective{top:137px;left:18px;border-radius:1px;background:#1a2530ed;border-color:#61797a;border-left:3px solid #e6a76c;box-shadow:3px 3px #10141dad;line-height:1.35}
+#expedition-objective .expedition-kicker{font-family:Consolas,monospace;font-size:10px;letter-spacing:1.6px}
+@media(max-width:720px){#expedition-objective{top:131px;left:6px;max-width:min(290px,calc(100vw - 120px));padding:7px 9px}}

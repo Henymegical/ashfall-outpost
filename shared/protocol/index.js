@@ -1,7 +1,7 @@
 import { slots } from '../simulation/factory.js';
-import { resourceKeys } from '../simulation/inventory.js';
+import { resourceKeys,conveyorResources } from '../simulation/inventory.js';
 
-export const PROTOCOL_VERSION = 13;
+export const PROTOCOL_VERSION = 14;
 export const ROOM_NAME = 'outpost';
 export const COMMAND_MESSAGE = 'command';
 export const RESULT_MESSAGE = 'command-result';
@@ -41,8 +41,10 @@ export function parseCommand(value) {
     case 'craft':
       return slots.includes(kind) && integer(quantity, 1, 999) ? { type, id, kind, quantity } : null;
     case 'build':
-      return slots.includes(kind) && integer(x, 0, 4096) && integer(y, 0, 4096) &&
+      return slots.includes(kind) && integer(x, 0, 8192) && integer(y, 0, 8192) &&
         integer(dir, 0, 3) && integer(portLane, 0, 3) ? { type, id, kind, x, y, dir, portLane } : null;
+    case 'gear-upgrade': return entityId(unitId)&&['suit','cutter'].includes(kind)?{type,id,unitId,kind}:null;
+    case 'filter': return entityId(unitId)&&conveyorResources.includes(resource)?{type,id,unitId,resource}:null;
     case 'rotate':
     case 'demolish':
     case 'power':
@@ -56,10 +58,11 @@ export function parseCommand(value) {
     case 'cave-door':
     case 'sample-claim':
     case 'mine':
+    case 'room-event':
     case 'field-collect': {
-      if(type==='field-collect'&&!entityId(targetId))return null;
+      if(['field-collect','room-event'].includes(type)&&!entityId(targetId))return null;
       if(type==='mine'&&targetId!==null&&!entityId(targetId))return null;
-      const target=['field-collect','mine'].includes(type)?{targetId}:{};
+      const target=['field-collect','room-event','mine'].includes(type)?{targetId}:{};
       const {zone,epoch,caveSector,afterMoveSeq}=value;
       if([zone,epoch,caveSector,afterMoveSeq].every(v=>v===undefined))return {type,id,...target};
       return ['surface','cave'].includes(zone)&&integer(epoch,0,Number.MAX_SAFE_INTEGER)&&integer(caveSector,1,3)&&integer(afterMoveSeq,0,Number.MAX_SAFE_INTEGER)
@@ -85,11 +88,11 @@ export function parseCommand(value) {
 
 export const playerFields = [
   'x', 'y', 'facingX', 'facingY', 'moving', 'connected', 'zone', 'caveSector', 'health', 'equipped',
-  'miningElapsed', 'miningKind', 'aimUntil', 'flashUntil', 'aimX', 'aimY', 'moveAck',
+  'miningElapsed', 'miningKind', 'suitLevel','cutterLevel','aimUntil', 'flashUntil', 'aimX', 'aimY', 'moveAck',
 ];
 export const unitFields = [
   'kind', 'x', 'y', 'w', 'h', 'dir', 'portLane', 'inDir', 'powered', 'enabled', 'elapsed',
-  'hp', 'maxHp', 'flashUntil', 'aimAngle', ...resourceKeys,
+  'hp', 'maxHp', 'flashUntil', 'aimAngle', 'filter', ...resourceKeys,
 ];
 export const enemyFields = ['x', 'y', 'dx', 'dy', 'moving', 'health', 'attackAt', 'flashUntil', 'kind', 'raid', 'maxHealth', 'windupStart', 'windupUntil', 'lastAttackAt', 'aimX', 'aimY'];
 export const roundFields = ['x', 'y', 'endX', 'endY', 'time', 'duration', 'source', 'ownerId', 'commandId'];

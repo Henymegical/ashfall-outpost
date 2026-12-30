@@ -1,3 +1,4 @@
+import {roomEvents,nearbyRoomEvent,roomEventFeedback} from '../../../shared/simulation/cave-events.js';
 import {nearbyFieldFind} from '../../../shared/simulation/frontier-find.js';
 import {chooseCavePassage} from '../../../shared/simulation/cave-sector.js';
 import {sampleSite,SAMPLE_RANGE} from '../../../shared/simulation/expedition.js';
@@ -63,6 +64,8 @@ export function bindControls(scene) {
       if(chooseCavePassage(scene.caveLayout,visiblePosition,scene.snapshot.cave.expedition))return send('cave-door');
       const site=sampleSite(scene.caveLayout);
       if(scene.snapshot.cave.expedition?.stage==='available'&&site&&Phaser.Math.Distance.BetweenPoints(visiblePosition,site)<SAMPLE_RANGE)return send('sample-claim');
+      const event=nearbyRoomEvent(roomEvents(scene.caveLayout,new Set(scene.snapshot.cave.roomEventClaims??[]),scene.snapshot.cave.veins),visiblePosition);
+      if(event)return scene.sendAction('room-event',{targetId:event.id},result=>roomEventFeedback(event,result));
       return;
     }
     if(surface() && canEnterSurfaceCave(visiblePosition,scene.caveMouth))return send('cave-door');

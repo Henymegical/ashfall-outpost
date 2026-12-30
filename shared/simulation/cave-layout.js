@@ -1,3 +1,4 @@
+import {appendSealedPockets} from './cave-pockets.js';
 import {createCaveRelief} from './cave-relief.js';
 import {activeTerrain} from './terrain.js';
 import {generateGrotto} from './grotto.js';
@@ -41,7 +42,7 @@ export function surveyCave(sector,seed=activeTerrain.seed){
   const exitCol=rooms[0].x;let exitRow=rooms[0].y;
   while(grid[exitRow+1]?.[exitCol]&&grid[exitRow+1][exitCol]!=='#')exitRow++;
   grid[exitRow][exitCol]='e';
-  const exit=centerOf(exitCol,exitRow);
+  const exit=centerOf(exitCol,exitRow),pockets=appendSealedPockets(grid,rooms,seed,sector);
   function open(x,y,r=RADIUS) {
     for(let j=Math.floor((y-r)/TILE);j<=Math.floor((y+r)/TILE);j++)
       for(let i=Math.floor((x-r)/TILE);i<=Math.floor((x+r)/TILE);i++){
@@ -52,5 +53,5 @@ export function surveyCave(sector,seed=activeTerrain.seed){
       }
     return true;
   }
-  return { sector, grid, rooms, exit, open, relief:createCaveRelief(grid,rooms,exit,seed,sector) };
+  return { sector, grid, rooms, exit, open, pockets, relief:createCaveRelief(grid,rooms,exit,seed,sector) };
 }

@@ -215,12 +215,33 @@ function crusher(ctx,pose){
     if(n.y*side>-.5){pixel(g,p(19,side*6,z+4),hot,3.2,1.6,.95);pixel(g,p(17,side*5,z+4),tone(0x503c46),1.6,2.4);}
   }
 }
+// Tall, tripod-like geological crawler: its quartz organ focuses vibration
+// into a spot on the ground, unlike the bell's self-centred pulse.
+function spindle(ctx){
+ const {g,p,tone,n,attack,bob,time}=ctx;
+ const z=8+bob,inkLight=tone(0x9bacc3),shell=tone(0x575671),dark=tone(0x373645),bright=tone(mix(0xb7b5ee,0xffd49f,attack));
+ const legs=[];for(const side of [-1,1])for(let i=0;i<2;i++)legs.push([-7+i*14,side*(15+i*2),8,z-1,(i+(side===1?1:0))*Math.PI]);
+ ellipse(g,P(0,2),39,14,0x15151c,false,.45);
+ articulatedLegs(ctx,legs,{shell:0x625e7b,edge:0xa7a4c0,thickness:3.3},true);
+ shape(g,dark,[p(-14,0,z),p(-8,-9,z+3),p(8,-8,z+3),p(14,0,z),p(8,8,z+3),p(-8,9,z+3)]);
+ const top=p(-4,0,z+24+attack*4),base=p(-2,0,z+7);
+ for(const side of [-1,1].sort((a,b)=>n.y*(a-b))){
+   const leaf=[p(-10,side*3,z+5),p(-8,side*(11+attack*2),z+16),p(-5,side*7,z+25+attack*4),top,p(4,side*4,z+10),base];
+   shape(g,shell,leaf);shape(g,tone(0x777795),[leaf[0],leaf[1],leaf[2],top,base],false);path(g,inkLight,1.6,[leaf[1],leaf[2],top]);
+   for(let i=0;i<3;i++)line(g,bright,1.6,p(-7+i*2,side*(7+i),z+9+i*3),p(-5+i*2,side*(9+i),z+10+i*3),.5+attack*.4);
+ }
+ gem(g,top,3.8+attack,0x6a587c,bright,.65+attack*.3);
+ articulatedLegs(ctx,legs,{shell:0x625e7b,edge:0xa7a4c0,thickness:3.3},false);
+ shape(g,dark,[p(6,-6,z+5),p(13,-4,z+3),p(17,0,z+2),p(13,4,z+3),p(6,6,z+5)]);
+ for(const side of [-1,1])if(n.y*side>-.5){gem(g,p(12,side*3,z+4),2.3,0x6a6488,bright);path(g,inkLight,1.6,[p(10,side*3,z+4),p(15,side*9,z+7+Math.sin(time*.006)*.5),p(19,side*9,z+10)]);}
+}
 export function drawSpecialCaveCreature(g,hit,pose){
-  if(!['spitter','skitter','bell','warden','crusher'].includes(pose.species))return false;
+  if(!['spitter','skitter','bell','spindle','warden','crusher'].includes(pose.species))return false;
   const ctx=context(g,hit,pose);
   if(pose.species==='spitter')spitter(ctx);
   else if(pose.species==='skitter')skitter(ctx);
   else if(pose.species==='bell')bell(ctx);
+  else if(pose.species==='spindle')spindle(ctx);
   else if(pose.species==='crusher')crusher(ctx,pose);
   else warden(ctx,pose);
   return true;

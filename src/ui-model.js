@@ -1,6 +1,7 @@
+import {RESERVE_CAPACITY,DAMPENER_RANGE,DAMPENER_INTERVAL,hasGenerator,reserveTime} from '../shared/simulation/base-energy.js';
 import {REPAIR_AMOUNT,REPAIR_TIME,REPAIR_RANGE,repairStationTarget} from '../shared/simulation/base-services.js';
 import {items,footprints,outputs} from '../shared/simulation/factory.js';
-import {capacity,craftLimit,machineResources,recipes,resourceKeys,STORAGE_CAPACITY,BUFFER_CAPACITY,totalCargo} from '../shared/simulation/inventory.js';
+import {resources,capacity,craftLimit,machineResources,recipes,resourceKeys,STORAGE_CAPACITY,BUFFER_CAPACITY,totalCargo} from '../shared/simulation/inventory.js';
 import {INTERACT_RANGE} from '../shared/simulation/actions.js';
 import {CORE_HEALTH,distanceToProp} from '../shared/simulation/world.js';
 
@@ -8,13 +9,13 @@ import {CORE_HEALTH,distanceToProp} from '../shared/simulation/world.js';
 const categoryNames={
   drill:'Добыча',belt:'Логистика',furnace:'Производство',crate:'Хранение',
   machine:'Энергия',turret:'Оборона',relay:'Штаб',lamp:'Освещение',
-  synth:'Производство',medbay:'Снабжение',repairbay:'Обслуживание',
+  synth:'Производство',medbay:'Снабжение',repairbay:'Обслуживание',battery:'Энергия',dampener:'Оборона',feeder:'Логистика',workbench:'Исследования',
 };
 const roles={
   drill:'Автоматическая добыча',belt:'Транспорт',furnace:'Переработка руды',
   crate:'Общее хранилище',machine:'Источник энергии',turret:'Автономная защита',
   relay:'Центр аванпоста',lamp:'Локальный свет',
-  synth:'Резонансный сплав',medbay:'Восстановление здоровья',repairbay:'Автономный ремонт базы',
+  synth:'Резонансный сплав',medbay:'Восстановление здоровья',repairbay:'Автономный ремонт базы',battery:'Резервное энергоснабжение',dampener:'Подавление фауны',feeder:'Автоматическая загрузка из склада',workbench:'Персональные модернизации',
 };
 export const isInspectableBuilding=p=>Boolean(p&&Object.hasOwn(items,p.kind));
 export function buildingProfile(kind){
@@ -57,7 +58,7 @@ export function buildingStatus(p,{coreHealth,scanner,health=100,rocketModules,sa
   const powerState=!switched?'Выключено вручную':!connected?'Требуется питание сети':local?'Не требует питания сети':'Получает питание';
   const hpMax=p.kind==='relay'?CORE_HEALTH:(p.maxHp??100);
   const hp=Math.max(0,Math.min(hpMax,p.kind==='relay'?(coreHealth??p.hp??hpMax):(p.hp??hpMax)));
-  const cargo=totalCargo(p),resourceList=machineResources(p),sharedCargo=p.kind==='crate'||p.kind==='belt';
+  const cargo=totalCargo(p),resourceList=machineResources(p),sharedCargo=p.kind==='crate'||['belt','feeder'].includes(p.kind);
   const cargoCapacity=sharedCargo?(p.kind==='crate'?STORAGE_CAPACITY:1):resourceList.reduce((n,k)=>n+capacity(p,k),0);
   let title=powerText,detail=powerState,progress=null,progressLabel='';
   switch(p.kind){
@@ -82,11 +83,28 @@ export function buildingStatus(p,{coreHealth,scanner,health=100,rocketModules,sa
       if(connected)title=!p.ore?'Загрузите руду':target?'Ремонт: '+items[target.kind]?.[0]:'Все объекты рядом исправны';
       progress=clamp(p.elapsed/REPAIR_TIME);progressLabel='Цикл ремонта';break;
     }
+    case 'workbench':
+      detail='Два уровня костюма и резака · модернизации остаются с исследователем';
+      if(connected)title=sampleStage==='installed'?'Мастерская готова':'Нужен установленный анализатор';break;
+    case 'battery': {
+      const charge=Math.max(0,Math.min(RESERVE_CAPACITY,p.elapsed??0));
+      detail='Запас '+Math.ceil(charge/1000)+' / 45 с · генератор заряжает накопитель';
+      title=!switched?'Резерв отключён':hasGenerator(units)?charge>=RESERVE_CAPACITY?'Накопитель заряжен':'Накопление энергии':charge>0&&connected?'Сеть питается от резерва':'Резерв пуст';
+      progress=clamp(charge/RESERVE_CAPACITY);progressLabel='Запас энергии';break;
+    }
+    case 'dampener':
+      detail='1 кристалл → 18 с подавления · радиус '+DAMPENER_RANGE+' · скорость фауны −42%';
+      if(connected)title=p.elapsed>0?'Поле готово / активно':p.crystal>0?'Ожидает угрозу':'Нужен кристалл';
+      progress=clamp(p.elapsed/DAMPENER_INTERVAL);progressLabel='Остаток заряда';break;
     case 'medbay':
       detail='1 волокно → лечение +40 HP или биогель +25 HP · заряд 4,5 с';
       if(connected){title=!p.fiber?'Нужны волокна':p.elapsed>=4500?'Готова к лечению':'Заряд медстанции';}
       progress=clamp(p.elapsed/4500);progressLabel='Заряд';
       break;
+    case 'feeder':
+      detail='Автозагрузка · фильтр: '+(resources[p.filter]??'Руда')+' · склад со стороны входа';
+      if(connected)title=cargo?'Выдача материала':'Ожидает материал на складе';
+      progress=clamp(p.elapsed/900);progressLabel='Цикл загрузки';break;
     case 'belt':
       detail='Буфер: '+cargo+' / 1 · цикл 0,9 с';
       if(connected)title=cargo?'Перенос груза':'Ожидает груз';
@@ -99,7 +117,7 @@ export function buildingStatus(p,{coreHealth,scanner,health=100,rocketModules,sa
     case 'machine': {
       title=connected?(online?'Энергосеть активна':'Генератор готов'):'Генератор отключён';
       const n=units.filter(u=>u.powered).length;
-      detail=powerOverride?'Принудительное питание включено':online?'Устройств в сети: '+n+' / '+units.length:
+      detail=powerOverride?'Принудительное питание включено':online?'Устройств в сети: '+n+' / '+units.length+(reserveTime(units)>0?' · резерв '+Math.ceil(reserveTime(units)/1000)+' с':''):
         'Для питания базы нужны включённые генератор и ядро';
       break;
     }
@@ -130,7 +148,7 @@ export function buildingStatus(p,{coreHealth,scanner,health=100,rocketModules,sa
 // Only fields visible on the inspection panel invalidate it. Include dynamic
 // resources so a future resource or building recipe doesn't require a UI fork.
 export function inspectionUIKey(p){
-  return p?[p.id,p.kind,p.enabled,p.powered,p.dir,p.portLane,p.hp,p.maxHp,
+  return p?[p.id,p.kind,p.enabled,p.powered,p.dir,p.portLane,p.hp,p.maxHp,p.filter,
     ...resourceKeys.map(k=>p[k]??0),Math.floor((p.elapsed??0)/100),p.deposit?.reserve]:[];
 }
 

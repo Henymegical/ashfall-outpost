@@ -1,4 +1,4 @@
-import {geography,INNER_WIDTH,INNER_HEIGHT,FRONTIER_WIDTH,FRONTIER_HEIGHT} from './geography.js';
+import {geography,INNER_WIDTH,INNER_HEIGHT,FRONTIER_WIDTH,FRONTIER_HEIGHT,FIRST_FRONTIER_WIDTH,FIRST_FRONTIER_HEIGHT} from './geography.js';
 import { basis, project, unproject } from './projection.js';
 
 // One deterministic surface, used by server, solo and cooperative renderer.
@@ -81,38 +81,41 @@ export function createTerrain(seed=null){
     }
   }
   if(seed===null)return {...world,heights,width:INNER_WIDTH,height:INNER_HEIGHT};
-  // Append the frontier after finishing the original field. Preserve every
-  // original vertex; blend from the old edge into the new independent relief.
-  const fullCols=FRONTIER_WIDTH/TERRAIN_STEP+1,fullRows=FRONTIER_HEIGHT/TERRAIN_STEP+1;
-  const full=Array.from({length:fullRows},(_,j)=>Array.from({length:fullCols},(_,i)=>{
-    if(i<columns&&j<rows)return heights[j][i];
-    const x=i*TERRAIN_STEP,y=j*TERRAIN_STEP;
-    const edge=Math.max(x-INNER_WIDTH,y-INNER_HEIGHT,0);
-    const t=Math.min(1,edge/224),blend=t*t*(3-2*t);
-    const old=heights[Math.min(rows-1,j)][Math.min(columns-1,i)];
-    const z=nodeElevation(x,y,world.frontier.regions);
-    return old*(1-blend)+z*blend;
-  }));
-  // Keep the extension uniquely invertible in all four camera azimuths. Only
-  // change appended vertices; no re-clamping of the original terrain.
-  for(const sign of [1,-1,1,-1]){
-    const row=sign>0?0:fullRows-1,col=sign>0?0:fullCols-1;
-    for(let j=row;j>=0&&j<fullRows;j+=sign)for(let i=col;i>=0&&i<fullCols;i+=sign){
-      if(i<columns&&j<rows)continue;
-      let v=full[j][i];
-      if(i!==col)v=Math.max(full[j][i-sign]-13,Math.min(full[j][i-sign]+13,v));
-      if(j!==row)v=Math.max(full[j-sign][i]-13,Math.min(full[j-sign][i]+13,v));
-      full[j][i]=v;
+  // Append two independent rings. Preserve the previous terrain's vertices
+  // byte-for-byte, including the first 3520 × 3200 frontier.
+  function append(base,baseWidth,baseHeight,width,height,regions,deposits){
+    const baseCols=baseWidth/TERRAIN_STEP+1,baseRows=baseHeight/TERRAIN_STEP+1;
+    const fullCols=width/TERRAIN_STEP+1,fullRows=height/TERRAIN_STEP+1;
+    const full=Array.from({length:fullRows},(_,j)=>Array.from({length:fullCols},(_,i)=>{
+      if(i<baseCols&&j<baseRows)return base[j][i];
+      const x=i*TERRAIN_STEP,y=j*TERRAIN_STEP,edge=Math.max(x-baseWidth,y-baseHeight,0);
+      const t=Math.min(1,edge/224),blend=t*t*(3-2*t),old=base[Math.min(baseRows-1,j)][Math.min(baseCols-1,i)],z=nodeElevation(x,y,regions);
+      return old*(1-blend)+z*blend;
+    }));
+    // Keep projection uniquely invertible in all four camera azimuths. Only
+    // update new vertices, never re-clamp a saved older terrain section.
+    for(const sign of [1,-1,1,-1]){
+      const row=sign>0?0:fullRows-1,col=sign>0?0:fullCols-1;
+      for(let j=row;j>=0&&j<fullRows;j+=sign)for(let i=col;i>=0&&i<fullCols;i+=sign){
+        if(i<baseCols&&j<baseRows)continue;
+        let v=full[j][i];
+        if(i!==col)v=Math.max(full[j][i-sign]-13,Math.min(full[j][i-sign]+13,v));
+        if(j!==row)v=Math.max(full[j-sign][i]-13,Math.min(full[j-sign][i]+13,v));
+        full[j][i]=v;
+      }
     }
-  }
-  for(const d of world.frontier.deposits){
-    const x=d.x/32,y=d.y/32,z=full[y+1][x+1];
-    for(let j=0;j<fullRows;j++)for(let i=0;i<fullCols;i++){
-      if(i<columns&&j<rows)continue;
-      const radius=13*(Math.max(0,x-i,i-x-3)+Math.max(0,y-j,j-y-3));
-      full[j][i]=Math.max(z-radius,Math.min(z+radius,full[j][i]));
+    for(const d of deposits){
+      const x=d.x/32,y=d.y/32,z=full[y+1][x+1];
+      for(let j=0;j<fullRows;j++)for(let i=0;i<fullCols;i++){
+        if(i<baseCols&&j<baseRows)continue;
+        const radius=13*(Math.max(0,x-i,i-x-3)+Math.max(0,y-j,j-y-3));
+        full[j][i]=Math.max(z-radius,Math.min(z+radius,full[j][i]));
+      }
     }
+    return full;
   }
+  const first=append(heights,INNER_WIDTH,INNER_HEIGHT,FIRST_FRONTIER_WIDTH,FIRST_FRONTIER_HEIGHT,world.frontier.regions.filter(r=>!r.outer),world.frontier.deposits.filter(d=>!d.outer));
+  const full=append(first,FIRST_FRONTIER_WIDTH,FIRST_FRONTIER_HEIGHT,FRONTIER_WIDTH,FRONTIER_HEIGHT,world.frontier.regions.filter(r=>r.outer),world.frontier.deposits.filter(d=>d.outer));
   return {...world,deposits:[...world.deposits,...world.frontier.deposits],heights:full,width:FRONTIER_WIDTH,height:FRONTIER_HEIGHT};
 }
 const legacyMouth=CAVE_MOUTH;

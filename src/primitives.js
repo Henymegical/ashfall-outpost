@@ -1,3 +1,4 @@
+import {surfaceChunks,chunkDistance,chunksToPrepare,groundViewRadius} from './surface-chunks.js';
 import {frontierArtStyle} from './frontier-art.js';
 import {advanceDrillMotion,drillShake} from './drill-motion.js';
 import {graphicsSettings} from './graphics-settings.js';
@@ -118,21 +119,34 @@ export function ground(scene,width,height,indoors=false) {
   // The old basin retains its original material. Bounded frontier tiles each
   // have their own texture and culled terrain mesh; no giant world image.
   if(relief&&width>2240){
-    const xs=[0,2240,width],ys=[0,1920,height];
-    for(let j=0;j<ys.length-1;j++)for(let i=0;i<xs.length-1;i++){
-      const x=xs[i],y=ys[j],w=xs[i+1]-x,h=ys[j+1]-y;
-      if(!w||!h)continue;
+    scene.surfaceGroundStream?.dispose?.();
+    const chunks=surfaceChunks(width,height),loaded=new Set();
+    const buildChunk=({x,y,w,h,i,j,id})=>withYaw(BASE_YAW,()=>{
+      if(loaded.has(id))return;loaded.add(id);
       const margin=32; // UV bleed at a shared texture boundary
       const x0=Math.max(0,x-margin),y0=Math.max(0,y-margin);
       const x1=Math.min(width,x+w+margin),y1=Math.min(height,y+h+margin);
       const corners=footprint(x0,y0,x1-x0,y1-y0);
       const left=Math.min(...corners.map(p=>p.x)),right=Math.max(...corners.map(p=>p.x));
       const top=Math.min(...corners.map(p=>p.y)),bottom=Math.max(...corners.map(p=>p.y));
-      const key=`terrain-frontier-v1-${activeTerrain.seed}-${i}-${j}`;
+      const key=`terrain-frontier-v2-${activeTerrain.seed}-${i}-${j}`;
       const image=pixelImage(scene,key,0,0,left-4,top-4,right+4,bottom+4,
         g=>paintSurfaceRelief(g,w,h,x,y,margin)).setDepth(-3);
       groundMesh(image,w,h,true,{x,y});
-    }
+    });
+    const camera=scene.cameras.main,radius=()=>groundViewRadius(camera.width,camera.height,Math.min(camera.zoom,scene.zoom??camera.zoom));
+    for(const c of chunksToPrepare(chunks,loaded,scene.position??{x:1120,y:1010},radius(),true))buildChunk(c);
+    let last=-Infinity;
+    const stream=time=>{
+      if(!scene.surfaceRelief||scene.zone&&scene.zone!=='surface'||!scene.position)return;
+      const viewRadius=radius(),position=scene.motion?.position??scene.position,needed=chunksToPrepare(chunks,loaded,position,viewRadius);
+      // A loaded game may start in the outer ring; actual-visible tiles have
+      // priority, while one extra tile is prepared ahead of normal movement.
+      for(const c of needed.filter(c=>c.distance<=viewRadius))buildChunk(c);
+      if(time-last>160){const c=needed.find(c=>!loaded.has(c.id));if(c){buildChunk(c);last=time;}}
+    };
+    scene.events.on('preupdate',stream);const dispose=()=>{scene.events.off('preupdate',stream);scene.events.off('shutdown',dispose);if(scene.surfaceGroundStream?.loaded===loaded)scene.surfaceGroundStream=null;};
+    scene.events.once('shutdown',dispose);scene.surfaceGroundStream={chunks,loaded,dispose};
     return;
   }
   const corners=footprint(0,0,width,height);
@@ -360,6 +374,54 @@ function medbay(g,w,h){
   panel(g,-16,23,14,13,9,0x5e7977,false);
   panel(g,8,22.8,13,12,12,0x374957);
   panel(g,13,23.1,3,14,8,0xdcbd89,false);panel(g,10,23.1,9,17,3,0xdcbd89,false);
+}
+// Two utility machines have distinct profiles: squat numbered storage
+// cells versus a tall resonant coil. Both remain sprites on a 2×2 footprint.
+function battery(g,w,h){
+  chassis(g,w,h);
+  box(g,-25,-23,50,46,6,16,[0x777e81,0x535f69,0x333e4b]);
+  box(g,-24,-22,48,44,22,4,[0xb0a595,0x746e6c,0x50515c]);
+  for(const x of [-18,-1,16]){
+    box(g,x-6,-18,12,30,26,13,[0x7d8c88,0x475c63,0x384651]);
+    box(g,x-7,-19,14,32,39,3,[0xa4a99e,0x717e7e,0x4c5a62]);
+    for(const y of [-12,7])post(g,x,y,42,4,3.8,0x9a7661);
+    panel(g,x-4,23.1,8,10,10,0x26323d);
+  }
+  box(g,-22,-3,44,5,44,3,[0xa18b72,0x735f5b,0x4d444b]);
+  panel(g,-18,23.5,35,5,3,0x9a8072,false);
+}
+function dampener(g,w,h){
+  chassis(g,w,h);
+  box(g,-24,-24,48,48,6,19,[0x867b8d,0x5c536c,0x3c394e]);
+  box(g,-26,-25,52,50,25,4,[0xbb9c87,0x7e6a76,0x514b60]);
+  box(g,-12,-12,24,24,29,6,[0x6a6279,0x49465d,0x302d40]);
+  for(const [x,y] of [[-13,-13],[13,-13],[13,13],[-13,13]])post(g,x,y,35,14,4.1,0x777184);
+  post(g,0,0,35,20,7,0x61576f);
+  for(const z of [40,47,54]){
+    const p=point(0,0,z);ellipse(g,p.x,p.y,25-(z-40)*.31,13-(z-40)*.16,0x302e3c,true);
+    ellipse(g,p.x,p.y-1,19-(z-40)*.24,8-(z-40)*.11,0x6f647c);
+  }
+  post(g,0,0,54,9,3.4,0xa48dbe);
+  for(const x of [-17,-9,-1,7,15])panel(g,x,24.5,4,12,8,0x383344,false);
+}
+function feeder(g,w,h){
+  chassis(g,w,h);
+  box(g,-13,-13,26,26,5,8,[0x777b83,0x535763,0x373743]);
+  box(g,-10,-10,20,20,13,9,[0x9ca49a,0x59666e,0x3e4a52]);
+  box(g,-8,-8,16,16,22,3,[0x514b59,0x393844,0x292e3a]);
+  for(const x of [-10,7])post(g,x,-10,13,12,2.1,0x9b8270);
+  panel(g,-8,13.2,15,7,5,0x2d3440);
+}
+function workbench(g,w,h){
+  chassis(g,w,h);
+  box(g,-25,-23,50,46,6,18,[0x777e81,0x535f69,0x333e4b]);
+  box(g,-26,-24,52,48,24,5,[0x9da098,0x666d71,0x424a55]);
+  box(g,-20,-16,20,20,29,6,[0x5c6770,0x414f5d,0x303641]);
+  box(g,9,-18,11,30,29,14,[0x817f7d,0x5d616b,0x404550]);
+  post(g,-10,11,29,15,4,0xb5967a);post(g,1,11,29,15,4,0x977867);
+  box(g,-18,-20,38,5,43,9,[0x8c7c75,0x604e58,0x413742]);
+  for(const x of [-14,-6,2,10])panel(g,x,24.3,4,10,9,0x29323d,false);
+  panel(g,-19,24.5,10,20,5,0xa18269);
 }
 function belt(g){
   // The actual strip is drawn dynamically, including its curved chassis.
@@ -624,7 +686,7 @@ function tree(g,w,h,r) {
     poly(g,0x64364e,[xy(0,2),xy(x-4,-3),xy(x+j*5,-10),xy(x+5,-3)],true);
   }
 }
-const heights = {relay:100,machine:52,crate:36,belt:5,furnace:70,drill:63,turret:34,ruin:99,rock:24,tree:54,crystal:35,deposit:0,lamp:43,synth:62,medbay:47,repairbay:52};
+const heights = {relay:100,machine:52,crate:36,belt:5,furnace:70,drill:63,turret:34,ruin:99,rock:24,tree:54,crystal:35,deposit:0,lamp:43,synth:62,medbay:47,repairbay:52,battery:54,dampener:74,feeder:34,workbench:64};
 const equipment = new Set(Object.keys(items));
 export const isEquipmentProp=kind=>equipment.has(kind);
 export function artAngle({kind,x,y}){
@@ -672,7 +734,7 @@ export function createProp(scene,prop,forceSprite=false,reuse=null,textureOnly=f
       if(kind==='deposit') ore(g,w,h,r);
       else if(kind==='rock'||kind==='crystal') rock(g,w,h,r,kind==='crystal',style);
       else if(kind==='tree') style==='standard'?tree(g,w,h,r):frontierPlant(g,w,h,r,style);
-      else ({relay,machine,drill,turret,ruin,crate,belt,furnace,lamp:lantern,synth,medbay,repairbay})[kind](g,w,h);
+      else ({relay,machine,drill,turret,ruin,crate,belt,furnace,lamp:lantern,synth,medbay,repairbay,battery,dampener,feeder,workbench})[kind](g,w,h);
     },reuse,scene.surfaceRelief&&kind!=='deposit'&&kind!=='belt',textureOnly);
   if(textureOnly)return view;
   prop.view=view;
@@ -843,6 +905,24 @@ function drawMechanism(g,prop,angle){
       lamp(g,c,active,4,4,0xe6b477,0xffe6b0);
     }
     faceLamp(g,-15,23.7,8,16,4,on);
+  }else if(kind==='feeder'){
+    const palette={ore:0x79a89d,metal:0xe5a16f,crystal:0x8ae1cf,fiber:0xd4b68f,alloy:0xe6bcef},key=prop.filter??'ore';
+    const a=point(0,0,26);g.fillStyle(palette[key]??0x9da19f,on?.9:.4).fillRect(a.x-4,a.y-3,8,7);
+    const cargo=Object.keys(palette).find(k=>prop[k]>0),[dx,dy]=directions[prop.dir];
+    if(cargo){const b=point(dx*(prop.elapsed??0)/900*12,dy*(prop.elapsed??0)/900*12,28);g.fillStyle(palette[cargo]).fillRect(b.x-2,b.y-3,4,4);}
+    faceLamp(g,-7,13.4,7,14,4,on);
+  }else if(kind==='workbench'){
+    const p=point(-9,-7,36);poly(g,0x20323c,[xy(p.x-7,p.y-4),xy(p.x+5,p.y-7),xy(p.x+8,p.y),xy(p.x-4,p.y+4)]);
+    if(on)for(let i=0;i<3;i++)line(g,i===t%3?0xffd5a5:0x92b7b2,1.6,xy(p.x-5+i*3,p.y-1),xy(p.x-3+i*3,p.y-2));
+    faceLamp(g,-15,24.7,10,7,4,on);
+  }else if(kind==='battery'){
+    const charge=Math.max(0,Math.min(3,Math.floor((prop.elapsed??0)/15000+.999)));
+    for(const [i,x] of [-18,-1,16].entries())faceLamp(g,x,23.4,10,8,7,i<charge,0x91b3a5,0xd7f4d0);
+  }else if(kind==='dampener'){
+    const active=on&&prop.elapsed>0,p=point(0,0,61),f=active?.65+.35*Math.sin(t*.38):.18;
+    if(active)for(const z of [40,47,54]){const v=point(0,0,z);ellipse(g,v.x,v.y,19-(z-40)*.26,7,0xa9d9c5,false,.18+f*.23);}
+    lamp(g,p,active,5,7,0x80b6c0,0xd6f6ed);
+    for(let i=0;i<5;i++)faceLamp(g,-16+i*8,24.8,12,4,6,on&&(prop.crystal>i||active&&i===0),0xc19dbb,0xeccbe7);
   }else if(kind==='medbay'){
     const ready=on&&prop.fiber>0&&prop.elapsed>=4500;
     const p=point(-5,-1,39);
@@ -994,7 +1074,7 @@ function torso(g,facing,bob,leanX=0,leanY=0){
   poly(g,0x382b3a,[p(-6,-16),p(6,-16),p(5,-13),p(-5,-13)]);
   g.fillStyle(0xaf8874).fillRect(-1.6+leanX,-16-bob+leanY,3.2,3.2);
 }
-function explorer(g,facing,{moving=false,time=0,moveFacing=facing,mining=0,equipment='carbine',aiming=false,slope=0,recoil=0,terrainPose=false}={}) {
+function explorer(g,facing,{moving=false,time=0,moveFacing=facing,mining=0,equipment='carbine',aiming=false,slope=0,recoil=0,terrainPose=false,gear}={}) {
   shadow(g,26,15);
   const grade=terrainPose&&moving?slope:0;
   const leanX=moveFacing.x*grade*8,leanY=moveFacing.y*grade*3;
@@ -1047,6 +1127,12 @@ function explorer(g,facing,{moving=false,time=0,moveFacing=facing,mining=0,equip
   arm(near,held?grips[near===-1?0:1]:null);
   helmet(g,facing,bob,leanX,leanY);
   if(rear)backpack(g,packX,-25-bob+leanY);
+  if(gear?.suit){
+    const plate=rear?packX:facing.x*4+leanX,py=-22-bob+leanY;
+    poly(g,gear.suit>=2?0xa9a396:0x9a8f84,[xy(plate-3,py-5),xy(plate+4,py-5),xy(plate+5,py+3),xy(plate-4,py+3)],true);
+    line(g,0xd1c1a6,1.6,xy(plate-3,py-4),xy(plate+3,py-4));
+  }
+  if(gear?.cutter&&held&&equipment==='drill'){const tip=held.p(22,0);g.fillStyle(gear.cutter===2?0xddabf1:0x9ce1d2).fillRect(tip.x-2,tip.y-2,4,4);}
   const light=rear?xy(packX,-22-bob+leanY):xy(facing.x*4+leanX,-23-bob+leanY);
   ellipse(g,light.x,light.y,6,4,C.teal,false,.14+.08*(1+Math.sin(time/380)));
   g.fillStyle(C.teal,.9).fillRect(light.x-1,light.y-1,2,2);

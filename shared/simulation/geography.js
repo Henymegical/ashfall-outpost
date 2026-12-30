@@ -2,7 +2,9 @@ export const GENERATOR_VERSION=1;
 // The inhabited basin is stable across existing saves. A deterministic
 // frontier extends only east and south; existing resource IDs never change.
 export const INNER_WIDTH=2240,INNER_HEIGHT=1920;
-export const FRONTIER_WIDTH=3520,FRONTIER_HEIGHT=3200;
+export const FIRST_FRONTIER_WIDTH=3520,FIRST_FRONTIER_HEIGHT=3200;
+export const FRONTIER_WIDTH=5120,FRONTIER_HEIGHT=4480;
+export const isOuterFrontier=(x,y)=>x>=FIRST_FRONTIER_WIDTH||y>=FIRST_FRONTIER_HEIGHT;
 export const isFrontier=(x,y)=>x>=INNER_WIDTH||y>=INNER_HEIGHT;
 export function frontierGeography(seed){
   const r=randomSource(mixSeed(seed^0x59cef761)),regions=[],sites=[],deposits=[];
@@ -15,6 +17,16 @@ export function frontierGeography(seed){
     const radius=kind==='grove'?185:150;
     sites.push({id:`frontier:${i}`,kind,x,y,radius});
     if(kind==='shard'||kind==='basalt')deposits.push({kind:'deposit',x:Math.floor(x/32)*32-32,y:Math.floor(y/32)*32-32,w:96,h:96});
+  }
+  // Independent outer ring. Keep the original six sites, RNG sequence and
+  // coordinates byte-for-byte; the old world remains the explored inner ring.
+  const outer=randomSource(mixSeed(seed^0xa4a1f903));
+  const newSites=[['spire',4096,576],['grove',4640,1280],['basalt',4160,2240],['marsh',4480,3712],['spire',2688,3840],['marsh',736,3840]];
+  for(const [i,[kind,ax,ay]] of newSites.entries()){
+    const x=ax+Math.floor((outer()-.5)*5)*32,y=ay+Math.floor((outer()-.5)*5)*32,z=kind==='marsh'?-60:kind==='basalt'?72:kind==='spire'?80:32;
+    regions.push({name:kind,x0:x-176,y0:y-144,x1:x+176,y1:y+144,z,ramp:240,corner:90,warp:33,outer:true});
+    sites.push({id:`frontier:${i+6}`,kind,x,y,radius:kind==='marsh'?215:185,outer:true});
+    if(kind==='spire'||kind==='basalt')deposits.push({kind:'deposit',x:Math.floor(x/32)*32-32,y:Math.floor(y/32)*32-32,w:96,h:96,outer:true});
   }
   return {regions,sites,deposits};
 }
@@ -56,12 +68,14 @@ export function geography(seed){
 
 export function populate(terrain,ores,resources){
   const {seed,entry,mouth}=terrain,r=randomSource(mixSeed(seed^0x71ae019d));
-  const props=[...ores];
+  const outerOres=ores.filter(p=>isOuterFrontier(p.x,p.y)),props=ores.filter(p=>!isOuterFrontier(p.x,p.y));
   const occupied=[...ores,mouth,{x:entry.x-36,y:entry.y-10,w:72,h:44}];
   function place(x,y,w,kind,frontier=false){
     const h=Math.round(w*.77);
-    if(frontier){
-      if(!isFrontier(x,y)||x<40||y<40||x+w>FRONTIER_WIDTH-40||y+h>FRONTIER_HEIGHT-40)return;
+    if(frontier==='outer'){
+      if((x<FIRST_FRONTIER_WIDTH+40&&y<FIRST_FRONTIER_HEIGHT+40)||x<40||y<40||x+w>FRONTIER_WIDTH-40||y+h>FRONTIER_HEIGHT-40)return;
+    }else if(frontier){
+      if(!isFrontier(x,y)||x<40||y<40||x+w>FIRST_FRONTIER_WIDTH-40||y+h>FIRST_FRONTIER_HEIGHT-40)return;
       // Keep old edge coordinates and smooth routes between biomes clear.
       if(x<INNER_WIDTH+40&&y<INNER_HEIGHT+40)return;
     }else if(x<40||y<40||x+w>2200||y+h>1880)return;
@@ -90,7 +104,7 @@ export function populate(terrain,ores,resources){
   const frontier=terrain.frontier;
   if(frontier){
     const random=randomSource(mixSeed(seed^0xf7318a3d));
-    for(const site of frontier.sites){
+    for(const site of frontier.sites.filter(s=>!s.outer)){
       const preferred=site.kind==='grove'?'tree':site.kind==='shard'?'crystal':'rock';
       for(let i=0;i<42;i++){
         const a=random()*Math.PI*2,d=Math.sqrt(random())*site.radius;
@@ -100,9 +114,21 @@ export function populate(terrain,ores,resources){
     }
     // Scattered small resource groups leave open lanes around large sites.
     for(let i=0;i<160;i++){
-      const x=Math.round(random()*FRONTIER_WIDTH),y=Math.round(random()*FRONTIER_HEIGHT);
+      const x=Math.round(random()*FIRST_FRONTIER_WIDTH),y=Math.round(random()*FIRST_FRONTIER_HEIGHT);
       place(x,y,24+Math.floor(random()*7)*4,random()<.48?'tree':random()<.7?'rock':'crystal',true);
     }
+    props.push(...outerOres);
+    const outer=randomSource(mixSeed(seed^0x519bf813));
+    for(const site of frontier.sites.filter(s=>s.outer)){
+      const preferred=site.kind==='grove'||site.kind==='marsh'?'tree':site.kind==='spire'?'crystal':'rock';
+      for(let i=0;i<42;i++){
+        const a=outer()*Math.PI*2,d=Math.sqrt(outer())*site.radius;
+        place(Math.round(site.x+Math.cos(a)*d),Math.round(site.y+Math.sin(a)*d),28+Math.floor(outer()*7)*4,outer()<.82?preferred:outer()<.5?'tree':'rock','outer');
+      }
+    }
+    // Sparse rock/plant groups across the new ring, with substantial open
+    // travel corridors instead of covering the farther world in static clutter.
+    for(let i=0;i<170;i++)place(Math.round(outer()*FRONTIER_WIDTH),Math.round(outer()*FRONTIER_HEIGHT),24+Math.floor(outer()*7)*4,outer()<.48?'tree':outer()<.7?'rock':'crystal','outer');
   }
   return props;
 }

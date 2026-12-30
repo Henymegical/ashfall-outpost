@@ -1,3 +1,6 @@
+import {surfaceHazardSites,surfaceHazardHit} from './surface-hazards.js';
+import {createGear,upgradeGear,gearDamage,gearMiningTime} from './expedition-gear.js';
+import {claimRoomEvent} from './cave-events.js';
 import {fieldFinds,collectFieldFind} from './frontier-find.js';
 import {healAtStation,assembleRocketModule,packMedgel,useMedgel} from './base-services.js';
 import {caveOf,sectorOf} from './cave-sector.js';
@@ -14,8 +17,8 @@ import {
 } from './combat.js';
 import { canMoveInFacility, FACILITY } from './facility.js';
 import { createCave, enterCave, caveCanStand, startCaveMining, stepCaveMining, caveFire, stepCave } from './cave.js';
-import { createStartingUnits, createStock, outputs, rotateOutput, supply, tick, unit } from './factory.js';
-import { craft, depositResource, machineResources, withdrawAll, withdrawResource, recoverCargoForDismantle } from './inventory.js';
+import { createStartingUnits, createStock, outputs, rotateOutput, supply, advanceEnergy, tick, unit } from './factory.js';
+import { craft, depositResource, machineResources, withdrawAll, withdrawResource, recoverCargoForDismantle, conveyorResources } from './inventory.js';
 import {caveDirection} from './cave-relief.js';
 import { project, unproject } from './projection.js';
 import { createTerrain,withTerrain,activeTerrain,CAVE_MOUTH,projectSurface,surfaceDirection } from './terrain.js';
@@ -45,7 +48,7 @@ function initialize(epoch){
     natureById: new Map(props.filter(prop => naturalResources[prop.kind]).map(prop => [propId(prop), prop])),
     oreCells: props.filter(prop => prop.kind === 'deposit'),
     players: new Map(), enemies: [], rounds: [], visibleRounds: [], cave,caves:new Map([[1,cave]]), expedition:makeExpedition(),rocketModules:0,
-    surfaceFinds:fieldFinds(activeTerrain,props),ecology:createSurfaceEcology(activeTerrain),threatLevel:0,epoch, nextId: 0, time: 0, phase: 'prepare', wave: 0, nextWaveAt: FIRST_WAVE_DELAY, scanner:0,
+    surfaceFinds:fieldFinds(activeTerrain,props),surfaceHazards:surfaceHazardSites(activeTerrain,props,fieldFinds(activeTerrain,props)),ecology:createSurfaceEcology(activeTerrain),threatLevel:0,epoch, nextId: 0, time: 0, phase: 'prepare', wave: 0, nextWaveAt: FIRST_WAVE_DELAY, scanner:0,
     coreHealth: CORE_HEALTH, online: supply(units), powerOverride:false, hasCore: true,
   };
 }
@@ -58,7 +61,7 @@ export function addPlayer(match, id) {
   const player = {
     ...(spawn ?? SPAWN), id, bag: createBag(), stock: createStock(), savedHp: {}, input: stopped(),
     moveQueue:[], moveAck:0, lastMoveSeq:0, sequencedMovement:false,
-    facingX: 1, facingY: 0, moving: false, connected: true, zone: 'surface', caveSector:1, health: 100,
+    facingX: 1, facingY: 0, moving: false, connected: true, zone: 'surface', caveSector:1, health: 100,gear:createGear(),hazardHits:new Map(),
     equipped: true, aimUntil: 0, aimX: 1, aimY: 0, flashUntil: 0, mining: null, mineHeld: false, mineResume:false, mineAimed:null,
   };
   match.players.set(id, player);
@@ -223,7 +226,7 @@ function updateMining(match, player, dt) {
   const mining = player.mining;
   if (!mining) return;
   mining.elapsed += dt;
-  if (mining.elapsed < MINE_DURATION) return;
+  if (mining.elapsed < gearMiningTime(player.gear,MINE_DURATION)) return;
   const { target } = mining;
   if (selectMiningTarget(player, match.props, match.oreCells, match.units, null, target)) {
     if (target.kind === 'deposit') mineOre(target, player.bag);
@@ -268,7 +271,7 @@ function changeZone(player) {
   return null;
 }
 
-const scopedNavigation=command=>['cave-door','sample-claim','field-collect','mine'].includes(command.type)&&command.afterMoveSeq!==undefined;
+const scopedNavigation=command=>['cave-door','sample-claim','field-collect','room-event','mine'].includes(command.type)&&command.afterMoveSeq!==undefined;
 const navigationOrigin=(match,player,command)=>command.zone===player.zone&&command.epoch===match.epoch&&command.caveSector===sectorOf(player);
 // An interaction initiated at the predicted position waits for the already
 // received movement packets. Never trust a client position or a future seq.
@@ -315,6 +318,7 @@ function apply(match,player,command){
   if(command.type==='medgel-use')return useMedgel(player,match.time);
   if (player.zone === 'cave') {
     switch(command.type) {
+      case 'room-event': {const c=caveOf(match,player);return claimRoomEvent(c.layout,c.claimedRoomEvents??=new Set(),c.enemies,player,command.targetId,c.roomTrial,c.veins);}
       case 'sample-claim': return {error:sectorOf(player)===1?claimSample(match.expedition,player,sampleSite(match.cave.layout)):'wrong-zone'};
       case 'mine': return { error:player.mining ? null : startCaveMining(match,player) };
       case 'mine-cancel': player.mining=null; return {error:null};
@@ -331,6 +335,8 @@ function apply(match,player,command){
     return { error: null };
   }
   switch (command.type) {
+    case 'gear-upgrade': return upgradeGear(match.unitsById.get(command.unitId),player,command.kind,match.expedition);
+    case 'filter': {const station=match.unitsById.get(command.unitId);if(station?.kind!=='feeder')return {error:'no-target'};if(distanceToProp(player,station)>STORAGE_RANGE)return {error:'out-of-range'};if(!conveyorResources.includes(command.resource))return {error:'unavailable'};station.filter=command.resource;return {error:null};}
     case 'field-collect': return collectFieldFind(match.surfaceFinds,player,command.targetId);
     case 'medgel-pack': return packMedgel(match.unitsById.get(command.unitId),player);
     case 'heal': return healAtStation(match.unitsById.get(command.unitId),player);
@@ -423,7 +429,7 @@ function updateCombat(match, dt) {
     const { dx, dy, moving, attack } = (enemy.kind?stepSurfaceEnemy:stepEnemy)(enemy, player, match.units, match.props, match.time, dt,match.enemies);
     Object.assign(enemy, { dx, dy, moving });
     if (attack?.player) {
-      const { health, respawn } = damagePlayer(player.health,attack.damage??10);
+      const { health, respawn } = damagePlayer(player.health,gearDamage(player.gear,attack.damage??10));
       player.health = health;
       player.flashUntil = match.time + 200;
       if (respawn) {Object.assign(player,respawn,{mining:null,mineHeld:false,mineResume:false,mineAimed:null});clearMovement(player);}
@@ -481,9 +487,14 @@ function advance(match,dt){
       moved ||= player.x!==lastX||player.y!==lastY;
     }
     player.moving=moved;
-    if (player.zone === 'surface') updateMining(match, player, dt);
+    if (player.zone === 'surface') {
+      updateMining(match, player, dt);
+      const hit=surfaceHazardHit(match.surfaceHazards??[],player,match.time,player.hazardHits??=new Map());
+      if(hit){const {health,respawn}=damagePlayer(player.health,gearDamage(player.gear,hit.damage));player.health=health;player.flashUntil=match.time+200;player.mining=null;if(respawn){Object.assign(player,respawn,{mineHeld:false,mineResume:false,mineAimed:null});clearMovement(player);}}
+    }
     if (player.zone === 'cave') stepCaveMining(match, player, dt);
   }
+  if(match.units.some(u=>u.kind==='battery'))match.online=advanceEnergy(match.units,dt,match.powerOverride);
   if (match.hasCore||match.powerOverride) tick(match.units, dt, match.oreCells,match);
   if(match.ecology){
     const players=[...match.players.values()].filter(p=>p.connected&&p.zone==='surface');

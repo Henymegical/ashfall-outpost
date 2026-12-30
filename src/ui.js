@@ -1,9 +1,11 @@
+import {journalState} from './expedition-journal.js';
+import {GEAR_UPGRADES,gearRecipe,createGear} from '../shared/simulation/expedition-gear.js';
 import {outputArrow} from './projection.js';
 import {items,slots,unit,createStock,outputs,rotateOutput,outputLanes} from './factory.js';
 import {CELL,gameState as soloBag} from './world.js';
 import {equipmentIcon} from './primitives.js';
 import {resources,resourceKeys,recipes,craftLimit,craft,machineResources,capacity,freeCapacity,acceptsDeposit,
-  depositResource,withdrawResource,withdrawAll,FIELD_MEDGEL_LIMIT} from './inventory.js';
+  depositResource,withdrawResource,withdrawAll,FIELD_MEDGEL_LIMIT,conveyorResources} from './inventory.js';
 import {canUpgradeScanner} from '../shared/simulation/actions.js';
 import {rocketModuleRecipe} from '../shared/simulation/base-services.js';
 import {buildingProfile,buildingStatus,isInspectableBuilding,recipeState,expeditionUIProgress} from './ui-model.js';
@@ -58,7 +60,7 @@ export function setupUI(scene,{bag=soloBag,dispatch}={}){
   scene.selected=slots.includes('drill')?'drill':slots[0];
   const recipeKinds=slots.filter(k=>recipes[k]);
   let tab='bag',recipeKind=recipeKinds.includes('belt')?'belt':recipeKinds[0],batch=1,transferAmount=1;
-  let filter='all',returnFocus=null;
+  let filter='all',category='all',returnFocus=null;
   const icons=Object.fromEntries(slots.map(k=>[k,equipmentIcon(scene,unit(k,0,0))]));
   const resourceIcons=Object.fromEntries(resourceKeys.map(k=>[k,resourceIcon(k)]));
   const image=(src)=>'<img src="'+src+'" alt="">';
@@ -80,11 +82,9 @@ export function setupUI(scene,{bag=soloBag,dispatch}={}){
     '<div class="resource-card" title="'+name+'">'+image(resourceIcons[k])+'<div><span>'+name+'</span><strong data-bag="'+k+'">0</strong></div></div>').join('');
   el('slots').replaceChildren();el('cards').replaceChildren();
   for(const id of ['slots','cards'])el(id).classList.toggle('many-buildings',slots.length>8);
-  el('stats').innerHTML='<span class="vital vital-health"><span>Жизнь</span> <strong data-vital="health">—</strong></span>'
-    +'<span class="vital vital-core"><span>Ядро</span> <strong data-vital="coreHealth">—</strong></span>'
-    +'<span class="vital ore"><span>Руда</span> <strong data-vital="ore">—</strong></span>'
-    +'<span class="vital vital-metal"><span>Слитки</span> <strong data-vital="metal">—</strong></span>'
-    +(resourceKeys.includes('alloy')?'<span class="vital vital-alloy"><span>Сплав</span> <strong data-vital="alloy">—</strong></span>':'')+'<span class="vital vital-medgel" hidden title="K — использовать биогель"><span>Биогель K</span> <strong data-vital="medgel">0</strong></span>';
+  const vital=(key,label,max)=>'<span class="vital vital-'+key+'"><span>'+label+'</span><strong data-vital="'+key+'">—</strong><i class="hud-meter"><b data-hud-meter="'+key+'"></b></i></span>';
+  el('stats').innerHTML=vital('health','ЗДОРОВЬЕ',100)+vital('coreHealth','ЯДРО',150)
+    +['ore','metal','crystal','fiber','stone','alloy','medgel'].map(k=>'<span class="vital vital-'+k+' hud-resource" '+(k==='medgel'?'hidden title="K — использовать биогель"':'title="'+resources[k]+'"')+'>'+image(resourceIcons[k])+'<strong data-vital="'+k+'">0</strong></span>').join('');
   for(const [i,kind] of slots.entries()){
     for(const id of ['slots','cards']){
       const button=document.createElement('button');
@@ -120,6 +120,7 @@ export function setupUI(scene,{bag=soloBag,dispatch}={}){
     setText(el('place'),count?'Установить':'Нет в рюкзаке');
   }
 
+  const categorySelect=el('recipe-category');if(categorySelect){const all=[...new Set(recipeKinds.map(k=>buildingProfile(k).category))];categorySelect.innerHTML='<option value="all">Все категории</option>'+all.map(v=>'<option value="'+v+'">'+v+'</option>').join('');categorySelect.onchange=()=>{category=categorySelect.value;refreshCraft();};}
   const recipeList=el('recipe-list');
   recipeList.replaceChildren();
   const recipeButtons=new Map();
@@ -154,24 +155,23 @@ export function setupUI(scene,{bag=soloBag,dispatch}={}){
       made=>'Изготовлено: '+profile.name+' ×'+made);
   }
   function refreshCraft(){
-    const possible=recipeKinds.filter(k=>craftLimit(k,bag)>0);
-    setText(el('recipe-count'),possible.length+' из '+recipeKinds.length+' доступны');
+    const selectedKinds=recipeKinds.filter(k=>category==='all'||buildingProfile(k).category===category);
+    const possible=selectedKinds.filter(k=>craftLimit(k,bag)>0),visible=filter==='available'?possible:selectedKinds;
+    setText(el('recipe-count'),possible.length+' из '+selectedKinds.length+' доступны');
     for(const button of el('recipe-filters').querySelectorAll('button')){
       button.classList.toggle('selected',button.dataset.filter===filter);
       button.setAttribute('aria-pressed',String(button.dataset.filter===filter));
     }
-    if(filter==='available'&&possible.length&&!possible.includes(recipeKind)){
-      recipeKind=possible[0];batch=1;renderRecipe();
-    }
+    if(visible.length&&!visible.includes(recipeKind)){recipeKind=visible[0];batch=1;renderRecipe();}
     for(const [kind,button] of recipeButtons){
       const n=craftLimit(kind,bag);
-      button.hidden=filter==='available'&&!n;
+      button.hidden=!visible.includes(kind);
       button.classList.toggle('selected',kind===recipeKind);
       button.classList.toggle('unavailable',!n);
       button.setAttribute('aria-pressed',String(kind===recipeKind));
       setText(button.querySelector('.recipe-ready'),n?'×'+n:'Нет сырья');
     }
-    el('recipe-empty').hidden=filter!=='available'||possible.length>0;
+    el('recipe-empty').hidden=visible.length>0;el('recipe-detail').hidden=!visible.length;
     if(!el('craft'))return;
     const state=recipeState(recipeKind,batch,bag,scene.stock);
     setText(el('recipe-owned'),'В рюкзаке: '+state.owned);
@@ -194,17 +194,24 @@ export function setupUI(scene,{bag=soloBag,dispatch}={}){
     filter=button.dataset.filter;refreshCraft();
   };
 
+  let lastJournalKey='';
+  function refreshJournal(){
+    const data=journalState(scene),key=JSON.stringify(data);if(lastJournalKey===key)return;lastJournalKey=key;
+    el('journal-summary').innerHTML='<div class="journal-brief"><span>КАРТА ЭКСПЕДИЦИИ</span><strong>Глубина '+data.depth+'/3</strong><small>Находки камер '+data.roomClaims+'</small></div><div class="journal-brief"><span>ПОВЕРХНОСТЬ</span><strong>'+data.finds+'/'+data.sites+' находок</strong><small>Большая карта • M</small></div><div class="journal-brief"><span>СНАРЯЖЕНИЕ</span><strong>Костюм '+data.gear.suit+'/2</strong><small>Резак '+data.gear.cutter+'/2</small></div>';
+    el('journal-goals').innerHTML=data.goals.map((goal,i)=>'<div class="journal-goal '+(goal.done?'done':'')+'"><b>'+String(i+1).padStart(2,'0')+'</b><div><strong>'+goal.title+'</strong><small>'+goal.description+'</small></div><span>'+ (goal.done?'Выполнено':'В работе')+'</span></div>').join('');
+  }
   function showTab(next,{focus=false}={}){
     tab=next;
     el('bag-page').hidden=next!=='bag';
-    el('craft-page').hidden=next!=='craft';
+    el('craft-page').hidden=next!=='craft';el('journal-page').hidden=next!=='journal';
     for(const button of el('menu-tabs').querySelectorAll('button')){
       const active=button.dataset.tab===tab;
       button.classList.toggle('selected',active);button.setAttribute('aria-selected',String(active));button.tabIndex=active?0:-1;
       if(focus&&active)button.focus({preventScroll:true});
     }
     if(next==='bag')renderStockDetail();
-    else {batch=1;filter='all';renderRecipe();refreshCraft();}
+    else if(next==='craft'){batch=1;filter='all';category='all';if(categorySelect)categorySelect.value='all';renderRecipe();refreshCraft();}
+    else refreshJournal();
     feedback('');
     scene.refreshUI();
   }
@@ -212,7 +219,7 @@ export function setupUI(scene,{bag=soloBag,dispatch}={}){
   el('menu-tabs').onkeydown=event=>{
     if(event.key==='ArrowLeft'||event.key==='ArrowRight'||event.key==='Home'||event.key==='End'){
       event.preventDefault();event.stopPropagation();
-      showTab(event.key==='Home'?'bag':event.key==='End'?'craft':tab==='bag'?'craft':'bag',{focus:true});
+      const tabs=['bag','craft','journal'],index=tabs.indexOf(tab);showTab(event.key==='Home'?'bag':event.key==='End'?'journal':tabs[(index+(event.key==='ArrowRight'?1:-1)+tabs.length)%tabs.length],{focus:true});
     }
   };
   function modalState(machine){
@@ -246,7 +253,7 @@ export function setupUI(scene,{bag=soloBag,dispatch}={}){
 
   function renderMachine(){
     const p=scene.openUnit,profile=buildingProfile(p.kind);
-    el('bag-page').hidden=true;el('craft-page').hidden=true;
+    el('bag-page').hidden=true;el('craft-page').hidden=true;el('journal-page').hidden=true;
     transferAmount=1;
     setText(el('machine-description'),profile.description);
     setText(el('machine-class'),profile.category+' · '+(p.w/CELL)+' × '+(p.h/CELL)+' кл.');
@@ -256,13 +263,16 @@ export function setupUI(scene,{bag=soloBag,dispatch}={}){
       +'<div class="meter-block"><div class="meter-label"><span>Прочность</span><span id="machine-health-value"></span></div><div class="progress-track health-progress"><div id="machine-health"></div></div></div></div></div>'
       +'<div class="machine-actions"><span class="eyebrow">УПРАВЛЕНИЕ</span><button id="machine-power"></button>'
       +(outputs.includes(p.kind)?'<button id="machine-output"></button>':'')
+      +(p.kind==='feeder'?'<label class="machine-filter">Фильтр загрузки<select id="machine-filter">'+conveyorResources.map(k=>'<option value="'+k+'">'+resources[k]+'</option>').join('')+'</select></label>':'')
       +(p.kind==='relay'&&(dispatch||scene.upgradeScanner)?'<button id="machine-scanner" class="scanner-action">Сканер / находка · J</button>':'')
       +(p.kind==='relay'&&Number.isFinite(rocketModules())&&(dispatch||scene.assembleRocketCore)?'<button id="machine-rocket" class="scanner-action">Собрать модуль ракеты</button><small id="rocket-hint" class="muted"></small>':'')
       +(p.kind==='medbay'&&(dispatch||scene.healAt)?'<button id="machine-heal" class="primary">Лечиться · +40 HP</button>':'')
       +(p.kind==='medbay'&&(dispatch||scene.packFieldMedgel)?'<button id="machine-pack">Упаковать биогель · K</button>':'')
+      +(p.kind==='workbench'?Object.keys(GEAR_UPGRADES).map(k=>'<div class="gear-upgrade"><button class="primary" data-gear="'+k+'"></button><small class="muted" data-gear-detail="'+k+'"></small></div>').join(''):'')
       +'<small class="muted" id="machine-action-hint"></small></div>';
     el('machine-power').onclick=()=>action('power',{unitId:p.id},()=>{p.enabled=!p.enabled;scene.refreshPower();return true},()=> 'Команда питания выполнена');
     if(el('machine-output'))el('machine-output').onclick=()=>action('rotate',{unitId:p.id},()=>{rotateOutput(p);scene.refreshPower();return true},()=> 'Выход повёрнут');
+    if(el('machine-filter'))el('machine-filter').onchange=event=>{const key=event.target.value;action('filter',{unitId:p.id,resource:key},()=>{p.filter=key;scene.saveProgress?.();return true},()=> 'Фильтр: '+resources[key]);};
     if(el('machine-scanner'))el('machine-scanner').onclick=()=>{
       if(dispatch)dispatch('scanner',{});
       else {scene.upgradeScanner?.();if(scene.notice)feedback(scene.notice);scene.updateStatus();}
@@ -278,6 +288,11 @@ export function setupUI(scene,{bag=soloBag,dispatch}={}){
     if(el('machine-pack'))el('machine-pack').onclick=()=>{
       if(dispatch)dispatch('medgel-pack',{unitId:p.id});
       else {scene.packFieldMedgel?.(p);if(scene.notice)feedback(scene.notice);scene.updateStatus();}
+    };
+    for(const button of el('machine-summary').querySelectorAll('[data-gear]'))button.onclick=()=>{
+      const kind=button.dataset.gear;
+      if(dispatch)dispatch('gear-upgrade',{unitId:p.id,kind});
+      else{const result=scene.upgradeFieldGear?.(p,kind);feedback(result?.error?({'no-power':'Нужно питание','analyzer-required':'Сначала установи анализатор','materials':'Не хватает материалов','gear-complete':'Максимальный уровень'}[result.error]??'Подойди к верстаку'):'Модернизация установлена');refreshMachine();}
     };
     const cargo=machineResources(p);
     el('machine-cargo').hidden=!cargo.length;
@@ -324,6 +339,7 @@ export function setupUI(scene,{bag=soloBag,dispatch}={}){
     el('machine-power').classList.toggle('enabled',Boolean(p.enabled&&p.powered));
     el('machine-power').classList.toggle('awaiting-power',Boolean(p.enabled&&!p.powered));
     if(el('machine-output'))setText(el('machine-output'),'Выход '+outputArrow(p.dir)+' '+((p.portLane??0)+1)+'/'+outputLanes(p)+' · Z');
+    if(el('machine-filter')&&document.activeElement!==el('machine-filter'))el('machine-filter').value=p.filter??'ore';
     const onCore=p.kind==='relay'&&canUpgradeScanner(scene.position,scene.units??[]);
     const delivered=sampleStage()==='delivered',scannerComplete=scanner()>=3;
     if(el('machine-scanner')){
@@ -346,6 +362,15 @@ export function setupUI(scene,{bag=soloBag,dispatch}={}){
     if(el('machine-pack')){
       el('machine-pack').disabled=!s.canPack||(bag.medgel??0)>=FIELD_MEDGEL_LIMIT;
       setText(el('machine-pack'),'Биогель · K ('+(bag.medgel??0)+' / '+FIELD_MEDGEL_LIMIT+')');
+    }
+    if(p.kind==='workbench'){
+      const gear=createGear(scene.gear);
+      for(const button of el('machine-summary').querySelectorAll('[data-gear]')){
+        const kind=button.dataset.gear,recipe=gearRecipe(kind,gear),title=kind==='suit'?'Костюм':'Резак',detail=el('machine-summary').querySelector(`[data-gear-detail="${kind}"]`);
+        button.disabled=!recipe||!s.connected||sampleStage()!=='installed'||!Object.entries(recipe.cost).every(([k,n])=>(bag[k]??0)>=n);
+        setText(button,`${title} ${gear[kind]}/2 · ${recipe?.name??'Максимум'}`);
+        setText(detail,recipe?recipe.effect+' · '+Object.entries(recipe.cost).map(([k,n])=>resources[k]+' '+(bag[k]??0)+'/'+n).join(' · '):'Все модификации установлены');
+      }
     }
     setText(el('machine-action-hint'),p.kind==='relay'?(!onCore?'Подойди ближе для обслуживания ядра':delivered?'Образец на базе · установка бесплатна':scannerComplete?'Сканер полностью настроен':
       'Сканер: кристаллы '+(bag.crystal??0)+'/4 · слитки '+(bag.metal??0)+'/2'):s.powerState);
@@ -382,7 +407,7 @@ export function setupUI(scene,{bag=soloBag,dispatch}={}){
       event.preventDefault();event.stopImmediatePropagation();scene.toggleBag(false);return;
     }
     if(event.key!=='Tab')return;
-    const focusable=[...el('inventory').querySelectorAll('button,input,[tabindex="0"]')].filter(n=>
+    const focusable=[...el('inventory').querySelectorAll('button,input,select,[tabindex="0"]')].filter(n=>
       !n.disabled&&n.tabIndex>=0&&n.getClientRects().length>0);
     if(!focusable.length)return;
     const first=focusable[0],last=focusable.at(-1),active=document.activeElement;
@@ -393,9 +418,10 @@ export function setupUI(scene,{bag=soloBag,dispatch}={}){
   document.addEventListener('keydown',keydown,true);
   scene.events.once('shutdown',()=>{document.removeEventListener('keydown',keydown,true);if(scene.inBag)closeModal();});
   scene.refreshUI=()=>{
-    const values={health:scene.health,coreHealth:bag.coreHealth,ore:bag.ore,metal:bag.metal,alloy:bag.alloy,medgel:bag.medgel??0};
+    const values={...bag,health:scene.health,coreHealth:bag.coreHealth,medgel:bag.medgel??0};
     const medgelHUD=el('stats').querySelector('.vital-medgel');if(medgelHUD){medgelHUD.hidden=!(values.medgel>0);el('stats').classList.toggle('has-medgel',values.medgel>0);}
     for(const node of el('stats').querySelectorAll('[data-vital]'))setText(node,values[node.dataset.vital]??'—');
+    for(const node of el('stats').querySelectorAll('[data-hud-meter]')){const max=node.dataset.hudMeter==='health'?100:150,v=values[node.dataset.hudMeter]??0;node.style.width=Math.max(0,Math.min(100,v/max*100))+'%';node.classList.toggle('critical',v/max<.3);}
     for(const node of el('resources').querySelectorAll('[data-bag]'))setText(node,bag[node.dataset.bag]??0);
     for(const button of document.querySelectorAll('.slot')){
       const k=button.dataset.item,count=scene.stock[k]??0;
@@ -408,5 +434,6 @@ export function setupUI(scene,{bag=soloBag,dispatch}={}){
     if(!scene.openUnit&&tab==='bag')refreshStockDetail();
     if(scene.openUnit)refreshMachine();
     else if(scene.inBag&&tab==='craft')refreshCraft();
+    else if(scene.inBag&&tab==='journal')refreshJournal();
   };
 }

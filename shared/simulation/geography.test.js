@@ -4,6 +4,7 @@ import assert from 'node:assert/strict';
 import {createTerrain,withTerrain,projectSurface,unprojectSurface,isLevelFootprint} from './terrain.js';
 import {createProps,canStand,SPAWN} from './world.js';
 import {withYaw} from './projection.js';
+import {fieldFinds} from './frontier-find.js';
 
 test('64 worlds have accessible resources, level camps and invertible slopes',()=>{
   const mouths=new Set();
@@ -62,7 +63,7 @@ test('expanded worlds preserve the old basin byte for byte',()=>{
    const props=createProps(),old=props.filter(p=>p.x<2240&&p.y<1920);
    assert.equal(createHash('sha256').update(JSON.stringify([terrain.heights.slice(0,61).map(row=>row.slice(0,71)),old])).digest('hex'),hash);
    assert.ok(props.length>old.length+50);
-   assert.equal(terrain.frontier.sites.length,6);
+   assert.equal(terrain.frontier.sites.length,12);
    for(const yaw of [-30,60,150,240])withYaw(yaw,()=>{
     for(let x=2080;x<terrain.width;x+=61)for(let y=1760;y<terrain.height;y+=67){
      const p=projectSurface(x,y),q=unprojectSurface(p.x,p.y);
@@ -71,4 +72,11 @@ test('expanded worlds preserve the old basin byte for byte',()=>{
    });
   });
  }
+});
+
+// These baseline hashes include every original 3520 × 3200 height, prop and find
+// from df56ca3, not just the pre-expansion camp. The new ring cannot reroll saves.
+test('outer ring preserves previous frontier and all six field finds byte for byte',()=>{
+ const hashes={54:'6372849fd274769c641786babf1d633328dd48325b46031574bb3bddcef1aabb',8237:'c24f827035d420b9a6abd725212a7e0791af2a3676199c5d5b9cdc0c19d550ed',123:'4d8e501f56ba761f15511019c8b1b28becb623530d390fbfcfe55f192fe24f03'};
+ for(const [seed,expected] of Object.entries(hashes)){const t=createTerrain(Number(seed));withTerrain(t,()=>{const p=createProps(),old=p.filter(v=>v.x<3520&&v.y<3200),finds=fieldFinds(t,p);assert.equal(finds.length,12);assert.equal(createHash('sha256').update(JSON.stringify([t.heights.slice(0,101).map(row=>row.slice(0,111)),old,finds.slice(0,6)])).digest('hex'),expected);assert.ok(t.width*t.height>2240*1920*5);});}
 });

@@ -1,7 +1,7 @@
 import {INNER_WIDTH,INNER_HEIGHT,isFrontier} from '../shared/simulation/geography.js';
 const smooth=t=>{t=Math.max(0,Math.min(1,t));return t*t*(3-2*t);};
 const ZERO=Object.freeze([0,0,0]);
-const PALETTE=Object.freeze({grove:[-7,12,6],basalt:[12,5,-4],shard:[5,0,14],basin:[-11,6,9]});
+const PALETTE=Object.freeze({grove:[-7,12,6],basalt:[12,5,-4],shard:[5,0,14],basin:[-11,6,9],spire:[12,1,16],marsh:[-10,15,-3]});
 export function frontierBiome(terrain,x,y){
  if(!isFrontier(x,y)||!terrain.frontier?.sites)return null;
  let best=null,weight=0;
@@ -19,8 +19,8 @@ export function frontierArtStyle(terrain,prop,variation){
  const biome=frontierBiome(terrain,prop.x+prop.w/2,prop.y+prop.h/2);
  if(!biome||biome.weight<.2)return 'standard';
  if(prop.kind==='tree'&&biome.site.kind==='grove')return variation%2?'sail':'lantern';
- if(prop.kind==='tree'&&biome.site.kind==='basin')return 'lantern';
- if(prop.kind==='crystal'&&biome.site.kind==='shard')return 'amethyst';
+ if(prop.kind==='tree'&&['basin','marsh'].includes(biome.site.kind))return 'lantern';
+ if(prop.kind==='crystal'&&['shard','spire'].includes(biome.site.kind))return 'amethyst';
  if(prop.kind==='rock'&&biome.site.kind==='basalt')return 'basalt';
  return 'standard';
 }

@@ -17,14 +17,14 @@ class PlayerState extends Schema {}
 defineTypes(PlayerState, {
   x: 'float32', y: 'float32', facingX: 'float32', facingY: 'float32', moving: 'boolean',
   connected: 'boolean', zone: 'string', caveSector:'uint8', health: 'uint8', equipped: 'boolean', miningKind: 'string',
-  miningElapsed: 'uint16', aimUntil: 'number', flashUntil: 'number', aimX: 'float32', aimY: 'float32', moveAck:'number',
+  miningElapsed: 'uint16', suitLevel:'uint8', cutterLevel:'uint8', aimUntil: 'number', flashUntil: 'number', aimX: 'float32', aimY: 'float32', moveAck:'number',
 });
 
 class UnitState extends Schema {}
 defineTypes(UnitState, {
   kind: 'string', x: 'uint16', y: 'uint16', w: 'uint16', h: 'uint16', dir: 'uint8', portLane: 'uint8',
   inDir: 'uint8', powered: 'boolean', enabled: 'boolean', elapsed: 'uint16', hp: 'uint8', maxHp: 'uint8',
-  flashUntil: 'number', aimAngle: 'float32', ...fieldsOfType(resourceKeys, 'uint16'),
+  flashUntil: 'number', aimAngle: 'float32', filter:'string', ...fieldsOfType(resourceKeys, 'uint16'),
 });
 
 class EnemyState extends Schema {}

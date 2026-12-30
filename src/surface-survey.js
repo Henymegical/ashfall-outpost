@@ -4,7 +4,7 @@ import {surfaceLocation,SITE_NAMES} from '../shared/simulation/surface-ecology.j
 import {WIDTH,HEIGHT} from '../shared/simulation/world.js';
 import './surface-survey.css';
 const CELL=64;
-const siteColors={grove:'#92c8a9',basalt:'#e0a77c',shard:'#ba97e7',basin:'#84cbd9'};
+const siteColors={grove:'#92c8a9',basalt:'#e0a77c',shard:'#ba97e7',basin:'#84cbd9',spire:'#d7c2ef',marsh:'#b3d58c'};
 function createPanel(){
  let panel=document.getElementById('surface-survey');if(panel)return panel;
  panel=document.createElement('aside');panel.id='surface-survey';panel.hidden=true;panel.setAttribute('aria-label','Разведывательная карта');
@@ -53,6 +53,10 @@ function paint(scene,survey){
  let found=0;
  for(const site of activeTerrain.frontier?.sites??[]){const id=Math.floor(site.y/CELL)*survey.cols+Math.floor(site.x/CELL);if(!survey.visited.has(id))continue;found++;const find=(scene.snapshot?.cave?.surfaceFinds??scene.surfaceFinds)?.find(f=>f.site===site.id);marker(site,find?.collected?'#647d80':siteColors[site.kind],SITE_NAMES[site.kind]?.split(' ')[0],3);}
  if(scene.snapshot)for(const [id,p] of Object.entries(scene.snapshot.players))if(id!==scene.session?.playerId&&p.connected&&p.zone==='surface')marker(p,'#e1aae4','',3);
+ for(const h of (scene.snapshot?.cave?.surfaceHazards??scene.surfaceHazards??[])){const id=Math.floor(h.y/CELL)*survey.cols+Math.floor(h.x/CELL);if(survey.visited.has(id))marker(h,'#d7ae91','',2);}
+ for(const e of (scene.snapshot?Object.values(scene.snapshot.enemies):scene.enemies??[])){
+  const id=Math.floor(e.y/CELL)*survey.cols+Math.floor(e.x/CELL);if(survey.visited.has(id))marker(e,e.raid===false?'#dca685':'#ef8272','',e.raid===false?1.8:2.5);
+ }
  marker(scene.motion?.position??scene.position,'#f5eedb','',4);
  const location=surfaceLocation(activeTerrain,scene.position),summary=`Разведано ${Math.round(survey.visited.size/(survey.cols*survey.rows)*100)}% · участков ${found}/${activeTerrain.frontier?.sites.length??0}${location?' · '+SITE_NAMES[location.kind]:''}${survey.range>4.5?' · Сканер+':''}`;
  if(panel.querySelector('.survey-summary').textContent!==summary)panel.querySelector('.survey-summary').textContent=summary;

@@ -1,3 +1,5 @@
+import {createRoomTrial,stepRoomTrial} from './cave-events.js';
+import {gearDamage,gearMiningTime,gearCrystalYield} from './expedition-gear.js';
 import {caveOf,sectorOf,chooseCavePassage,caveArrival,crystalYield,MAX_CAVE_SECTOR} from './cave-sector.js';
 import {finishSampleTrip} from './expedition.js';
 import {worldShot} from './shot.js';
@@ -19,11 +21,11 @@ export function createCave(sector = 1) {
   for (const [row,line] of layout.grid.entries()) for (const [col,cell] of line.entries()) {
     const id = row * line.length + col;
     const point = { ...centerOf(col,row), id };
-    if (cell === 'c') veins.push(point);
+    if (cell === 'c') veins.push(layout.pockets.some(p=>p.gateId===id)?{...point,sealed:true}:point);
     if (cell === 'h') vents.push({ ...point, offset:id*37 });
   }
   const enemies=caveCreatureSpawns(layout,sector).map(({home,id,species})=>createCaveCreature(home,id,species,sector));
-  return { sector, layout, veins, vents, enemies, spores:[], shots:[] };
+  return { sector, layout, veins, vents, enemies, spores:[], shots:[], claimedRoomEvents:new Set(),roomTrial:createRoomTrial() };
 }
 
 export const CAVE_APPROACH_RANGE=48;
@@ -61,7 +63,7 @@ export function startCaveMining(match,player) {
   const vein=caveOf(match,player).veins.filter(v=>distance(v,player)<56)
     .sort((a,b)=>distance(a,player)-distance(b,player))[0];
   if(!vein)return 'no-resource';
-  player.mining={elapsed:0,target:{...vein,kind:'crystal'}};
+  player.mining={elapsed:0,target:{...vein,kind:vein.sealed?'sealed':'crystal'}};
   return null;
 }
 
@@ -69,11 +71,11 @@ export function stepCaveMining(match,player,dt) {
   if(player.moving)player.mining=null;
   if(!player.mining)return;
   player.mining.elapsed+=dt;
-  if(player.mining.elapsed<1100)return;
+  if(player.mining.elapsed<gearMiningTime(player.gear,player.mining.target.sealed?1750:1100))return;
   const target=player.mining.target;
   const cave=caveOf(match,player);
   const index=cave.veins.findIndex(v=>v.id===target.id);
-  if(index>=0 && distance(player,target)<56){cave.veins.splice(index,1);player.bag.crystal+=crystalYield(cave.sector);}
+  if(index>=0 && distance(player,target)<56){const mined=cave.veins[index];cave.veins.splice(index,1);if(mined.sealed)player.bag.stone+=3;else player.bag.crystal+=gearCrystalYield(player.gear,cave.sector,crystalYield(cave.sector));}
   player.mining=null;
 }
 
@@ -122,7 +124,7 @@ export function caveFire(match,player,command) {
 
 function hurt(match,player,damage) {
   if(match.time<player.flashUntil)return;
-  player.health=Math.max(0,player.health-damage);
+  player.health=Math.max(0,player.health-gearDamage(player.gear,damage));
   player.flashUntil=match.time+950;
   player.mining=null;
   if(!player.health){
@@ -136,6 +138,7 @@ export function stepCave(match,dt) {
   cave.shots=cave.shots.filter(shot=>shot.until>match.time);
   const players=[...match.players.values()].filter(p=>p.connected && p.zone==='cave' && sectorOf(p)===cave.sector);
   if(!players.length){
+    if(cave.roomTrial)cave.roomTrial.active=null;
     // No ambiguous, invisible windup or airborne projectile survives an
     // empty floor. HP, defeated creatures, geometry and mined veins remain.
     if(cave.occupied){
@@ -145,6 +148,8 @@ export function stepCave(match,dt) {
     cave.occupied=false;return;
   }
   cave.occupied=true;
+  const burst=stepRoomTrial(cave.layout,cave.roomTrial,players,dt);
+  if(burst)for(const player of players)if(player.zone==='cave'&&caveBurstHits(cave.layout,burst,player))hurt(match,player,burst.damage);
   for(const vent of cave.vents) {
     const hot=((match.time+vent.offset)%4500)/4500>.72;
     if(hot)for(const player of players)if(distance(vent,player)<42)hurt(match,player,12);

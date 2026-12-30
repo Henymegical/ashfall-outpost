@@ -2,7 +2,7 @@ import {PixelBrush} from './pixel-brush.js';
 import {lightPool} from './atmosphere.js';
 import {projectSurface} from '../shared/simulation/terrain.js';
 import {cameraSettings} from './projection.js';
-const palette={grove:[0xb39168,0xffdaa4],basalt:[0xb48463,0xe8c999],shard:[0xa587cb,0xe2c7ff],basin:[0x779f99,0xb6e5d7]};
+const palette={grove:[0xb39168,0xffdaa4],basalt:[0xb48463,0xe8c999],shard:[0xa587cb,0xe2c7ff],basin:[0x779f99,0xb6e5d7],spire:[0x9ca5c3,0xe6e1ff],marsh:[0x7d9679,0xc0e5a0]};
 // Small native resource formations, anchored at their actual contact points.
 // A single cached graphics object and compact source per discoverable site.
 export function paintFieldFinds(scene,finds=[]){

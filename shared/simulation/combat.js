@@ -1,3 +1,4 @@
+import {dampenerFactor} from './base-energy.js';
 import {worldShot} from './shot.js';
 import { project } from './projection.js';
 import {projectSurface,terrainLineClear} from './terrain.js';
@@ -95,7 +96,7 @@ export function stepEnemy(enemy, position, units, props, time, delta) {
   let moving = false;
   let attack = null;
   if (distance > attackDistance) {
-    const amount = Math.min(126 * Math.min(delta, 50) / 1000, distance - attackDistance);
+    const amount = Math.min(126 * dampenerFactor(enemy,units) * Math.min(delta, 50) / 1000, distance - attackDistance);
     const obstacles = props.filter(p => p !== building?.prop);
     for (const angle of [0, Math.PI / 4, -Math.PI / 4, Math.PI / 2, -Math.PI / 2]) {
       const vx = (dx * Math.cos(angle) - dy * Math.sin(angle)) / distance * amount;

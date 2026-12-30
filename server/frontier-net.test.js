@@ -24,7 +24,7 @@ test('real co-op field finds: move-ack interaction, competition, reconnect, coll
  async function command(c,type,extra){return reply(c,transmit(c,type,extra));}
  await until(()=>a.state?.players?.size===2&&b.state?.players?.size===2,'two players');
  const m=matchMaker.getLocalRoomById(a.roomId).match,pa=m.players.get(a.sessionId),pb=m.players.get(b.sessionId),finds=m.surfaceFinds;
- assert.equal(finds.length,6);const [first,second,...rest]=finds;
+ assert.equal(finds.length,12);const [first,second,...rest]=finds;
  assert.equal((await command(a,'field-collect',{targetId:first.id,...scope(pa,m)})).error,'out-of-range');
  // Start just outside the interaction range; only the queued, real movement
  // can make this valid. A competing claim/duplicate must not award twice.
@@ -51,7 +51,7 @@ test('real co-op field finds: move-ack interaction, competition, reconnect, coll
  await until(()=>snapshot(a).players[a.sessionId].zone==='surface','deep rescue');assert.equal(pa.caveSector,1);assert.equal(pa.health,55);
  place(pa,rest[0]);assert.equal((await command(a,'field-collect',{targetId:rest[0].id,...scope(pa,m,{caveSector:2})})).error,'wrong-zone');
  for(const field of rest){place(pa,field);const old=pa.bag[field.resource];assert.equal((await command(a,'field-collect',{targetId:field.id,...scope(pa,m)})).error,null);assert.equal(pa.bag[field.resource],old+field.quantity);}
- await until(()=>snapshot(b).cave.surfaceFinds.every(f=>f.collected),'all six shared markers');
+ await until(()=>snapshot(b).cave.surfaceFinds.every(f=>f.collected),'all twelve shared markers');
  place(pa,m.terrain.entry);assert.equal((await command(a,'cave-door',scope(pa,m))).error,null);assert.equal(pa.caveSector,1);
  await a.leave();await b.leave();
 });
