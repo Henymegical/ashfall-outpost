@@ -1,3 +1,4 @@
+import {freightReach,freightDuration,freightCargoDescription} from '../shared/simulation/freight.js';
 import {smeltingPlan,smeltingDescription,assemblyState,assemblyDescription} from '../shared/simulation/materials.js';
 import {RESERVE_CAPACITY,DAMPENER_RANGE,DAMPENER_INTERVAL,hasGenerator,reserveTime} from '../shared/simulation/base-energy.js';
 import {REPAIR_AMOUNT,REPAIR_TIME,REPAIR_RANGE,repairStationTarget,ROCKET_MODULES} from '../shared/simulation/base-services.js';
@@ -10,13 +11,13 @@ import {CORE_HEALTH,distanceToProp} from '../shared/simulation/world.js';
 const categoryNames={
   drill:'Добыча',belt:'Логистика',furnace:'Производство',crate:'Хранение',
   machine:'Энергия',turret:'Оборона',relay:'Штаб',lamp:'Освещение',
-  synth:'Производство',medbay:'Снабжение',repairbay:'Обслуживание',battery:'Энергия',dampener:'Оборона',feeder:'Логистика',workbench:'Исследования',fabricator:'Производство',beacon:'Разведка',assembler:'Производство',
+  synth:'Производство',medbay:'Снабжение',repairbay:'Обслуживание',battery:'Энергия',dampener:'Оборона',feeder:'Логистика',workbench:'Исследования',fabricator:'Производство',beacon:'Разведка',assembler:'Производство',freight:'Логистика',
 };
 const roles={
   drill:'Автоматическая добыча',belt:'Транспорт',furnace:'Переработка руды',
   crate:'Общее хранилище',machine:'Источник энергии',turret:'Автономная защита',
   relay:'Центр аванпоста',lamp:'Локальный свет',
-  synth:'Резонансный сплав',medbay:'Восстановление здоровья',repairbay:'Автономный ремонт базы',battery:'Резервное энергоснабжение',dampener:'Подавление фауны',feeder:'Автоматическая загрузка из склада',workbench:'Персональные модернизации',fabricator:'Углеродный композит',beacon:'Удалённая картография',assembler:'Сборка компонентов',
+  synth:'Резонансный сплав',medbay:'Восстановление здоровья',repairbay:'Автономный ремонт базы',battery:'Резервное энергоснабжение',dampener:'Подавление фауны',feeder:'Автоматическая загрузка из склада',workbench:'Персональные модернизации',fabricator:'Углеродный композит',beacon:'Удалённая картография',assembler:'Сборка компонентов',freight:'Доставка из пещеры',
 };
 export const isInspectableBuilding=p=>Boolean(p&&Object.hasOwn(items,p.kind));
 export function buildingProfile(kind){
@@ -88,6 +89,10 @@ export function buildingStatus(p,{coreHealth,scanner,health=100,rocketModules,sa
       detail='1 графит + 2 биополимера + 1 композит → 1 углеродный композит · 8 с';
       if(connected)title=p.matrix>=BUFFER_CAPACITY?'Выход заполнен':p.resonite>=1&&p.membrane>=2&&p.alloy>=1?'Формирование биоматрицы':'Ожидает материалы';
       progress=clamp(p.elapsed/8000);progressLabel='Цикл формования';break;
+    case 'freight':
+      detail='Глубина линии 1–'+freightReach(p)+' · '+freightCargoDescription(p);
+      if(connected)title=p.freightCount>0?'Груз поднимается':'Ожидает загрузку';
+      progress=p.freightCount>0?clamp((p.elapsed??0)/freightDuration(p.freightDepth)):0;progressLabel='Подъём груза';break;
     case 'assembler': {
       const state=assemblyState(p),recipe=state.recipe;
       detail=recipe?assemblyDescription(recipe):'Выберите операцию';
@@ -162,7 +167,7 @@ export function buildingStatus(p,{coreHealth,scanner,health=100,rocketModules,sa
 // Only fields visible on the inspection panel invalidate it. Include dynamic
 // resources so a future resource or building recipe doesn't require a UI fork.
 export function inspectionUIKey(p){
-  return p?[p.id,p.kind,p.enabled,p.powered,p.dir,p.portLane,p.hp,p.maxHp,p.filter,p.process,
+  return p?[p.id,p.kind,p.enabled,p.powered,p.dir,p.portLane,p.hp,p.maxHp,p.filter,p.process,p.freightLevel,p.freightDepth,p.freightCount,
     ...resourceKeys.map(k=>p[k]??0),Math.floor((p.elapsed??0)/100),p.deposit?.reserve]:[];
 }
 

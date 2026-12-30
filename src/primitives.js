@@ -456,6 +456,18 @@ function assembler(g,w,h){
   for(const z of [29,32,35])panel(g,-17,21.5,10,z,2,0xdcab82,false);
   panel(g,9,23.5,11,9,9,0x435762);
 }
+// A compact installed freight gantry, visually distinct from the naturally
+// empty cave mouth. Draw it only as a player-built surface machine.
+function freight(g,w,h){
+  chassis(g,w,h);
+  box(g,-25,-23,50,46,6,9,[0x777e81,0x535f69,0x333e4b]);
+  box(g,-20,-16,38,33,15,7,[0x434d5a,0x303743,0x252b37]);
+  box(g,-18,-14,34,29,22,3,[0x7d7772,0x56545a,0x3c404b]);
+  for(const x of [-23,17])for(const y of [-19,13])box(g,x,y,6,6,15,36,[0x9a8b7b,0x625e60,0x47454e]);
+  box(g,-23,-19,46,6,51,7,[0xb19a83,0x756861,0x514b50]);
+  box(g,-7,-13,14,24,48,8,[0x7b8886,0x4d6264,0x354752]);
+  for(const x of [-14,-6,2,10])panel(g,x,23.5,4,10,7,0xb79a72,false);
+}
 function beacon(g,w,h){
   chassis(g,w,h);box(g,-10,-10,20,20,5,12,[0x808781,0x54666a,0x354550]);
   post(g,0,0,17,40,3.4,0x9b9790);for(const [x,y] of [[-8,-8],[8,-8],[8,8],[-8,8]]){path(g,C.ink,3.2,[point(x,y,9),point(0,0,30)]);path(g,0x837b79,1.6,[point(x,y,9),point(0,0,30)]);}
@@ -740,7 +752,7 @@ function tree(g,w,h,r) {
     poly(g,0x64364e,[xy(0,2),xy(x-4,-3),xy(x+j*5,-10),xy(x+5,-3)],true);
   }
 }
-const heights = {relay:100,machine:52,crate:36,belt:5,furnace:70,drill:63,turret:34,ruin:99,rock:24,tree:54,crystal:35,deposit:0,lamp:43,synth:62,medbay:47,repairbay:52,battery:54,dampener:74,feeder:34,workbench:64,fabricator:66,beacon:84,assembler:64};
+const heights = {relay:100,machine:52,crate:36,belt:5,furnace:70,drill:63,turret:34,ruin:99,rock:24,tree:54,crystal:35,deposit:0,lamp:43,synth:62,medbay:47,repairbay:52,battery:54,dampener:74,feeder:34,workbench:64,fabricator:66,beacon:84,assembler:64,freight:68};
 const equipment = new Set(Object.keys(items));
 export const isEquipmentProp=kind=>equipment.has(kind);
 export function artAngle({kind,x,y}){
@@ -788,7 +800,7 @@ export function createProp(scene,prop,forceSprite=false,reuse=null,textureOnly=f
       if(kind==='deposit') ore(g,w,h,r);
       else if(kind==='rock'||kind==='crystal') rock(g,w,h,r,kind==='crystal',style);
       else if(kind==='tree') style==='standard'?tree(g,w,h,r):frontierPlant(g,w,h,r,style);
-      else ({relay,machine,drill,turret,ruin,crate,belt,furnace,lamp:lantern,synth,medbay,repairbay,battery,dampener,feeder,workbench,fabricator,beacon,assembler})[kind](g,w,h);
+      else ({relay,machine,drill,turret,ruin,crate,belt,furnace,lamp:lantern,synth,medbay,repairbay,battery,dampener,feeder,workbench,fabricator,beacon,assembler,freight})[kind](g,w,h);
     },reuse,scene.surfaceRelief&&kind!=='deposit'&&kind!=='belt',textureOnly);
   if(textureOnly)return view;
   prop.view=view;
@@ -970,6 +982,11 @@ function drawMechanism(g,prop,angle){
     for(const [x,z,c] of [[-8,57,0xa9d2f3],[14,56,0xc0daa8]]){const p=point(x,0,z);lamp(g,p,active,5,7,c,0xffefcf);}
     for(const y of [-12,9]){const p=point(0,y,53+(active?Math.sin(t*.4+y)*2:0));g.fillStyle(active?0xc6e2b2:0x72597c).fillRect(p.x-2,p.y-2,4,4);}
     faceLamp(g,-15,23.7,10,7,4,on);
+  }else if(kind==='freight'){
+    const active=on&&prop.freightCount>0,travel=active?.5+.5*Math.sin(t*.25):0,head=point(0,0,45-18*travel);
+    path(g,C.ink,4,[point(0,0,51),head]);path(g,0xb3a896,2,[point(0,0,51),head]);
+    if(active){poly(g,0x3e3a42,[xy(head.x-6,head.y-3),xy(head.x+5,head.y-5),xy(head.x+7,head.y+5),xy(head.x-5,head.y+7)],true);g.fillStyle(materialColors[prop.process]??0x9a9d92).fillRect(head.x-3,head.y-2,6,4);}
+    faceLamp(g,-15,23.7,7,10,5,on,active?0xe0b57c:0x91b3a5,0xffe6b5);
   }else if(kind==='assembler'){
     const active=on&&prop.elapsed>0,phase=active?Math.sin(t*.38):0,head=point(-4,1,44+phase*6);
     path(g,C.ink,6,[point(-4,-10,50),point(-4,1,50),head]);path(g,0x9baead,3,[point(-4,-10,50),point(-4,1,50),head]);

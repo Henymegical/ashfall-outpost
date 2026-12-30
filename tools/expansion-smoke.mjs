@@ -111,7 +111,7 @@ try{
   const unitRead=(kind,property)=>get(`s.units.find(p=>p.kind===${JSON.stringify(kind)})?.[${JSON.stringify(property)}]`);
   const exactProgress=()=>evaluate("(()=>{const fill=document.getElementById('machine-progress'),label=parseFloat(document.getElementById('machine-progress-value').textContent);return Math.abs(100*fill.getBoundingClientRect().width/fill.parentElement.clientWidth-label)<2})()");
   const status=()=>get("({health:s.health,modules:s.expedition?.rocketModules??s.snapshot?.cave?.rocketModules,stage:s.expedition?.sample?.stage??s.snapshot?.cave?.expedition?.stage})");
-  const fixtureBag=process.env.ASSEMBLY_ONLY?{ore:0,metal:0,stone:3,fiber:0,crystal:2,alloy:3,hematite:4,cuprite:6,cassiterite:2,resonite:7,sulfur:2}:process.env.GEOLOGY_ONLY?{ore:4,metal:0,stone:0,fiber:0,crystal:0,alloy:0}:{ore:8,metal:45,stone:25,fiber:15,crystal:30,alloy:25};
+  const fixtureBag=process.env.FREIGHT_ONLY?{ore:0,metal:0,stone:0,fiber:0,crystal:0,alloy:0,hematite:0,mechanism:2,wire:2,cell:1}:process.env.ASSEMBLY_ONLY?{ore:0,metal:0,stone:3,fiber:0,crystal:2,alloy:3,hematite:4,cuprite:6,cassiterite:2,resonite:7,sulfur:2}:process.env.GEOLOGY_ONLY?{ore:4,metal:0,stone:0,fiber:0,crystal:0,alloy:0}:{ore:8,metal:45,stone:25,fiber:15,crystal:30,alloy:25};
   const terrain=createTerrain(seed);
   const oldTunnel=process.env.MIGRATION_ONLY?(()=>{
     const l=surveyCave(1,seed),pad=l.padding,cols=l.grid[0].length;
@@ -176,22 +176,22 @@ try{
     if(name==='solo'){
       const saved=await get("(()=>{s.saveProgress();const key=Object.keys(localStorage).find(k=>k.startsWith('ashfall.world.'));return {key,data:JSON.parse(localStorage.getItem(key))}})()");
       check(saved?.data?.seed===seed,'failed to read actual save structure');
-      const data={...saved.data,bag:{...saved.data.bag,...fixtureBag},health:70,sample:{stage:(process.env.GEOLOGY_ONLY||process.env.DEPTH_ONLY||process.env.ASSEMBLY_ONLY||process.env.FAR_ONLY)?'open':'delivered',carrier:null},rocketModules:0};
+      const data={...saved.data,bag:{...saved.data.bag,...fixtureBag},health:70,sample:{stage:(process.env.GEOLOGY_ONLY||process.env.DEPTH_ONLY||process.env.ASSEMBLY_ONLY||process.env.FAR_ONLY||process.env.FREIGHT_ONLY)?'open':'delivered',carrier:null},rocketModules:0};
       if(oldTunnel){data.depleted=oldTunnel.depleted;data.caveLevels={1:{geometryVersion:1,kills:[],visited:oldTunnel.depleted,depleted:oldTunnel.depleted,roomEvents:[],trialReady:[]}};}
       const script=await call('Page.addScriptToEvaluateOnNewDocument',{source:`if(location.origin===${JSON.stringify(base)})localStorage.setItem(${JSON.stringify(saved.key)},${JSON.stringify(JSON.stringify(data))});`});
       await call('Page.reload');
       await waitFor(async()=>await get('!!s.cameraAnchor&&s.health===70&&s.expedition?.sample?.stage==="open"')&&await bagNumber('metal')===fixtureBag.metal,'solo fixture loaded');
       await call('Page.removeScriptToEvaluateOnNewDocument',{identifier:script.identifier});
-      if(!process.env.GEOLOGY_ONLY&&!process.env.DEPTH_ONLY&&!process.env.ASSEMBLY_ONLY&&!process.env.FAR_ONLY)await get("(s.expedition.sample={stage:'delivered',carrier:null},true)");
+      if(!process.env.GEOLOGY_ONLY&&!process.env.DEPTH_ONLY&&!process.env.ASSEMBLY_ONLY&&!process.env.FAR_ONLY&&!process.env.FREIGHT_ONLY)await get("(s.expedition.sample={stage:'delivered',carrier:null},true)");
     }else if(name==='online'){
       const connected=await waitFor(()=>get("s.connectionStatus==='connected'&&s.session.roomId&&{room:s.session.roomId,id:s.session.playerId}"),'online room');
       room=matchMaker.getLocalRoomById(connected.room);playerId=connected.id;
       const player=room.match.players.get(playerId);
-      Object.assign(player.bag,fixtureBag);player.health=70;room.match.expedition={stage:(process.env.GEOLOGY_ONLY||process.env.DEPTH_ONLY||process.env.ASSEMBLY_ONLY||process.env.FAR_ONLY)?'open':'delivered',carrier:null};room.match.rocketModules=0;
+      Object.assign(player.bag,fixtureBag);player.health=70;room.match.expedition={stage:(process.env.GEOLOGY_ONLY||process.env.DEPTH_ONLY||process.env.ASSEMBLY_ONLY||process.env.FAR_ONLY||process.env.FREIGHT_ONLY)?'open':'delivered',carrier:null};room.match.rocketModules=0;
     }else{
-      await evaluate(`(()=>{const m=window.__ashTestLocalMatch;if(!m)throw Error('Local fixture instrumentation missing');const p=m.players.get('local');Object.assign(p.bag,${JSON.stringify(fixtureBag)});p.health=70;m.expedition={stage:${JSON.stringify((process.env.GEOLOGY_ONLY||process.env.DEPTH_ONLY||process.env.ASSEMBLY_ONLY||process.env.FAR_ONLY)?'open':'delivered')},carrier:null};m.rocketModules=0;return true})()`);
+      await evaluate(`(()=>{const m=window.__ashTestLocalMatch;if(!m)throw Error('Local fixture instrumentation missing');const p=m.players.get('local');Object.assign(p.bag,${JSON.stringify(fixtureBag)});p.health=70;m.expedition={stage:${JSON.stringify((process.env.GEOLOGY_ONLY||process.env.DEPTH_ONLY||process.env.ASSEMBLY_ONLY||process.env.FAR_ONLY||process.env.FREIGHT_ONLY)?'open':'delivered')},carrier:null};m.rocketModules=0;return true})()`);
     }
-    await waitFor(async()=>{const s=await status();return s.health===70&&s.stage===((process.env.GEOLOGY_ONLY||process.env.DEPTH_ONLY||process.env.ASSEMBLY_ONLY||process.env.FAR_ONLY)?'open':'delivered')&&await bagNumber('metal')===fixtureBag.metal;},name+' fixture applied');
+    await waitFor(async()=>{const s=await status();return s.health===70&&s.stage===((process.env.GEOLOGY_ONLY||process.env.DEPTH_ONLY||process.env.ASSEMBLY_ONLY||process.env.FAR_ONLY||process.env.FREIGHT_ONLY)?'open':'delivered')&&await bagNumber('metal')===fixtureBag.metal;},name+' fixture applied');
     check(await bagNumber('alloy')===fixtureBag.alloy&&await stock('workbench')===5&&await stock('battery')===5,'fixture preloaded new buildings');
     await wait(450);
   };
@@ -219,7 +219,7 @@ try{
   for(const [name,url] of scenarios){errors.length=0;const steps=[],screens=[];
     try{
       await prepare(name,url);console.log(name,'ready');
-      if(!process.env.WALL_ONLY&&!process.env.GEOLOGY_ONLY&&!process.env.DEPTH_ONLY&&!process.env.ASSEMBLY_ONLY&&!process.env.FAR_ONLY){
+      if(!process.env.WALL_ONLY&&!process.env.GEOLOGY_ONLY&&!process.env.DEPTH_ONLY&&!process.env.ASSEMBLY_ONLY&&!process.env.FAR_ONLY&&!process.env.FREIGHT_ONLY){
       await openTarget('relay');await click('#machine-scanner');await waitFor(async()=>(await status()).stage==='installed','actual analyzer installed');await close();
       await placeAt('machine',5,1344,960);await placeAt('turret',6,960,928);await placeAt('turret',6,1248,832);
       for(const [kind,x,y] of [['battery',1024,928],['dampener',1248,896],['workbench',1216,992],['feeder',1088,1088]]){
@@ -238,7 +238,43 @@ try{
       await press('i','KeyI',73);await waitFor(modal,'journal inventory');await click('[data-tab=journal]');check(await evaluate("document.querySelector('#journal-goals').textContent.includes('Надёжная энергосеть')&&document.querySelector('#journal-summary').textContent.includes('Костюм 1/3')"),'actual journal progress');await shot(name+'-journal');await close();
       await setPosition(1120,1010);await shot(name+'-base');for(let i=0;i<4;i++){const yaw=await get('s.viewAngle');await press('e','KeyE',69);await waitFor(()=>get(`Math.abs(s.viewAngle-(${yaw+90}))<.2`),'base camera turn');await shot(name+'-base-'+i);}steps.push('journal and new building art visible in four camera angles');
       }
+      if(process.env.FREIGHT_ONLY){
+        const {unit}=await import('../shared/simulation/factory.js'),{createProps}=await import('../shared/simulation/world.js'),{placementError}=await import('../shared/simulation/actions.js'),{caveFreightSite}=await import('../shared/simulation/freight.js'),{caveOreAt}=await import('../shared/simulation/ore-geology.js');
+        const anchor=terrain.entry;let pad;
+        withTerrain(terrain,()=>{const props=[...createProps(),terrain.mouth],ore=props.filter(p=>p.kind==='deposit'),candidates=[];
+          for(let x=Math.floor((anchor.x-256)/32)*32;x<=anchor.x+256;x+=32)for(let y=Math.floor((anchor.y-256)/32)*32;y<=anchor.y+256;y+=32){if(!placementError({x,y},unit('freight',x,y),anchor,props,ore))candidates.push({x,y,d:Math.hypot(anchor.x-x-32,anchor.y-y-32)});}
+          candidates.sort((a,b)=>a.d-b.d);pad=candidates[0];});
+        check(Boolean(pad),'valid physical lift foundation');
+        await setPosition(1120,1010);await placeAt('machine',5,1344,960);await placeAt('turret',6,960,928);
+        await setPosition(anchor.x,anchor.y);await placeAt('freight',null,pad.x,pad.y);await waitFor(async()=>await unitRead('freight','powered')===true,'lift powered');await shot(name+'-surface-lift');
+        await setPosition(anchor.x,anchor.y);await press('t','KeyT',84);await waitFor(activeCave,'cave entrance');await clearRoomDanger(1);
+        const layout=surveyCave(1,seed),cols=layout.grid[0].length,site=layout.digSites.find(d=>caveOreAt(layout,d.ids[0])?.key==='hematite'),id=site.ids[0],gx=(id%cols+.5)*64,gy=(Math.floor(id/cols)+.5)*64,dx=Math.sign(gx-(site.x+.5)*64),dy=Math.sign(gy-(site.y+.5)*64),grade=caveOreAt(layout,id).grade;
+        await setPosition(gx-dx*48,gy-dy*48);let aimed=false;
+        for(let angle=0;angle<4&&!aimed;angle++){
+          const points=await get(`(()=>{const cam=s.cameras.main,a=cam.getWorldPoint(0,0),b=cam.getWorldPoint(1,1),points=[];for(const z of [20,30,12,38])for(const offset of [0,10,-10,20,-20]){const p=s.layout.relief.project(${gx}-(${dx})*29-(${dy})*offset,${gy}-(${dy})*29+(${dx})*offset,z);points.push({x:(p.x-a.x)/(b.x-a.x),y:(p.y-a.y)/(b.y-a.y)});}return points;})()`);
+          for(const point of points){await mouse('mouseMoved',point.x,point.y);await wait(100);if(await get("(s.caveText?.text??s.prompt?.text??'').includes('F — Гематит · месторождение')")){aimed=true;break;}}
+          if(!aimed){const angle=await get('s.viewAngle');await press('e','KeyE',69);await waitFor(()=>get(`Math.abs(s.viewAngle-(${angle}+90))<.2`),'rotate to hematite');}
+        }
+        check(aimed,'actual ore face');await press('f','KeyF',70);await waitFor(()=>get(`s.layout.dug.has(${id})`),'real hematite mined');await shot(name+'-freight-mined');
+        const landing=caveFreightSite(layout);await setPosition(landing.x,landing.y);await waitFor(()=>evaluate("!document.querySelector('#cave-freight').hidden"),'installed landing panel');
+        await click('#cave-freight select');await press('Home','Home',36);await press('ArrowDown','ArrowDown',40);await press('Enter','Enter',13);await waitFor(()=>evaluate("document.querySelector('#cave-freight select').value==='hematite'"),'hematite selected');await shot(name+'-loading');
+        await click('#cave-freight [data-load=batch]');const station=()=>get("Object.values(s.snapshot?.units??s.base?.units??[]).find(p=>p.kind==='freight')");
+        await waitFor(async()=>{const p=await station();return p?.freightCount===grade||p?.hematite===grade;},'cargo left cave bag for actual transit');await shot(name+'-in-transit');
+        await waitFor(async()=>{const p=await station();return p?.hematite===grade&&p?.freightCount===0;},'surface buffer received minerals during cave visit');await shot(name+'-arrived-underground');
+        await setPosition(layout.exit.x,layout.exit.y);await press('t','KeyT',84);await waitFor(async()=>!(await activeCave()),'return to surface');
+        await setPosition(anchor.x,anchor.y);await openTarget('freight');await waitFor(async()=>await bagNumber('hematite')===0&&await unitRead('freight','hematite')===grade,'only surface buffer has the cargo');
+        for(let i=0;i<grade;i++){await click('[data-resource=hematite] [data-take]');await waitFor(async()=>await bagNumber('hematite')===i+1,'confirmed lift withdrawal');}
+        await click('#freight-upgrade');await waitFor(async()=>await unitRead('freight','freightLevel')===1,'actual line upgrade');await shot(name+'-lift-upgraded');await close();
+        steps.push('real freight lift built at natural mouth; actual F mined hematite, selected shipment in cave, real delayed surface delivery, withdrew once, manufactured-parts line upgrade');
+        const gl=await get('s.game.renderer.gl?.getError()??0');result.push({name,steps,errors:[...errors],gl});console.log(JSON.stringify(result.at(-1)));
+        if(name!=='solo')await get("(async()=>{await s.session.close();return true})()");continue;
+      }
       if(process.env.FAR_ONLY){
+        // Isolate streaming, construction and mining from combat in this
+        // rendering fixture. Ordinary survival traversal is a separate test.
+        if(mode==='online'){room.match.ecology.groups=[];room.match.enemies=[];room.match.surfaceHazards=[];}
+        else if(mode==='local')await evaluate("(()=>{const m=window.__ashTestLocalMatch;m.ecology.groups=[];m.enemies=[];m.surfaceHazards=[];return true})()");
+        else await get("(()=>{s.ecology.groups=[];s.enemies=[];s.surfaceHazards=[];return true})()");
         const {canStand,createProps,propId}=await import('../shared/simulation/world.js'),{surfaceDirection}=await import('../shared/simulation/terrain.js');
         const props=withTerrain(terrain,createProps);check(terrain.width>=16384&&terrain.height>=16384,'far continent dimensions');
         const yaw=await get('s.viewAngle'),direction=withTerrain(terrain,()=>withYaw(yaw,()=>surfaceDirection(5100,3300,1,0)));
@@ -248,7 +284,7 @@ try{
         const fields={key:'d',code:'KeyD',windowsVirtualKeyCode:68};await call('Input.dispatchKeyEvent',{type:'keyDown',...fields});
         await waitFor(()=>get('s.position.x>5180'),'actual keyboard walk crosses old map seam',160);await call('Input.dispatchKeyEvent',{type:'keyUp',...fields});await wait(250);await shot(name+'-seam-after');
         const deposit=terrain.farDeposits.find(d=>d.x>10000&&d.y>6000),at={x:deposit.x+48,y:deposit.y+48};check(Boolean(deposit),'distant real deposit');
-        await setPosition(at.x,at.y);await waitFor(()=>get('s.surfaceGroundStream?.loaded?.size>=5&&s.farPropStream?.loaded>0'),'distant ground and natural art streamed');await shot(name+'-far-ground');
+        await setPosition(at.x,at.y);await waitFor(()=>get(`s.position.x>10000&&s.surfaceGroundStream?.loaded?.size>=5&&s.farPropStream?.loaded>0`),'distant ground and natural art streamed');await shot(name+'-far-ground');
         const before=await bagNumber('ore');await press('f','KeyF',70);await waitFor(async()=>await bagNumber('ore')>before,'real far mining');
         await placeAt('lamp',8,deposit.x,deposit.y);await waitFor(()=>get(`s.units.some(p=>p.kind==='lamp'&&p.x===${deposit.x}&&p.y===${deposit.y})`),'far-coordinate actual placement');
         for(let i=0;i<4;i++){const angle=await get('s.viewAngle');await press('e','KeyE',69);await waitFor(()=>get(`Math.abs(s.viewAngle-(${angle}+90))<.2`),'far camera orbit');await shot(name+'-far-yaw-'+i);}

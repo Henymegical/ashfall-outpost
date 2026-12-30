@@ -1,0 +1,13 @@
+#cave-freight{position:fixed;left:18px;bottom:22px;z-index:48;max-width:min(360px,calc(100vw - 36px));padding:12px 14px;background:#1b2731f5;border:1px solid #6f8990;box-shadow:0 6px 24px #12151c88;color:#d9e3dd;font:12px system-ui,sans-serif}
+#cave-freight[hidden]{display:none}
+#cave-freight header{display:grid;gap:3px;margin-bottom:8px}
+#cave-freight header span{font-size:10px;letter-spacing:1.6px;color:#99c5b2;font-weight:600}
+#cave-freight header strong{font-size:17px;color:#f0d4aa}
+#cave-freight .freight-state{min-height:18px;color:#bdd2d2}
+#cave-freight .freight-progress{height:4px;background:#303e48;margin:5px 0 10px}
+#cave-freight .freight-progress i{height:100%;display:block;background:#d5b17d}
+#cave-freight .freight-controls{display:flex;align-items:flex-end;gap:6px}
+#cave-freight label{display:grid;gap:4px;flex:1}
+#cave-freight select,#cave-freight button{border:1px solid #6d858d;background:#293b46;color:#d9e3dd;padding:7px;min-height:34px;border-radius:2px}
+#cave-freight button{cursor:pointer;white-space:nowrap}#cave-freight button:disabled{opacity:.42;cursor:default}
+#cave-freight small{display:block;color:#a8c9b9;min-height:13px;margin-top:8px}

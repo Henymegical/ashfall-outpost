@@ -1,3 +1,4 @@
+import {freightResources} from './freight.js';
 // Shared production and inventory rules. The UI never mutates counts directly.
 import {materialNames,smeltingInputs,smeltingOutputs,smeltingMaterials,assemblyMaterials,assemblyAccepts} from './materials.js';
 export const resources=materialNames;
@@ -5,7 +6,7 @@ export const resourceKeys=Object.keys(resources);
 export const STORAGE_CAPACITY=120;
 export const FIELD_MEDGEL_LIMIT=3;
 export const BUFFER_CAPACITY=8;
-export const machineKinds=['drill','furnace','crate','synth','medbay','repairbay','dampener','feeder','fabricator','assembler'];
+export const machineKinds=['drill','furnace','crate','synth','medbay','repairbay','dampener','feeder','fabricator','assembler','freight'];
 export const conveyorResources=resourceKeys.filter(k=>k!=='medgel');
 
 export const recipes={
@@ -26,6 +27,7 @@ export const recipes={
   fabricator:{ingredients:{metal:4,alloy:3,crystal:2},yield:1},
   beacon:{ingredients:{matrix:1,resonite:2,metal:3},yield:1},
   assembler:{ingredients:{iron:2,copper:2,alloy:2,stone:3},yield:1},
+  freight:{ingredients:{mechanism:2,wire:2,metal:4,stone:4},yield:1},
 };
 export function craftLimit(kind,bag){
   const recipe=recipes[kind];
@@ -45,11 +47,11 @@ export function totalCargo(p){
   return resourceKeys.reduce((n,key)=>n+(p[key]??0),0);
 }
 export function machineResources(p){
-  return p.kind==='crate'?resourceKeys:['belt','feeder'].includes(p.kind)?conveyorResources:p.kind==='furnace'?smeltingMaterials:p.kind==='assembler'?assemblyMaterials:p.kind==='drill'?['ore']:p.kind==='synth'?['metal','crystal','alloy']:p.kind==='fabricator'?['resonite','membrane','alloy','matrix']:p.kind==='medbay'?['fiber']:p.kind==='repairbay'?['ore']:p.kind==='dampener'?['crystal']:[];
+  return p.kind==='crate'?resourceKeys:['belt','feeder'].includes(p.kind)?conveyorResources:p.kind==='furnace'?smeltingMaterials:p.kind==='assembler'?assemblyMaterials:p.kind==='freight'?freightResources:p.kind==='drill'?['ore']:p.kind==='synth'?['metal','crystal','alloy']:p.kind==='fabricator'?['resonite','membrane','alloy','matrix']:p.kind==='medbay'?['fiber']:p.kind==='repairbay'?['ore']:p.kind==='dampener'?['crystal']:[];
 }
 export function capacity(p,key){
   if(p.kind==='crate'&&resourceKeys.includes(key))return STORAGE_CAPACITY;
-  if((p.kind==='assembler'&&assemblyMaterials.includes(key))||(p.kind==='furnace'&&smeltingMaterials.includes(key))||(p.kind==='drill'&&key==='ore'))return BUFFER_CAPACITY;
+  if((p.kind==='freight'&&freightResources.includes(key))||(p.kind==='assembler'&&assemblyMaterials.includes(key))||(p.kind==='furnace'&&smeltingMaterials.includes(key))||(p.kind==='drill'&&key==='ore'))return BUFFER_CAPACITY;
   if(['belt','feeder'].includes(p.kind)&&conveyorResources.includes(key))return 1;
   if(p.kind==='synth'&&['metal','crystal','alloy'].includes(key)||p.kind==='medbay'&&key==='fiber'||p.kind==='repairbay'&&key==='ore'||p.kind==='dampener'&&key==='crystal'||p.kind==='fabricator'&&['resonite','membrane','alloy','matrix'].includes(key))return BUFFER_CAPACITY;
   return 0;
@@ -84,5 +86,5 @@ export function withdrawAll(p,bag){
 // which cannot fit: reject before moving any other material or building stock.
 export function recoverCargoForDismantle(p,bag){
   if((p.medgel??0)>Math.max(0,FIELD_MEDGEL_LIMIT-(bag.medgel??0)))return false;
-  withdrawAll(p,bag);return true;
+  withdrawAll(p,bag);if(p.kind==='freight'&&p.freightCount>0&&freightResources.includes(p.process)){bag[p.process]=(bag[p.process]??0)+p.freightCount;p.freightCount=0;p.freightDepth=0;p.process='';p.elapsed=0;}return true;
 }

@@ -1,3 +1,4 @@
+import {FREIGHT_MOUTH_RANGE,freightBlocksEntrance,upgradeFreight} from '../shared/simulation/freight.js';
 import {initFarPropStream,isFarNatural} from './surface-prop-stream.js';
 import {refreshSurfaceGrid} from './surface-build-grid.js';
 import {surfaceHazardSites,surfaceHazardHit} from '../shared/simulation/surface-hazards.js';
@@ -257,6 +258,12 @@ class Planet extends Phaser.Scene {
   setPowerOverride(enabled){this.powerOverride=Boolean(enabled);this.refreshPower?.();}
 
   atSurveyCore(){ return canUpgradeScanner(this.position,this.units); }
+  upgradeFreightStation(p){
+    const player={...this.position,zone:'surface',bag:gameState},result=upgradeFreight(p,player);
+    if(!result.error){this.saveProgress?.();this.updateStatus();}
+    return result;
+  }
+
   upgradeFieldGear(p,kind){
     const player={...this.position,zone:'surface',gear:this.gear,bag:gameState};const result=upgradeGear(p,player,kind,this.expedition.sample);
     if(!result.error){this.gear=player.gear;this.saveProgress?.();this.updateStatus();}return result;
@@ -595,7 +602,13 @@ class Planet extends Phaser.Scene {
     const { x, y } = cell;
     const {w,h,kind}=this.ghost;
     if(x+w>WIDTH||y+h>HEIGHT)return 'За границей';
-    if(!isLevelFootprint(x,y,w,h))return 'Нужна ровная площадка';
+    if(kind==='freight'){
+      if(this.units.some(p=>p.kind==='freight'))return 'Подъёмник уже установлен';
+      const dx=Math.max(0,caveMouth.x-(x+w/2),(x+w/2)-caveMouth.x-caveMouth.w),dy=Math.max(0,caveMouth.y-(y+h/2),(y+h/2)-caveMouth.y-caveMouth.h);
+      if(Math.hypot(dx,dy)>FREIGHT_MOUTH_RANGE)return 'Только рядом с входом в пещеру';
+      if(freightBlocksEntrance(x,y,w,h,caveMouth))return 'Оставь подход к пещере свободным';
+    }
+    if(!isLevelFootprint(x,y,w,h,kind==='freight'?8:.25))return 'Нужна ровная площадка';
     if(Math.hypot(x+w/2-this.position.x,y+h/2-this.position.y)>BUILD_RANGE)return 'Слишком далеко';
     if(kind==='drill' && !drillOre({x,y,w,h},this.oreCells))return 'Буровая головка должна быть над рудой';
     if(this.props.some(p=>p.kind!=='deposit' && x<p.x+p.w && x+w>p.x && y<p.y+p.h && y+h>p.y))return 'Место занято';

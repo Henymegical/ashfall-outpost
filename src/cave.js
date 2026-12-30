@@ -1,3 +1,5 @@
+import {freightStation,loadFreight} from '../shared/simulation/freight.js';
+import {updateCaveFreight,hideCaveFreight} from './cave-freight.js';
 import {materialNames,describeMaterials} from '../shared/simulation/materials.js';
 import {prepareCaveExcavation} from './cave-excavation-worker-client.js';
 import {pocketAccessible} from '../shared/simulation/cave-events.js';
@@ -101,7 +103,8 @@ export class Cave extends Phaser.Scene {
   }
 
   create({ depleted, expedition,sector=1,arrival='down' }) {
-    hideExpeditionHUD();
+    hideExpeditionHUD();hideCaveFreight();this.freightLanding=null;
+    this.events.once('shutdown',hideCaveFreight);
     this.viewAngle=undefined;
     this.expedition = expedition;
     this.base = this.scene.get('Planet');
@@ -397,6 +400,11 @@ export class Cave extends Phaser.Scene {
       if(!result.error){this.mining=null;this.base.saveProgress?.();}
     }
     if(interact&&nearSample){claimSample(this.expedition.sample,{...this.position,zone:'cave',id:'solo'},site);this.mining=null;this.base.saveProgress?.();}
+    updateCaveFreight(this,freightStation(this.base.units),gameState,(resource,quantity,feedback)=>{
+      const result=loadFreight(freightStation(this.base.units),{...this.position,zone:'cave',bag:gameState},this.layout,resource,quantity);
+      if(!result.error){this.base.saveProgress?.();feedback('Отправлено: '+result.moved+' ед.');}
+      else feedback({'no-power':'Нет питания','freight-busy':'Груз в пути','freight-full':'Буфер заполнен','freight-depth':'Линия ещё не проведена'}[result.error]??'Подойди к площадке');
+    });
     paintExpeditionSample(this,this.expedition.sample);paintCaveShaft(this,this.expedition.sample);paintRoomEvents(this,roomEvents(this.layout,this.expedition.roomEvents,this.veins),this.enemies);
     this.effects.clear();
     this.dust(time);

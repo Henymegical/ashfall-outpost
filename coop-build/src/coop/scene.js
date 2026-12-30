@@ -1,3 +1,4 @@
+import {updateCaveFreight,hideCaveFreight} from '../../../src/cave-freight.js';
 import {initFarPropStream,isFarNatural} from '../../../src/surface-prop-stream.js';
 import {describeMaterials} from '../../../shared/simulation/materials.js';
 import {prepareCaveExcavation} from '../../../src/cave-excavation-worker-client.js';
@@ -59,6 +60,9 @@ const statusText = {
 };
 const errors = {
   'out-of-range': 'Подойди ближе',
+  'freight-depth':'На этой глубине грузовая линия ещё не проведена',
+  'freight-busy':'Груз в пути, дождись прибытия',
+  'freight-full':'Буфер подъёмника заполнен',
   'unknown-storage': 'Постройка больше недоступна',
   unavailable: 'Нет ресурса или свободного места',
   materials: 'Недостаточно материалов',
@@ -68,6 +72,9 @@ const errors = {
   'too-far': 'Слишком далеко',
   'no-ore': 'Нужна руда',
   occupied: 'Клетка занята',
+  'freight-mouth':'Только рядом с входом в пещеру',
+  'freight-exists':'Подъёмник уже установлен',
+  'freight-clear':'Оставь подход к пещере свободным',
   'uneven-ground':'Нужна ровная площадка',
   'player-blocking': 'На клетке стоит игрок',
   'no-target': 'Подойди к постройке',
@@ -260,7 +267,7 @@ export class Coop extends SurfaceView {
     if (type !== 'restart' && !this.canPlay()) return;
     if (this.connectionStatus !== 'connected') return;
     if (this.pending.size >= 60 && !['mine-stop','mine-cancel'].includes(type)) return;
-    if(['cave-door','sample-claim','field-collect','room-event','mine'].includes(type)){
+    if(['cave-door','sample-claim','field-collect','room-event','mine','freight-load'].includes(type)){
       if([...this.pending.values()].some(a=>['cave-door','sample-claim','field-collect','room-event'].includes(a.type)))return;
       this.motion.halt(performance.now(),this.movementCollision(),frame=>this.sendMovement(frame));
       fields={...fields,zone:this.zone,epoch:this.epoch,caveSector:this.zone==='cave'?(this.caveSector??1):1,afterMoveSeq:this.motion.seq??0};
@@ -323,7 +330,7 @@ export class Coop extends SurfaceView {
     disableHeightLens(this.cameras.main);this.heightLens=null;
     this.cameraAnchor=null;this.surfaceCamera=null;
     this.wallPages?.return?.();
-    this.surfaceGroundStream?.dispose?.();this.farPropStream?.dispose?.();this.children.removeAll(true);this.roomEventViews=null;this.roomEventMarkers=[];this.fieldFindViews=null;this.sampleVisual=null;this.shaftVisual=null;hideExpeditionHUD();hideSurfaceSurvey(this);
+    this.surfaceGroundStream?.dispose?.();this.farPropStream?.dispose?.();this.children.removeAll(true);this.roomEventViews=null;this.roomEventMarkers=[];this.fieldFindViews=null;this.sampleVisual=null;this.shaftVisual=null;hideExpeditionHUD();hideSurfaceSurvey(this);hideCaveFreight();this.freightLanding=null;
     resetWorldVfx(this);
     releaseCaveWallCache(this);
     this.caveDecor=[];this.wardenSite=null;this.caveVfx=null;this.layout=null;this.caveLayout=null;this.motion.relief=null;
@@ -658,6 +665,10 @@ export class Coop extends SurfaceView {
     const cave=this.snapshot.cave,clock=this.renderPair?.time??this.snapshot.time;
     const events=roomEvents(this.layout,new Set(cave.roomEventClaims??[]),cave.veins),trial=readTrialSnapshot(cave.roomTrial);paintRoomEvents(this,events,cave.enemies);
     this.expedition.sample=cave.expedition;paintExpeditionSample(this,cave.expedition);paintCaveShaft(this,cave.expedition);
+    const entry=Object.entries(this.snapshot.units).find(([,unit])=>unit.kind==='freight'&&unit.hp>0);
+    const station=entry?{id:entry[0],...entry[1]}:null;
+    updateCaveFreight(this,station,this.bag,(resource,quantity,feedback)=>this.sendAction('freight-load',{unitId:station.id,resource,quantity},moved=>{feedback('Отправлено: '+moved+' ед.');return 'Груз отправлен на поверхность';}));
+
     this.effects.clear();
     drawCaveCreatureDeaths(this.effects,this,this.caveLayout,clock);paintTrialPulse(this.effects,this.layout,trial,clock);
     for(const enemy of cave.enemies){

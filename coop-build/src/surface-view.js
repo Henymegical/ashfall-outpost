@@ -17,6 +17,9 @@ const placementMessages = {
   'too-far': 'Слишком далеко',
   'no-ore': 'Буровая головка должна быть над рудой',
   occupied: 'Место занято',
+  'freight-mouth':'Только рядом с входом в пещеру',
+  'freight-exists':'Подъёмник уже установлен',
+  'freight-clear':'Оставь подход к пещере свободным',
   'uneven-ground':'Нужна ровная площадка',
   'player-blocking': 'Отойди от клетки',
 };

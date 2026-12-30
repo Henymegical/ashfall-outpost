@@ -195,14 +195,20 @@ export function surfaceFootprint(x,y,w,h){
   return [surfaceLine(x,y,x+w,y),surfaceLine(x+w,y,x+w,y+h),surfaceLine(x+w,y+h,x,y+h),surfaceLine(x,y+h,x,y)]
     .flatMap(side=>side.slice(0,-1));
 }
-export function isLevelFootprint(x,y,w,h){
+export function isLevelFootprint(x,y,w,h,tolerance=.25){
   const first=terrainHeight(x,y);
   const nx=Math.max(1,Math.ceil(w/32)),ny=Math.max(1,Math.ceil(h/32));
   for(let i=0;i<=nx;i++)for(let j=0;j<=ny;j++)
-    if(Math.abs(terrainHeight(x+w*i/nx,y+h*j/ny)-first)>.25)return false;
+    if(Math.abs(terrainHeight(x+w*i/nx,y+h*j/ny)-first)>tolerance)return false;
   return true;
 }
 export function surfaceBounds(width,height){
+  // On the streamed continent there is no need to visit a quarter-million
+  // distant terrain vertices just to set conservative camera limits.
+  if(width>FRONTIER_WIDTH||height>FRONTIER_HEIGHT){
+    const points=[project(0,0),project(width,0),project(width,height),project(0,height)];
+    return {left:Math.min(...points.map(p=>p.x)),right:Math.max(...points.map(p=>p.x)),top:Math.min(...points.map(p=>p.y))-MAX_HEIGHT,bottom:Math.max(...points.map(p=>p.y))-MIN_HEIGHT};
+  }
   let left=Infinity,top=Infinity,right=-Infinity,bottom=-Infinity;
   for(let x=0;x<=width;x+=TERRAIN_STEP)for(let y=0;y<=height;y+=TERRAIN_STEP){
     const p=projectSurface(x,y);

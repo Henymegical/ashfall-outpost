@@ -22,6 +22,7 @@ export function journalState(scene){
    {title:'Усилить защиту',description:'Резонансный глушитель и ремонтный узел работают на материалах экспедиций',done:has('dampener')&&has('repairbay')},
    {title:'Собрать походное снаряжение',description:`Костюм ${gear.suit}/${MAX_GEAR_LEVEL} · резак ${gear.cutter}/${MAX_GEAR_LEVEL} · модернизации на верстаке`,done:gear.suit===MAX_GEAR_LEVEL&&gear.cutter===MAX_GEAR_LEVEL},
    {title:'Углеродные композиты',description:'Добывай графит и биополимер; реактор производит углеродный композит',done:has('fabricator')},
+   {title:'Вывоз добычи',description:'Поставь грузовой подъёмник возле природного входа и расширяй глубину линии',done:has('freight')},
    {title:'Промышленная сборка',description:'Собирай проводники, механизмы и платы из переработанных руд',done:has('assembler')},
    {title:'Разведывательный аванпост',description:'Установи мачту разведки в дальнем районе, чтобы открыть карту вокруг неё',done:has('beacon',p=>p.powered)},
    {title:'Начальная техническая ступень',description:`Наземные технологии ${modules}/${ROCKET_MODULES}. Ракета — далёкая цель`,done:modules>=ROCKET_MODULES},

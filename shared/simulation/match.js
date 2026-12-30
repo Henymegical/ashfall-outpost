@@ -1,3 +1,4 @@
+import {loadFreight,upgradeFreight} from './freight.js';
 import {setAssemblyProcess} from './materials.js';
 import {surfaceHazardSites,surfaceHazardHit} from './surface-hazards.js';
 import {createGear,upgradeGear,gearDamage,gearMiningTime} from './expedition-gear.js';
@@ -272,7 +273,7 @@ function changeZone(player) {
   return null;
 }
 
-const scopedNavigation=command=>['cave-door','sample-claim','field-collect','room-event','mine'].includes(command.type)&&command.afterMoveSeq!==undefined;
+const scopedNavigation=command=>['cave-door','sample-claim','field-collect','room-event','mine','freight-load'].includes(command.type)&&command.afterMoveSeq!==undefined;
 const navigationOrigin=(match,player,command)=>command.zone===player.zone&&command.epoch===match.epoch&&command.caveSector===sectorOf(player);
 // An interaction initiated at the predicted position waits for the already
 // received movement packets. Never trust a client position or a future seq.
@@ -319,6 +320,7 @@ function apply(match,player,command){
   if(command.type==='medgel-use')return useMedgel(player,match.time);
   if (player.zone === 'cave') {
     switch(command.type) {
+      case 'freight-load': return loadFreight(match.unitsById.get(command.unitId),player,caveOf(match,player).layout,command.resource,command.quantity);
       case 'room-event': {const c=caveOf(match,player);return claimRoomEvent(c.layout,c.claimedRoomEvents??=new Set(),c.enemies,player,command.targetId,c.roomTrial,c.veins);}
       case 'sample-claim': return {error:sectorOf(player)===1?claimSample(match.expedition,player,sampleSite(match.cave.layout)):'wrong-zone'};
       case 'mine': return { error:player.mining ? null : startCaveMining(match,player,command.targetId??null) };
@@ -337,6 +339,7 @@ function apply(match,player,command){
   }
   switch (command.type) {
     case 'gear-upgrade': return upgradeGear(match.unitsById.get(command.unitId),player,command.kind,match.expedition);
+    case 'freight-upgrade': return upgradeFreight(match.unitsById.get(command.unitId),player);
     case 'assembly-process': {const station=match.unitsById.get(command.unitId);if(station?.kind!=='assembler')return {error:'no-target'};if(distanceToProp(player,station)>STORAGE_RANGE)return {error:'out-of-range'};return {error:setAssemblyProcess(station,command.process)?null:'unavailable'};}
     case 'filter': {const station=match.unitsById.get(command.unitId);if(station?.kind!=='feeder')return {error:'no-target'};if(distanceToProp(player,station)>STORAGE_RANGE)return {error:'out-of-range'};if(!conveyorResources.includes(command.resource))return {error:'unavailable'};station.filter=command.resource;return {error:null};}
     case 'field-collect': return collectFieldFind(match.surfaceFinds,player,command.targetId);

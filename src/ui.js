@@ -1,3 +1,4 @@
+import {freightUpgradeRecipe,freightReach} from '../shared/simulation/freight.js';
 import {MAX_CAVE_SECTOR} from '../shared/simulation/cave-sector.js';
 import {MATERIALS,SMELTING,smeltingPlan,ASSEMBLY,setAssemblyProcess} from '../shared/simulation/materials.js';
 import {journalState} from './expedition-journal.js';
@@ -305,6 +306,7 @@ export function setupUI(scene,{bag=soloBag,dispatch}={}){
       +(p.kind==='furnace'?'<section class="smelting-plan"><span class="eyebrow">РЕЦЕПТЫ ПЕЧИ</span>'+SMELTING.map(r=>'<div class="smelting-row" data-smelting="'+r.id+'"><span></span><small></small></div>').join('')+'</section>':'')+'</div>'
       +'<div class="machine-actions"><span class="eyebrow">УПРАВЛЕНИЕ</span><button id="machine-power"></button>'
       +(outputs.includes(p.kind)?'<button id="machine-output"></button>':'')
+      +(p.kind==='freight'?'<button id="freight-upgrade" class="primary"></button><small id="freight-upgrade-hint" class="muted"></small>':'')
       +(p.kind==='assembler'?'<label class="machine-filter">Операция<select id="assembly-process">'+ASSEMBLY.map(r=>'<option value="'+r.id+'">'+r.name+'</option>').join('')+'</select></label><small class="muted">Выход и входы зависят от выбранной операции. Смена сбрасывает незавершённый цикл, но не материалы.</small>':'')
       +(p.kind==='feeder'?'<label class="machine-filter">Фильтр загрузки<select id="machine-filter">'+conveyorResources.map(k=>'<option value="'+k+'">'+resources[k]+'</option>').join('')+'</select></label>':'')
       +(p.kind==='relay'&&(dispatch||scene.upgradeScanner)?'<button id="machine-scanner" class="scanner-action">Сканер / находка · J</button>':'')
@@ -315,6 +317,10 @@ export function setupUI(scene,{bag=soloBag,dispatch}={}){
       +'<small class="muted" id="machine-action-hint"></small></div>';
     el('machine-power').onclick=()=>action('power',{unitId:p.id},()=>{p.enabled=!p.enabled;scene.refreshPower();return true},()=> 'Команда питания выполнена');
     if(el('machine-output'))el('machine-output').onclick=()=>action('rotate',{unitId:p.id},()=>{rotateOutput(p);scene.refreshPower();return true},()=> 'Выход повёрнут');
+    if(el('freight-upgrade'))el('freight-upgrade').onclick=()=>{
+      if(dispatch)dispatch('freight-upgrade',{unitId:p.id},moved=>'Грузовая линия: до уровня '+moved);
+      else{const result=scene.upgradeFreightStation?.(p);feedback(result?.error?'Нужны питание, свободный подъёмник и материалы':'Линия расширена');refreshMachine();}
+    };
     if(el('assembly-process'))el('assembly-process').onchange=event=>{
       const process=event.target.value;action('assembly-process',{unitId:p.id,process},()=>{const ok=setAssemblyProcess(p,process);scene.saveProgress?.();return ok},()=> 'Операция изменена');
     };
@@ -389,6 +395,12 @@ export function setupUI(scene,{bag=soloBag,dispatch}={}){
     el('machine-power').classList.toggle('enabled',Boolean(p.enabled&&p.powered));
     el('machine-power').classList.toggle('awaiting-power',Boolean(p.enabled&&!p.powered));
     if(el('machine-output'))setText(el('machine-output'),'Выход '+outputArrow(p.dir)+' '+((p.portLane??0)+1)+'/'+outputLanes(p)+' · Z');
+    if(el('freight-upgrade')){
+      const recipe=freightUpgradeRecipe(p);
+      setText(el('freight-upgrade'),recipe?recipe.name:'Линия охватывает все глубины');
+      el('freight-upgrade').disabled=!recipe||!s.connected||p.freightCount>0||!Object.entries(recipe?.cost??{}).every(([k,n])=>(bag[k]??0)>=n);
+      setText(el('freight-upgrade-hint'),recipe?Object.entries(recipe.cost).map(([k,n])=>MATERIALS[k].short+' '+(bag[k]??0)+'/'+n).join(' · '):'Доступ до уровня '+freightReach(p));
+    }
     if(el('assembly-process')&&document.activeElement!==el('assembly-process'))el('assembly-process').value=p.process||'wire';
     if(el('machine-filter')&&document.activeElement!==el('machine-filter'))el('machine-filter').value=p.filter??'ore';
     const onCore=p.kind==='relay'&&canUpgradeScanner(scene.position,scene.units??[]);

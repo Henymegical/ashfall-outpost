@@ -1,9 +1,10 @@
+import {freightResources,FREIGHT_BATCH} from '../simulation/freight.js';
 import {assemblyRecipe} from '../simulation/materials.js';
 import {MAX_CAVE_SECTOR} from '../simulation/cave-sector.js';
 import { slots } from '../simulation/factory.js';
 import { resourceKeys,conveyorResources } from '../simulation/inventory.js';
 
-export const PROTOCOL_VERSION = 21;
+export const PROTOCOL_VERSION = 22;
 export const ROOM_NAME = 'outpost';
 export const COMMAND_MESSAGE = 'command';
 export const RESULT_MESSAGE = 'command-result';
@@ -46,6 +47,11 @@ export function parseCommand(value) {
       return slots.includes(kind) && integer(x, 0, 16384) && integer(y, 0, 16384) &&
         integer(dir, 0, 3) && integer(portLane, 0, 3) ? { type, id, kind, x, y, dir, portLane } : null;
     case 'gear-upgrade': return entityId(unitId)&&['suit','cutter'].includes(kind)?{type,id,unitId,kind}:null;
+    case 'freight-load': {
+      const {zone,epoch,caveSector,afterMoveSeq}=value;
+      return entityId(unitId)&&freightResources.includes(resource)&&integer(quantity,1,FREIGHT_BATCH)&&zone==='cave'&&integer(epoch,0,Number.MAX_SAFE_INTEGER)&&integer(caveSector,1,MAX_CAVE_SECTOR)&&integer(afterMoveSeq,0,Number.MAX_SAFE_INTEGER)?{type,id,unitId,resource,quantity,zone,epoch,caveSector,afterMoveSeq}:null;
+    }
+    case 'freight-upgrade': return entityId(unitId)?{type,id,unitId}:null;
     case 'assembly-process': return entityId(unitId)&&assemblyRecipe(value.process)?{type,id,unitId,process:value.process}:null;
     case 'filter': return entityId(unitId)&&conveyorResources.includes(resource)?{type,id,unitId,resource}:null;
     case 'rotate':
@@ -95,7 +101,7 @@ export const playerFields = [
 ];
 export const unitFields = [
   'kind', 'x', 'y', 'w', 'h', 'dir', 'portLane', 'inDir', 'powered', 'enabled', 'elapsed',
-  'hp', 'maxHp', 'flashUntil', 'aimAngle', 'filter', 'process', ...resourceKeys,
+  'hp', 'maxHp', 'flashUntil', 'aimAngle', 'filter', 'process','freightLevel','freightDepth','freightCount', ...resourceKeys,
 ];
 export const enemyFields = ['x', 'y', 'dx', 'dy', 'moving', 'health', 'attackAt', 'flashUntil', 'kind', 'raid', 'maxHealth', 'windupStart', 'windupUntil', 'lastAttackAt', 'aimX', 'aimY'];
 export const roundFields = ['x', 'y', 'endX', 'endY', 'time', 'duration', 'source', 'ownerId', 'commandId'];
