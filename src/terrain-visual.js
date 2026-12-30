@@ -12,6 +12,26 @@ function noise(x,y){
   const c=hash(i,j+1)/4294967295,d=hash(i+1,j+1)/4294967295;
   return mix(mix(a,b,u),mix(c,d,u),v)-.5;
 }
+// A low, broad directional light is evaluated on actual world elevations.
+// The bounded lattice caches only horizon shade and interpolates it, never
+// snaps the physical terrain or material itself to squares.
+const horizonCaches=new WeakMap(),HORIZON_STEP=64,HORIZON_LIMIT=32768;
+export function terrainHorizonShade(sample,x,y){
+ const z=sample(x,y);let occluded=0;
+ for(const d of [72,144,240])occluded=Math.max(occluded,sample(x-d*.75,y-d*.66)-z-d*.065);
+ return clamp(occluded*.61,0,13);
+}
+function horizonShade(x,y){
+ if(activeTerrain.seed===null)return 0;
+ let cache=horizonCaches.get(activeTerrain);if(!cache){cache=new Map();horizonCaches.set(activeTerrain,cache);}
+ const u=x/HORIZON_STEP,v=y/HORIZON_STEP,i=Math.floor(u),j=Math.floor(v),a=u-i,b=v-j;
+ const at=(i,j)=>{
+  const k=i+':'+j;if(cache.has(k))return cache.get(k);
+  const shade=terrainHorizonShade(terrainHeight,i*HORIZON_STEP,j*HORIZON_STEP);cache.set(k,shade);
+  if(cache.size>HORIZON_LIMIT)cache.delete(cache.keys().next().value);return shade;
+ };
+ return mix(mix(at(i,j),at(i+1,j),a),mix(at(i,j+1),at(i+1,j+1),a),b);
+}
 function materialAt(x,y){
   const z=terrainHeight(x,y);
   const hx=(terrainHeight(x+40,y)-terrainHeight(x-40,y))/80;
@@ -21,18 +41,25 @@ function materialAt(x,y){
   // integrated into the material, never painted as unrelated flat patches.
   // Broad directional light plus a local concavity/crest term. The latter
   // restores small pits without reintroducing a discontinuous contour.
-  const around=(terrainHeight(x+64,y)+terrainHeight(x-64,y)+terrainHeight(x,y+64)+terrainHeight(x,y-64))*.25;
-  const curvature=clamp((z-around)*.65,-8,8);
-  const lighting=clamp(-hx*34-hy*30,-17,17)+curvature;
+  const east=terrainHeight(x+64,y),west=terrainHeight(x-64,y),south=terrainHeight(x,y+64),north=terrainHeight(x,y-64),around=(east+west+south+north)*.25;
+  const curvature=clamp((z-around)*.88,-10,10);
+  // Blend near and broader derivatives to make crests and concavities readable
+  // even without turning the camera. Quantize gently on sloping terrain; the
+  // broken mineral texture masks the small bands rather than drawing a grid.
+  const broadX=(east-west)/128,broadY=(south-north)/128;
+  const shade=clamp(-(hx*.68+broadX*.32)*55-(hy*.68+broadY*.32)*48,-25,23)+curvature;
+  const dither=noise(x/29+13,y/29-7)*1.7;
+  const quantized=Math.round((shade+dither)/2.5)*2.5-dither;
+  const horizon=horizonShade(x,y),lighting=mix(shade,quantized,clamp(slope/.15,0,1)*.62)-horizon;
   const high=Math.max(0,z),low=Math.max(0,-z);
-  const flat=[54+high*.31-low*.31,45+high*.25-low*.19,64+high*.13-low*.17];
+  const flat=[54+high*.36-low*.33,45+high*.29-low*.23,64+high*.16-low*.20];
   const blend=clamp((z+34)/68,0,1),t=blend*blend*(3-2*blend);
   const shale=[mix(47,64,t)+high*.07,mix(45,53,t)+high*.07,mix(57,66,t)+high*.05];
   const variation=noise(x/170,y/170)*6+noise(x/69+22,y/69-13)*3;
   const offset=(activeTerrain.seed??0)%997;
   const moisture=clamp(.5+noise((x+offset)/380,y/295)*1.6-z/180,0,1);
   const mineral=clamp(.34+noise(x/240,(y-offset)/290)+z/160,0,1);
-  const patina=[mineral*10-moisture*8,moisture*11+mineral*2,moisture*6-mineral*5];
+  const patina=[mineral*10-moisture*8-horizon*.10,moisture*11+mineral*2,moisture*6-mineral*5+horizon*.08];
   const biome=frontierTint(activeTerrain,x,y);
   return {slope,channels:flat.map((channel,i)=>mix(channel,shale[i],rock*.42)+lighting+variation+(activeTerrain.seed===null?0:patina[i])+biome[i])};
 }
@@ -60,9 +87,13 @@ function stratum(g,triangle,level,seed){
   const p={x:mix(a.x,b.x,u),y:mix(a.y,b.y,u)};
   const q={x:mix(a.x,b.x,v),y:mix(a.y,b.y,v)};
   const mid={x:(p.x+q.x)/2,y:(p.y+q.y)/2+Math.sin(level*2.7+a.x*.11)*1.5};
-  const tone=terrainMaterialColor((a.wx+b.wx)/2,(a.wy+b.wy)/2,-16);
-  g.lineStyle(1.6,tone,.38).strokePoints([p,mid,q],false);
-  if(r>.55)g.lineStyle(1.6,terrainMaterialColor(a.wx,a.wy,13),.24).lineBetween(mid.x,mid.y-1,q.x,q.y-1);
+  const tone=terrainMaterialColor((a.wx+b.wx)/2,(a.wy+b.wy)/2,-19);
+  const span=Math.max(...triangle.map(a=>a.z))-Math.min(...triangle.map(a=>a.z)),strong=clamp((span-3)/5,0,1);
+  // A fragmented lip and its short pixel shadow reveal the direction of
+  // a steeper formation without drawing a regular topographic grid.
+  if(strong>.05)g.lineStyle(3.2,tone,.24*strong).strokePoints([p,mid,q],false);
+  g.lineStyle(1.6,tone,.46+.12*strong).strokePoints([p,mid,q],false);
+  if(r>.55)g.lineStyle(1.6,terrainMaterialColor(a.wx,a.wy,16),.32).lineBetween(mid.x,mid.y-1,q.x,q.y-1);
 }
 function scree(g,t,slope,seed){
   if(slope<.16)return;

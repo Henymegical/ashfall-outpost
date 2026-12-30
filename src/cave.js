@@ -2,7 +2,7 @@ import {updateUndergroundSeams,disposeUndergroundSeams} from './underground-seam
 import {bindAnnexArt} from './cave-annex-visual.js';
 import {annexProfile,annexVisible} from '../shared/simulation/cave-annexes.js';
 import {initCaveSurvey,updateCaveSurvey,hideCaveSurvey} from './cave-survey.js';
-import {placeCaveCable,removeCaveCable,deployCaveProbe,takeCaveProbe,upgradeCaveProbe,takeCaveCarrier} from '../shared/simulation/cave-industry.js';
+import {placeCaveCable,removeCaveCable,deployCaveProbe,takeCaveProbe,upgradeCaveProbe,upgradeCaveProbeFollow,takeCaveCarrier} from '../shared/simulation/cave-industry.js';
 import {updateCaveIndustryVisual,hideCaveIndustry} from './cave-industry-visual.js';
 import {updateCaveHud,hideCaveHud} from './cave-hud.js';
 import {caveWalkPassage,PASSAGE_COOLDOWN} from '../shared/simulation/passage.js';
@@ -445,10 +445,11 @@ export class Cave extends Phaser.Scene {
       else if(type==='cave-cable-remove')result=removeCaveCable(this.layout,this.industry,player);
       else if(type==='cave-probe-deploy')result=deployCaveProbe(station,this.layout,this.industry,this.veins,player,fields.targetId);
       else if(type==='cave-probe-auto')result=upgradeCaveProbe(station,this.layout,this.industry,player,fields.targetId);
+      else if(type==='cave-probe-follow')result=upgradeCaveProbeFollow(station,this.layout,this.industry,player,fields.targetId,this.base.expedition.rocketModules??0);
       else if(type==='cave-carrier-take')result=takeCaveCarrier(this.industry,player,fields.targetId);
       else result=takeCaveProbe(this.layout,this.industry,player,fields.targetId,type==='cave-probe-remove');
       if(!result.error){this.base.saveProgress?.();feedback(type==='cave-probe-deploy'?'Модуль установлен':type==='cave-cable-place'?'Кабель подключён':'Операция выполнена');}
-      else feedback({'industry-unlinked':'Нет открытой связки с кабелем','industry-limit':'Лимит модулей','industry-occupied':'Грань уже занята','industry-carrier-active':'Сначала заберите груз капсулы','materials':'Не хватает деталей','no-resource':'Наведись на открытую грань','freight-depth':'Глубина не подключена'}[result.error]??'Действие недоступно');
+      else feedback({'industry-unlinked':'Нет открытой связки с кабелем','industry-limit':'Лимит модулей','industry-occupied':'Грань уже занята','industry-carrier-active':'Сначала заберите груз капсулы','research-incomplete':'Нужна 4-я ступень наземной программы','materials':'Не хватает деталей','no-resource':'Наведись на открытую грань','freight-depth':'Глубина не подключена'}[result.error]??'Действие недоступно');
     },time);
 
     const vein=selected?(selected.center?selected:{...selected,center:{x:selected.x,y:selected.y}}):null;

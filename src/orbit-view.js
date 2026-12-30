@@ -1,7 +1,8 @@
+import {sampledActorCoverage,surfaceOcclusionTarget,easeSurfaceOpacity} from './surface-occlusion.js';
 import {refreshSurfaceGrid} from './surface-build-grid.js';
 import {spriteCoverage} from './occlusion-mask.js';
 import {nearCamera} from './render-culling.js';
-import {updateBuildingMeshView,meshCoversActor} from './building-mesh-renderer.js';
+import {updateBuildingMeshView,meshActorCoverage} from './building-mesh-renderer.js';
 import {isSurfaceBillboard} from './surface-billboard.js';
 import {projectShot} from '../shared/simulation/shot.js';
 import {Orbit,cameraSettings,withYaw,basis,reproject} from './projection.js';
@@ -97,19 +98,21 @@ export function updateOrbit(scene,delta){
 
 // Match occupied actor pixels against the prop atlas, including transparent
 // gaps between branches. Reading a texture once keeps the hot path CPU-only.
-export function coversPlayer(prop,actor){
-  const v=prop.view;
-  if(!v.texture||actor.y>=prop.front||actor.y+5<prop.top||Math.abs(actor.x-v.x)>prop.halfWidth+15)return false;
-  if(v.gpuMesh)return meshCoversActor(v,actor);
-  const source=v.texture.getSourceImage();
-  if(!source.getContext)return false;
-  const mask=spriteCoverage(source);if(!mask)return false;
-  for(const [l,t,r,b] of actor.occlusionSpans??[[-8,-31,8,0]]){
-    for(let y=t;y<b;y+=1.5)for(let x=l;x<r;x+=1.5){
-      const u=Math.floor((actor.x+x-v.x)/v.scaleX+v.displayOriginX);
-      const w=Math.floor((actor.y+y-v.y)/v.scaleY+v.displayOriginY);
-      if(u>=0&&u<source.width&&w>=0&&w<source.height&&mask[w*source.width+u])return true;
-    }
-  }
-  return false;
+export function surfacePropCoverage(prop,actor){
+ const v=prop.view;
+ if(!actor||!v?.texture||actor.y>=prop.front||actor.y+5<prop.top||Math.abs(actor.x-v.x)>prop.halfWidth+15)return 0;
+ if(v.gpuMesh)return meshActorCoverage(v,actor);
+ const source=v.texture.getSourceImage();if(!source.getContext)return 0;
+ const mask=spriteCoverage(source);if(!mask)return 0;
+ return sampledActorCoverage(actor.occlusionSpans,(x,y)=>{
+  const u=Math.floor((actor.x+x-v.x)/v.scaleX+v.displayOriginX),w=Math.floor((actor.y+y-v.y)/v.scaleY+v.displayOriginY);
+  return u>=0&&u<source.width&&w>=0&&w<source.height&&mask[w*source.width+u];
+ });
+}
+export const coversPlayer=(prop,actor)=>surfacePropCoverage(prop,actor)>.10;
+export function updateSurfacePropOpacity(prop,actor,delta,flashing=false){
+ const target=flashing?.45:surfaceOcclusionTarget(surfacePropCoverage(prop,actor)),current=prop.view.alpha;
+ const next=flashing?target:easeSurfaceOpacity(current,target,delta);
+ if(next!==current)prop.view.setAlpha(next);
+ return next;
 }

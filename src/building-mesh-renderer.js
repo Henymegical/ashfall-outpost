@@ -1,3 +1,4 @@
+import {sampledActorCoverage} from './surface-occlusion.js';
 import {buildingMeshModel,buildingMeshEligible} from './building-mesh-models.js';
 import {basis,cameraSettings} from './projection.js';
 import {PIXEL_SIZE} from './pixel-brush.js';
@@ -114,20 +115,20 @@ function projected(m){
    const xs=p.map(q=>q[0]),ys=p.map(q=>q[1]);out.push({p,l:Math.min(...xs),r:Math.max(...xs),t:Math.min(...ys),b:Math.max(...ys)});
  }return m.projected=out;
 }
-export function meshCoversActor(view,actor){
- const m=view.gpuMesh;if(!m)return false;const ox=actor.x-view.x,oy=actor.y-view.y;
- const spans=actor.occlusionSpans??[[-8,-31,8,0]];
- // Same painted coverage rule as sprite art, but use projected opaque triangles
- // instead of reading GPU pixels back to the CPU.
- for(const {p,l,r,t,b} of projected(m)){
-   for(const [x0,y0,x1,y1] of spans){
-     const u=Math.max(l,ox+x0),v=Math.max(t,oy+y0),U=Math.min(r,ox+x1),V=Math.min(b,oy+y1);
-     if(u>U||v>V)continue;
-     const cross=(a,b,x,y)=>(b[0]-a[0])*(y-a[1])-(b[1]-a[1])*(x-a[0]);
-     for(let y=v;y<=V+.01;y+=Math.max(.5,Math.min(1.5,V-v||.5)))for(let x=u;x<=U+.01;x+=Math.max(.5,Math.min(1.5,U-u||.5))){
-       const a=cross(p[0],p[1],x,y),b=cross(p[1],p[2],x,y),c=cross(p[2],p[0],x,y);
-       if((a>=0&&b>=0&&c>=0)||(a<=0&&b<=0&&c<=0))return true;
-     }
-   }
- }return false;
+export function meshActorCoverage(view,actor){
+ const m=view.gpuMesh;if(!m)return 0;
+ const ox=actor.x-view.x,oy=actor.y-view.y,spans=actor.occlusionSpans??[[-8,-31,8,0]];
+ const left=ox+Math.min(...spans.map(s=>s[0])),right=ox+Math.max(...spans.map(s=>s[2])),top=oy+Math.min(...spans.map(s=>s[1])),bottom=oy+Math.max(...spans.map(s=>s[3]));
+ const triangles=projected(m).filter(t=>t.r>=left&&t.l<=right&&t.b>=top&&t.t<=bottom);
+ if(!triangles.length)return 0;
+ const cross=(a,b,x,y)=>(b[0]-a[0])*(y-a[1])-(b[1]-a[1])*(x-a[0]);
+ return sampledActorCoverage(spans,(dx,dy)=>{
+  const x=ox+dx,y=oy+dy;
+  for(const {p,l,r,t,b} of triangles){
+   if(x<l||x>r||y<t||y>b)continue;
+   const a=cross(p[0],p[1],x,y),d=cross(p[1],p[2],x,y),c=cross(p[2],p[0],x,y);
+   if((a>=0&&d>=0&&c>=0)||(a<=0&&d<=0&&c<=0))return true;
+  }return false;
+ });
 }
+export const meshCoversActor=(view,actor)=>meshActorCoverage(view,actor)>.10;

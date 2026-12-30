@@ -1,3 +1,4 @@
+import {FOLLOW_STAGE,FOLLOW_UPGRADE,PROBE_BUFFER,probeCargoCount} from '../shared/simulation/cave-probe-follow.js';
 import {wallMineCandidate} from '../shared/simulation/cave-excavation.js';
 import {caveOreAt} from '../shared/simulation/ore-geology.js';
 import {caveIndustryNetwork,caveIndustryLink,PROBE_RANGE,PROBE_TIME,CARRIER_UPGRADE} from '../shared/simulation/cave-industry.js';
@@ -11,7 +12,7 @@ const dist=(a,b)=>Math.hypot(a.x-b.x,a.y-b.y);
 const shown=(el,on)=>{if(el.hidden===Boolean(on))el.hidden=!on;};
 function panel(){
  let el=document.getElementById('cave-industry');if(el)return el;
- el=document.createElement('details');el.id='cave-industry';el.hidden=true;el.innerHTML='<summary>Полевое освоение</summary><div class="industry-content"><div class="industry-line"></div><div class="industry-actions"><button data-industry-action="cave-cable-place">Кабель · 1 проводник</button><button data-industry-action="cave-cable-remove">Снять кабель</button><button data-industry-action="cave-probe-deploy">Поставить экстрактор</button></div><div class="industry-probe" hidden><strong></strong><div class="industry-progress"><i></i></div><small></small><div class="industry-actions"><button data-industry-action="cave-probe-take">Забрать руду</button><button data-industry-action="cave-probe-remove">Снять модуль</button><button data-industry-action="cave-probe-auto">Грузовая капсула · Мех1 Акк1 Пр1</button></div></div><div class="industry-carrier" hidden><small></small><button data-industry-action="cave-carrier-take">Забрать груз капсулы</button></div><small class="industry-feedback"></small></div>';
+ el=document.createElement('details');el.id='cave-industry';el.hidden=true;el.innerHTML='<summary>Полевое освоение</summary><div class="industry-content"><div class="industry-line"></div><div class="industry-actions"><button data-industry-action="cave-cable-place">Кабель · 1 проводник</button><button data-industry-action="cave-cable-remove">Снять кабель</button><button data-industry-action="cave-probe-deploy">Поставить экстрактор</button></div><div class="industry-probe" hidden><strong></strong><div class="industry-progress"><i></i></div><small></small><div class="industry-actions"><button data-industry-action="cave-probe-take">Забрать руду</button><button data-industry-action="cave-probe-remove">Снять модуль</button><button data-industry-action="cave-probe-auto">Грузовая капсула · Мех1 Акк1 Пр1</button><button data-industry-action="cave-probe-follow">Геологический привод</button></div></div><div class="industry-carrier" hidden><small></small><button data-industry-action="cave-carrier-take">Забрать груз капсулы</button></div><small class="industry-feedback"></small></div>';
  document.body.append(el);return el;
 }
 export function hideCaveIndustry(){const el=document.getElementById('cave-industry');if(el){el.hidden=true;el.open=false;el.querySelector('.industry-feedback').textContent='';}}
@@ -29,10 +30,10 @@ function drawCable(g,layout,a,b,on){
  }
 }
 function drawProbe(scene,view,p,time){
- const ground=scene.layout.relief.project,origin=ground(p.x,p.y),face=ground(p.faceX,p.faceY,12);
+ const ground=scene.layout.relief.project,origin=ground(p.x,p.y),moving=p.status==='relocating',face=ground(p.relocation?.x??p.faceX,p.relocation?.y??p.faceY,12);
  const g=new PixelBrush(view.clear().setPosition(origin.x,origin.y));view.setDepth(10000+origin.y+.12);
  const dx=face.x-origin.x,dy=face.y-origin.y,len=Math.hypot(dx,dy)||1,a={x:dx/len,y:dy/len},n={x:-a.y,y:a.x};
- const pt=(u,v,z=0)=>({x:a.x*u+n.x*v,y:a.y*u+n.y*v-z});
+ const lift=moving?3+Math.round(Math.sin(time*.008)*1.6):0,pt=(u,v,z=0)=>({x:a.x*u+n.x*v,y:a.y*u+n.y*v-z-lift});
  const color=p.powered?0xa9d1bc:0x6f777e,active=p.status==='working';
  g.fillStyle(0x171c28,.5).fillEllipse(0,0,26,12);
  g.fillStyle(0x303743).fillPoints([pt(-12,-10),pt(12,-10),pt(14,8),pt(-11,9)],true);
@@ -43,6 +44,8 @@ function drawProbe(scene,view,p,time){
  g.lineStyle(3.2,0xa59c8c).lineBetween(tail.x,tail.y,head.x,head.y);
  g.fillStyle(0xc3b28e).fillEllipse(head.x,head.y,7,7);
  const light=pt(-8,4,8);g.fillStyle(color).fillRect(light.x-1.6,light.y-1.6,3.2,3.2);
+ if(p.followEnabled){const a=pt(-10,-5,6),b=pt(-3,-5,6);g.lineStyle(2,0xd7ae72,.85).lineBetween(a.x,a.y,b.x,b.y);}
+ if(moving){g.fillStyle(0x9fe0dd,.24).fillEllipse(0,-1,18,6);for(let i=0;i<3;i++){const age=((time*.002+i*.33)%1),q=pt(-12-age*9,(i-1)*5,-4);g.fillStyle(0xa6c9c1,.42*(1-age)).fillRect(q.x,q.y,1.6,1.6);}}
  if(active){for(let i=0;i<4;i++){const age=((time*.003+i*.25)%1),x=dx*(.8+age*.16)+n.x*Math.sin(i*2.7+age*6)*4,y=dy*(.8+age*.16)+n.y*Math.sin(i*2.7+age*6)*4-2-age*7;
    g.fillStyle(i%2?0xa98d72:0xf0cd91,(1-age)*.8).fillRect(x,y,1.6,1.6);}}
 }
@@ -78,6 +81,7 @@ export function updateCaveIndustryVisual(scene,industry,station,veins,bag,stock,
  if(!scene.industryTarget||!wallMineCandidate(scene.layout,position,Number(scene.industryTarget.slice(5))))scene.industryTarget=null;
  targetId=scene.industryTarget;
  const linked=Boolean(caveIndustryLink(scene.layout,industry,veins,position)),nearNode=industry.nodes.some(n=>dist(position,n)<=PROBE_RANGE),probe=industry.probes.filter(p=>dist(p,position)<=PROBE_RANGE).sort((a,b)=>dist(a,position)-dist(b,position))[0];
+ const stage=scene.snapshot?.cave?.rocketModules??scene.base?.expedition?.rocketModules??0;
  const carrier=capsules.filter(p=>dist(p,position)<=PROBE_RANGE).sort((a,b)=>dist(a,position)-dist(b,position))[0];
  text(el.querySelector('.industry-line'),available?(powered?'Питание линии':'Питание отключено')+' · '+(linked?'Связь есть':'Вне линии')+' · проводник '+(bag.wire??0)+' · модулей '+(stock?.caveprobe??0):'Грузовая линия на этой глубине недоступна');
  const deploy=el.querySelector('[data-industry-action=cave-probe-deploy]'),mineral=targetId&&caveOreAt(scene.layout,Number(targetId.slice(5)));
@@ -89,6 +93,7 @@ export function updateCaveIndustryVisual(scene,industry,station,veins,bag,stock,
    'cave-probe-take':Boolean(probe&&Object.values(probe.cargo).some(n=>n>0)),
    'cave-probe-remove':Boolean(probe&&!capsules.some(c=>c.probeId===probe.id&&c.count>0)),
    'cave-probe-auto':Boolean(available&&probe&&!probe.autoEnabled&&Object.entries(CARRIER_UPGRADE).every(([k,n])=>(bag[k]??0)>=n)),
+   'cave-probe-follow':Boolean(available&&probe&&!probe.followEnabled&&stage>=FOLLOW_STAGE&&caveOreAt(scene.layout,probe.targetId)&&Object.entries(FOLLOW_UPGRADE).every(([k,n])=>(bag[k]??0)>=n)),
    'cave-carrier-take':Boolean(carrier?.count),
  };
  for(const button of el.querySelectorAll('button[data-industry-action]')){
@@ -96,10 +101,11 @@ export function updateCaveIndustryVisual(scene,industry,station,veins,bag,stock,
    button.onclick=()=>{if(button.disabled)return;const fields=type==='cave-probe-deploy'?{targetId}:type.startsWith('cave-probe-')?{targetId:probe.id}:type==='cave-carrier-take'?{targetId:carrier.id}:{};send(type,fields,msg=>text(el.querySelector('.industry-feedback'),msg));};
  }
  const detail=el.querySelector('.industry-probe');shown(detail,Boolean(probe));
- if(probe){text(detail.querySelector('strong'),probe.status==='working'?'Экстрактор работает':probe.status==='done'?'Выработка завершена':probe.status==='blocked'?'Грань недоступна':'Нет питания линии');
-  detail.querySelector('.industry-progress i').style.width=Math.min(100,probe.elapsed/PROBE_TIME*100)+'%';
-  text(detail.querySelector('small'),Object.entries(probe.cargo).map(([k,n])=>materialNames[k]+' '+n).join(' · ')||'Буфер пуст');}
+ if(probe){const status={'working':'Экстрактор работает','done':'Выработка завершена','blocked':'Грань недоступна','relocating':'Перемещение вдоль жилы','waiting-link':'Продли кабель к следующей грани','waiting-buffer':'Буфер заполнен','waiting-cargo':'Ожидание грузовой капсулы','vein-end':'Доступная часть жилы выработана','waiting-power':'Нет питания линии'};text(detail.querySelector('strong'),status[probe.status]??'Экстрактор ожидает');
+  detail.querySelector('.industry-progress i').style.width=(probe.relocation?0:Math.min(100,probe.elapsed/PROBE_TIME*100))+'%';
+  const cargo=Object.entries(probe.cargo).map(([k,n])=>materialNames[k]+' '+n).join(' · ')||'Буфер пуст';text(detail.querySelector('small'),(probe.followEnabled?(materialNames[probe.followKey]??'Жила')+' · '+probeCargoCount(probe)+'/'+PROBE_BUFFER+' · ':'')+cargo);}
  const auto=detail.querySelector('[data-industry-action=cave-probe-auto]');text(auto,probe?.autoEnabled?'Автовывоз установлен':'Капсула · мех. 1 / яч. 1 / пров. 1');
+ const follow=detail.querySelector('[data-industry-action=cave-probe-follow]');text(follow,probe?.followEnabled?'Привод жилы установлен':stage<FOLLOW_STAGE?'Привод жилы · ступень 4':'Привод · мех. 2 / плата 1 / яч. 1 / пров. 2');
  const cap=el.querySelector('.industry-carrier');shown(cap,Boolean(carrier));if(carrier)text(cap.querySelector('small'),(carrier.count?materialNames[carrier.resource]+' ×'+carrier.count:'Пустая капсула')+' · '+({moving:'к подъёмнику',returning:'возврат',blocked:'линия прервана','waiting-power':'нет питания','waiting-buffer':'буфер полон','waiting-lift':'ожидание лифта'}[carrier.status]??carrier.status));
  if(scene.industryNotice)text(el.querySelector('.industry-feedback'),scene.industryNotice);
 }

@@ -29,9 +29,9 @@ export function advanceSoloCaveIndustry(base,dt){
      }
      layout=entry.layout;veins=entry.veins;
    }
-   const before=progress.industry.carriers?.map(c=>c.id+':'+c.count+':'+c.returning).join(',');
+   const before=progress.industry.carriers?.map(c=>c.id+':'+c.count+':'+c.returning).join(','),probesBefore=progress.industry.probes.map(p=>p.id+':'+p.targetId+':'+(p.relocation?.targetId??'')).join(',');
    const removed=stepCaveIndustry(station,layout,progress.industry,veins,dt);
-   if(before!==progress.industry.carriers.map(c=>c.id+':'+c.count+':'+c.returning).join(','))changed=true;
+   if(before!==progress.industry.carriers.map(c=>c.id+':'+c.count+':'+c.returning).join(',')||probesBefore!==progress.industry.probes.map(p=>p.id+':'+p.targetId+':'+(p.relocation?.targetId??'')).join(','))changed=true;
    if(removed.length){
      for(const id of removed)progress.depleted.add(id);
      if(live){active.depleted=progress.depleted;refreshExcavatedWalls(active);}

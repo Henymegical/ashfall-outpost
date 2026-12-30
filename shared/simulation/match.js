@@ -1,7 +1,7 @@
 import {createGroundResearch} from './ground-research.js';
 import {createRemoteWorld,reconcileRemoteWorld,recordRemoteProp,activeRemoteHazards} from './remote-world.js';
 import {registerPropIndex,invalidatePropIndex,somePropNear} from './prop-index.js';
-import {placeCaveCable,removeCaveCable,deployCaveProbe,takeCaveProbe,upgradeCaveProbe,takeCaveCarrier} from './cave-industry.js';
+import {placeCaveCable,removeCaveCable,deployCaveProbe,takeCaveProbe,upgradeCaveProbe,upgradeCaveProbeFollow,takeCaveCarrier} from './cave-industry.js';
 import {freightStation} from './freight.js';
 import {surveyPassage,surfaceWalkPassage,caveWalkPassage} from './passage.js';
 import {loadFreight,upgradeFreight} from './freight.js';
@@ -279,7 +279,7 @@ function changeZone(player) {
   return null;
 }
 
-const scopedNavigation=command=>['cave-door','sample-claim','field-collect','room-event','mine','freight-load','cave-cable-place','cave-cable-remove','cave-probe-deploy','cave-probe-take','cave-probe-remove','cave-probe-auto','cave-carrier-take'].includes(command.type)&&command.afterMoveSeq!==undefined;
+const scopedNavigation=command=>['cave-door','sample-claim','field-collect','room-event','mine','freight-load','cave-cable-place','cave-cable-remove','cave-probe-deploy','cave-probe-take','cave-probe-remove','cave-probe-auto','cave-probe-follow','cave-carrier-take'].includes(command.type)&&command.afterMoveSeq!==undefined;
 const navigationOrigin=(match,player,command)=>command.zone===player.zone&&command.epoch===match.epoch&&command.caveSector===sectorOf(player);
 // An interaction initiated at the predicted position waits for the already
 // received movement packets. Never trust a client position or a future seq.
@@ -344,6 +344,7 @@ function apply(match,player,command){
       case 'cave-cable-remove': {const c=caveOf(match,player);return removeCaveCable(c.layout,c.industry,player);}
       case 'cave-probe-deploy': {const c=caveOf(match,player);return deployCaveProbe(freightStation(match.units),c.layout,c.industry,c.veins,player,command.targetId);}
       case 'cave-probe-auto': {const c=caveOf(match,player);return upgradeCaveProbe(freightStation(match.units),c.layout,c.industry,player,command.targetId);}
+      case 'cave-probe-follow': {const c=caveOf(match,player);return upgradeCaveProbeFollow(freightStation(match.units),c.layout,c.industry,player,command.targetId,match.rocketModules);}
       case 'cave-carrier-take': {const c=caveOf(match,player);return takeCaveCarrier(c.industry,player,command.targetId);}
       case 'cave-probe-take': case 'cave-probe-remove': {const c=caveOf(match,player);return takeCaveProbe(c.layout,c.industry,player,command.targetId,command.type==='cave-probe-remove');}
       case 'freight-load': return loadFreight(match.unitsById.get(command.unitId),player,caveOf(match,player).layout,command.resource,command.quantity);

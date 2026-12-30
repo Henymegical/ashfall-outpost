@@ -1,6 +1,7 @@
 import {materialColors,smeltingJob} from '../shared/simulation/materials.js';
 import {surfaceChunks,chunkDistance,chunksToPrepare,chunksToRetire,groundViewRadius} from './surface-chunks.js';
 import {frontierArtStyle} from './frontier-art.js';
+import {landmarkStyle,landmarkArtHeight,paintRemoteLandmark} from './remote-landmark-art.js';
 import {advanceDrillMotion,drillShake} from './drill-motion.js';
 import {graphicsSettings} from './graphics-settings.js';
 import {nearCamera} from './render-culling.js';
@@ -130,7 +131,7 @@ export function ground(scene,width,height,indoors=false) {
       const corners=footprint(x0,y0,x1-x0,y1-y0);
       const left=Math.min(...corners.map(p=>p.x)),right=Math.max(...corners.map(p=>p.x));
       const top=Math.min(...corners.map(p=>p.y)),bottom=Math.max(...corners.map(p=>p.y));
-      const key=`terrain-frontier-v2-${activeTerrain.seed}-${i}-${j}`;
+      const key=`terrain-frontier-v3-${activeTerrain.seed}-${i}-${j}`;
       const image=pixelImage(scene,key,0,0,left-4,top-4,right+4,bottom+4,
         g=>paintSurfaceRelief(g,w,h,x,y,margin)).setDepth(-3);
       groundMesh(image,w,h,true,{x,y});views.set(id,{image,key});
@@ -157,7 +158,7 @@ export function ground(scene,width,height,indoors=false) {
   }
   const corners=footprint(0,0,width,height);
   const bounds=relief?{left:Math.min(...corners.map(p=>p.x)),right:Math.max(...corners.map(p=>p.x)),top:Math.min(...corners.map(p=>p.y)),bottom:Math.max(...corners.map(p=>p.y))}:{left:0,top:corners[1].y,right:corners[2].x,bottom:corners[3].y};
-  const image=pixelImage(scene,relief?'terrain-relief-v8-'+activeTerrain.seed:'terrain-'+indoors,0,0,bounds.left-4,bounds.top-4,bounds.right+4,bounds.bottom+4,
+  const image=pixelImage(scene,relief?'terrain-relief-v9-'+activeTerrain.seed:'terrain-'+indoors,0,0,bounds.left-4,bounds.top-4,bounds.right+4,bounds.bottom+4,
     g=>paintGround(g,width,height,indoors,relief)).setDepth(-3);
   if(relief)groundMesh(image,width,height,true);
 }
@@ -799,11 +800,12 @@ export function createProp(scene,prop,forceSprite=false,reuse=null,textureOnly=f
   const variation=['tree','rock','crystal','deposit'].includes(kind)?Math.abs(seed+Math.floor(x/32)*7+Math.floor(y/32)*13)%17:0;
   const margin=Math.max(...base.map(p=>p.x))+18,dy=Math.max(...base.map(p=>p.y));
   const style=scene.surfaceRelief&&isSurfaceBillboard(kind)?frontierArtStyle(activeTerrain,prop,variation):'standard';
-  const yaw=snapped;
+  const yaw=snapped,artHeight=landmarkArtHeight(style,w)??heights[kind];
   const view=mesh?createBuildingMeshView(scene,kind,w,h,center.x,center.y,heights[kind]):pixelImage(scene,[kind==='relay'?'relay-v3':isSurfaceBillboard(kind)?kind+'-contact-v2-'+style:kind,w,h,variation,(yaw%360+360)%360].join('-'),center.x,center.y,
-    -margin,-dy-heights[kind]-18,margin,dy+18,g=>{
+    -margin,-dy-artHeight-18,margin,dy+18,g=>{
       const r=rnd(w*431+variation*7919);
-      if(kind==='deposit') ore(g,w,h,r);
+      if(landmarkStyle(style))paintRemoteLandmark(g,w,h,r,style);
+      else if(kind==='deposit') ore(g,w,h,r);
       else if(kind==='rock'||kind==='crystal') rock(g,w,h,r,kind==='crystal',style);
       else if(kind==='tree') style==='standard'?tree(g,w,h,r):frontierPlant(g,w,h,r,style);
       else ({relay,machine,drill,turret,ruin,crate,belt,furnace,lamp:lantern,synth,medbay,repairbay,battery,dampener,feeder,workbench,fabricator,beacon,assembler,freight,caveprobe})[kind](g,w,h);
@@ -812,14 +814,15 @@ export function createProp(scene,prop,forceSprite=false,reuse=null,textureOnly=f
   prop.view=view;
   if(scene.surfaceRelief&&isSurfaceDecal(kind))groundDecal(view,yaw);
   if(scene.surfaceRelief&&kind==='crystal'){
-    const halo=lightPool(scene,center.x,center.y,2.6*w,1.8*w,style==='glass'?0x9bbce2:style==='amethyst'?0xb48de0:0x78c6c2,.32,-1.85,'field');
-    halo.lightRefresh=()=>{const p=projectSurface(x+w/2,y+h/2);halo.setPosition(p.x,p.y);fitGroundLight(halo,x+w/2,y+h/2,2.6*w,terrainHeight);};
+    const landmark=landmarkStyle(style),extent=(landmark?1.75:2.6)*w;
+    const halo=lightPool(scene,center.x,center.y,extent,(landmark?1.08:1.8)*w,style==='glass'||landmark?0x9bbce2:style==='amethyst'?0xb48de0:0x78c6c2,landmark?.18:.32,-1.85,'field');
+    halo.lightRefresh=()=>{const p=projectSurface(x+w/2,y+h/2);halo.setPosition(p.x,p.y);fitGroundLight(halo,x+w/2,y+h/2,extent,terrainHeight);};
     halo.orbitAnchor=()=>{if(halo.visible)halo.lightRefresh();};halo.orbitAnchor();
     view.on('destroy',()=>halo.destroy());
     prop.crystalLight=halo;
   }
   prop.front=center.y+dy;
-  prop.artHeight=heights[kind];
+  prop.artHeight=artHeight;
   prop.top=center.y-prop.artHeight;
   prop.halfWidth=margin-18;
   prop.artHalfWidth=prop.halfWidth;

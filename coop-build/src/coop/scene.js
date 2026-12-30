@@ -28,7 +28,7 @@ import {actorVfx,updateWorldVfx,resetWorldVfx} from '../../../src/world-vfx.js';
 import {releaseCaveWallCache,refreshExcavatedWalls} from '../../../src/cave-visual.js';
 import {GENERATOR_VERSION} from '../../../shared/simulation/geography.js';
 import {worldAim,projectShot} from '../../../shared/simulation/shot.js';
-import {bindOrbit,updateOrbit,coversPlayer} from '../../../src/orbit-view.js';
+import {bindOrbit,updateOrbit,updateSurfacePropOpacity} from '../../../src/orbit-view.js';
 import {caveCreaturePose,creatureImpact} from '../../../src/creature-motion.js';
 import {caveCreatureStatus,caveCreatureSpawns,isCaveBoss,caveCreatureProfile} from '../../../shared/simulation/cave-creatures.js';
 import {createCaveLair} from '../../../src/cave-lair.js';
@@ -283,7 +283,7 @@ export class Coop extends SurfaceView {
     if (type !== 'restart' && !this.canPlay()) return;
     if (this.connectionStatus !== 'connected') return;
     if (this.pending.size >= 60 && !['mine-stop','mine-cancel'].includes(type)) return;
-    if(['cave-door','sample-claim','field-collect','room-event','mine','freight-load','cave-cable-place','cave-cable-remove','cave-probe-deploy','cave-probe-take','cave-probe-remove','cave-probe-auto','cave-carrier-take'].includes(type)){
+    if(['cave-door','sample-claim','field-collect','room-event','mine','freight-load','cave-cable-place','cave-cable-remove','cave-probe-deploy','cave-probe-take','cave-probe-remove','cave-probe-auto','cave-probe-follow','cave-carrier-take'].includes(type)){
       if([...this.pending.values()].some(a=>['cave-door','sample-claim','field-collect','room-event'].includes(a.type)))return;
       this.motion.halt(performance.now(),this.movementCollision(),frame=>this.sendMovement(frame));
       fields={...fields,zone:this.zone,epoch:this.epoch,caveSector:this.zone==='cave'?(this.caveSector??1):1,afterMoveSeq:this.motion.seq??0};
@@ -602,9 +602,7 @@ export class Coop extends SurfaceView {
     this.effects.clear();
     for (const prop of this.props) {
       if (!prop.view?.scene || prop.kind === 'deposit' || prop.kind === 'belt') continue;
-      const behind=coversPlayer(prop,playerView);
-      const opacity=prop.flashUntil > snapshot.time ? 0.45 : behind ? 0.4 : 1;
-      if(prop.view.alpha!==opacity)prop.view.setAlpha(opacity);
+      updateSurfacePropOpacity(prop,playerView,delta,prop.flashUntil>snapshot.time);
     }
     const paintFrame=Math.floor(time/33);
     for (const unit of this.units) {

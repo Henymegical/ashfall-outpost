@@ -5,7 +5,7 @@ import {MAX_CAVE_SECTOR} from '../simulation/cave-sector.js';
 import { slots } from '../simulation/factory.js';
 import { resourceKeys,conveyorResources } from '../simulation/inventory.js';
 
-export const PROTOCOL_VERSION = 29;
+export const PROTOCOL_VERSION = 30;
 export const ROOM_NAME = 'outpost';
 export const COMMAND_MESSAGE = 'command';
 export const RESULT_MESSAGE = 'command-result';
@@ -54,6 +54,7 @@ export function parseCommand(value) {
     case 'cave-probe-take':
     case 'cave-probe-remove':
     case 'cave-probe-auto':
+    case 'cave-probe-follow':
     case 'cave-carrier-take': {
       const {zone,epoch,caveSector,afterMoveSeq}=value;
       const needsTarget=type.startsWith('cave-probe')||type==='cave-carrier-take';

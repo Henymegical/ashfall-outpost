@@ -27,6 +27,7 @@ export function journalState(scene){
    {title:'Вывоз добычи',description:'Поставь грузовой подъёмник возле природного входа и расширяй глубину линии',done:has('freight')},
    {title:'Промышленная сборка',description:'Собирай проводники, механизмы и платы из переработанных руд',done:has('assembler')},
    {title:'Разведывательный аванпост',description:'Установи мачту разведки в дальнем районе, чтобы открыть карту вокруг неё',done:has('beacon',p=>p.powered)},
+   {title:'Геологический привод экстрактора',description:modules>=4?'Открыта модернизация: модуль следует по реальной жиле в пределах кабеля и буфера':'Подтверди четвёртую наземную ступень, чтобы открыть модуль сопровождения жилы',done:modules>=4},
    {title:'Наземная технологическая программа',description:`Подтверждено ${modules}/${ROCKET_MODULES}. Ракета — далёкая цель`,done:modules>=ROCKET_MODULES},
    ...(next&&checks.length?[{title:'Следующий этап · '+next.name,description:checks.map(researchLine).join(' • '),done:checks.every(r=>r.done)}]:[]),
   ],nextGear:['suit','cutter'].map(kind=>({kind,...gearRecipe(kind,gear)}))};

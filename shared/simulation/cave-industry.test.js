@@ -92,3 +92,63 @@ test('severed cable stops a loaded capsule outside the root, and recovering it t
  Object.assign(player,{x:c.x,y:c.y});assert.equal(takeCaveCarrier(industry,player,c.id).moved,n);assert.equal(takeCaveCarrier(industry,player,c.id).error,'no-target');assert.equal(player.bag.resonite,n);assert.equal(station.freightCount,0);
  assert.equal(parseCommand({type:'cave-carrier-take',id:1,targetId:c.id,zone:'cave',epoch:0,caveSector:1,afterMoveSeq:0}).targetId,c.id);
 });
+import {upgradeCaveProbeFollow} from './cave-industry.js';
+import {FOLLOW_UPGRADE,FOLLOW_SPEED,PROBE_BUFFER,probeCargoCount} from './cave-probe-follow.js';
+test('stage-four guide tracks a finite contiguous vein, moves under real power, respects the buffer and survives a mid-route save',()=>{
+ const {layout,station,industry,lead}=setup(),target=lead('hematite'),player={...target,zone:'cave',stock:{caveprobe:1},bag:{mechanism:3,circuit:2,cell:2,wire:8}};
+ assert.equal(deployCaveProbe(station,layout,industry,[],player,'wall:'+target.id).moved,1);
+ const p=industry.probes[0],before={...player.bag};assert.equal(upgradeCaveProbeFollow(station,layout,industry,player,p.id,3).error,'research-incomplete');assert.deepEqual(player.bag,before);
+ assert.equal(upgradeCaveProbeFollow(station,layout,industry,player,p.id,4).moved,1);
+ for(const [k,n] of Object.entries(FOLLOW_UPGRADE))assert.equal(player.bag[k],before[k]-n);
+ assert.equal(upgradeCaveProbeFollow(station,layout,industry,player,p.id,4).error,'full');
+ assert.deepEqual(stepCaveIndustry(station,layout,industry,[],PROBE_TIME),[target.id]);const first=p.cargo.hematite,origin={x:p.x,y:p.y};
+ stepCaveIndustry(station,layout,industry,[],50);
+ if(!p.relocation){Object.assign(player,{x:p.x,y:p.y});assert.equal(placeCaveCable(station,layout,industry,[],player).moved,1);stepCaveIndustry(station,layout,industry,[],50);}
+ assert.ok(p.relocation,JSON.stringify(p));const next=p.relocation.targetId;assert.ok(!layout.dug.has(next));
+ for(let i=0;i<6;i++)stepCaveIndustry(station,layout,industry,[],100);
+ assert.ok(Math.hypot(p.x-origin.x,p.y-origin.y)>0&&p.relocation,'moves instead of teleporting');const stopped={x:p.x,y:p.y};
+ supply([station],false);stepCaveIndustry(station,layout,industry,[],1000);assert.deepEqual({x:p.x,y:p.y},stopped);
+ const restored=createCaveIndustry(serializeCaveIndustry(industry)),q=restored.probes[0];assert.deepEqual(q.relocation,p.relocation);assert.equal(q.followKey,'hematite');assert.deepEqual(q.cuts,[target.id]);
+ supply([station],true);let travel=0;
+ for(let i=0;i<100&&q.relocation;i++){const old={x:q.x,y:q.y};stepCaveIndustry(station,layout,restored,[],100);const d=Math.hypot(q.x-old.x,q.y-old.y);assert.ok(d<=FOLLOW_SPEED*.1+1e-8);travel+=d;}
+ assert.ok(travel>10);assert.equal(q.targetId,next);assert.equal(q.completed,false);assert.ok(!layout.dug.has(next));
+ assert.deepEqual(stepCaveIndustry(station,layout,restored,[],PROBE_TIME),[next]);assert.equal(q.cargo.hematite,first+caveOreAt(layout,next).grade);assert.ok(layout.dug.has(next));assert.ok(probeCargoCount(q)<=PROBE_BUFFER);
+ q.cargo.stone=PROBE_BUFFER;stepCaveIndustry(station,layout,restored,[],1000);assert.ok(!q.relocation);const count=q.cargo.hematite;stepCaveIndustry(station,layout,restored,[],10000);assert.equal(q.cargo.hematite,count);
+ Object.assign(player,{x:q.x,y:q.y});assert.ok(takeCaveProbe(layout,restored,player,q.id,true).moved>0);assert.equal(player.stock.caveprobe,1);assert.equal(player.bag.mechanism,before.mechanism);
+});
+test('new scoped guide command cannot bypass server qualification with fabricated client stage, and manual mining wins without duplicate output',()=>{
+ const m=createMatch(0,10000),a=addPlayer(m,'a'),station=unit('freight',640,640);station.id='lift';m.units.push(station);m.unitsById.set(station.id,station);m.powerOverride=true;supply(m.units,true);
+ const [id,v]=[...earlyGeologyLeads(m.cave.layout)].find(([,v])=>v.key==='hematite'&&v.approach),cols=m.cave.layout.grid[0].length,x=(id%cols+.5)*64,y=(Math.floor(id/cols)+.5)*64,dx=Math.sign(x-v.approach.x),dy=Math.sign(y-v.approach.y);
+ Object.assign(a,{x:x-dx*48,y:y-dy*48,zone:'cave',caveSector:1});Object.assign(a.bag,{...FOLLOW_UPGRADE,wire:8});
+ const scope={zone:'cave',epoch:0,caveSector:1,afterMoveSeq:0};
+ assert.equal(applyCommand(m,a,{...scope,type:'cave-probe-deploy',targetId:'wall:'+id}).moved,1);const p=m.cave.industry.probes[0];
+ const cmd={...scope,type:'cave-probe-follow',id:10,targetId:p.id};
+ assert.deepEqual(parseCommand({...cmd,stage:99}),cmd);assert.equal(applyCommand(m,a,{...cmd,stage:99}).error,'research-incomplete');
+ m.rocketModules=4;assert.equal(applyCommand(m,a,{...cmd,caveSector:2}).error,'wrong-zone');assert.equal(applyCommand(m,a,cmd).moved,1);
+ for(let i=0;i<110;i++)stepMatch(m,50);
+ if(!p.relocation){Object.assign(a,{x:p.x,y:p.y});assert.equal(applyCommand(m,a,{...scope,type:'cave-cable-place'}).moved,1);stepMatch(m,50);}
+ assert.ok(p.relocation,JSON.stringify(p));const next=p.relocation.targetId,ore=p.cargo.hematite;m.cave.layout.dug.add(next);
+ for(let i=0;i<100&&p.relocation;i++)stepMatch(m,50);
+ assert.equal(p.cargo.hematite,ore,'manual miner already took this cell; probe never gets second yield');
+ const snap=readSnapshot(projectMatch(m),'a');assert.equal(snap.cave.industry.probes[0].followEnabled,true);
+});
+import {createGroundResearch} from './ground-research.js';
+test('guided extractor and real hover capsule deliver more than one mineralized cell with actual lift backpressure',()=>{
+ const {layout,station,industry,lead}=setup(),target=lead('hematite'),player={...target,zone:'cave',stock:{caveprobe:1},bag:{mechanism:3,circuit:1,cell:2,wire:10}};
+ assert.equal(deployCaveProbe(station,layout,industry,[],player,'wall:'+target.id).moved,1);
+ const p=industry.probes[0],research=createGroundResearch();
+ assert.equal(upgradeCaveProbeFollow(station,layout,industry,player,p.id,4).moved,1);
+ assert.equal(upgradeCaveProbe(station,layout,industry,player,p.id).moved,1);
+ let extraCable=false,previous=0,steps=0;
+ for(;steps<1500;steps++){
+  stepCaveIndustry(station,layout,industry,[],50);advanceFreight(station,50,research);
+  if(p.status==='waiting-link'&&!extraCable){Object.assign(player,{x:p.x,y:p.y});assert.equal(placeCaveCable(station,layout,industry,[],player).moved,1);extraCable=true;}
+  assert.ok(station.hematite>=previous);previous=station.hematite;
+  const produced=p.cuts.reduce((n,id)=>n+caveOreAt(layout,id).grade,0);
+  assert.ok(station.hematite+(station.process==='hematite'?station.freightCount:0)+(p.cargo.hematite??0)+industry.carriers.filter(c=>c.resource==='hematite').reduce((n,c)=>n+c.count,0)<=produced);
+  assert.ok(probeCargoCount(p)<=PROBE_BUFFER);
+  if(p.cuts.length>=2&&station.hematite>=p.cuts.slice(0,2).reduce((n,id)=>n+caveOreAt(layout,id).grade,0))break;
+ }
+ assert.ok(steps<1500,JSON.stringify({p,carrier:industry.carriers,station}));
+ assert.ok(research.autoFreight>=station.hematite);assert.equal(player.bag.hematite??0,0);assert.ok(p.cuts.length>=2);
+});

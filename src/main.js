@@ -35,7 +35,7 @@ import {outputArrow} from './projection.js';
 import {worldAim,worldShot} from '../shared/simulation/shot.js';
 import {selectWorld,restoreWorld,autosave} from './save-world.js';
 import {createTerrain,useTerrain} from '../shared/simulation/terrain.js';
-import {bindOrbit,updateOrbit,coversPlayer} from './orbit-view.js';
+import {bindOrbit,updateOrbit,updateSurfacePropOpacity} from './orbit-view.js';
 import {enableHeightLens,cameraRenderZoom} from './height-lens.js';
 import {SurfaceCameraRig,applyCameraFrame} from './surface-camera.js';
 import { unit, items, slots, outputs, supply, tick, take, beltInput, drillOre, outputCell, rotateOutput, outputLanes, restoreStock } from './factory.js';
@@ -297,7 +297,7 @@ class Planet extends Phaser.Scene {
   assembleRocketCore(){
     if(!this.atSurveyCore()){this.message('Подойди к ядру');return {error:'out-of-range'};}
     const result=assembleRocketModule(this.expedition.rocketModules??0,this.expedition.sample,gameState,{research:this.research,units:this.units});
-    if(!result.error){this.expedition.rocketModules=(this.expedition.rocketModules??0)+result.moved;this.message('Выполнена ступень подготовки '+this.expedition.rocketModules+'/'+ROCKET_MODULES);this.saveProgress?.();}
+    if(!result.error){this.expedition.rocketModules=(this.expedition.rocketModules??0)+result.moved;this.message('Выполнена ступень подготовки '+this.expedition.rocketModules+'/'+ROCKET_MODULES+(this.expedition.rocketModules===4?' · открыт привод жилы':''));this.saveProgress?.();}
     else this.message({'analyzer-required':'Сначала установи анализатор','full':'Наземная подготовка завершена','research-incomplete':'Сначала выполни технологические испытания','materials':'Не хватает материалов следующей ступени'}[result.error]??'Не удалось подтвердить ступень');
     this.updateStatus();return result;
   }
@@ -537,8 +537,7 @@ class Planet extends Phaser.Scene {
     updateCaveMouthLabel(this,caveMouth);
     for (const prop of this.props) {
       if(!prop.view?.scene||prop.kind==='deposit'||prop.kind==='belt')continue;
-      const behind=coversPlayer(prop,this.player);
-      prop.view.setAlpha(time < prop.flashUntil ? 0.45 : behind ? 0.4 : 1);
+      updateSurfacePropOpacity(prop,this.player,delta,time<prop.flashUntil);
       prop.marker?.setAlpha(prop.view.alpha);
     }
   }

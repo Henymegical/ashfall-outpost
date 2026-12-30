@@ -1,6 +1,8 @@
 import {caveFreightSite,freightReach,freightResources,loadFreight,FREIGHT_BATCH} from './freight.js';
 import {caveCanStand} from './cave-creature-ai.js';
 import {wallMineCandidate,rewardExcavation} from './cave-excavation.js';
+import {caveOreAt} from './ore-geology.js';
+import {FOLLOW_STAGE,FOLLOW_UPGRADE,probeCargoCount,canBufferCut,rememberProbeCut,planProbeFollow,moveProbeFollow} from './cave-probe-follow.js';
 
 export const CABLE_RANGE=144,CABLE_LIMIT=64,PROBE_LIMIT=6,PROBE_TIME=5000,PROBE_RANGE=66,CARRIER_SPEED=120,CARRIER_LIMIT=8;
 export const CARRIER_UPGRADE=Object.freeze({mechanism:1,cell:1,wire:1});
@@ -8,9 +10,16 @@ const distance=(a,b)=>Math.hypot(a.x-b.x,a.y-b.y);
 const validPoint=p=>p&&Number.isFinite(p.x)&&Number.isFinite(p.y)&&p.x>=0&&p.y>=0&&p.x<=8192&&p.y<=8192;
 const validId=id=>typeof id==='string'&&id.length>0&&id.length<64;
 const cargoOf=raw=>Object.fromEntries(freightResources.filter(k=>Number.isSafeInteger(raw?.[k])&&raw[k]>0).map(k=>[k,Math.min(32,raw[k])]));
+const cellId=id=>Number.isSafeInteger(id)&&id>=0&&id<65536;
+const validRelocation=r=>r&&validPoint(r)&&cellId(r.targetId)&&Number.isFinite(r.faceX)&&Number.isFinite(r.faceY);
+const restoredFollow=p=>{
+ const enabled=Boolean(p.followEnabled&&freightResources.includes(p.followKey));
+ return {followEnabled:enabled,followKey:enabled?p.followKey:null,cuts:Array.isArray(p.cuts)?[...new Set(p.cuts.filter(cellId))].slice(-24):[],relocation:enabled&&validRelocation(p.relocation)?{x:p.relocation.x,y:p.relocation.y,targetId:p.relocation.targetId,faceX:p.relocation.faceX,faceY:p.relocation.faceY}:null};
+};
+
 export function createCaveIndustry(raw={}){
  const nodes=Array.isArray(raw?.nodes)?raw.nodes.filter(n=>validId(n.id)&&validPoint(n)).slice(0,CABLE_LIMIT).map(n=>({id:n.id,x:n.x,y:n.y})):[];
- const probes=Array.isArray(raw?.probes)?raw.probes.filter(p=>validId(p.id)&&validPoint(p)&&Number.isInteger(p.targetId)&&p.targetId>=0).slice(0,PROBE_LIMIT).map(p=>({id:p.id,x:p.x,y:p.y,targetId:p.targetId,faceX:Number(p.faceX)||0,faceY:Number(p.faceY)||0,elapsed:Math.max(0,Math.min(PROBE_TIME,Number(p.elapsed)||0)),completed:Boolean(p.completed),autoEnabled:Boolean(p.autoEnabled),powered:false,status:p.completed?'done':'waiting-power',cargo:cargoOf(p.cargo)})):[];
+ const probes=Array.isArray(raw?.probes)?raw.probes.filter(p=>validId(p.id)&&validPoint(p)&&Number.isInteger(p.targetId)&&p.targetId>=0).slice(0,PROBE_LIMIT).map(p=>({id:p.id,x:p.x,y:p.y,targetId:p.targetId,faceX:Number(p.faceX)||0,faceY:Number(p.faceY)||0,elapsed:Math.max(0,Math.min(PROBE_TIME,Number(p.elapsed)||0)),completed:Boolean(p.completed),autoEnabled:Boolean(p.autoEnabled),powered:false,status:p.completed?'done':'waiting-power',cargo:cargoOf(p.cargo),...restoredFollow(p)})):[];
  const carriers=Array.isArray(raw?.carriers)?raw.carriers.filter(p=>validId(p.id)&&validId(p.probeId)&&validPoint(p)&&(p.returning||freightResources.includes(p.resource)&&Number.isSafeInteger(p.count)&&p.count>0&&p.count<=FREIGHT_BATCH)).slice(0,CARRIER_LIMIT).map(p=>({id:p.id,probeId:p.probeId,x:p.x,y:p.y,resource:p.returning?'':p.resource,count:p.returning?0:p.count,returning:Boolean(p.returning),status:'waiting-power'})):[];
  const nextId=Math.max(0,Number.isSafeInteger(raw?.nextId)?raw.nextId:0,...[...nodes,...probes,...carriers].map(p=>Number(p.id.split(':').at(-1))||0));
  return {nodes,probes,carriers,nextId,revision:0};
@@ -69,7 +78,7 @@ export function deployCaveProbe(station,layout,industry,veins,player,targetId){
  const face=target.face,point={x:face.x+face.dx*18,y:face.y+face.dy*18};
  if(!caveCanStand(layout,veins,point.x,point.y,7)||industry.probes.some(p=>distance(p,point)<32)||!caveIndustryLink(layout,industry,veins,point))return {error:'industry-unlinked'};
  if(industry.probes.some(p=>p.targetId===target.id&&!p.completed))return {error:'industry-occupied'};
- player.stock.caveprobe--;industry.probes.push({...point,id:'probe:'+ ++industry.nextId,targetId:target.id,faceX:face.x,faceY:face.y,elapsed:0,completed:false,autoEnabled:false,powered:false,status:'waiting-power',cargo:{}});industry.revision++;return {error:null,moved:1};
+ player.stock.caveprobe--;industry.probes.push({...point,id:'probe:'+ ++industry.nextId,targetId:target.id,faceX:face.x,faceY:face.y,elapsed:0,completed:false,autoEnabled:false,followEnabled:false,followKey:null,cuts:[],relocation:null,powered:false,status:'waiting-power',cargo:{}});industry.revision++;return {error:null,moved:1};
 }
 export function takeCaveProbe(layout,industry,player,id,remove=false){
  if(player.zone!=='cave')return {error:'wrong-zone'};
@@ -77,7 +86,7 @@ export function takeCaveProbe(layout,industry,player,id,remove=false){
  if(distance(p,player)>PROBE_RANGE)return {error:'out-of-range'};
  if(remove&&(industry.carriers??[]).some(c=>c.probeId===id&&c.count>0))return {error:'industry-carrier-active'};
  const entries=Object.entries(p.cargo);let moved=0;for(const [k,n] of entries){player.bag[k]=(player.bag[k]??0)+n;moved+=n;}p.cargo={};
- if(remove){industry.probes.splice(industry.probes.indexOf(p),1);industry.carriers=(industry.carriers??[]).filter(c=>c.probeId!==id);player.stock.caveprobe=(player.stock.caveprobe??0)+1;if(p.autoEnabled)for(const [k,n] of Object.entries(CARRIER_UPGRADE))player.bag[k]=(player.bag[k]??0)+n;industry.revision++;moved+=1;}
+ if(remove){industry.probes.splice(industry.probes.indexOf(p),1);industry.carriers=(industry.carriers??[]).filter(c=>c.probeId!==id);player.stock.caveprobe=(player.stock.caveprobe??0)+1;if(p.autoEnabled)for(const [k,n] of Object.entries(CARRIER_UPGRADE))player.bag[k]=(player.bag[k]??0)+n;if(p.followEnabled)for(const [k,n] of Object.entries(FOLLOW_UPGRADE))player.bag[k]=(player.bag[k]??0)+n;industry.revision++;moved+=1;}
  return {error:null,moved};
 }
 export function upgradeCaveProbe(station,layout,industry,player,id){
@@ -88,6 +97,21 @@ export function upgradeCaveProbe(station,layout,industry,player,id){
  if(Object.entries(CARRIER_UPGRADE).some(([k,n])=>(player.bag?.[k]??0)<n))return {error:'materials'};
  for(const [k,n] of Object.entries(CARRIER_UPGRADE))player.bag[k]-=n;
  p.autoEnabled=true;return {error:null,moved:1};
+}
+// The guidance module is an earned industrial technology, not a free
+// starter-stock capability. Completed basic probes can also be retrofitted.
+export function upgradeCaveProbeFollow(station,layout,industry,player,id,stage){
+ const error=check(station,layout,player);if(error)return {error};
+ const p=industry.probes.find(p=>p.id===id);if(!p)return {error:'no-target'};
+ if(distance(p,player)>PROBE_RANGE)return {error:'out-of-range'};
+ if(stage<FOLLOW_STAGE||!Number.isInteger(stage))return {error:'research-incomplete'};
+ if(p.followEnabled)return {error:'full'};
+ const mineral=caveOreAt(layout,p.targetId);if(!mineral)return {error:'no-resource'};
+ if(Object.entries(FOLLOW_UPGRADE).some(([k,n])=>(player.bag?.[k]??0)<n))return {error:'materials'};
+ for(const [k,n] of Object.entries(FOLLOW_UPGRADE))player.bag[k]-=n;
+ p.followEnabled=true;p.followKey=mineral.key;p.cuts??=[];p.relocation=null;
+ if(p.completed&&layout.dug.has(p.targetId))rememberProbeCut(p,p.targetId);
+ industry.revision++;return {error:null,moved:1};
 }
 export function takeCaveCarrier(industry,player,id){
  if(player.zone!=='cave')return {error:'wrong-zone'};
@@ -123,7 +147,7 @@ function carrierRoute(layout,industry,veins,carrier){
 function advanceCarriers(station,layout,industry,veins,dt){
  industry.carriers??=[];
  for(const probe of industry.probes){
-  if(!probe.autoEnabled||!probe.completed||!probe.powered||industry.carriers.length>=CARRIER_LIMIT||industry.carriers.some(c=>c.probeId===probe.id))continue;
+  if(!probe.autoEnabled||!probe.completed||probe.relocation||!probe.powered||industry.carriers.length>=CARRIER_LIMIT||industry.carriers.some(c=>c.probeId===probe.id))continue;
   const resource=Object.keys(probe.cargo).filter(k=>freightResources.includes(k)&&probe.cargo[k]>0).sort((a,b)=>Number(a==='stone')-Number(b==='stone'))[0];
   if(!resource)continue;
   const route=rootRoute(layout,industry,veins,probe);if(!route)continue;
@@ -151,21 +175,37 @@ function advanceCarriers(station,layout,industry,veins,dt){
 }
 // Returns exact dug tile IDs so solo/coop synchronize the same physical
 // collision and wall texture updates. Work continues on an empty floor.
+const followPlans=new WeakMap();
 export function stepCaveIndustry(station,layout,industry,veins,dt){
  if(!industry||(!industry.probes.length&&!industry.carriers?.length))return [];
  const dug=[];
  for(const probe of industry.probes){
-  const link=caveIndustryLink(layout,industry,veins,probe),power=Boolean(link&&served(station,layout)&&station.powered);
+  const linked=point=>Boolean(caveIndustryLink(layout,industry,veins,point));
+  const link=linked(probe),power=Boolean(link&&served(station,layout)&&station.powered);
   probe.powered=power;
-  if(probe.completed){probe.status='done';continue;}
-  if(layout.dug.has(probe.targetId)){probe.completed=true;probe.status='done';continue;}
+  if(probe.relocation){
+   if(!power){probe.status=link?'waiting-power':'waiting-link';continue;}
+   probe.status=moveProbeFollow(layout,veins,probe,industry.probes,linked,dt);continue;
+  }
+  if(!probe.completed&&layout.dug.has(probe.targetId)){probe.completed=true;rememberProbeCut(probe,probe.targetId);}
+  if(probe.completed){
+   if(!probe.followEnabled){probe.status='done';continue;}
+   if(!power){probe.status=link?'waiting-power':'waiting-link';continue;}
+   if(probe.autoEnabled&&(probeCargoCount(probe)>0||industry.carriers?.some(c=>c.probeId===probe.id))){probe.status='waiting-cargo';continue;}
+   const signature=JSON.stringify([industry.revision,layout.dug.size,veins.length,probe.targetId,probeCargoCount(probe),industry.probes.map(p=>[p.id,p.targetId,p.completed,p.relocation?.targetId,Math.round(p.x/8),Math.round(p.y/8)])]);
+   const old=followPlans.get(probe);let plan=old?.signature===signature?old.plan:null;
+   if(!plan){plan=planProbeFollow(layout,veins,probe,industry.probes,linked);followPlans.set(probe,{signature,plan});}
+   if(plan.target){probe.relocation={...plan.target};followPlans.delete(probe);}
+   probe.status=plan.status;continue;
+  }
   if(!power){probe.status='waiting-power';continue;}
   if(!wallMineCandidate(layout,probe,probe.targetId)){probe.status='blocked';continue;}
+  if(probe.followEnabled&&!canBufferCut(layout,probe,probe.targetId)){probe.status='waiting-buffer';continue;}
   probe.status='working';probe.elapsed=Math.min(PROBE_TIME,probe.elapsed+dt);
   if(probe.elapsed<PROBE_TIME)continue;
   // Manual mining and another probe cannot both claim a cell. The cut is
   // materialized before its deterministic reward enters the shared pod.
-  layout.dug.add(probe.targetId);rewardExcavation(probe.cargo,layout.sector,probe.targetId,layout);dug.push(probe.targetId);probe.completed=true;probe.status='done';
+  layout.dug.add(probe.targetId);rewardExcavation(probe.cargo,layout.sector,probe.targetId,layout);dug.push(probe.targetId);rememberProbeCut(probe,probe.targetId);probe.completed=true;probe.status='done';
  }
  advanceCarriers(station,layout,industry,veins,dt);
  return dug;
