@@ -97,7 +97,7 @@ try{
         await mouse('mousePressed',point.x,point.y,{button:'right',clickCount:1});
         await mouse('mouseReleased',point.x,point.y,{button:'right',clickCount:1});
         await waitFor(async()=>await openKind()===kind,kind+' open');
-        return;
+        return point;
       }
     }
     throw Error('Could not point at '+kind);
@@ -208,11 +208,14 @@ try{
       check(await bagNumber('medgel')===3&&await unitRead('medbay','fiber')===3,'cap modified inventory');
       await press('Escape','Escape',27);await openTarget('crate');await click('[data-count="1"]');await click('[data-resource=medgel] [data-put]');await waitFor(async()=>await bagNumber('medgel')===2&&await unitRead('crate','medgel')===1,'store physical medgel');
       await press('Escape','Escape',27);await openTarget('medbay');await click('#machine-pack');await waitFor(async()=>await bagNumber('medgel')===3&&await unitRead('medbay','fiber')===2,'fourth produced after storage');
-      await press('Escape','Escape',27);await openTarget('crate');
+      await press('Escape','Escape',27);const cappedCratePointer=await openTarget('crate');
       check(await evaluate("document.querySelector('[data-resource=medgel] [data-take]').disabled"),'take beyond cap enabled');
       check(await evaluate("document.querySelector('#take-all').disabled"),'take-all enabled with only capped medgel');check(await bagNumber('medgel')===3&&await unitRead('crate','medgel')===1,'take-all cap changed cargo');
       await shot(name+'-crate-cap');await press('Escape','Escape',27);
-      steps.push('Medbay craft/place, manual fiber and generator, shared charge; 3 kits pack cap enforced by real UI and simulation; crate storage physical and take-all respects carry cap.');
+      const crateStock=await stock('crate');await mouse('mouseMoved',cappedCratePointer.x,cappedCratePointer.y);await waitFor(()=>get('s.targetUnit()?.kind==="crate"'),'crate target for manual dismantle');await press('x','KeyX',88);
+      await waitFor(()=>get('s.notice?.includes("биогеля")'), 'specific capped dismantle warning');
+      check(await unitRead('crate','medgel')===1&&await bagNumber('medgel')===3&&await stock('crate')===crateStock,'manual dismantle discarded cargo or returned stock');await shot(name+'-crate-dismantle-protected');
+      steps.push('Medbay craft/place, manual fiber and generator, shared charge; 3 kits pack cap enforced by real UI and simulation; crate storage physical, take-all respects carry cap, and actual X cannot discard capped cargo.');
       await press('k','KeyK',75);await waitFor(async()=>(await status()).health===65&&await bagNumber('medgel')===2,'surface +25');
       await press('k','KeyK',75);await wait(250);check((await status()).health===65&&await bagNumber('medgel')===2,'surface cooldown bypassed');
       await openTarget('crate');await click('[data-resource=medgel] [data-take]');await waitFor(async()=>await bagNumber('medgel')===3&&await unitRead('crate','medgel')===0,'withdraw after capacity freed');
