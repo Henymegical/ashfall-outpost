@@ -503,6 +503,7 @@ try{
       if(process.env.REMOTE_ONLY){
         const {canStand,createProps,propId}=await import('../shared/simulation/world.js'),{surfaceDirection}=await import('../shared/simulation/terrain.js'),{createRemoteWorld,reconcileRemoteWorld}=await import('../shared/simulation/remote-world.js');
         check(terrain.width===65536&&terrain.height===65536,'actual 65k contour');
+        if(process.env.PREWARM_SURFACE)await get("(s.surfaceGroundStream.verifyNext=true,true)");
         if(mode==='online'){room.match.ecology.groups=[];room.match.enemies=[];room.match.surfaceHazards=[];}
         else if(mode==='local')await evaluate("(()=>{const m=window.__ashTestLocalMatch;m.ecology.groups=[];m.enemies=[];m.surfaceHazards=[];return true})()");
         else await get("(()=>{s.ecology.groups=[];s.enemies=[];s.surfaceHazards=[];return true})()");
@@ -528,10 +529,18 @@ try{
         // Solo is also the authority: the far lamp's actual neighbourhood
         // remains simulated. Co-op rendering owns only the current player window.
         await waitFor(()=>get(mode==='solo'?`s.remoteWorld.chunks.size<=9&&!s.props.some(p=>p.remote&&p.kind==='deposit'&&p.x===${a.x}&&p.y===${a.y})&&s.farPropStream.loaded===0`:'s.remoteWorld.chunks.size===0'),'retired unattended distant geography, preserving remote settlement simulation');
-        if(mode==='solo'){await get("(s.saveProgress(),true)");await call('Page.reload');await waitFor(()=>get('!!s.cameraAnchor&&!!s.refreshUI'),'real save reload');}
+        if(mode==='solo'){await get("(s.saveProgress(),true)");await call('Page.reload');await waitFor(()=>get('!!s.cameraAnchor&&!!s.refreshUI'),'real save reload');if(process.env.PREWARM_SURFACE)await get('(s.surfaceGroundStream.verifyNext=true,true)');}
         await setPosition(first.x,first.y);await waitFor(()=>get(`s.oreCells.find(p=>p.x===${a.x}&&p.y===${a.y})?.reserve===${reserve}`),'sparse reserve persists on regenerated chunk');
         await setPosition(second.x,second.y);await waitFor(()=>get(`s.units.some(p=>p.kind==='lamp'&&p.x===${b.x}&&p.y===${b.y})&&s.remoteWorld.chunks.size>0&&s.farPropStream.loaded>0`),'remote structure and natural chunk remain');await shot(name+'-remote-return');
         const metrics=await get('({chunks:s.remoteWorld.chunks.size,props:s.props.filter(p=>p.remote).length,loadedTerrain:s.surfaceGroundStream.loaded.size,loadedArt:s.farPropStream.loaded})');
+        if(process.env.PREWARM_SURFACE){
+          // A solo reload starts a fresh stream; collect its new proof too.
+          if(mode==='solo'&&!await get('!!s.surfaceGroundStream.prep?.metrics.lastComparison'))await get("(s.surfaceGroundStream.verifyNext=true,true)");
+          await waitFor(()=>get("s.surfaceGroundStream.prep?.metrics.used>0&&!!s.surfaceGroundStream.prep.metrics.lastComparison"),'actual worker material prepared and independently verified',400);
+          metrics.prep=await get("({enabled:s.surfaceGroundStream.prep.enabled,readyBytes:s.surfaceGroundStream.prep.readyBytes,...s.surfaceGroundStream.prep.metrics})");
+          check(metrics.prep.lastComparison.worker.equal&&metrics.prep.lastComparison.uploaded.equal,'worker and main raw upload differ '+JSON.stringify(metrics.prep.lastComparison));
+          check(metrics.prep.maxReadyBytes<=24*1024*1024&&metrics.prep.completed>0&&metrics.prep.used>0,'bounded actual worker preparation');await shot(name+'-surface-prewarm');
+        }
         steps.push('keyboard crossed old 16k boundary; actual remote mining beyond x40000, construction, four yaws, full and regional map, waypoint, local chunk unload and persistent return; solo reload if applicable');
         const gl=await get('s.game.renderer.gl?.getError()??0');result.push({name,steps,errors:[...errors],gl,metrics,reserve,oreId});console.log(JSON.stringify(result.at(-1)));
         if(name!=='solo')await get("(async()=>{await s.session.close();return true})()");continue;

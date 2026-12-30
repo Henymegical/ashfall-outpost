@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {placeMistBanks,splitMistBank,mistBankAt,mistBankQuad,caveFogPolygons} from './fog-world.js';
+import {placeMistBanks,splitMistBank,mistBankAt,mistBankQuad,caveFogPolygons,caveMistVisible} from './fog-world.js';
 import {surveyCave} from '../shared/simulation/cave-layout.js';
 
 test('world fog placement is deterministic, bounded and favours sheltered low ground',()=>{
@@ -83,4 +83,13 @@ test('far surface fog is coordinate-addressed, bounded, and independent of total
  for(const v of overlap)assert.deepEqual(v,b.find(w=>w.id===v.id));
  let reads=0;nearbyMistBanks({...opts,width:65536,height:65536,position:{x:32000,y:32000},elevation:(x,y)=>{reads++;return 0;}});
  assert.ok(reads<6000,`fog sampled ${reads} distant cells`);
+});
+
+test('sealed annex has neither visible bank anchors nor fog mask until actual rock opens it',()=>{
+ for(const sector of [4,10,24]){const l=surveyCave(sector,10000),a=l.annexes[0],cols=l.grid[0].length,id=a.chamber[0],p={x:(id%cols+.5)*64,y:(Math.floor(id/cols)+.5)*64};
+  assert.equal(caveMistVisible(l,p),false);assert.equal(caveMistVisible(l,l.exit,p),false);
+  assert.ok(!caveFogPolygons(l,(x,y)=>({x,y})).some(q=>q.row*cols+q.col===id));
+  l.dug.add(a.gateId);assert.equal(caveMistVisible(l,p),true);
+  assert.ok(caveFogPolygons(l,(x,y)=>({x,y})).some(q=>q.row*cols+q.col===id));
+ }
 });

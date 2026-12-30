@@ -1,5 +1,7 @@
 import {materialColors,smeltingJob} from '../shared/simulation/materials.js';
 import {surfaceChunks,chunkDistance,chunksToPrepare,chunksToRetire,groundViewRadius} from './surface-chunks.js';
+import {surfaceMaterialPlan,paintSurfaceCanvas,compareSurfacePixels} from './surface-material-bake.js';
+import {createSurfaceMaterialPrep} from './surface-material-prep.js';
 import {frontierArtStyle} from './frontier-art.js';
 import {landmarkStyle,landmarkArtHeight,paintRemoteLandmark} from './remote-landmark-art.js';
 import {advanceDrillMotion,drillShake} from './drill-motion.js';
@@ -122,19 +124,34 @@ export function ground(scene,width,height,indoors=false) {
   // have their own texture and culled terrain mesh; no giant world image.
   if(relief&&width>2240){
     scene.surfaceGroundStream?.dispose?.();
-    const chunks=surfaceChunks(width,height),loaded=new Set(),views=new Map();
-    const buildChunk=({x,y,w,h,i,j,id})=>withYaw(BASE_YAW,()=>{
-      if(loaded.has(id))return;loaded.add(id);
-      const margin=32; // UV bleed at a shared texture boundary
-      const x0=Math.max(0,x-margin),y0=Math.max(0,y-margin);
-      const x1=Math.min(width,x+w+margin),y1=Math.min(height,y+h+margin);
-      const corners=footprint(x0,y0,x1-x0,y1-y0);
-      const left=Math.min(...corners.map(p=>p.x)),right=Math.max(...corners.map(p=>p.x));
-      const top=Math.min(...corners.map(p=>p.y)),bottom=Math.max(...corners.map(p=>p.y));
-      const key=`terrain-frontier-v3-${activeTerrain.seed}-${i}-${j}`;
-      const image=pixelImage(scene,key,0,0,left-4,top-4,right+4,bottom+4,
-        g=>paintSurfaceRelief(g,w,h,x,y,margin)).setDepth(-3);
-      groundMesh(image,w,h,true,{x,y});views.set(id,{image,key});
+    const chunks=surfaceChunks(width,height),loaded=new Set(),views=new Map(),terrain=activeTerrain;
+    const prep=terrain.seed===null?null:createSurfaceMaterialPrep(terrain),streamState={chunks,loaded,prep,verifyNext:false};
+    const measure=(key,ms)=>{if(!prep)return;const a=prep.metrics[key];a.push(ms);if(a.length>32)a.shift();};
+    const buildChunk=chunk=>withYaw(BASE_YAW,()=>{
+      const {x,y,w,h,id}=chunk;if(loaded.has(id))return;loaded.add(id);
+      const plan=surfaceMaterialPlan(terrain.seed,width,height,chunk),key=plan.key,start=performance.now();
+      let prepared=null,painted=false,created=false,verificationMs=0;
+      try{
+        if(!scene.textures.exists(key)){
+          prepared=prep?.take(chunk)??null;
+          const texture=scene.textures.createCanvas(key,plan.width,plan.height),ctx=texture.context;created=true;
+          if(prepared){
+            ctx.putImageData(new ImageData(prepared.pixels,plan.width,plan.height),0,0);
+            // QA compares independently painted actual HTML-canvas bytes
+            // against both worker output and the uploaded main canvas.
+            if(streamState.verifyNext){
+              streamState.verifyNext=false;const verifyStart=performance.now(),canvas=document.createElement('canvas');canvas.width=plan.width;canvas.height=plan.height;
+              const reference=canvas.getContext('2d',{willReadFrequently:true});paintSurfaceCanvas(reference,plan);
+              const expected=reference.getImageData(0,0,plan.width,plan.height).data,actual=ctx.getImageData(0,0,plan.width,plan.height).data;
+              prep.metrics.lastComparison={key,worker:compareSurfacePixels(expected,prepared.pixels),uploaded:compareSurfacePixels(expected,actual),bytes:expected.length};verificationMs=performance.now()-verifyStart;
+            }
+          }else{paintSurfaceCanvas(ctx,plan);painted=true;}
+          texture.refresh();texture.setFilter(1);
+        }else prep?.discard(chunk);
+        const image=scene.add.image(0,0,key).setScale(PIXEL_SIZE).setOrigin(plan.ox/plan.width,plan.oy/plan.height).setDepth(-3);
+        groundMesh(image,w,h,true,{x,y});views.set(id,{image,key,outer:chunk.outer});
+        if(prepared)measure('uploadMs',performance.now()-start-verificationMs);else if(painted)measure('syncMs',performance.now()-start);
+      }catch(error){loaded.delete(id);if(created&&scene.textures.exists(key))scene.textures.remove(key);throw error;}
     });
     const camera=scene.cameras.main,radius=()=>groundViewRadius(camera.width,camera.height,Math.min(camera.zoom,scene.zoom??camera.zoom));
     for(const c of chunksToPrepare(chunks,loaded,scene.position??{x:1120,y:1010},radius(),true))buildChunk(c);
@@ -142,18 +159,24 @@ export function ground(scene,width,height,indoors=false) {
     const stream=time=>{
       if(!scene.surfaceRelief||scene.zone&&scene.zone!=='surface'||!scene.position)return;
       const viewRadius=radius(),position=scene.motion?.position??scene.position,needed=chunksToPrepare(chunks,loaded,position,viewRadius);
-      // A loaded game may start in the outer ring; actual-visible tiles have
-      // priority, while one extra tile is prepared ahead of normal movement.
+      // Actual visible tiles cannot be deferred: use an exact prepared tile
+      // if available, otherwise the same synchronous material as before.
       for(const c of needed.filter(c=>c.distance<=viewRadius))buildChunk(c);
-      if(time-last>160){const c=needed.find(c=>!loaded.has(c.id));if(c){buildChunk(c);last=time;}}
+      const ahead=needed.filter(c=>!loaded.has(c.id));prep?.update(ahead);
+      if(time-last>160){
+        // While the worker is healthy, expensive CPU paint never blocks an
+        // ahead-of-camera frame. At most one ready upload per interval.
+        const c=prep?.enabled?ahead.find(c=>prep.has(c)):ahead[0];
+        if(c){buildChunk(c);last=time;}
+      }
       if(width>5120||height>4480)for(const c of chunksToRetire(chunks,loaded,position,viewRadius)){
         const v=views.get(c.id);v?.image.destroy();if(v)scene.textures.remove(v.key);views.delete(c.id);loaded.delete(c.id);
       }
     };
-    scene.events.on('preupdate',stream);const dispose=()=>{scene.events.off('preupdate',stream);scene.events.off('shutdown',dispose);
-      if(width>5120||height>4480)for(const c of chunks.filter(c=>c.outer&&loaded.has(c.id))){const v=views.get(c.id);if(v?.image.scene)v.image.destroy();if(v)scene.textures.remove(v.key);views.delete(c.id);loaded.delete(c.id);}
+    scene.events.on('preupdate',stream);const dispose=()=>{scene.events.off('preupdate',stream);scene.events.off('shutdown',dispose);prep?.dispose();
+      if(width>5120||height>4480)for(const [id,v] of views)if(v.outer){if(v.image?.scene)v.image.destroy();scene.textures.remove(v.key);views.delete(id);loaded.delete(id);}
       if(scene.surfaceGroundStream?.loaded===loaded)scene.surfaceGroundStream=null;};
-    scene.events.once('shutdown',dispose);scene.surfaceGroundStream={chunks,loaded,dispose};
+    streamState.dispose=dispose;scene.events.once('shutdown',dispose);scene.surfaceGroundStream=streamState;
     return;
   }
   const corners=footprint(0,0,width,height);

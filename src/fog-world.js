@@ -1,3 +1,4 @@
+import {annexVisible} from '../shared/simulation/cave-annexes.js';
 import {caveExcavationMap} from './cave-excavation-visual.js';
 import {basis} from '../shared/simulation/projection.js';
 // Lightweight deterministic world-space mist banks, independent of camera yaw.
@@ -67,13 +68,13 @@ export function mistBankQuad(bank,yaw,breath=1){
   const {c,s,tilt}=basis(yaw),a=Math.cos(bank.heading??0),b=Math.sin(bank.heading??0);
   const length=bank.width*.5*breath;
   const breadth=Math.max(bank.height*.68,bank.width*.235)*(2-breath);
-  const rise=Math.max(bank.height*.45,bank.width*(bank.airborne?.205:.12));
+  const rise=Math.max(bank.height*.48,bank.width*(bank.airborne?.24:.13));
   // Project the three principal semi-axes of the cloud covariance.
   const ax=length*(a*c-b*s),ay=length*(a*s+b*c)*tilt;
   const bx=breadth*(-b*c-a*s),by=breadth*(-b*s+a*c)*tilt;
   const xx=ax*ax+bx*bx,xy=ax*ay+bx*by,yy=ay*ay+by*by+rise*rise;
   const d=Math.hypot(xx-yy,2*xy),major=Math.sqrt(Math.max(1,(xx+yy+d)/2));
-  const minor=Math.max(major*.43,Math.sqrt(Math.max(1,(xx+yy-d)/2)));
+  const minor=Math.max(major*(bank.airborne?.50:.44),Math.sqrt(Math.max(1,(xx+yy-d)/2)));
   let angle=.5*Math.atan2(2*xy,xx-yy),u=Math.cos(angle),v=Math.sin(angle);
   // Preserve texture orientation as the camera passes 90/180 degrees.
   if(u*ax+v*ay<0){u=-u;v=-v;}
@@ -83,6 +84,12 @@ export function mistBankQuad(bank,yaw,breath=1){
   });
 }
 
+// Hidden annexes already exist as collision floor behind their sealed rock.
+// Neither their own bank nor one drifting into them may leak a silhouette
+// into the rendered chamber until a genuine excavation reveals the room.
+export function caveMistVisible(layout,anchor,point=anchor){
+ return !layout||annexVisible(layout,anchor)&&annexVisible(layout,point);
+}
 // Fog and cave geometry must use the same materialized excavation map.
 // 'd' is a buried deposit, not air; an ordinary '#' only becomes air once dug.
 export function caveFogPolygons(layout,project,tile=64){

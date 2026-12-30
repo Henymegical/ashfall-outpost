@@ -8,7 +8,7 @@ import {CAVE_ENTRY,projectSurface,terrainHeight,activeTerrain} from '../shared/s
 import {terrainMaterialColor} from './terrain-visual.js';
 import { PixelBrush } from './pixel-brush.js';
 import { AtmosphereCameraMotion, atmosphereTransform, wrapPhase } from './atmosphere-motion.js';
-import {placeMistBanks,nearbyMistBanks,splitMistBank,mistBankAt,mistBankQuad,caveFogPolygons} from './fog-world.js';
+import {placeMistBanks,nearbyMistBanks,splitMistBank,mistBankAt,mistBankQuad,caveFogPolygons,caveMistVisible} from './fog-world.js';
 
 // A single reusable radial texture per color, no per-frame re-painting.
 export function lightPool(scene,x,y,w,h,color,alpha=.72,depth=-1.9,profile='legacy'){
@@ -53,7 +53,7 @@ export function fitGroundLight(pool,x,y,diameter,height){fitTerrainLight(pool,x,
 // Periodic, smooth value noise: the texture repeats without seams or visible blobs.
 // Generated once per environment/depth; sampling is continuous through zoom.
 function fogTexture(scene,underground,variant){
-  const key='ashfall-fog-v5-'+(underground?'cave':'surface')+'-'+variant;
+  const key='ashfall-fog-v6-'+(underground?'cave':'surface')+'-'+variant;
   if(scene.textures.exists(key))return key;
   const w=512,h=256,tex=scene.textures.createCanvas(key,w,h),ctx=tex.context;
   const random=randomSource((underground?10618:10392)+variant*971);
@@ -98,7 +98,7 @@ function fogTexture(scene,underground,variant){
 // Cache three soft, irregular ribbons per environment. No shaders, no
 // texture rebuilding, no flat rectangles when a local bank approaches.
 function fogBankTexture(scene,underground,variant){
-  const key='ashfall-wisp-v4-'+(underground?'cave':'surface')+'-'+variant;
+  const key='ashfall-wisp-v5-'+(underground?'cave':'surface')+'-'+variant;
   if(scene.textures.exists(key))return key;
   const w=192,h=96,texture=scene.textures.createCanvas(key,w,h),ctx=texture.context,pixels=ctx.createImageData(w,h);
   const random=randomSource((underground?122731:482731)+variant*997);
@@ -109,7 +109,7 @@ function fogBankTexture(scene,underground,variant){
     const i=Math.min(field.cols-2,Math.floor(x)),j=Math.min(field.rows-2,Math.floor(y)),k=i+j*field.cols,s=smooth(x-i),t=smooth(y-j);
     const d=field.data,c=field.cols;return (d[k]*(1-s)+d[k+1]*s)*(1-t)+(d[k+c]*(1-s)+d[k+c+1]*s)*t;
   }
-  const lobes=Array.from({length:5},(_,i)=>({x:-.58+i*.29+(random()-.5)*.30,y:(random()-.5)*.72,rx:.31+random()*.31,ry:.30+random()*.30}));
+  const lobes=Array.from({length:7},(_,i)=>({x:-.66+i*.22+(random()-.5)*.31,y:(random()-.5)*.96,rx:.25+random()*.34,ry:.25+random()*.37}));
   const color=underground?[121,142,146]:[158,141,148];
   for(let y=0;y<h;y++)for(let x=0;x<w;x++){
     const u=(x+.5)/w,v=(y+.5)/h,a=u*2-1,b=v*2-1;
@@ -183,15 +183,15 @@ function worldMist(scene,cave){
     for(const b of desired)if(!existing.has(b.id))banks.push(attach(b));
   }:null;
   if(update){const camera=scene.cameras.main;update(scene.motion?.position??scene.position,camera.width,camera.height,camera.zoom);}
-  group.mistBanks=banks;return {banks,group,project:projector,update};
+  group.mistBanks=banks;return {banks,group,project:projector,update,visibleAt:cave?(bank,p)=>caveMistVisible(scene.layout,bank,p):()=>true};
 }
 export function driftingDust(scene, underground) {
   const random=randomSource(underground?618:392),camera=scene.cameras.main;
   const cave=Boolean(underground&&(scene.zone==='cave'||scene.zone==='passage'||scene.sys.settings.key==='Cave'||scene.sys.settings.key==='Passage')&&scene.layout?.grid&&scene.layout.relief);
   const mist=worldMist(scene,cave);
   const layers=[
-    {name:'ash-fog-ground',depth:-1.72,alpha:underground?.09:.11,scale:[3.3,1.9],parallax:.88,zoomPower:1,vx:underground?.009:.016,vy:underground?.002:.004},
-    {name:'ash-fog-air',depth:18989,alpha:underground?.05:.07,scale:[4.2,2.7],parallax:.61,zoomPower:.65,vx:underground?.013:.024,vy:underground?-.002:.005},
+    {name:'ash-fog-ground',depth:-1.72,alpha:underground?.078:.095,scale:[3.3,1.9],parallax:.88,zoomPower:1,vx:underground?.009:.016,vy:underground?.002:.004},
+    {name:'ash-fog-air',depth:18989,alpha:underground?.062:.078,scale:[4.2,2.7],parallax:.61,zoomPower:.65,vx:underground?.013:.024,vy:underground?-.002:.005},
   ].map((p,i)=>({...p,view:scene.add.tileSprite(0,0,camera.width,camera.height,fogTexture(scene,underground,i))
     .setOrigin(0).setName(p.name).setScrollFactor(0).setDepth(p.depth).setAlpha(p.alpha)}));
   const fogState={enabled:true,updates:0,banks:mist.banks,layers};scene.fogState=fogState;
@@ -254,7 +254,7 @@ export function driftingDust(scene, underground) {
       const groundY=p.y;
       p.y-=bank.lift+t.rise;
       bank.worldX=t.x;bank.worldY=t.y;bank.worldZ=bank.lift+t.rise;
-      const visible=Math.abs(p.x-camera.midPoint.x)<w/(2*zoom)+bank.width&&Math.abs(p.y-camera.midPoint.y)<h/(2*zoom)+bank.height;
+      const visible=(mist.visibleAt?.(bank,t)??true)&&Math.abs(p.x-camera.midPoint.x)<w/(2*zoom)+bank.width&&Math.abs(p.y-camera.midPoint.y)<h/(2*zoom)+bank.height;
       view.setVisible(visible);
       if(!visible)continue;
       const yaw=scene.viewAngle??cameraSettings.yaw;
@@ -263,7 +263,7 @@ export function driftingDust(scene, underground) {
         const depth=10000+groundY+.04;
         if(view.depth!==depth)view.setDepth(depth);
       }
-      view.setAlpha(t.alpha*(bank.airborne?.80:.94)*(1+gust*.10));
+      view.setAlpha(t.alpha*(bank.airborne?.89:.82)*(1+gust*.10));
     }
     for(const layer of layers){
       const {view}=layer;
