@@ -1,6 +1,8 @@
 import {chooseCavePassage,sectorTitle} from '../../../shared/simulation/cave-sector.js';
 import {paintCaveShaft,paintExpeditionSample,sampleHint,surfaceExpeditionHUD,hideExpeditionHUD} from '../../../src/expedition-visual.js';
 import {sampleSite,SAMPLE_RANGE} from '../../../shared/simulation/expedition.js';
+import {isRaidEnemy,surfaceLocation,SITE_NAMES} from '../../../shared/simulation/surface-ecology.js';
+import {renderSurfaceCreature,drawSurfaceTell} from '../../../src/surface-ecology-visual.js';
 import {actorVfx,updateWorldVfx,resetWorldVfx} from '../../../src/world-vfx.js';
 import {releaseCaveWallCache} from '../../../src/cave-visual.js';
 import {GENERATOR_VERSION} from '../../../shared/simulation/geography.js';
@@ -455,9 +457,10 @@ export class Coop extends SurfaceView {
     const setText=(id,text)=>{const node=el(id);if(node.textContent!==text)node.textContent=text;};
     const phaseText=!snapshot.hasCore?'Поставь ядро · 7':snapshot.phase==='prepare'
       ? "Сектор "+snapshot.cave.sector+" · Исследуй пещеру"
-      : `Волна ${snapshot.wave} · Врагов ${Object.keys(snapshot.enemies).length}`;
+      : `Волна ${snapshot.wave} · Врагов ${Object.values(snapshot.enemies).filter(isRaidEnemy).length}`;
     const elevation=Math.round(terrainHeight(this.position.x,this.position.y)/2)*2;
-    setText('game-status',phaseText+(this.surfaceRelief?' · Высота '+(elevation>0?'+':'')+elevation:''));
+    const site=this.surfaceRelief?surfaceLocation(activeTerrain,this.position):null;
+    setText('game-status',phaseText+(this.surfaceRelief?' · Высота '+(elevation>0?'+':'')+elevation+` · Угроза ${snapshot.threatLevel??0}/5${site?' · '+SITE_NAMES[site.kind]:''}`:''));
     setText('coop-players',`Игроков: ${Object.values(snapshot.players).filter(player => player.connected).length}`);
     setText('power',`${snapshot.online ? '● Сеть' : '○ Нет питания'} ${this.units.filter(unit => unit.powered).length}/${this.units.length}`);
     const pressed=String(snapshot.online);
@@ -551,14 +554,15 @@ export class Coop extends SurfaceView {
       const point=projectSurface(sample.x,sample.y);
       if (!this.enemyViews.has(id)) this.enemyViews.set(id, this.add.graphics().setPosition(point.x, point.y));
       const view = this.enemyViews.get(id);
-      const impact=creatureImpact(sample.flashUntil,this.renderPair?.time??snapshot.time);
-      renderActor(view, point, null, impact>0, {
-        time, impact, moving: sample.moving, direction: project(sample.dx, sample.dy),
-        attack: Math.max(0, 1 - (snapshot.time - (enemy.attackAt - ATTACK_COOLDOWN)) / 260),
-      });
-      if (enemy.health < 3) {
-        this.effects.fillStyle(0x321f20).fillRect(point.x - 10, point.y - 21, 20, 2);
-        this.effects.fillStyle(0xe4ae78).fillRect(point.x - 10, point.y - 21, 20 * enemy.health / 3, 2);
+      const clock=this.renderPair?.time??snapshot.time;
+      renderSurfaceCreature(view,point,sample,time,clock);
+      if(view.visible){
+        drawSurfaceTell(this.effects,sample,clock);
+        const max=enemy.maxHealth??3;
+        if(enemy.health<max){
+          this.effects.fillStyle(0x321f20).fillRect(point.x-10,point.y-27,20,2);
+          this.effects.fillStyle(0xe4ae78).fillRect(point.x-10,point.y-27,20*Math.max(0,enemy.health)/max,2);
+        }
       }
     }
     this.paintShots(Object.values(snapshot.rounds));
@@ -630,7 +634,9 @@ export class Coop extends SurfaceView {
     if(passage==='locked')hint='Разлом заперт: нужен анализатор на базе';
     if(cave.expedition?.stage==='available'&&sampleSite(this.layout)&&near(sampleSite(this.layout),this.position)<SAMPLE_RANGE)hint='T — забрать глубинный образец';
     if(this.mining)hint=`Добыча · ${Math.min(100,Math.floor(this.mining.elapsed/11))}%`;
-    const caveHint=sectorTitle(cave.sector)+" · уровень "+cave.sector+" · Здоровье "+this.health+"\nКристаллы "+this.bag.crystal+"\n"+sampleHint(cave.expedition,this.session.playerId)+"\n"+hint;
+    const radio=this.snapshot.phase==='wave'?` · ⚠ База под атакой · Ядро ${this.snapshot.coreHealth}/150`:
+      this.snapshot.coreHealth<120?` · ⚠ Ядро повреждено ${this.snapshot.coreHealth}/150`:'';
+    const caveHint=sectorTitle(cave.sector)+" · уровень "+cave.sector+" · Здоровье "+this.health+radio+"\nКристаллы "+this.bag.crystal+"\n"+sampleHint(cave.expedition,this.session.playerId)+"\n"+hint;
     if(this.caveText.text!==caveHint)this.caveText.setText(caveHint);
     const camera=this.cameras.main, z=cameraRenderZoom(camera,1)/camera.zoom;
     this.caveText.setScale(z).setPosition(camera.width/2+(16-camera.width/2)*z,camera.height/2+(16-camera.height/2)*z);

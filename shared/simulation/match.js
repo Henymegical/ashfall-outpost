@@ -1,6 +1,7 @@
 import {healAtStation,assembleRocketModule} from './base-services.js';
 import {caveOf,sectorOf} from './cave-sector.js';
 import {makeExpedition,claimSample,finishSampleTrip,installSample,sampleSite} from './expedition.js';
+import {createSurfaceEcology,advanceSurfaceEcology,createRaid,isRaidEnemy,stepSurfaceEnemy,surfaceNoise,surfaceProfile} from './surface-ecology.js';
 import {canUpgradeScanner} from './actions.js';
 import {
   BUILD_RANGE, INTERACT_RANGE, damageNaturalResource, mineOre, MINE_DURATION,
@@ -43,7 +44,7 @@ function initialize(epoch){
     natureById: new Map(props.filter(prop => naturalResources[prop.kind]).map(prop => [propId(prop), prop])),
     oreCells: props.filter(prop => prop.kind === 'deposit'),
     players: new Map(), enemies: [], rounds: [], visibleRounds: [], cave,caves:new Map([[1,cave]]), expedition:makeExpedition(),rocketModules:0,
-    epoch, nextId: 0, time: 0, phase: 'prepare', wave: 0, nextWaveAt: FIRST_WAVE_DELAY, scanner:0,
+    ecology:createSurfaceEcology(activeTerrain),threatLevel:0,epoch, nextId: 0, time: 0, phase: 'prepare', wave: 0, nextWaveAt: FIRST_WAVE_DELAY, scanner:0,
     coreHealth: CORE_HEALTH, online: supply(units), powerOverride:false, hasCore: true,
   };
 }
@@ -176,6 +177,12 @@ function interact(match, player, command) {
 
 function startWave(match) {
   if (!match.hasCore || match.phase !== 'prepare') return 'wave-unavailable';
+  if(match.ecology){
+    const players=[...match.players.values()].filter(p=>p.connected&&p.zone==='surface');
+    const raid=createRaid(match.ecology,{units:match.units,props:match.props,enemies:match.enemies,players,wave:match.wave,manual:true});
+    if(!raid.length)return 'wave-unavailable';
+    match.enemies.push(...raid);match.wave++;match.phase='wave';return null;
+  }
   match.phase = 'wave';
   match.enemies = createWave(++match.wave).map(enemy => ({
     ...enemy, id: `enemy:${++match.nextId}`, dx: -1, dy: 0, moving: false,
@@ -211,6 +218,7 @@ function updateMining(match, player, dt) {
   if (selectMiningTarget(player, match.props, match.oreCells, match.units, null, target)) {
     if (target.kind === 'deposit') mineOre(target, player.bag);
     else damageNature(match, target, player.bag);
+    surfaceNoise(match.ecology,.7);
   }
   player.mining = null;
   if (player.mineHeld) startMining(match, player, null, target);
@@ -237,6 +245,7 @@ function fire(match, player, command) {
     player.facingY = facing.y;
   }
   addRound(match, {...round,ownerId:player.id,commandId:command.id??0}, player.bag);
+  surfaceNoise(match.ecology,.4);
   return null;
 }
 
@@ -376,22 +385,26 @@ function finish(match, phase) {
 function updateCombat(match, dt) {
   advanceRounds(match.rounds, match.time, (target, time, round) => {
     if (match.enemies.includes(target)) {
-      if (damageCreature(target, time)) match.enemies.splice(match.enemies.indexOf(target), 1);
+      if (damageCreature(target, time)) {
+        match.enemies.splice(match.enemies.indexOf(target), 1);
+        const loot=surfaceProfile(target.kind).loot;
+        if(round.bag&&loot)round.bag[loot]=(round.bag[loot]??0)+1;
+      }
     } else if (round.bag) damageNature(match, target, round.bag);
   });
   const targets = [...match.players.values()].filter(player => player.connected && player.zone === 'surface');
   for (const enemy of match.enemies) {
     const player = targets.reduce((nearest, candidate) =>
       !nearest || distance(enemy, candidate) < distance(enemy, nearest) ? candidate : nearest, null);
-    const { dx, dy, moving, attack } = stepEnemy(enemy, player, match.units, match.props, match.time, dt);
+    const { dx, dy, moving, attack } = (enemy.kind?stepSurfaceEnemy:stepEnemy)(enemy, player, match.units, match.props, match.time, dt);
     Object.assign(enemy, { dx, dy, moving });
     if (attack?.player) {
-      const { health, respawn } = damagePlayer(player.health);
+      const { health, respawn } = damagePlayer(player.health,attack.damage??10);
       player.health = health;
       player.flashUntil = match.time + 200;
       if (respawn) {Object.assign(player,respawn,{mining:null});clearMovement(player);}
     } else if (attack?.building) {
-      const result = damageBuilding(attack.building, match, match.time);
+      const result = damageBuilding(attack.building, match, match.time,attack.damage??10);
       if (result === 'lost') return finish(match, 'lost');
       if (result === 'destroyed') removeBuilding(match, attack.building);
     }
@@ -404,8 +417,9 @@ function updateCombat(match, dt) {
     building.aimAngle = angle;
     if (round) addRound(match, round);
   }
-  if (match.phase === 'wave' && match.enemies.length === 0) {
-    Object.assign(match, { phase: 'prepare', nextWaveAt: match.time + NEXT_WAVE_DELAY });
+  if (match.phase === 'wave' && !match.enemies.some(isRaidEnemy)) {
+    match.phase='prepare';
+    if(!match.ecology)match.nextWaveAt=match.time+NEXT_WAVE_DELAY;
   }
 }
 
@@ -447,7 +461,12 @@ function advance(match,dt){
     if (player.zone === 'cave') stepCaveMining(match, player, dt);
   }
   if (match.hasCore||match.powerOverride) tick(match.units, dt, match.oreCells);
-  if(!match.hasCore)match.nextWaveAt += dt;
+  if(match.ecology){
+    const players=[...match.players.values()].filter(p=>p.connected&&p.zone==='surface');
+    const ecology=advanceSurfaceEcology(match.ecology,{units:match.units,props:match.props,enemies:match.enemies,players,dt,hasCore:match.hasCore,wave:match.wave});
+    match.enemies.push(...ecology.spawned);match.threatLevel=ecology.level;match.nextWaveAt=match.time+ecology.nextWaveIn;
+    if(ecology.raidStarted){match.phase='wave';match.wave++;}
+  }else if(!match.hasCore)match.nextWaveAt += dt;
   updateCombat(match, dt);
   for(const cave of match.caves?.values()??[match.cave])stepCave({...match,cave},dt);
   for(const [player,zone] of zones)if(player.zone!==zone)clearMovement(player);

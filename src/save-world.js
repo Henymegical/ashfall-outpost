@@ -1,5 +1,6 @@
 import {loadCaveProgress,encodeCaveProgress,selectCaveProgress} from './expedition-progress.js';
 import {restoreExpedition} from '../shared/simulation/expedition.js';
+import {saveSurfaceEcology,persistedSurfaceEnemy} from '../shared/simulation/surface-ecology.js';
 import {GENERATOR_VERSION,isFrontier} from '../shared/simulation/geography.js';
 import {gameState,propId,naturalResources} from './world.js';
 import {unit} from './factory.js';
@@ -38,7 +39,7 @@ export function serializeWorld(s){
   const {sector,scanner,kills,visited}=s.expedition;
   return {generator:GENERATOR_VERSION,surfaceFrontier:1,seed:s.seed,resources,units,bag:{...gameState},
     position:{...s.position},health:s.health,stock:s.stock,savedHp:s.savedHp,equipped:s.equipped,
-    wave:s.wave,phase:s.phase,enemies:s.enemies.map(({x,y,health})=>({x,y,health})),
+    wave:s.wave,phase:s.phase,enemies:s.enemies.map(persistedSurfaceEnemy),surfaceEcology:saveSurfaceEcology(s.ecology),
     sector,scanner,kills:[...kills],visited:[...visited],depleted:[...s.depletedCaveVeins],sample:s.expedition.sample,rocketModules:s.expedition.rocketModules??0,caveLevels:encodeCaveProgress(s.expedition.levels??{1:{kills,visited,depleted:s.depletedCaveVeins}})};
 }
 export function restoreWorld(s,data,preview){

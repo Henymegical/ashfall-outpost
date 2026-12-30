@@ -1,3 +1,7 @@
+import {createSurfaceEcology,advanceSurfaceEcology,createRaid,isRaidEnemy,stepSurfaceEnemy,restoreSurfaceEnemy,surfaceNoise,surfaceProfile,surfaceLocation,SITE_NAMES} from '../shared/simulation/surface-ecology.js';
+import {stepEnemy,damagePlayer,damageBuilding,damageCreature,advanceRounds,fireTurret,turretTarget} from '../shared/simulation/combat.js';
+import {renderSurfaceCreature,drawSurfaceTell} from './surface-ecology-visual.js';
+import {activeTerrain} from '../shared/simulation/terrain.js';
 import {summarizeFrames} from './frame-metrics.js';
 import {healAtStation,assembleRocketModule} from '../shared/simulation/base-services.js';
 import {selectCaveProgress} from './expedition-progress.js';
@@ -14,7 +18,6 @@ import {worldAim,worldShot} from '../shared/simulation/shot.js';
 import {selectWorld,restoreWorld,autosave} from './save-world.js';
 import {createTerrain,useTerrain} from '../shared/simulation/terrain.js';
 import {bindOrbit,updateOrbit,coversPlayer} from './orbit-view.js';
-import {creatureImpact} from './creature-motion.js';
 import {enableHeightLens,cameraRenderZoom} from './height-lens.js';
 import {SurfaceCameraRig,applyCameraFrame} from './surface-camera.js';
 import { unit, items, slots, outputs, supply, tick, take, beltInput, drillOre, outputCell, rotateOutput, outputLanes } from './factory.js';
@@ -24,14 +27,14 @@ import { inspectionTarget, isInspectableBuilding } from './ui-model.js';
 import Phaser from 'phaser';
 import { WIDTH, HEIGHT, CELL, SPAWN, createProps, canStand, gameState, naturalResources } from './world.js';
 import { cameraSettings,project } from './projection.js';
-import {projectSurface,unprojectSurface,surfaceFootprint,surfaceLine,surfaceBounds,surfaceDirection,surfaceGrade,isLevelFootprint,terrainHeight,terrainLineClear} from '../shared/simulation/terrain.js';
+import {projectSurface,unprojectSurface,surfaceFootprint,surfaceLine,surfaceBounds,surfaceDirection,surfaceGrade,isLevelFootprint,terrainHeight} from '../shared/simulation/terrain.js';
 import {moveActor} from '../shared/simulation/world.js';
 import { Facility } from './facility.js';
 import { Cave, caveEntry, caveMouth, drawCaveMouth, updateCaveMouthLabel } from './cave.js';
 import { Coop } from '../coop-build/src/coop/scene.js';
 import { driftingDust, surveyCamp } from './atmosphere.js';
 import { ground, createProp, paintEquipment, placeActor } from './primitives.js';
-import { carbine, drawRounds, launchRound } from './projectiles.js';
+import { carbine, drawRounds } from './projectiles.js';
 import { PixelBrush } from './pixel-brush.js';
 import './style.css';
 
@@ -126,7 +129,9 @@ class Planet extends Phaser.Scene {
     this.player = this.add.graphics();
     this.drawPlayer();
     this.health=save?.health??100;
-    this.enemies=(save?.enemies??[]).map(e=>({...e,attackAt:0,flashUntil:0,view:this.add.graphics()}));
+    this.ecology=createSurfaceEcology(activeTerrain,save?.surfaceEcology);
+    this.enemies=(save?.enemies??[]).map(e=>({...restoreSurfaceEnemy(e),view:this.add.graphics()}));
+    this.threatLevel=0;this.nextWaveIn=170000;this.lastBaseFrame=-1;
     this.wave=save?.wave??0;
     this.phase=save?.phase??'prepare';
 
@@ -425,7 +430,7 @@ class Planet extends Phaser.Scene {
   update(time, delta) {
     updateOrbit(this,delta);
     surfaceExpeditionHUD(this,this.expedition.sample,'solo',caveMouth);
-    if(this.inBag&&!this.openUnit){this.updateSurfaceCamera(delta,false);this.dust(time);return;}
+    if(this.inBag&&!this.openUnit){this.advanceBase(time,delta);this.updateSurfaceCamera(delta,false);this.dust(time);return;}
     if(this.openUnit&&!this.near(this.openUnit,INTERACT_RANGE))this.toggleBag(false);
     const keys = this.keys;
     const direction = new Phaser.Math.Vector2(
@@ -449,12 +454,13 @@ class Planet extends Phaser.Scene {
         const target=this.mining.target;
         if(target.kind==='deposit' && target.reserve>0){gameState.ore++;target.reserve--;}
         else if(naturalResources[target.kind])this.damageNatural(target,time);
+        surfaceNoise(this.ecology,.7);
         this.mining=null;
         if(keys.F.isDown)this.mine(target);
         this.updateStatus();
       }
     }
-    tick(this.units,Math.min(delta,100),this.oreCells);
+    this.advanceBase(time,delta);
     this.updateOreViews();
     const frame=Math.floor(time/33);
     if(frame!==this.frame){
@@ -471,7 +477,6 @@ class Planet extends Phaser.Scene {
     actorVfx(this,'player',this.position.x,this.position.y,walked,time,mineTarget?{x:mineTarget.x+(mineTarget.w??0)/2,y:mineTarget.y+(mineTarget.h??0)/2,kind:mineTarget.kind}:null);
     updateWorldVfx(this,time,delta);
     this.updateSurfaceCamera(delta,walked);
-    this.updateCombat(time, delta);
     if(this.openUnit&&Math.floor(time/150)!==this.lastMachineUI){
       this.lastMachineUI=Math.floor(time/150);this.refreshUI();
     }
@@ -572,9 +577,11 @@ class Planet extends Phaser.Scene {
   updateStatus(){
     status.textContent=!this.hasCore()?'Поставь ядро · 7':this.phase==='prepare'?
       'Сектор '+this.expedition.sector+' · Исследуй пещеру':
-      'Атака '+this.wave+' · Врагов '+this.enemies.length;
+      'Атака '+this.wave+' · Врагов '+this.enemies.filter(isRaidEnemy).length;
     const elevation=Math.round(terrainHeight(this.position.x,this.position.y));
+    const site=surfaceLocation(activeTerrain,this.position);
     status.textContent+=' · Высота '+(elevation>0?'+':'')+elevation;
+    if(this.ecology)status.textContent+=` · Угроза ${this.threatLevel}/5${site?' · '+SITE_NAMES[site.kind]:''}`;
     this.refreshUI();
   }
 
@@ -596,14 +603,27 @@ class Planet extends Phaser.Scene {
   }
 
   startWave() {
-    this.wave += 1;
-    this.phase = 'wave';
-    const spawnPositions = [{ x: 1430, y: 1210 }, { x: 1500, y: 1100 }, { x: 1500, y: 1300 }, { x: 1390, y: 1310 }];
-    this.enemies = spawnPositions.slice(0, this.wave + 1).map(p => ({
-      ...p, health: 3, attackAt: 0, flashUntil: 0, view: this.add.graphics(),
-    }));
-    this.notice = 'Существа атакуют! Защити ядро';
-    this.updateStatus();
+    const raid=createRaid(this.ecology,{units:this.units,props:this.props,enemies:this.enemies,players:[this.position],wave:this.wave,manual:true});
+    if(!raid.length){this.message('Атака уже идёт или нет места для существ');return;}
+    this.wave++;this.phase='wave';
+    this.enemies.push(...raid.map(enemy=>({...enemy,view:this.add.graphics()})));
+    this.notice='Существа атакуют! Защити ядро';this.message(this.notice);this.updateStatus();
+  }
+
+  // Exactly one call per game frame, regardless of inventory or active zone.
+  // Away from the surface tick the same systems, not their hidden rendering.
+  advanceBase(time,delta,away=false){
+    if(this.lastBaseFrame===time||this.phase==='lost'||this.phase==='won')return;
+    this.lastBaseFrame=time;const dt=Math.min(delta,100);
+    if(this.hasCore()||this.powerOverride)tick(this.units,dt,this.oreCells);
+    const info=advanceSurfaceEcology(this.ecology,{units:this.units,props:this.props,enemies:this.enemies,
+      players:away?[]:[this.position],dt,hasCore:this.hasCore(),wave:this.wave});
+    this.threatLevel=info.level;this.nextWaveIn=info.nextWaveIn;
+    this.enemies.push(...info.spawned.map(enemy=>({...enemy,view:this.add.graphics()})));
+    if(info.raidStarted){
+      this.phase='wave';this.wave++;if(!away)this.message('Существа атакуют! Защити ядро');
+    }
+    this.updateCombat(time,dt,away);
   }
 
   finish(result) {
@@ -632,24 +652,26 @@ class Planet extends Phaser.Scene {
     this.shotFacing=facing;
     if(!this.walking)this.facing=facing;
     this.rounds.push(round);
+    surfaceNoise(this.ecology,.4);
   }
 
-  damageEnemy(enemy, time) {
-    enemy.health -= 1;
-    enemy.flashUntil = time + 160;
-    if (enemy.health <= 0) {
-      enemy.view.destroy();
-      this.enemies.splice(this.enemies.indexOf(enemy), 1);
+  damageEnemy(enemy,time,source){
+    if(damageCreature(enemy,time)){
+      enemy.view.destroy();this.enemies.splice(this.enemies.indexOf(enemy),1);
+      const loot=surfaceProfile(enemy.kind).loot;
+      if(source==='player'&&loot)gameState[loot]=(gameState[loot]??0)+1;
     }
   }
 
-  updateCombat(time, delta) {
+  updateCombat(time,delta,away=false) {
     this.effects.clear();
-    drawRounds(this.effects, this.rounds, time, (enemy, hitTime) => {
-      if (this.enemies.includes(enemy)) this.damageEnemy(enemy, hitTime);
+    const resolve=(enemy,hitTime,round)=>{
+      if(this.enemies.includes(enemy))this.damageEnemy(enemy,hitTime,round?.source);
       else if(naturalResources[enemy.kind])this.damageNatural(enemy,hitTime);
-    });
+    };
+    if(away)advanceRounds(this.rounds,time,resolve);else drawRounds(this.effects,this.rounds,time,resolve);
     this.debris=this.debris.filter(p=>time-p.start<440);
+    if(!away){
     const brush=new PixelBrush(this.effects);
     for(const p of this.debris){
       const t=(time-p.start)/1000;
@@ -666,80 +688,45 @@ class Planet extends Phaser.Scene {
       this.effects.fillStyle(0x171b1a, 0.9).fillRect(center.x - 22, y, 44, 5);
       this.effects.fillStyle(0x94d5aa).fillRect(center.x - 22, y, 44 * Math.max(0, hp) / max, 5);
     }
-    const step = 126 * Math.min(delta, 50) / 1000;
-    for (const enemy of [...this.enemies]) {
-      const playerDistance = this.caveEnteredAt!==null ? Infinity : Phaser.Math.Distance.Between(enemy.x, enemy.y, this.position.x, this.position.y);
-      const buildings = this.units.filter(p=>p.kind!=='belt');
-      const building = buildings.reduce((best, p) => {
-        const distance = Phaser.Math.Distance.Between(enemy.x, enemy.y, p.x + p.w / 2, p.y + p.h / 2);
-        return !best || distance < best.distance ? { prop: p, distance } : best;
-      }, null);
-      const target = playerDistance < 125 || !building ? this.position : { x: building.prop.x + building.prop.w / 2, y: building.prop.y + building.prop.h / 2 };
-      const dx = target.x - enemy.x, dy = target.y - enemy.y;
-      const distance = Math.hypot(dx, dy);
-      const attackDistance = target === this.position ? 25 : Math.max(building.prop.w, building.prop.h) / 2 + 14;
-      const oldX=enemy.x,oldY=enemy.y;
-      if (distance > attackDistance) {
-        const amount = Math.min(step, distance - attackDistance);
-        const collisionProps = this.props.filter(p => p !== building?.prop);
-        const directions = [0, Math.PI / 4, -Math.PI / 4, Math.PI / 2, -Math.PI / 2];
-        for (const angle of directions) {
-          const vx = (dx * Math.cos(angle) - dy * Math.sin(angle)) / distance * amount;
-          const vy = (dx * Math.sin(angle) + dy * Math.cos(angle)) / distance * amount;
-          if (canStand(enemy.x + vx, enemy.y + vy, collisionProps,8)) {
-            enemy.x += vx;
-            enemy.y += vy;
-            break;
+    }
+    const player=away?null:{...this.position,mining:this.mining,aimUntil:this.nextShot};
+    for(const enemy of [...this.enemies]){
+      const {dx,dy,moving,attack}=(enemy.kind?stepSurfaceEnemy:stepEnemy)(enemy,player,this.units,this.props,time,delta);
+      Object.assign(enemy,{dx,dy,moving});
+      if(attack?.player&&player){
+        const {health,respawn}=damagePlayer(this.health,attack.damage??10);
+        this.health=health;this.playerFlashUntil=time+200;
+        if(respawn){this.position=respawn;this.mining=null;this.notice='Вы очнулись на базе';}
+      }else if(attack?.building){
+        const result=damageBuilding(attack.building,gameState,time,attack.damage??10);
+        if(result==='lost'){this.finish('lost');return;}
+        if(result==='destroyed'){this.removeUnit(attack.building);this.refreshPower();this.notice='Постройка уничтожена';}
+      }
+      if(!away){
+        const point=projectSurface(enemy.x,enemy.y);
+        renderSurfaceCreature(enemy.view,point,enemy,time);
+        if(enemy.view.visible){
+          drawSurfaceTell(this.effects,enemy,time);
+          const max=enemy.maxHealth??3;
+          if(enemy.health<max){
+            this.effects.fillStyle(0x321f20).fillRect(point.x-10,point.y-27,20,2);
+            this.effects.fillStyle(0xe4ae78).fillRect(point.x-10,point.y-27,20*Math.max(0,enemy.health)/max,2);
           }
         }
-      } else if (time >= enemy.attackAt) {
-        enemy.attackAt = time + 1200;
-        if (target === this.position) {
-          this.health = Math.max(0, this.health - 10);
-          this.playerFlashUntil = time + 200;
-          if (!this.health) { this.health = 100; this.position = { ...SPAWN }; this.notice = 'Ты вернулся на базу'; }
-        } else if (building.prop.kind === 'relay') {
-          gameState.coreHealth = Math.max(0, gameState.coreHealth - 10);
-          if (!gameState.coreHealth) { this.finish('lost'); return; }
-        } else {
-          building.prop.hp -= 10;
-          building.prop.flashUntil = time + 200;
-          if (building.prop.hp <= 0) {
-            this.removeUnit(building.prop);
-            this.refreshPower();
-            this.notice = 'Постройка уничтожена';
-          }
-        }
-        this.updateStatus();
-      }
-      const p = projectSurface(enemy.x, enemy.y);
-      placeActor(enemy.view, p, null, time < enemy.flashUntil, { time, impact:creatureImpact(enemy.flashUntil,time), direction: project(dx, dy), moving:enemy.x!==oldX||enemy.y!==oldY, attack:Math.max(0,1-(time-(enemy.attackAt-1200))/260) });
-      if(enemy.health<3){
-        const barY = p.y - 21;
-        this.effects.fillStyle(0x321f20).fillRect(p.x - 10, barY, 20, 2);
-        this.effects.fillStyle(0xe4ae78).fillRect(p.x - 10, barY, 20 * enemy.health / 3, 2);
       }
     }
-    this.player.setAlpha(time < (this.playerFlashUntil || 0) ? 0.45 : 1);
-    for (const prop of this.props.filter(p => p.powered && p.kind === 'turret')) {
-      const center={x:prop.x+prop.w/2,y:prop.y+prop.h/2};
-      const enemy = this.enemies.find(e => Phaser.Math.Distance.Between(center.x,center.y,e.x,e.y)<300&&terrainLineClear(center,e,18,9));
-      if (!enemy) continue;
-      const end = projectSurface(enemy.x, enemy.y);
-      end.y -= 9;
-      const angle = Math.atan2(end.y - prop.marker.y, end.x - prop.marker.x);
-      paintEquipment(prop, angle);
-      if (time >= (prop.nextShot || 0)) {
-        prop.nextShot = time + 850;
-        const origin = { x: prop.marker.x + 27 * Math.cos(angle), y: prop.marker.y + 27 * Math.sin(angle) };
-        this.rounds.push(launchRound(origin, end, time, 'turret', enemy));
-      }
+    if(!away)this.player.setAlpha(time<(this.playerFlashUntil||0) ? .45 : 1);
+    for(const prop of this.units.filter(p=>p.powered&&p.kind==='turret')){
+      const enemy=turretTarget(prop,this.enemies);if(!enemy)continue;
+      const {angle,round}=fireTurret(prop,enemy,time);
+      if(!away)paintEquipment(prop,angle);
+      if(round)this.rounds.push(away?{...round,hiddenDuringCave:true}:round);
     }
-    if (this.phase === 'wave' && this.enemies.length === 0) {
-      this.phase = 'prepare';
-      this.notice = 'Волна отражена. Путь свободен';
+    if(this.phase==='wave'&&!this.enemies.some(isRaidEnemy)){
+      this.phase='prepare';this.notice='Атака отражена. База в безопасности';
+      if(!away)this.message(this.notice);
     }
-    if (Math.floor(time / 500) !== this.lastStatusTick) {
+    if (!away&&Math.floor(time / 500) !== this.lastStatusTick) {
       this.lastStatusTick = Math.floor(time / 500);
       this.updateStatus();
     }

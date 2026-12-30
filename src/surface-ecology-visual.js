@@ -1,0 +1,111 @@
+import {PixelBrush} from './pixel-brush.js';
+import {project} from './projection.js';
+import {projectSurface} from '../shared/simulation/terrain.js';
+import {surfaceProfile} from '../shared/simulation/surface-ecology.js';
+import {nearCamera} from './render-culling.js';
+import {creatureImpact} from './creature-motion.js';
+import {placeActor} from './primitives.js';
+
+const INK=0x20202b,clamp=(v,l=0,h=1)=>Math.max(l,Math.min(h,v));
+function outline(g,p,color,width=1.6){g.fillStyle(color).fillPoints(p,true);g.lineStyle(width,INK).strokePoints(p,true);}
+const stroke=(g,a,b,color,width=1.6)=>g.lineStyle(width,color).lineBetween(a.x,a.y,b.x,b.y);
+function hull(g,p,u,v,z,w,h,color,light,side){
+  const shape=[p(u-w*.5,v,z),p(u-w*.25,v-h*.5,z+2),p(u+w*.32,v-h*.45,z+2),p(u+w*.5,v,z),p(u+w*.28,v+h*.45,z),p(u-w*.28,v+h*.45,z)];
+  outline(g,shape,color);g.fillStyle(side).fillPoints([shape[0],shape[5],shape[4],shape[3],p(u,v,z+3)],true);
+  g.fillStyle(light).fillPoints([shape[0],shape[1],shape[2],p(u,v,z+4)],true);
+}
+function runner(g,p,time,moving,charge,hit){
+  g.fillStyle(0x171820,.48).fillEllipse(1,2,29,11);
+  const walk=time*.025,bob=moving?Math.sin(walk)*.9:0;
+  for(const s of [-1,1])for(let i=0;i<3;i++){
+    const u=-7+i*6,phase=walk+i*2.35+s*2.9,stride=moving?Math.cos(phase)*5:0,lift=moving?Math.max(0,Math.sin(phase))*3:0;
+    const a=p(u,s*3,5+bob),b=p(u+stride*.7,s*10,3+lift),c=p(u-3+stride,s*14,lift);
+    stroke(g,a,b,INK,3.2);stroke(g,b,c,INK,3.2);stroke(g,a,b,0x697b7e,1.6);stroke(g,b,c,0xa0aea2,1.6);
+  }
+  hull(g,p,-6,0,6+bob,16,12,hit?0xdf8e79:0x38585c,0x8db1a2,0x3e474f);
+  hull(g,p,5,0,7+bob,12,10,hit?0xe9a078:0x587269,0xabc4a8,0x354956);
+  for(const v of [-1,1]){
+    const eye=p(9,v*2.7,8+bob);
+    g.fillStyle(charge?0xffba70:0xc2eed2).fillRect(eye.x-1,eye.y-1,2.4,2.4);
+    const a=p(9,v*3,5+bob),b=p(15,v*(4+charge*4),4+bob),c=p(16,v*1.6,3+bob);
+    stroke(g,a,b,INK,3.2);stroke(g,b,c,INK,3.2);stroke(g,a,b,0x9ca99b);
+  }
+}
+function shellback(g,p,time,moving,charge,hit){
+  g.fillStyle(0x171820,.55).fillEllipse(1,3,38,15);
+  const gait=time*.011,bob=moving?Math.sin(gait)*1.3:0;
+  for(const s of [-1,1])for(let i=0;i<3;i++){
+    const u=-10+i*8,step=moving?Math.cos(gait+i*2.4+s*2.9)*4:0;
+    const a=p(u,s*5,9+bob),b=p(u+step,s*12,4),c=p(u+step+3,s*16,0);
+    stroke(g,a,b,INK,5);stroke(g,b,c,INK,4);stroke(g,a,b,0x605164,3.2);stroke(g,b,c,0xa08c88,1.6);
+  }
+  const palette=hit?0xdf947b:0x6a5565;
+  hull(g,p,-9,0,8+bob,17,19,palette,0xb0a09b,0x3f3d4c);
+  hull(g,p,-1,0,13+bob,19,21,palette,0xafa09d,0x4c3f4e);
+  hull(g,p,7,0,11+bob,15,16,palette,0xa88f87,0x4d3f4e);
+  for(const u of [-8,-1,6]){
+    const a=p(u-2,-5,15+bob),b=p(u+1,0,17+bob),c=p(u+3,4,13+bob);
+    stroke(g,a,b,0xd6ac91);stroke(g,b,c,0x97706b);
+  }
+  const h=12+charge*2;
+  hull(g,p,h,0,6+bob,11,11,0x42343e,0x8f6c68,0x312c39);
+  for(const s of [-1,1]){
+    const a=p(h+2,s*4,7+bob);g.fillStyle(charge?0xffcb70:0xf18a57).fillRect(a.x-1.6,a.y-1.6,3.2,2.4);
+    stroke(g,p(h,s*4,5+bob),p(h+8,s*(6+charge*3),3),INK,4.2);stroke(g,p(h,s*4,5+bob),p(h+8,s*(6+charge*3),3),0xa07863,1.6);
+  }
+}
+function bloom(g,time,charge,hit){
+  g.fillStyle(0x161926,.48).fillEllipse(2,2,27,12);
+  const sway=Math.sin(time*.004)*1.4;
+  for(let i=0;i<5;i++){
+    const a=i*2.39996,u=Math.cos(a),v=Math.sin(a)*.5;
+    stroke(g,{x:0,y:-1},{x:u*12,y:v*10+2},INK,4.2);stroke(g,{x:0,y:-1},{x:u*12,y:v*10+2},0x685363,1.6);
+  }
+  stroke(g,{x:0,y:0},{x:sway,y:-15},INK,7);stroke(g,{x:0,y:-2},{x:sway,y:-15},0x825c73,4.2);
+  stroke(g,{x:-1,y:-3},{x:sway-1,y:-12},0xba9ca9,1.6);
+  const z=-18,open=1+charge*.55;
+  for(let i=0;i<5;i++){
+    const a=i*Math.PI*2/5+time*.00024,ux=Math.cos(a),uy=Math.sin(a)*.72,nx=-uy,ny=ux*.72;
+    const origin={x:sway,y:z},tip={x:sway+ux*14*open,y:z+uy*13*open-2};
+    const p=[origin,{x:sway+ux*5+nx*5,y:z+uy*5+ny*4},{x:tip.x+nx*3,y:tip.y+ny*3},tip,{x:tip.x-nx*3,y:tip.y-ny*3},{x:sway+ux*5-nx*5,y:z+uy*5-ny*4}];
+    outline(g,p,hit?0xefaa92:0x95657b);g.fillStyle(0x603e59).fillPoints([origin,p[2],p[3],p[4]],true);
+    stroke(g,origin,tip,charge?0xffac79:0xc38ca0);
+  }
+  g.fillStyle(INK).fillEllipse(sway,z,11,8);
+  g.fillStyle(charge?0xffb56c:0xdb8296,.8).fillEllipse(sway,z,8,6);
+  g.fillStyle(charge?0xffe6ad:0xf0bfb4).fillRect(sway-1.6,z-1.6,3.2,3.2);
+}
+
+export function surfaceCreatureCharge(enemy,clock){
+  return enemy.windupUntil>clock?clamp((clock-enemy.windupStart)/Math.max(1,enemy.windupUntil-enemy.windupStart)):0;
+}
+export function renderSurfaceCreature(view,point,enemy,time,clock=time){
+  const visible=nearCamera(view.scene,point.x,point.y,110);
+  view.setPosition(point.x,point.y).setDepth(10000+point.y+.01).setVisible(visible);
+  if(!visible)return;
+  const moving=enemy.moving,charge=surfaceCreatureCharge(enemy,clock),impact=creatureImpact(enemy.flashUntil,clock);
+  const d=project(enemy.dx??-1,enemy.dy??0),len=Math.hypot(d.x,d.y)||1;
+  const angle=Math.atan2(d.y,d.x),slot=Math.round(angle*16/Math.PI),frame=Math.floor(time/33);
+  const key=[frame,slot,moving,Math.floor(charge*12),Boolean(impact),enemy.kind].join(':');
+  if(view.surfacePose===key)return;view.surfacePose=key;
+  if(enemy.kind==='raider'||!enemy.kind){
+    const attack=charge||Math.max(0,1-(clock-(enemy.lastAttackAt??((enemy.attackAt??0)-1200)))/260);
+    placeActor(view,point,null,impact>0,{time,impact,moving,direction:d,attack});return;
+  }
+  const g=new PixelBrush(view.clear()),ax=d.x/len,ay=d.y/len,nx=-ay,ny=ax;
+  const p=(u,v,z)=>({x:ax*u+nx*v*.78,y:ay*u+ny*v*.68-z});
+  if(enemy.kind==='bloom')bloom(g,time,charge,impact>0);
+  else if(enemy.kind==='shellback')shellback(g,p,time,moving,charge,impact>0);
+  else runner(g,p,time,moving,charge,impact>0);
+}
+export function drawSurfaceTell(effects,enemy,clock){
+  if(!enemy.windupUntil||clock>=enemy.windupUntil)return;
+  const amount=surfaceCreatureCharge(enemy,clock),profile=surfaceProfile(enemy.kind),radial=enemy.kind==='bloom';
+  const g=new PixelBrush(effects),heading=Math.atan2(enemy.aimY??enemy.dy,enemy.aimX??enemy.dx),radius=profile.reach+3;
+  const count=radial?9:3,step=radial?Math.PI*2/count:.37,center=radial?0:heading-step;
+  for(let i=0;i<count;i++){
+    const a=center+i*step,b=a+step*.46,p=projectSurface(enemy.x+Math.cos(a)*radius,enemy.y+Math.sin(a)*radius,.3),q=projectSurface(enemy.x+Math.cos(b)*radius,enemy.y+Math.sin(b)*radius,.3);
+    g.lineStyle(3.2,0xe3725d,.17+.18*amount).lineBetween(p.x,p.y,q.x,q.y);
+    g.lineStyle(1.6,0xffb56d,.48+.4*amount).lineBetween(p.x,p.y,q.x,q.y);
+  }
+}

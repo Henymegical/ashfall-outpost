@@ -12,10 +12,11 @@ export function drawRounds(graphics, rounds, time, resolveHit) {
     const { origin, end, time: start, duration, source, enemy } = rounds[i];
     const t = Math.max(0,(time - start) / duration);
     if (t >= 1) {
-      if (enemy) resolveHit(enemy, time);
+      if (enemy) resolveHit(enemy, time, rounds[i]);
       rounds.splice(i, 1);
       continue;
     }
+    if(rounds[i].hiddenDuringCave)continue;
     const dx=end.x-origin.x,dy=end.y-origin.y;
     const x=origin.x+dx*t,y=origin.y+dy*t;
     const tail=Math.max(0,t-.11);

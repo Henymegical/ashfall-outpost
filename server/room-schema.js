@@ -30,7 +30,7 @@ defineTypes(UnitState, {
 class EnemyState extends Schema {}
 defineTypes(EnemyState, {
   x: 'float32', y: 'float32', dx: 'float32', dy: 'float32', moving: 'boolean', health: 'uint8',
-  attackAt: 'number', flashUntil: 'number',
+  attackAt: 'number', flashUntil: 'number',kind:'string',raid:'boolean',maxHealth:'uint8',windupStart:'number',windupUntil:'number',lastAttackAt:'number',aimX:'float32',aimY:'float32',
 });
 
 class RoundState extends Schema {}
@@ -51,8 +51,8 @@ export class RoomState extends Schema {
 }
 
 defineTypes(RoomState, {
-  version: 'uint16', epoch: 'number', time: 'number', phase: 'string', wave: 'uint8', nextWaveAt: 'number', cave:'string',
-  coreHealth: 'uint8', online: 'boolean', powerOverride: 'boolean', hasCore: 'boolean', players: { map: PlayerState },
+  version: 'uint16', epoch: 'number', time: 'number', phase: 'string', wave: 'uint16', nextWaveAt: 'number', cave:'string',
+  coreHealth: 'uint8', online: 'boolean', powerOverride: 'boolean', hasCore: 'boolean',threatLevel:'uint8', players: { map: PlayerState },
   units: { map: UnitState }, enemies: { map: EnemyState }, rounds: { map: RoundState },
   natural: { map: NaturalState }, reserves: { map: 'uint8' }, bags: { map: BagState },
 });

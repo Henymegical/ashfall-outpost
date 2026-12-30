@@ -17,6 +17,7 @@ export function projectMatch(match) {
     online: match.online,
     powerOverride: Boolean(match.powerOverride),
     hasCore: match.hasCore,
+    threatLevel: match.threatLevel??0,
     cave: JSON.stringify({
       seed:match.terrain.seed,generator:GENERATOR_VERSION,sector:match.cave.sector, scanner:match.scanner, expedition:match.expedition,rocketModules:match.rocketModules??0, sampleSite:sampleSite(match.cave.layout), veins:match.cave.veins,
       ...level(match.cave),levels:Object.fromEntries([...(match.caves??new Map([[1,match.cave]]))].filter(([n])=>n!==1).map(([n,c])=>[n,level(c)])),
@@ -33,7 +34,10 @@ export function projectMatch(match) {
       flashUntil: unit.flashUntil ?? 0,
       aimAngle: unit.aimAngle ?? 0,
     }])),
-    enemies: Object.fromEntries(match.enemies.map(enemy => [enemy.id, enemy])),
+    enemies: Object.fromEntries(match.enemies.map(enemy => [enemy.id, {
+      ...enemy,kind:enemy.kind??'',raid:enemy.raid!==false,maxHealth:enemy.maxHealth??3,
+      windupStart:enemy.windupStart??0,windupUntil:enemy.windupUntil??0,lastAttackAt:enemy.lastAttackAt??0,aimX:enemy.aimX??0,aimY:enemy.aimY??0,
+    }])) ,
     rounds: Object.fromEntries(match.visibleRounds.map(round => [round.id, {
       x: round.origin.x, y: round.origin.y, endX: round.end.x, endY: round.end.y,
       time: round.time, duration: round.duration, source: round.source, ownerId:round.ownerId??'',commandId:round.commandId??0,

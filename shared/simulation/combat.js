@@ -113,17 +113,17 @@ export function stepEnemy(enemy, position, units, props, time, delta) {
   return { dx, dy, moving, attack };
 }
 
-export function damagePlayer(health) {
-  const remaining = Math.max(0, health - 10);
+export function damagePlayer(health,amount=10) {
+  const remaining = Math.max(0, health - amount);
   return remaining ? { health: remaining } : { health: 100, respawn: { ...SPAWN } };
 }
 
-export function damageBuilding(building, base, time) {
+export function damageBuilding(building, base, time,amount=10) {
   if (building.kind === 'relay') {
-    base.coreHealth = Math.max(0, base.coreHealth - 10);
+    base.coreHealth = Math.max(0, base.coreHealth - amount);
     return base.coreHealth === 0 ? 'lost' : 'hit';
   }
-  building.hp -= 10;
+  building.hp -= amount;
   building.flashUntil = time + 200;
   return building.hp <= 0 ? 'destroyed' : 'hit';
 }

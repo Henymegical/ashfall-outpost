@@ -1,0 +1,180 @@
+import {mixSeed,randomSource} from './geography.js';
+import {canStand,distanceToProp} from './world.js';
+import {terrainLineClear} from './terrain.js';
+
+// A small, bounded ecology. These are native species with different rules,
+// not alternate skins of the same rush attacker. The server and solo call
+// these same pure simulation functions; clients render only their state.
+export const SURFACE_SPECIES=Object.freeze({
+  skitter:{health:2,speed:162,aggro:175,territory:195,reach:24,windup:310,cooldown:920,damage:6,bodyRadius:7,loot:'fiber'},
+  shellback:{health:5,speed:82,aggro:205,territory:235,reach:34,windup:650,cooldown:1650,damage:13,bodyRadius:11,loot:'stone'},
+  bloom:{health:3,speed:0,aggro:92,territory:0,reach:68,windup:820,cooldown:2400,damage:12,bodyRadius:8,loot:'fiber'},
+  raider:{health:3,speed:115,aggro:160,territory:Infinity,reach:26,windup:500,cooldown:1350,damage:8,bodyRadius:8,loot:null},
+});
+export const surfaceProfile=kind=>SURFACE_SPECIES[kind]??SURFACE_SPECIES.raider;
+export const isRaidEnemy=enemy=>enemy.raid!==false;
+const distance=(a,b)=>Math.hypot(a.x-b.x,a.y-b.y);
+const clamp=(v,l,h)=>Math.max(l,Math.min(h,v));
+export const SITE_NAMES={grove:'Споровая роща',basalt:'Базальтовый гребень',shard:'Кристальная россыпь',basin:'Тихая впадина'};
+const MAX_NATIVE=24,MAX_RAIDERS=5;
+export function surfaceLocation(terrain,position){
+  return terrain?.frontier?.sites.find(site=>distance(site,position)<site.radius+80)??null;
+}
+export function createSurfaceEcology(terrain,saved){
+  if(terrain?.seed===null||terrain?.seed===undefined)return null; // original fixture world
+  const r=randomSource(mixSeed(terrain.seed^0xa019f683));
+  const groups=[
+    {id:'inner:skitters',x:1792,y:1456,kinds:['skitter','skitter']},
+    {id:'inner:watcher',x:720,y:1632,kinds:['shellback']},
+    {id:'inner:bloom',x:416,y:448,kinds:['bloom','skitter']},
+    {id:'inner:ridge',x:1376,y:288,kinds:['shellback']},
+    ...(terrain.frontier?.sites??[]).map(site=>({...site,kinds:site.kind==='grove'?['bloom','skitter','skitter']:site.kind==='shard'?['shellback','skitter']:site.kind==='basalt'?['shellback','shellback']:['bloom','bloom']})),
+  ].map(g=>({...g,phase:r()*Math.PI*2}));
+  return {seed:terrain.seed,groups,activated:new Set(saved?.activated??[]),raidClock:clamp(Number(saved?.raidClock)||0,0,180000),noise:clamp(Number(saved?.noise)||0,0,25),level:0};
+}
+export function saveSurfaceEcology(ecology){return ecology?{activated:[...ecology.activated],raidClock:ecology.raidClock,noise:ecology.noise}:null;}
+export function surfaceNoise(ecology,amount){if(ecology)ecology.noise=clamp(ecology.noise+amount,0,25);}
+export function baseThreat(units,noise=0){
+  const infrastructure=units.filter(u=>u.kind!=='belt'&&u.kind!=='crate');
+  const powered=infrastructure.filter(u=>u.powered&&u.kind!=='relay');
+  const working=powered.reduce((n,u)=>n+(u.kind==='machine'||u.kind==='drill'&&u.deposit?.reserve>0&&u.ore<8||u.kind==='furnace'&&u.ore>0&&u.metal<8?1.2:.4),0);
+  const passive=Math.max(0,units.filter(u=>u.kind==='crate').length-1)*.12+units.filter(u=>u.kind==='belt').length*.04;
+  const pressure=Math.max(0,infrastructure.length-1)*.52+powered.length*.42+working+passive+Math.min(noise,15)*.15;
+  return {pressure,level:Math.min(5,Math.floor(pressure/2)),interval:Math.max(55000,170000-pressure*6500)};
+}
+function creature(kind,point,id,raid=false){
+  const p=surfaceProfile(kind);
+  return {id,kind,raid,x:point.x,y:point.y,homeX:point.x,homeY:point.y,health:p.health,maxHealth:p.health,
+    dx:-1,dy:0,aimX:-1,aimY:0,moving:false,attackAt:0,windupStart:0,windupUntil:0,lastAttackAt:0,flashUntil:0,patrolStep:0};
+}
+export function restoreSurfaceEnemy(e){
+  if(!e.kind)return {...e,raid:true,maxHealth:3,attackAt:0,windupUntil:0,windupStart:0,lastAttackAt:0,flashUntil:0};
+  return {...creature(e.kind,e,e.id,e.raid),...e,moving:false,attackAt:0,windupUntil:0,windupStart:0,lastAttackAt:0,flashUntil:0};
+}
+export const persistedSurfaceEnemy=e=>Object.fromEntries(['id','kind','raid','x','y','homeX','homeY','health','maxHealth','dx','dy','aimX','aimY','patrolStep'].map(k=>[k,e[k]]));
+function openPoint(anchor,angle,radius,props,others=[],minPlayerDistance=0,players=[]){
+  // Deterministic retries around a nest or base. Never place inside a prop,
+  // on another creature, or directly on a player.
+  for(let n=0;n<36;n++){
+    const a=angle+n*2.399963,reach=radius+Math.floor(n/6)*28;
+    const p={x:Math.round(anchor.x+Math.cos(a)*reach),y:Math.round(anchor.y+Math.sin(a)*reach)};
+    if(canStand(p.x,p.y,props,12)&&others.every(o=>distance(p,o)>28)&&players.every(o=>distance(p,o)>=minPlayerDistance))return p;
+  }
+  return null;
+}
+export function createRaid(ecology,{units,props,enemies,players=[],wave=0,manual=false}){
+  if(!ecology||enemies.some(isRaidEnemy))return [];
+  const core=units.find(u=>u.kind==='relay');if(!core)return [];
+  const anchor={x:core.x+core.w/2,y:core.y+core.h/2},threat=baseThreat(units,ecology.noise);
+  const count=clamp((manual?2:1)+Math.floor(threat.pressure/3)+Math.min(1,Math.floor(wave/3)),1,MAX_RAIDERS);
+  const r=randomSource(mixSeed(ecology.seed^Math.imul(wave+1,0x45d9f3b))),spawned=[];
+  const heading=r()*Math.PI*2;
+  for(let i=0;i<count;i++){
+    const p=openPoint(anchor,heading+(i-count/2)*.24,350+i*25,props,[...enemies,...spawned],145,players);
+    if(!p)continue;
+    const kind=i>0&&threat.level>=3&&i%3===0?'shellback':i>0&&i%2===0?'skitter':'raider';
+    spawned.push(creature(kind,p,`raid:${wave+1}:${i}`,true));
+  }
+  if(spawned.length)ecology.raidClock=0;
+  return spawned;
+}
+// Returns new entities, never mutates the caller's enemy array. The timer
+// pauses without a core and while a raid is active; roaming does not block it.
+export function advanceSurfaceEcology(ecology,{units,props,enemies,players=[],dt,hasCore,wave=0}){
+  if(!ecology)return {spawned:[],raidStarted:false,level:0,nextWaveIn:Infinity};
+  ecology.noise=Math.max(0,ecology.noise-dt*.000075);
+  const {level,interval}=baseThreat(units,ecology.noise);ecology.level=level;
+  const spawned=[];let natives=enemies.filter(e=>!isRaidEnemy(e)).length;
+  for(const g of ecology.groups){
+    if(natives+g.kinds.length>MAX_NATIVE||ecology.activated.has(g.id)||!players.some(p=>distance(p,g)<320+Math.min(90,ecology.noise*8)))continue;
+    let placed=0;
+    for(const [i,kind] of g.kinds.entries()){
+      const p=openPoint(g,g.phase+i*2.1,42+i*28,props,[...enemies,...spawned],90,players);
+      if(!p)continue;
+      spawned.push(creature(kind,p,`${g.id}:${i}`,false));natives++;placed++;
+    }
+    if(placed)ecology.activated.add(g.id);
+  }
+  if(hasCore&&!enemies.some(isRaidEnemy))ecology.raidClock+=dt;
+  let raidStarted=false;
+  if(hasCore&&ecology.raidClock>=interval&&!enemies.some(isRaidEnemy)){
+    const raid=createRaid(ecology,{units,props,enemies:[...enemies,...spawned],players,wave});
+    if(raid.length){spawned.push(...raid);raidStarted=true;}
+  }
+  return {spawned,raidStarted,level,nextWaveIn:Math.max(0,interval-ecology.raidClock)};
+}
+function move(enemy,target,props,speed,dt,excluded){
+  const dx=target.x-enemy.x,dy=target.y-enemy.y,d=Math.hypot(dx,dy);
+  if(d<1||speed<=0)return false;
+  const amount=Math.min(speed*Math.min(dt,100)/1000,d);
+  const radius=surfaceProfile(enemy.kind).bodyRadius;
+  const relevant=props.filter(p=>p!==excluded&&p.x<enemy.x+amount+radius+2&&p.x+p.w>enemy.x-amount-radius-2&&p.y<enemy.y+amount+radius+2&&p.y+p.h>enemy.y-amount-radius-2);
+  for(const angle of [0,.5,-.5,1.05,-1.05,Math.PI/2,-Math.PI/2]){
+    const vx=(dx*Math.cos(angle)-dy*Math.sin(angle))/d*amount,vy=(dx*Math.sin(angle)+dy*Math.cos(angle))/d*amount;
+    if(!canStand(enemy.x+vx,enemy.y+vy,relevant,radius))continue;
+    enemy.x+=vx;enemy.y+=vy;enemy.dx=vx;enemy.dy=vy;return amount>.001;
+  }
+  return false;
+}
+function buildingTarget(enemy,units,profile){
+  let best=null;
+  for(const prop of units){
+    if(prop.kind==='belt')continue;
+    const p={x:prop.x+prop.w/2,y:prop.y+prop.h/2,prop};
+    const d=distance(enemy,p);
+    if(!enemy.raid&&distance({x:enemy.homeX,y:enemy.homeY},p)>profile.territory+110)continue;
+    if(!enemy.raid&&!prop.powered&&d>100)continue;
+    if(!best||d<best.distance)best={...p,distance:d};
+  }
+  return best;
+}
+// A windup locks facing; a player can move away or sidestep the bite. A
+// rooted bloom instead threatens a local radius and never slides around.
+export function stepSurfaceEnemy(enemy,player,units,props,time,dt){
+  const p=surfaceProfile(enemy.kind),home={x:enemy.homeX,y:enemy.homeY};
+  const near=player?distance(enemy,player):Infinity;
+  const building=buildingTarget(enemy,units,p);
+  const noisy=Boolean(player&&(player.mining||player.aimUntil>time));
+  const targetsPlayer=Boolean(player&&near<p.aggro+(noisy?65:0)&&
+    (enemy.raid||distance(home,player)<p.territory+p.aggro||enemy.kind==='bloom'));
+  let target=targetsPlayer?player:building;
+  if(!target&&enemy.raid&&player)target=player;
+  const toPlayer=target===player&&Boolean(player),buildingProp=target?.prop;
+  if(enemy.kind==='bloom'&&target&&(toPlayer?near:distanceToProp(enemy,buildingProp))>p.reach+12)target=null;
+  let moving=false,attack=null;
+  const face=()=>{const dx=target.x-enemy.x,dy=target.y-enemy.y,d=Math.hypot(dx,dy)||1;enemy.dx=dx;enemy.dy=dy;return {x:dx/d,y:dy/d};};
+  const reach=()=>buildingProp?distanceToProp(enemy,buildingProp)<=p.reach*.75:distance(enemy,target)<=p.reach;
+  if(enemy.windupUntil){
+    if(time>=enemy.windupUntil){
+      enemy.windupUntil=0;enemy.windupStart=0;enemy.attackAt=time+p.cooldown;enemy.lastAttackAt=time;
+      if(target&&reach()){
+        const d=face();
+        if((enemy.kind==='bloom'||d.x*enemy.aimX+d.y*enemy.aimY>.20)&&terrainLineClear(enemy,target,9,9))
+          attack=toPlayer?{player:true,damage:p.damage}:{building:buildingProp,damage:p.damage};
+      }
+    }
+  }else if(target){
+    const d=face();
+    if(reach()){
+      if(time>=enemy.attackAt&&terrainLineClear(enemy,target,9,9)){
+        enemy.aimX=d.x;enemy.aimY=d.y;enemy.windupStart=time;enemy.windupUntil=time+p.windup;
+      }
+    }else if(time>=enemy.attackAt-p.cooldown*.42){
+      const within=buildingProp?distanceToProp(enemy,buildingProp):distance(enemy,target);
+      const stop=buildingProp?p.reach*.7:p.reach*.9;
+      if(within>stop){
+        const point={x:enemy.x+d.x*Math.max(0,within-stop),y:enemy.y+d.y*Math.max(0,within-stop)};
+        moving=move(enemy,point,props,p.speed,dt,buildingProp);
+      }
+    }
+  }else if(p.speed>0&&(!enemy.raid)&&player&&near<420){
+    const returning=distance(enemy,home)>p.territory*.61;
+    if(!enemy.patrolGoal||distance(enemy,enemy.patrolGoal)<12||time>(enemy.patrolUntil??0)){
+      const k=enemy.patrolStep++,angle=(k*2.399963+home.x*.016+home.y*.011),r=48+(k%4)*19;
+      enemy.patrolGoal=returning?home:{x:home.x+Math.cos(angle)*r,y:home.y+Math.sin(angle)*r};enemy.patrolUntil=time+3000;
+    }
+    moving=move(enemy,enemy.patrolGoal,props,p.speed*.37,dt);
+  }
+  enemy.moving=moving;
+  return {dx:enemy.dx,dy:enemy.dy,moving,attack};
+}

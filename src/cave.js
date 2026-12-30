@@ -25,7 +25,6 @@ import {CAVE_MOUTH,CAVE_ENTRY,projectSurface} from '../shared/simulation/terrain
 import { caveCreaturePose } from './creature-motion.js';
 import { createProp, placeActor } from './primitives.js';
 import { gameState, randomSource, moveActor, SPAWN } from './world.js';
-import { tick } from './factory.js';
 
 export {CAVE_MOUTH as caveMouth,CAVE_ENTRY as caveEntry};
 
@@ -310,11 +309,8 @@ export class Cave extends Phaser.Scene {
     this.radar.setScale(inverseZoom).setPosition(
       centerX*(1-inverseZoom),centerY*(1-inverseZoom),
     );
-    tick(this.base.units,Math.min(delta,100),this.base.oreCells);
-    if(this.base.phase==='wave'){
-      this.base.updateCombat(time,delta);
-      if(this.base.phase==='lost'){this.returning=true;this.scene.stop();return;}
-    }
+    this.base.advanceBase(time,delta,true);
+    if(this.base.phase==='lost'){this.returning=true;this.scene.stop();return;}
     const k = this.keys;
     const direction = new Phaser.Math.Vector2(
       Number(k.D.isDown || k.RIGHT.isDown) - Number(k.A.isDown || k.LEFT.isDown),
@@ -385,7 +381,8 @@ export class Cave extends Phaser.Scene {
     if(passage==='descend')hint='T — спуститься глубже';
     if(passage==='ascend')hint='T — подняться на предыдущий уровень';
     if(passage==='surface')hint='T — вернуться к базе';
-    const radio=this.base.phase==='wave'?' · База под атакой':'';
+    const radio=this.base.phase==='wave'?` · ⚠ База под атакой · Ядро ${gameState.coreHealth}/150`:
+      gameState.coreHealth<120?` · ⚠ Ядро повреждено ${gameState.coreHealth}/150`:'';
     this.prompt.setText(sectorTitle(this.layout.sector)+" · уровень "+this.layout.sector+" · Здоровье "+this.health+radio+"\nКристаллы "+gameState.crystal+"\n"+sampleHint(this.expedition.sample,'solo')+"\n"+hint);
     const pose=shotPose(this.facing,this.shotFacing,time,this.playerShotAt,carbine.cooldown,Boolean(this.mining));
     placeActor(this.player, this.layout.relief.project(this.position.x, this.position.y), pose.facing, false, {
