@@ -1,3 +1,4 @@
+import {initCaveSurvey,updateCaveSurvey,hideCaveSurvey} from './cave-survey.js';
 import {placeCaveCable,removeCaveCable,deployCaveProbe,takeCaveProbe,upgradeCaveProbe,takeCaveCarrier} from '../shared/simulation/cave-industry.js';
 import {updateCaveIndustryVisual,hideCaveIndustry} from './cave-industry-visual.js';
 import {updateCaveHud,hideCaveHud} from './cave-hud.js';
@@ -107,8 +108,8 @@ export class Cave extends Phaser.Scene {
   }
 
   create({ depleted, expedition,sector=1,arrival='down' }) {
-    hideExpeditionHUD();hideCaveFreight();hideCaveHud();hideCaveIndustry();this.freightLanding=null;this.industryVisual=null;this.industryTarget=null;
-    this.events.once('shutdown',()=>{hideCaveFreight();hideCaveHud();hideCaveIndustry();});
+    hideExpeditionHUD();hideCaveFreight();hideCaveHud();hideCaveIndustry();hideCaveSurvey(this);this.freightLanding=null;this.industryVisual=null;this.industryTarget=null;
+    this.events.once('shutdown',()=>{hideCaveFreight();hideCaveHud();hideCaveIndustry();});initCaveSurvey(this);
     this.viewAngle=undefined;
     this.expedition = expedition;
     this.base = this.scene.get('Planet');
@@ -421,7 +422,7 @@ export class Cave extends Phaser.Scene {
     paintTrialPulse(this.effects,this.layout,this.expedition.roomTrial,time);
     this.wildlife(time,Math.min(delta,50)/1000);
     if(this.returning)return;
-    this.drawMap();
+    this.drawMap();updateCaveSurvey(this,time);
     if(interact&&passage==='surface'){this.leave(false);return;}
     if(interact&&(passage==='descend'||passage==='ascend')){
       this.returning=true;this.base.health=this.health;this.base.zoom=this.zoom;

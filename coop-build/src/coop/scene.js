@@ -1,3 +1,4 @@
+import {initCaveSurvey,updateCaveSurvey,hideCaveSurvey} from '../../../src/cave-survey.js';
 import {registerPropIndex} from '../../../shared/simulation/prop-index.js';
 import {updateCaveIndustryVisual,hideCaveIndustry} from '../../../src/cave-industry-visual.js';
 import {updateCaveHud,hideCaveHud} from '../../../src/cave-hud.js';
@@ -166,7 +167,7 @@ export class Coop extends SurfaceView {
       this.keys[name].on('down',()=>this.captureMovementInput());
       this.keys[name].on('up',()=>this.captureMovementInput());
     }
-    setupUI(this, { bag: this.bag, dispatch: (...args) => this.sendAction(...args) });initSurfaceSurvey(this);
+    setupUI(this, { bag: this.bag, dispatch: (...args) => this.sendAction(...args) });initSurfaceSurvey(this);initCaveSurvey(this);
     el('power').onclick = () => { this.sendAction('power-all'); el('power').blur(); };
     el('restart').onclick = () => this.sendAction('restart');
     this.blur = () => {
@@ -341,7 +342,7 @@ export class Coop extends SurfaceView {
     disableHeightLens(this.cameras.main);this.heightLens=null;
     this.cameraAnchor=null;this.surfaceCamera=null;
     this.wallPages?.return?.();
-    this.surfaceGroundStream?.dispose?.();this.farPropStream?.dispose?.();this.children.removeAll(true);this.roomEventViews=null;this.roomEventMarkers=[];this.fieldFindViews=null;this.sampleVisual=null;this.shaftVisual=null;hideExpeditionHUD();hideSurfaceSurvey(this);hideCaveFreight();hideCaveHud();hideCaveIndustry();this.freightLanding=null;this.industryVisual=null;this.industryNotice='';this.industryTarget=null;this.passageText=null;this.passageMarkers=[];
+    this.surfaceGroundStream?.dispose?.();this.farPropStream?.dispose?.();this.children.removeAll(true);this.roomEventViews=null;this.roomEventMarkers=[];this.fieldFindViews=null;this.sampleVisual=null;this.shaftVisual=null;hideExpeditionHUD();hideSurfaceSurvey(this);hideCaveFreight();hideCaveHud();hideCaveIndustry();hideCaveSurvey(this);this.freightLanding=null;this.industryVisual=null;this.industryNotice='';this.industryTarget=null;this.passageText=null;this.passageMarkers=[];
     resetWorldVfx(this);
     releaseCaveWallCache(this);
     this.caveDecor=[];this.wardenSite=null;this.caveVfx=null;this.layout=null;this.caveLayout=null;this.motion.relief=null;
@@ -746,7 +747,7 @@ export class Coop extends SurfaceView {
     this.caveText.setScale(z).setPosition(camera.width/2+(16-camera.width/2)*z,camera.height/2+(16-camera.height/2)*z);
     updateCaveEnvironment(this,time,clock);
     this.expedition.scanner=cave.scanner;
-    Cave.prototype.drawMap.call(this);
+    Cave.prototype.drawMap.call(this);updateCaveSurvey(this,time);
     this.radar.setScale(z).setPosition(camera.width/2*(1-z),camera.height/2*(1-z));
   }
 }

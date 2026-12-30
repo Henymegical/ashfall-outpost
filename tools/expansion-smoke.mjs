@@ -176,22 +176,22 @@ try{
     if(name==='solo'){
       const saved=await get("(()=>{s.saveProgress();const key=Object.keys(localStorage).find(k=>k.startsWith('ashfall.world.'));return {key,data:JSON.parse(localStorage.getItem(key))}})()");
       check(saved?.data?.seed===seed,'failed to read actual save structure');
-      const data={...saved.data,bag:{...saved.data.bag,...fixtureBag},health:70,sample:{stage:(process.env.GEOLOGY_ONLY||process.env.DEPTH_ONLY||process.env.ASSEMBLY_ONLY||process.env.FAR_ONLY||process.env.FREIGHT_ONLY||process.env.INDUSTRY_ONLY||process.env.PASSAGE_ONLY)?'open':'delivered',carrier:null},rocketModules:0};
+      const data={...saved.data,bag:{...saved.data.bag,...fixtureBag},health:70,sample:{stage:(process.env.GEOLOGY_ONLY||process.env.DEPTH_ONLY||process.env.ASSEMBLY_ONLY||process.env.FAR_ONLY||process.env.FREIGHT_ONLY||process.env.INDUSTRY_ONLY||process.env.DEEP_FAUNA_ONLY||process.env.MAP_ONLY||process.env.PASSAGE_ONLY)?'open':'delivered',carrier:null},rocketModules:0};
       if(oldTunnel){data.depleted=oldTunnel.depleted;data.caveLevels={1:{geometryVersion:1,kills:[],visited:oldTunnel.depleted,depleted:oldTunnel.depleted,roomEvents:[],trialReady:[]}};}
       const script=await call('Page.addScriptToEvaluateOnNewDocument',{source:`if(location.origin===${JSON.stringify(base)})localStorage.setItem(${JSON.stringify(saved.key)},${JSON.stringify(JSON.stringify(data))});`});
       await call('Page.reload');
       await waitFor(async()=>await get('!!s.cameraAnchor&&s.health===70&&s.expedition?.sample?.stage==="open"')&&await bagNumber('metal')===fixtureBag.metal,'solo fixture loaded');
       await call('Page.removeScriptToEvaluateOnNewDocument',{identifier:script.identifier});
-      if(!process.env.GEOLOGY_ONLY&&!process.env.DEPTH_ONLY&&!process.env.ASSEMBLY_ONLY&&!process.env.FAR_ONLY&&!process.env.FREIGHT_ONLY&&!process.env.INDUSTRY_ONLY&&!process.env.PASSAGE_ONLY)await get("(s.expedition.sample={stage:'delivered',carrier:null},true)");
+      if(!process.env.GEOLOGY_ONLY&&!process.env.DEPTH_ONLY&&!process.env.ASSEMBLY_ONLY&&!process.env.FAR_ONLY&&!process.env.FREIGHT_ONLY&&!process.env.INDUSTRY_ONLY&&!process.env.DEEP_FAUNA_ONLY&&!process.env.MAP_ONLY&&!process.env.PASSAGE_ONLY)await get("(s.expedition.sample={stage:'delivered',carrier:null},true)");
     }else if(name==='online'){
       const connected=await waitFor(()=>get("s.connectionStatus==='connected'&&s.session.roomId&&{room:s.session.roomId,id:s.session.playerId}"),'online room');
       room=matchMaker.getLocalRoomById(connected.room);playerId=connected.id;
       const player=room.match.players.get(playerId);
-      Object.assign(player.bag,fixtureBag);player.health=70;room.match.expedition={stage:(process.env.GEOLOGY_ONLY||process.env.DEPTH_ONLY||process.env.ASSEMBLY_ONLY||process.env.FAR_ONLY||process.env.FREIGHT_ONLY||process.env.INDUSTRY_ONLY||process.env.PASSAGE_ONLY)?'open':'delivered',carrier:null};room.match.rocketModules=0;
+      Object.assign(player.bag,fixtureBag);player.health=70;room.match.expedition={stage:(process.env.GEOLOGY_ONLY||process.env.DEPTH_ONLY||process.env.ASSEMBLY_ONLY||process.env.FAR_ONLY||process.env.FREIGHT_ONLY||process.env.INDUSTRY_ONLY||process.env.DEEP_FAUNA_ONLY||process.env.MAP_ONLY||process.env.PASSAGE_ONLY)?'open':'delivered',carrier:null};room.match.rocketModules=0;
     }else{
-      await evaluate(`(()=>{const m=window.__ashTestLocalMatch;if(!m)throw Error('Local fixture instrumentation missing');const p=m.players.get('local');Object.assign(p.bag,${JSON.stringify(fixtureBag)});p.health=70;m.expedition={stage:${JSON.stringify((process.env.GEOLOGY_ONLY||process.env.DEPTH_ONLY||process.env.ASSEMBLY_ONLY||process.env.FAR_ONLY||process.env.FREIGHT_ONLY||process.env.INDUSTRY_ONLY||process.env.PASSAGE_ONLY)?'open':'delivered')},carrier:null};m.rocketModules=0;return true})()`);
+      await evaluate(`(()=>{const m=window.__ashTestLocalMatch;if(!m)throw Error('Local fixture instrumentation missing');const p=m.players.get('local');Object.assign(p.bag,${JSON.stringify(fixtureBag)});p.health=70;m.expedition={stage:${JSON.stringify((process.env.GEOLOGY_ONLY||process.env.DEPTH_ONLY||process.env.ASSEMBLY_ONLY||process.env.FAR_ONLY||process.env.FREIGHT_ONLY||process.env.INDUSTRY_ONLY||process.env.DEEP_FAUNA_ONLY||process.env.MAP_ONLY||process.env.PASSAGE_ONLY)?'open':'delivered')},carrier:null};m.rocketModules=0;return true})()`);
     }
-    await waitFor(async()=>{const s=await status();return s.health===70&&s.stage===((process.env.GEOLOGY_ONLY||process.env.DEPTH_ONLY||process.env.ASSEMBLY_ONLY||process.env.FAR_ONLY||process.env.FREIGHT_ONLY||process.env.INDUSTRY_ONLY||process.env.PASSAGE_ONLY)?'open':'delivered')&&await bagNumber('metal')===fixtureBag.metal;},name+' fixture applied');
+    await waitFor(async()=>{const s=await status();return s.health===70&&s.stage===((process.env.GEOLOGY_ONLY||process.env.DEPTH_ONLY||process.env.ASSEMBLY_ONLY||process.env.FAR_ONLY||process.env.FREIGHT_ONLY||process.env.INDUSTRY_ONLY||process.env.DEEP_FAUNA_ONLY||process.env.MAP_ONLY||process.env.PASSAGE_ONLY)?'open':'delivered')&&await bagNumber('metal')===fixtureBag.metal;},name+' fixture applied');
     check(await bagNumber('alloy')===fixtureBag.alloy&&await stock('workbench')===5&&await stock('battery')===5,'fixture preloaded new buildings');
     await wait(450);
   };
@@ -219,7 +219,7 @@ try{
   for(const [name,url] of scenarios){errors.length=0;const steps=[],screens=[];
     try{
       await prepare(name,url);console.log(name,'ready');
-      if(!process.env.WALL_ONLY&&!process.env.GEOLOGY_ONLY&&!process.env.DEPTH_ONLY&&!process.env.ASSEMBLY_ONLY&&!process.env.FAR_ONLY&&!process.env.FREIGHT_ONLY&&!process.env.INDUSTRY_ONLY&&!process.env.PASSAGE_ONLY){
+      if(!process.env.WALL_ONLY&&!process.env.GEOLOGY_ONLY&&!process.env.DEPTH_ONLY&&!process.env.ASSEMBLY_ONLY&&!process.env.FAR_ONLY&&!process.env.FREIGHT_ONLY&&!process.env.INDUSTRY_ONLY&&!process.env.DEEP_FAUNA_ONLY&&!process.env.MAP_ONLY&&!process.env.PASSAGE_ONLY){
       await openTarget('relay');await click('#machine-scanner');await waitFor(async()=>(await status()).stage==='installed','actual analyzer installed');await close();
       await placeAt('machine',5,1344,960);await placeAt('turret',6,960,928);await placeAt('turret',6,1248,832);
       for(const [kind,x,y] of [['battery',1024,928],['dampener',1248,896],['workbench',1216,992],['feeder',1088,1088]]){
@@ -277,6 +277,72 @@ try{
         steps.push('ordinary keyboard movement into natural aperture, walked halfway down and reversed, walked full surface-to-cave descent and another physical descent to level 2; no teleport within either connector');
         const gl=await get('s.game.renderer.gl?.getError()??0');result.push({name,steps,errors:[...errors],gl});console.log(JSON.stringify(result.at(-1)));
         if(name!=='solo')await get("(async()=>{await s.session.close();return true})()");continue;
+      }
+      if(process.env.MAP_ONLY){
+        await setPosition(terrain.entry.x,terrain.entry.y);await press('t','KeyT',84);await waitFor(activeCave,'cave entrance');await clearRoomDanger(1);
+        await press('m','KeyM',77);await waitFor(()=>evaluate("!document.querySelector('#cave-survey').hidden"),'large cave map');await waitFor(()=>get('!!s.caveSurvey.route'),'actual path to ascending mouth');
+        await shot(name+'-cave-map-up');
+        await click('[data-cave-route=down]');await waitFor(()=>get("s.caveSurvey.target==='down'&&s.caveSurvey.route?.points.length>=2"),'real path to descending shaft');await click('#cave-survey .survey-geology');await waitFor(()=>get('s.caveSurvey.geology'),'geological layer');
+        const route=await get('s.caveSurvey.route'),l1=surveyCave(1,seed),shaft=shaftSite(l1);check(route.points.length>=2&&route.length>30,'path not empty');await shot(name+'-cave-geology-route');
+        await click('[data-depth="4"]');await waitFor(()=>evaluate("document.querySelector('#cave-survey .survey-title').textContent.includes('04')"),'preview fourth band');check((await get('s.position'))&&await floor()===1,'map never relocated actual player');await shot(name+'-deep-preview');
+        await click('[data-depth="1"]');await waitFor(()=>evaluate("document.querySelector('#cave-survey .survey-title').textContent.includes('01')"),'return current map');
+        await press('m','KeyM',77);await waitFor(()=>evaluate("document.querySelector('#cave-survey').hidden"),'close map');
+        await setPosition(shaft.x,shaft.y);await press('t','KeyT',84);await waitFor(async()=>await floor()===2,'second floor');await clearRoomDanger(2);
+        await press('m','KeyM',77);await waitFor(()=>evaluate("!document.querySelector('#cave-survey').hidden&&document.querySelector('#cave-survey .survey-title').textContent.includes('02')"),'current level map after descent');
+        await shot(name+'-cave-map-second');await press('Escape','Escape',27);await waitFor(()=>evaluate("document.querySelector('#cave-survey').hidden"),'escape closes');
+        steps.push('real M toggles cave cartography, exact collision-aware route to descent, geology layer, read-only depth4 preview without moving, real descent to2 updates map; Escape closes');
+        const gl=await get('s.game.renderer.gl?.getError()??0');result.push({name,steps,errors:[...errors],gl,routeLength:route.length,blocked:route.blocked});console.log(JSON.stringify(result.at(-1)));
+        if(name!=='solo')await get("(async()=>{await s.session.close();return true})()");continue;
+      }
+      if(process.env.DEEP_FAUNA_ONLY){
+        // Component browser validation: position the player at legitimate
+        // portal approaches and isolate a native encounter, but trigger each
+        // passage and combat action through ordinary controls.
+        check(mode==='online','deep fauna fixture uses actual authoritative room');
+        const {caveCanStand}=await import('../shared/simulation/cave.js'),{caveCreatureProfile}=await import('../shared/simulation/cave-creatures.js');
+        await setPosition(terrain.entry.x,terrain.entry.y);await press('t','KeyT',84);await waitFor(activeCave,'cave entrance');
+        for(let n=1;n<4;n++){
+          await clearRoomDanger(n);const c=room.match.caves.get(n),site=shaftSite(c.layout);check(site&&!site.gateId,'ordinary descent');
+          await setPosition(site.x,site.y);await press('t','KeyT',84);await waitFor(async()=>await floor()===n+1,'depth '+(n+1));await waitFor(()=>get('!!s.cameraAnchor'),'depth rendered');
+        }
+        const c=room.match.caves.get(4),prism=c.enemies.find(e=>e.species==='prism'),burrower=c.enemies.find(e=>e.species==='burrower'),player=room.match.players.get(playerId);
+        check(prism&&burrower,'native deep species');c.vents=[];c.enemies=[prism];
+        const locate=(e,min,max)=>{const a=[];for(let r=min;r<=max;r+=8)for(let k=0;k<32;k++){
+          const dx=Math.cos(k*Math.PI/16),dy=Math.sin(k*Math.PI/16),p={x:e.homeX+r*dx,y:e.homeY+r*dy};
+          if(!caveCanStand(c.layout,c.veins,p.x,p.y,12))continue;
+          if(!Array.from({length:20},(_,i)=>(i+1)/20).every(t=>caveCanStand(c.layout,c.veins,e.homeX+(p.x-e.homeX)*t,e.homeY+(p.y-e.homeY)*t,caveCreatureProfile(e).radius)))continue;
+          const clearance=Array.from({length:8},(_,i)=>[Math.cos(i*Math.PI/4),Math.sin(i*Math.PI/4)]).filter(([dx,dy])=>c.layout.open(e.homeX+dx*90,e.homeY+dy*90,3)).length;
+          a.push({...p,r,clearance});}a.sort((a,b)=>b.clearance-a.clearance||Math.abs(a.r-128)-Math.abs(b.r-128));return a[0];};
+        const reset=e=>Object.assign(e,{x:e.homeX,y:e.homeY,charge:0,pulseAt:0,windup:0,exposedUntil:0,chargeImpactAt:0,recover:room.match.time+1800,patrolWait:room.match.time+1800,patrolGoal:null,attackCount:0});
+        const point=locate(prism,108,170);check(point,'legal initial prism approach');reset(prism);await setPosition(point.x,point.y);player.health=100;player.flashUntil=room.match.time+30000;
+        const pr=()=>get("s.snapshot.cave.enemies.find(e=>e.species==='prism')");
+        await waitFor(async()=>{const p=await pr();return p?.windup>room.match.time&&p.fanCount===8;},'native prism locked eight-ray warning');
+        const ringSeen=new Set(),ringCapture=setInterval(()=>{for(const p of c.spores)if(p.kind==='prism')ringSeen.add(Math.atan2(p.dy,p.dx).toFixed(3));},10);
+        try{await shot(name+'-prism-warning');await waitFor(async()=>prism.exposedUntil>room.match.time||prism.recover>room.match.time&&prism.attackCount>0,'prism radial release');check(ringSeen.size>0||prism.exposedUntil>0,'actual radial spores or exposure');await shot(name+'-prism-release');}finally{clearInterval(ringCapture);}
+        // One genuine click at the exposed actor. Wait for a fresh repeat of
+        // the native opening; software renderer may miss the first short one.
+        let hit=false,weak=false;
+        for(let i=0;i<5&&!weak;i++){
+          reset(prism);c.spores=[];await setPosition(point.x,point.y);player.flashUntil=room.match.time+30000;
+          const cursor=await get("(()=>{const e=s.snapshot.cave.enemies.find(e=>e.species==='prism'),p=s.layout.relief.project(e.x,e.y,9),cam=s.cameras.main,a=cam.getWorldPoint(0,0),b=cam.getWorldPoint(1,1);return {x:(p.x-a.x)/(b.x-a.x),y:(p.y-a.y)/(b.y-a.y)}})()");
+          await waitFor(()=>prism.windup>room.match.time,'repeat native windup');
+          await waitFor(()=>prism.exposedUntil>room.match.time+200,'core exposure');
+          const before=prism.hp;
+          await mouse('mousePressed',cursor.x,cursor.y,{button:'left',clickCount:1});await mouse('mouseReleased',cursor.x,cursor.y,{button:'left',clickCount:1});await wait(300);
+          const damage=before-prism.hp;hit ||= damage>0;weak ||= damage===2;
+        }
+        check(hit&&weak,'real pointer shot hit exposed core for two damage');
+        const burrowPoint=locate(burrower,90,145);check(burrowPoint,'legal burrower approach');c.enemies=[burrower];c.spores=[];reset(burrower);
+        await setPosition(burrowPoint.x,burrowPoint.y);player.flashUntil=room.match.time+30000;
+        await waitFor(()=>burrower.charge>room.match.time&&burrower.chargeLength>30,'locked real emergence warning');const origin={x:burrower.x,y:burrower.y},target={x:burrower.pulseX,y:burrower.pulseY};
+        // Observe the precise first authoritative emergence during screenshots;
+        // the software GPU can take long enough to show a subsequent attack.
+        let landing;const capture=setInterval(()=>{if(!landing&&burrower.charge===0&&burrower.pulseFlashAt>room.match.time)landing={x:burrower.x,y:burrower.y,travel:burrower.chargeTravelled,clock:room.match.time};},10);
+        try{await shot(name+'-burrower-warning');await waitFor(()=>landing,'native physical burrowing movement');}finally{clearInterval(capture);}
+        check(Math.hypot(landing.x-origin.x,landing.y-origin.y)>30&&Math.hypot(landing.x-target.x,landing.y-target.y)<10,'emerged at locked point '+JSON.stringify({origin,target,landing}));await shot(name+'-burrower-emerged');
+        steps.push('real browser descents to level4; native prism warning and release, genuine mouse hit exposed core for two damage; native burrower locked an emergence point and physically travelled to it');
+        const gl=await get('s.game.renderer.gl?.getError()??0');result.push({name,steps,errors:[...errors],gl,ringSeen:[...ringSeen]});console.log(JSON.stringify(result.at(-1)));
+        await get("(async()=>{await s.session.close();return true})()");continue;
       }
       if(process.env.FREIGHT_ONLY||process.env.INDUSTRY_ONLY){
         const {unit}=await import('../shared/simulation/factory.js'),{createProps}=await import('../shared/simulation/world.js'),{placementError}=await import('../shared/simulation/actions.js'),{caveFreightSite}=await import('../shared/simulation/freight.js'),{caveOreAt}=await import('../shared/simulation/ore-geology.js');

@@ -1,3 +1,4 @@
+import {initCaveSurvey,updateCaveSurvey,hideCaveSurvey} from './cave-survey.js';
 import {hideCaveIndustry} from './cave-industry-visual.js';
 import {updateCaveHud,hideCaveHud} from './cave-hud.js';
 import {caveGarden} from './cave-garden.js';
@@ -33,6 +34,7 @@ export function drawPassageTerrain(scene){
  return scene;
 }
 export function updatePassageVisual(scene,depth){
+ updateCaveSurvey(scene,scene.time.now);
  for(const marker of scene.passageMarkers??[])marker.label.setVisible(Boolean(scene.position&&Math.hypot(scene.position.x-marker.exit.x,scene.position.y-marker.exit.y)<130));
  const p=scene.motion?.position??scene.position,relief=scene.layout.relief;
  if(scene.passageText&&p){
@@ -51,7 +53,7 @@ export class Passage extends Phaser.Scene{
  create({depth,side}){
   this.base=this.scene.get('Planet');this.depth=depth;this.side=side;this.viewAngle=undefined;this.finished=false;
   this.layout=surveyPassage(activeTerrain.seed,depth);this.position=passageArrival(this.layout,side);this.facing={x:0,y:side===PASSAGE_UPPER?-1:1};
-  hideExpeditionHUD();hideCaveFreight();hideCaveHud();hideCaveIndustry();this.events.once('shutdown',hideCaveHud);
+  hideExpeditionHUD();hideCaveFreight();hideCaveHud();hideCaveIndustry();hideCaveSurvey(this);initCaveSurvey(this);this.events.once('shutdown',hideCaveHud);
   drawPassageTerrain(this);this.dust=driftingDust(this,true);
   this.player=this.add.graphics();this.passageText=createPassageText(this);
   this.surfaceCamera=new SurfaceCameraRig(this.layout.relief);const frame=this.surfaceCamera.reset(this.position);
