@@ -20,8 +20,11 @@ export function projectMatch(match) {
     threatLevel: match.threatLevel??0,
     cave: JSON.stringify({
       seed:match.terrain.seed,generator:GENERATOR_VERSION,sector:match.cave.sector, scanner:match.scanner, expedition:match.expedition,rocketModules:match.rocketModules??0,surfaceFinds:match.surfaceFinds??[], sampleSite:sampleSite(match.cave.layout), veins:match.cave.veins,
-      ...level(match.cave),levels:Object.fromEntries([...(match.caves??new Map([[1,match.cave]]))].filter(([n])=>n!==1).map(([n,c])=>[n,level(c)])),
+      ...level(match.cave),
     }),
+    // Independent schema map entries allow the encoder to patch only a floor
+    // that changed instead of repeating all instantiated cave levels.
+    caveLevels:Object.fromEntries([...(match.caves??new Map([[1,match.cave]]))].filter(([n])=>n!==1).map(([n,c])=>[n,JSON.stringify(level(c))])),
     players: Object.fromEntries([...match.players].map(([id, player]) => [id, {
       ...player,
       miningElapsed: player.mining?.elapsed ?? 0,

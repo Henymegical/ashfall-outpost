@@ -44,7 +44,7 @@ defineTypes(NaturalState, { hp: 'uint8', flashUntil: 'number' });
 export class RoomState extends Schema {
   constructor() {
     super();
-    for (const key of ['players', 'units', 'enemies', 'rounds', 'natural', 'reserves', 'bags']) {
+    for (const key of ['players', 'units', 'enemies', 'rounds', 'natural', 'reserves', 'bags', 'caveLevels']) {
       this[key] = new MapSchema();
     }
   }
@@ -54,7 +54,7 @@ defineTypes(RoomState, {
   version: 'uint16', epoch: 'number', time: 'number', phase: 'string', wave: 'uint16', nextWaveAt: 'number', cave:'string',
   coreHealth: 'uint8', online: 'boolean', powerOverride: 'boolean', hasCore: 'boolean',threatLevel:'uint8', players: { map: PlayerState },
   units: { map: UnitState }, enemies: { map: EnemyState }, rounds: { map: RoundState },
-  natural: { map: NaturalState }, reserves: { map: 'uint8' }, bags: { map: BagState },
+  natural: { map: NaturalState }, reserves: { map: 'uint8' }, bags: { map: BagState }, caveLevels: { map: 'string' },
 });
 view()(RoomState.prototype, 'bags');
 
@@ -83,6 +83,8 @@ export function addPlayerView(state, client, player) {
 export function syncRoomState(state, match) {
   const source = projectMatch(match);
   assignFields(state, source, ['version', 'cave', ...matchFields]);
+  for(const sector of state.caveLevels.keys())if(!Object.hasOwn(source.caveLevels,sector))state.caveLevels.delete(sector);
+  for(const [sector,encoded] of Object.entries(source.caveLevels))if(state.caveLevels.get(sector)!==encoded)state.caveLevels.set(sector,encoded);
   syncEntities(state.players, source.players, PlayerState, playerFields);
   syncEntities(state.units, source.units, UnitState, unitFields);
   syncEntities(state.enemies, source.enemies, EnemyState, enemyFields);

@@ -1,7 +1,7 @@
 import { slots } from '../simulation/factory.js';
 import { resourceKeys } from '../simulation/inventory.js';
 
-export const PROTOCOL_VERSION = 12;
+export const PROTOCOL_VERSION = 13;
 export const ROOM_NAME = 'outpost';
 export const COMMAND_MESSAGE = 'command';
 export const RESULT_MESSAGE = 'command-result';
@@ -105,7 +105,11 @@ export function readSnapshot(state, playerId) {
   const personal = state.bags?.[playerId];
   const rawCave=JSON.parse(state.cave||'{}'),player=state.players?.[playerId];
   const {levels,...baseCave}=rawCave;
-  const selected=player?.zone==='cave'?levels?.[player.caveSector??1]:null;
+  const sector=player?.zone==='cave'?player.caveSector??1:1;
+  const encoded=sector===1?undefined:state.caveLevels?.[sector];
+  // Legacy plain snapshots are still accepted for offline fixtures; the
+  // live room protocol requires matching client and server versions.
+  const selected=typeof encoded==='string'?JSON.parse(encoded):sector!==1?levels?.[sector]:null;
   const cave=selected?{...baseCave,...selected}:baseCave;
   return {
     version: state.version,
