@@ -1,3 +1,4 @@
+import {sampleSite} from '../simulation/expedition.js';
 import {GENERATOR_VERSION} from '../simulation/geography.js';
 import { PROTOCOL_VERSION } from './index.js';
 import { naturalResources, propId } from '../simulation/world.js';
@@ -15,7 +16,7 @@ export function projectMatch(match) {
     powerOverride: Boolean(match.powerOverride),
     hasCore: match.hasCore,
     cave: JSON.stringify({
-      seed:match.terrain.seed,generator:GENERATOR_VERSION,sector:match.cave.sector, scanner:match.scanner, veins:match.cave.veins,
+      seed:match.terrain.seed,generator:GENERATOR_VERSION,sector:match.cave.sector, scanner:match.scanner, expedition:match.expedition, sampleSite:sampleSite(match.cave.layout), veins:match.cave.veins,
       vents:match.cave.vents, enemies:match.cave.enemies, spores:match.cave.spores, shots:match.cave.shots,
     }),
     players: Object.fromEntries([...match.players].map(([id, player]) => [id, {

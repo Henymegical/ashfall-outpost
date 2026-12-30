@@ -1,3 +1,4 @@
+import {restoreExpedition} from '../shared/simulation/expedition.js';
 import {GENERATOR_VERSION} from '../shared/simulation/geography.js';
 import {gameState,propId,naturalResources} from './world.js';
 import {unit} from './factory.js';
@@ -37,7 +38,7 @@ export function serializeWorld(s){
   return {generator:GENERATOR_VERSION,seed:s.seed,resources,units,bag:{...gameState},
     position:{...s.position},health:s.health,stock:s.stock,savedHp:s.savedHp,equipped:s.equipped,
     wave:s.wave,phase:s.phase,enemies:s.enemies.map(({x,y,health})=>({x,y,health})),
-    sector,scanner,kills:[...kills],visited:[...visited],depleted:[...s.depletedCaveVeins]};
+    sector,scanner,kills:[...kills],visited:[...visited],depleted:[...s.depletedCaveVeins],sample:s.expedition.sample};
 }
 export function restoreWorld(s,data,preview){
   Object.assign(gameState,data.bag);
@@ -52,7 +53,7 @@ export function restoreWorld(s,data,preview){
   s.equipped=data.equipped;
   if(!preview)s.position={...data.position};
   s.depletedCaveVeins=new Set(data.depleted);
-  s.expedition={sector:data.sector,scanner:data.scanner,kills:new Set(data.kills),visited:new Set(data.visited)};
+  s.expedition={sector:data.sector,scanner:data.scanner,kills:new Set(data.kills),visited:new Set(data.visited),sample:restoreExpedition(data.sample)};
 }
 export function autosave(scene){
   function store(){

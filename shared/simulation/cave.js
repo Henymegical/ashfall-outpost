@@ -1,3 +1,4 @@
+import {finishSampleTrip} from './expedition.js';
 import {worldShot} from './shot.js';
 import { surveyCave, centerOf, TILE } from './cave-layout.js';
 import { project, unproject } from './projection.js';
@@ -138,6 +139,7 @@ export function enterCave(match, player) {
     return null;
   }
   if(player.zone !== 'cave' || distance(player,match.cave.layout.exit)>=55)return 'out-of-range';
+  if(match.expedition)finishSampleTrip(match.expedition,player.id,true);
   Object.assign(player, { ...(match.terrain?.entry??CAVE_ENTRY), zone:'surface', health:Math.min(100,player.health+25),
     input:{x:0,y:0},moving:false,mining:null,mineHeld:false });
   return null;
@@ -215,8 +217,10 @@ function hurt(match,player,damage) {
   player.health=Math.max(0,player.health-damage);
   player.flashUntil=match.time+950;
   player.mining=null;
-  if(!player.health)Object.assign(player,{...SPAWN,zone:'surface',health:55,
-    input:{x:0,y:0},moving:false});
+  if(!player.health){
+    if(match.expedition)finishSampleTrip(match.expedition,player.id,false);
+    Object.assign(player,{...SPAWN,zone:'surface',health:55,input:{x:0,y:0},moving:false});
+  }
 }
 
 export function stepCave(match,dt) {

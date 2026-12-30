@@ -202,3 +202,28 @@ test('room power override is explicit, persistent across construction, and isola
  assert.equal(applyCommand(m,p,action(false)).error,null);assert.equal(m.powerOverride,false);assert.equal(m.online,false);
  assert.equal(belt.powered,false);assert.equal(belt.enabled,true);
 });
+import {sampleSite} from './expedition.js';
+import {projectMatch} from '../protocol/match-state.js';
+
+test('authoritative sample delivery survives reconnect and is installed once by either explorer',()=>{
+ const m=createMatch(0,8237),a=addPlayer(m,'a'),b=addPlayer(m,'b'),site=sampleSite(m.cave.layout);
+ const cmd=(p,type)=>applyCommand(m,p,{type,id:1}).error;
+ assert.equal(cmd(a,'sample-claim'),'wrong-zone');
+ Object.assign(a,{x:site.x,y:site.y,zone:'cave'});Object.assign(b,{x:site.x,y:site.y,zone:'cave'});
+ assert.equal(cmd(a,'sample-claim'),null);assert.equal(cmd(b,'sample-claim'),'sample-unavailable');
+ setConnected(a,false);setConnected(a,true);
+ assert.deepEqual(JSON.parse(projectMatch(m).cave).expedition,{stage:'carried',carrier:'a'});
+ Object.assign(b,m.cave.layout.exit);assert.equal(cmd(b,'cave-door'),null);assert.equal(m.expedition.stage,'carried');
+ Object.assign(a,m.cave.layout.exit);assert.equal(cmd(a,'cave-door'),null);assert.equal(m.expedition.stage,'delivered');
+ const core=m.units.find(p=>p.kind==='relay');Object.assign(b,{x:core.x+core.w/2,y:core.y+core.h+20});
+ assert.equal(cmd(b,'scanner'),null);assert.equal(m.expedition.stage,'installed');assert.equal(m.scanner,0);
+ assert.equal(cmd(b,'scanner'),'materials');
+ assert.equal(JSON.parse(projectMatch(m).cave).expedition.stage,'installed');
+ assert.equal(parseCommand({type:'sample-claim',id:10,carrier:'b'}).type,'sample-claim');
+});
+test('permanent departure releases a carried sample for another explorer',()=>{
+ const m=createMatch(0,54),a=addPlayer(m,'a'),b=addPlayer(m,'b'),site=sampleSite(m.cave.layout);
+ Object.assign(a,{x:site.x,y:site.y,zone:'cave'});Object.assign(b,{x:site.x,y:site.y,zone:'cave'});
+ assert.equal(applyCommand(m,a,{type:'sample-claim'}).error,null);removePlayer(m,'a');
+ assert.equal(m.expedition.stage,'available');assert.equal(applyCommand(m,b,{type:'sample-claim'}).error,null);
+});

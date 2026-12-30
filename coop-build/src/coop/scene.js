@@ -1,3 +1,5 @@
+import {paintExpeditionSample,sampleHint,surfaceExpeditionHUD,hideExpeditionHUD} from '../../../src/expedition-visual.js';
+import {sampleSite,SAMPLE_RANGE} from '../../../shared/simulation/expedition.js';
 import {actorVfx,updateWorldVfx,resetWorldVfx} from '../../../src/world-vfx.js';
 import {releaseCaveWallCache} from '../../../src/cave-visual.js';
 import {GENERATOR_VERSION} from '../../../shared/simulation/geography.js';
@@ -55,6 +57,7 @@ const errors = {
   'no-output': 'У постройки нет настраиваемого выхода',
   'active-wave': 'Ядро можно переносить между волнами',
   'wave-unavailable': 'Волна ещё не доступна',
+  'sample-unavailable': 'Образец уже забран',
   'no-resource': 'Подойди к руде, камню или растению',
   'weapon-stowed': 'H — экипировать карабин',
   'wrong-zone': 'Действие недоступно в комплексе',
@@ -66,6 +69,7 @@ const actionMessages = {
   demolish: 'Постройка в рюкзаке',
   'start-wave': 'Существа атакуют! Защити ядро',
   scanner: 'Сканер улучшен',
+  'sample-claim': 'Глубинный образец получен. Вернись к выходу!',
 };
 
 function destroyProp(prop) {
@@ -280,7 +284,7 @@ export class Coop extends SurfaceView {
     disableHeightLens(this.cameras.main);this.heightLens=null;
     this.cameraAnchor=null;this.surfaceCamera=null;
     this.wallPages?.return?.();
-    this.children.removeAll(true);
+    this.children.removeAll(true);this.sampleVisual=null;hideExpeditionHUD();
     resetWorldVfx(this);
     releaseCaveWallCache(this);
     this.caveDecor=[];this.caveVfx=null;this.layout=null;this.caveLayout=null;this.motion.relief=null;
@@ -332,7 +336,7 @@ export class Coop extends SurfaceView {
       this.caveLayout=surveyCave(this.snapshot.cave.sector);
       this.layout=this.caveLayout;this.motion.relief=this.caveLayout.relief;
       if(this.mapSector!==this.caveSector){this.mapSector=this.caveSector;this.visitedCave=new Set();}
-      this.expedition={kills:new Set(this.layout.rooms.keys()),visited:this.visitedCave,scanner:0};
+      this.expedition={kills:new Set(this.layout.rooms.keys()),visited:this.visitedCave,scanner:0,sample:this.snapshot.cave.expedition};
       const active=new Set(this.snapshot.cave.veins.map(v=>v.id));
       this.depleted=new Set();
       for(const [row,line] of this.layout.grid.entries())for(const [col,cell] of line.entries())
@@ -570,7 +574,7 @@ export class Coop extends SurfaceView {
     this.captureMovementInput(now);
     this.renderPair=this.timeline.sample(now,delta);
     this.drawAvatars(time, delta);
-    if (this.zone === 'surface') this.drawSurface(time, delta);
+    if (this.zone === 'surface') {this.drawSurface(time, delta);surfaceExpeditionHUD(this,this.snapshot.cave.expedition,this.session.playerId,this.caveMouth);}
     else if(this.zone==='facility') {
       drawFacilityCreature(this.creature, this.renderPair?.time ?? this.snapshot.time);
       const view = this.avatars.get(this.session.playerId);
@@ -587,6 +591,7 @@ export class Coop extends SurfaceView {
 
   drawCave(time) {
     const cave=this.snapshot.cave,clock=this.renderPair?.time??this.snapshot.time;
+    this.expedition.sample=cave.expedition;paintExpeditionSample(this,cave.expedition);
     this.effects.clear();
     for(const enemy of cave.enemies){
       if(!this.caveCreatures.has(enemy.id))this.caveCreatures.set(enemy.id,this.add.graphics());
@@ -608,8 +613,9 @@ export class Coop extends SurfaceView {
     let hint="F — добыть кристаллы · ЛКМ — стрелять";
     if(cave.veins.some(v=>near(v,this.position)<56))hint='F — добыть кристаллы';
     if(near(this.layout.exit,this.position)<55)hint='T — вернуться на поверхность';
+    if(cave.expedition?.stage==='available'&&sampleSite(this.layout)&&near(sampleSite(this.layout),this.position)<SAMPLE_RANGE)hint='T — забрать глубинный образец';
     if(this.mining)hint=`Добыча · ${Math.min(100,Math.floor(this.mining.elapsed/11))}%`;
-    const caveHint="Сектор "+cave.sector+" · Здоровье "+this.health+"\nКристаллы "+this.bag.crystal+"\n"+hint;
+    const caveHint="Сектор "+cave.sector+" · Здоровье "+this.health+"\nКристаллы "+this.bag.crystal+"\n"+sampleHint(cave.expedition,this.session.playerId)+"\n"+hint;
     if(this.caveText.text!==caveHint)this.caveText.setText(caveHint);
     const camera=this.cameras.main, z=cameraRenderZoom(camera,1)/camera.zoom;
     this.caveText.setScale(z).setPosition(camera.width/2+(16-camera.width/2)*z,camera.height/2+(16-camera.height/2)*z);

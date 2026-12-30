@@ -1,4 +1,6 @@
 import {summarizeFrames} from './frame-metrics.js';
+import {surfaceExpeditionHUD,hideExpeditionHUD} from './expedition-visual.js';
+import {makeExpedition,installSample} from '../shared/simulation/expedition.js';
 import {actorVfx,updateWorldVfx} from './world-vfx.js';
 import {setupGraphicsFinish} from './graphics-postfx.js';
 import {setupFogToggle} from './fog-settings.js';
@@ -50,7 +52,7 @@ class Planet extends Phaser.Scene {
     this.props = createProps();
     this.props.push({ ...caveMouth });
     this.depletedCaveVeins = new Set();
-    this.expedition = {sector:1, scanner:0, kills:new Set(), visited:new Set()};
+    this.expedition = {sector:1, scanner:0, kills:new Set(), visited:new Set(), sample:makeExpedition()};
     this.caveEnteredAt = null;
     const cavePreview=!returning&&new URLSearchParams(location.search).get("spawn")==="cave";
     this.position = { ...(position || (cavePreview?caveEntry:returning ? surfaceReturn : SPAWN)) };
@@ -104,7 +106,7 @@ class Planet extends Phaser.Scene {
       power.blur();
     };
     this.refreshPower();
-    this.events.on('pause',()=>{document.getElementById('hud').hidden=true});
+    this.events.on('pause',()=>{document.getElementById('hud').hidden=true;hideExpeditionHUD();});
     this.events.on('resume',()=>{
       updateOrbit(this,0);
       document.getElementById('hud').hidden=false;
@@ -159,6 +161,7 @@ class Planet extends Phaser.Scene {
     this.keys.J=this.input.keyboard.addKey('J');
     bind('J',()=>{
       if(!this.atSurveyCore()){this.message('Калибровка доступна рядом с ядром форпоста');return;}
+      if(installSample(this.expedition.sample)){this.message('Глубинный анализатор установлен: радиус карты пещеры увеличен');this.updateStatus();this.saveProgress?.();return;}
       if(this.expedition.scanner>=3){this.message('Сканер полностью настроен');return;}
       if(gameState.crystal<4 || gameState.metal<2){this.message('Для сканера нужны 4 кристалла и 2 слитка');return;}
       gameState.crystal-=4;
@@ -405,6 +408,7 @@ class Planet extends Phaser.Scene {
   }
   update(time, delta) {
     updateOrbit(this,delta);
+    surfaceExpeditionHUD(this,this.expedition.sample,'solo',caveMouth);
     if(this.inBag&&!this.openUnit){this.updateSurfaceCamera(delta,false);this.dust(time);return;}
     if(this.openUnit&&!this.near(this.openUnit,INTERACT_RANGE))this.toggleBag(false);
     const keys = this.keys;
@@ -514,6 +518,8 @@ class Planet extends Phaser.Scene {
       hint=label+' · F — разобрать / ЛКМ — выстрелить';
     }else if(this.grid.visible&&cell&&this.pointerInGame){
       this.cellPreview.lineStyle(2,0xffcb97).strokePoints(surfaceFootprint(cell.x,cell.y,CELL,CELL),true);
+    }else if(this.atSurveyCore() && this.expedition.sample.stage==='delivered'){
+      hint='J — установить глубинный анализатор из найденного образца';
     }else if(this.atSurveyCore() && this.expedition.scanner<3 && gameState.metal>=2){
       hint='J — улучшить сканер · 4 кристалла + 2 слитка';
     }else hint='Q / E — камера · T — взаимодействие · Z — поворот выхода';

@@ -1,3 +1,4 @@
+import {sampleSite,SAMPLE_RANGE} from '../../../shared/simulation/expedition.js';
 import {isPrimaryPress,isSecondaryPress} from '../../../src/fire-input.js';
 import Phaser from 'phaser';
 import { INTERACT_RANGE } from '../../../shared/simulation/actions.js';
@@ -55,6 +56,8 @@ export function bindControls(scene) {
     if (scene.openUnit) return scene.toggleBag(false);
     if(scene.zone==='cave') {
       if(Phaser.Math.Distance.BetweenPoints(scene.position,scene.caveLayout.exit)<55)return send('cave-door');
+      const site=sampleSite(scene.caveLayout);
+      if(scene.snapshot.cave.expedition?.stage==='available'&&site&&Phaser.Math.Distance.BetweenPoints(scene.position,site)<SAMPLE_RANGE)return send('sample-claim');
       return;
     }
     if(surface() && canEnterSurfaceCave(scene.position,scene.caveMouth))return send('cave-door');

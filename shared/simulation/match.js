@@ -1,3 +1,4 @@
+import {makeExpedition,claimSample,finishSampleTrip,installSample,sampleSite} from './expedition.js';
 import {canUpgradeScanner} from './actions.js';
 import {
   BUILD_RANGE, INTERACT_RANGE, damageNaturalResource, mineOre, MINE_DURATION,
@@ -38,7 +39,7 @@ function initialize(epoch){
     unitsById: new Map(units.map(building => [propId(building), building])),
     natureById: new Map(props.filter(prop => naturalResources[prop.kind]).map(prop => [propId(prop), prop])),
     oreCells: props.filter(prop => prop.kind === 'deposit'),
-    players: new Map(), enemies: [], rounds: [], visibleRounds: [], cave:createCave(),
+    players: new Map(), enemies: [], rounds: [], visibleRounds: [], cave:createCave(), expedition:makeExpedition(),
     epoch, nextId: 0, time: 0, phase: 'prepare', wave: 0, nextWaveAt: FIRST_WAVE_DELAY, scanner:0,
     coreHealth: CORE_HEALTH, online: supply(units), powerOverride:false, hasCore: true,
   };
@@ -97,6 +98,7 @@ function removeBuilding(match, building) {
 export function removePlayer(match, id) {
   const player = match.players.get(id);
   match.players.delete(id);
+  finishSampleTrip(match.expedition,id,false);
   if (!player?.stock.relay) return;
   const successor = match.players.values().next().value;
   if (successor) {
@@ -279,6 +281,7 @@ function apply(match,player,command){
   }
   if (player.zone === 'cave') {
     switch(command.type) {
+      case 'sample-claim': return {error:claimSample(match.expedition,player,sampleSite(match.cave.layout))};
       case 'mine': return { error:player.mining ? null : startCaveMining(match,player) };
       case 'mine-cancel': player.mining=null; return {error:null};
       case 'mine-stop': return {error:null};
@@ -315,6 +318,7 @@ function apply(match,player,command){
     }
     case 'scanner': {
       if(!canUpgradeScanner(player,match.units))return {error:'out-of-range'};
+      if(installSample(match.expedition))return {error:null};
       if(match.scanner>=3)return {error:'full'};
       if(player.bag.crystal<4 || player.bag.metal<2)return {error:'materials'};
       player.bag.crystal-=4;
