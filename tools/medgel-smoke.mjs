@@ -209,7 +209,7 @@ try{
       await press('Escape','Escape',27);await openTarget('medbay');await click('#machine-pack');await waitFor(async()=>await bagNumber('medgel')===3&&await unitRead('medbay','fiber')===2,'fourth produced after storage');
       await press('Escape','Escape',27);await openTarget('crate');
       check(await evaluate("document.querySelector('[data-resource=medgel] [data-take]').disabled"),'take beyond cap enabled');
-      await click('#take-all');await wait(250);check(await bagNumber('medgel')===3&&await unitRead('crate','medgel')===1,'take-all bypassed personal cap');
+      check(await evaluate("document.querySelector('#take-all').disabled"),'take-all enabled with only capped medgel');check(await bagNumber('medgel')===3&&await unitRead('crate','medgel')===1,'take-all cap changed cargo');
       await shot(name+'-crate-cap');await press('Escape','Escape',27);
       steps.push('Medbay craft/place, manual fiber and generator, shared charge; 3 kits pack cap enforced by real UI and simulation; crate storage physical and take-all respects carry cap.');
       await press('k','KeyK',75);await waitFor(async()=>(await status()).health===65&&await bagNumber('medgel')===2,'surface +25');
