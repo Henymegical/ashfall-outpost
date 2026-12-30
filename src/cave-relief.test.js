@@ -244,3 +244,17 @@ test('incremental cave boundary distance matches complete rebuild after successi
  const rebuilt=caveDistanceField(grid,64);
  for(let y=-64;y<layout.relief.heightUnits+64;y+=13)for(let x=-64;x<layout.relief.width+64;x+=17)assert.equal(current(x,y),rebuilt(x,y));
 });
+
+import {paintSeamWallBrush} from './cave-visual.js';
+import {PixelBrush} from './pixel-brush.js';
+test('a natural exit wall is an actual clear aperture in painted rock, even in the neighbouring region renderer',()=>{
+ const l=surveyCave(1,10000),map=l.grid,loops=caveWallContours(map,64,l.relief);
+ const edge=loops.flat().find(e=>e.d===2&&map[e.a[1]-1]?.[e.b[0]]==='e');assert.ok(edge);
+ // The middle of the opening must not be a black painted rock face.
+ const drawn=[];let alpha=1;
+ const brush=new PixelBrush({fillStyle(_c,a){alpha=a;},fillRect(x,y,w,h){if(alpha>=.75)drawn.push({x,y,w,h});}});
+ paintSeamWallBrush(brush,l,edge,{x:0,y:0});
+ const middle=edge.samples[3].mid;
+ assert.ok(!drawn.some(r=>middle.x>=r.x&&middle.x<r.x+r.w&&middle.y>=r.y&&middle.y<r.y+r.h));
+ assert.ok(drawn.length>0,'rock flanks remain painted');
+});

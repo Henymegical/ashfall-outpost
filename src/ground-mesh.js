@@ -3,9 +3,9 @@ import {terrainHeight} from '../shared/simulation/terrain.js';
 
 // Material coordinates stay on the original 32-unit triangles. Only their
 // screen vertices change during orbit. All relief UVs use the flat material plane.
-export function groundMesh(image,width,height,relief,origin={x:0,y:0}){
+export function groundMesh(image,width,height,relief,origin={x:0,y:0},{padding,worldOffset={x:0,y:0,z:0}}={}){
   const ox=image.x-image.displayOriginX*image.scaleX,oy=image.y-image.displayOriginY*image.scaleY;
-  const pad=relief?.height?384:0;
+  const pad=padding??(relief?.height?384:0);
   width+=2*pad;height+=2*pad;
   const nodes=[],chunks=[],cols=relief?width/32:1,rows=relief?height/32:1;
   for(let j=0;j<=rows;j++)for(let i=0;i<=cols;i++){
@@ -38,9 +38,9 @@ export function groundMesh(image,width,height,relief,origin={x:0,y:0}){
   function refresh(){
     if(angle===cameraSettings.yaw)return;
     angle=cameraSettings.yaw;
-    const {c,s,tilt}=basis();
+    const {c,s,tilt}=basis(),shiftX=worldOffset.x*c-worldOffset.y*s,shiftY=(worldOffset.x*s+worldOffset.y*c)*tilt-worldOffset.z;
     for(const n of nodes){
-      n.px=n.x*c-n.y*s;n.py=(n.x*s+n.y*c)*tilt-n.z;
+      n.px=n.x*c-n.y*s+shiftX;n.py=(n.x*s+n.y*c)*tilt-n.z+shiftY;
     }
     for(const chunk of chunks){
       let left=Infinity,top=Infinity,right=-Infinity,bottom=-Infinity;

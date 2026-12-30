@@ -363,9 +363,10 @@ const pointInPolygon=(x,y,poly)=>{
   }
   return inside;
 };
-function caveWallPolygons(samples){
+function caveWallPolygons(samples,portal=false){
   const out=[];
   for(let i=0;i<samples.length-1;i++){
+    if(portal&&i>=1&&i<=4)continue;
     const a=samples[i],b=samples[i+1];
     out.push([a.foot,b.foot,b.lower,a.lower],[a.lower,b.lower,b.mid,a.mid],[a.mid,b.mid,b.ledge,a.ledge],[a.ledge,b.ledge,b.cap,a.cap]);
   }
@@ -395,6 +396,14 @@ function wallStyle(edge){
   }
   style={palette,planes,details};wallStyles.set(edge.samples,style);return style;
 }
+// Draw the same actual connected rock face used by the local cave, translated
+// to the adjoining region's physical world address.
+const isCavePortalEdge=(layout,map,edge)=>(edge.d===2&&map[edge.a[1]-1]?.[edge.b[0]]==='e')||(layout.passage&&edge.d===0&&map[edge.a[1]]?.[edge.a[0]]==='e');
+export function paintSeamWallBrush(brush,layout,edge,translation,alpha=1){
+ const faded=Object.create(brush);
+ faded.fillStyle=function(color,opacity=1){return PixelBrush.prototype.fillStyle.call(this,color,opacity*alpha);};
+ paintConnectedWall(faded,{...edge,geology:wallGeology(layout,edge.rockRow*layout.grid[0].length+edge.rockCol),paletteSector:layout.sector??1,portal:isCavePortalEdge(layout,layout.grid,edge)},{x:-translation.x,y:-translation.y});
+}
 function paintConnectedWall(brush,edge,offset){
   const vs=edge.samples,origin=offset??{x:0,y:0};
   const local=p=>({x:p.x-origin.x,y:p.y-origin.y});
@@ -405,6 +414,7 @@ function paintConnectedWall(brush,edge,offset){
   // elevation together, so no face overlaps a neighbour's cap at a joint.
   const band=(lower,upper,shade,variance=8)=>{
     for(let i=0;i<vs.length-1;i++){
+      if(edge.portal&&i>=1&&i<=4)continue;
       const a=vs[i],b=vs[i+1];
       brush.fillStyle(planes.get(shade)[i]);
       poly(a[lower],b[lower],b[upper],a[upper]);
@@ -414,6 +424,7 @@ function paintConnectedWall(brush,edge,offset){
   band('foot','lower',-23,9);band('lower','mid',-7,13);band('mid','ledge',8,17);
   if(edge.front)band('ledge','cap',3,10);
   for(let i=0;i<vs.length-1;i++){
+    if(edge.portal&&i>=1&&i<=4)continue;
     const a=vs[i],b=vs[i+1];
     const detail=details[i],v=detail.v;
     // Fractured ledges and shadowed channels, subdued and varied in size.
@@ -472,16 +483,15 @@ function paintConnectedWall(brush,edge,offset){
     }
   }
   if(edge.portal){
-    const l=vs[2],m=vs[3],r=vs[4],q=(a,b,t)=>({x:lerp(a.x,b.x,t),y:lerp(a.y,b.y,t)});
-    // The recess is painted on the identical rock face, matching both ends.
-    // Asymmetry comes from the actual contour profile, not a separate doorway.
-    brush.fillStyle(0x11131b);
-    poly(l.foot,q(l.lower,l.mid,.31),q(l.mid,l.ledge,.45),q(m.mid,m.ledge,.8),
-      q(r.mid,r.ledge,.25),q(r.lower,r.mid,.74),r.foot,m.foot);
-    brush.fillStyle(palette(-16),.72);
-    poly(l.foot,q(l.lower,l.mid,.31),q(l.mid,l.ledge,.45),q(l.lower,m.lower,.24),q(l.foot,m.foot,.34));
-    brush.fillStyle(0x776659,.38);
-    poly(q(l.foot,m.foot,.53),q(m.foot,m.lower,.28),q(r.foot,r.lower,.17),q(m.foot,r.foot,.6));
+    // Leave the actual 43-unit-wide aperture open all the way through the
+    // wall silhouette. Jagged side cuts retain material thickness; neither a
+    // painted black door nor a top cap covers the adjoining walkable region.
+    for(const [sample,index,sign] of [[vs[1],1,1],[vs[5],5,-1]]){
+      const other=vs[index+sign],q=(a,b,t)=>({x:lerp(a.x,b.x,t),y:lerp(a.y,b.y,t)}),p=sample;
+      brush.fillStyle(palette(-17));poly(p.foot,q(p.foot,other.foot,.19),q(p.mid,other.mid,.11),p.mid);
+      brush.fillStyle(palette(1));poly(p.mid,q(p.mid,other.mid,.11),q(p.ledge,other.ledge,.17),p.ledge);
+      brush.lineStyle(1.6,palette(19),.62);line(p.mid,p.ledge);
+    }
   }
 }
 export function releaseCaveWallCache(scene){
@@ -540,7 +550,7 @@ function* wallPages(scene,map,loops,initial=false){
     for(const page of [...entry.pages.values(),...entry.pending.values()]){if(scene.textures.exists(page.key))scene.textures.remove(page.key);cache.textureBytes-=page.bytes;}
     cache.angles.delete(key);
   }
-  const edges=loops.flatMap((loop,li)=>loop.map((edge,ei)=>({edge:{...edge,geology:map[edge.rockRow]?.[edge.rockCol]?wallGeology(scene.layout,edge.rockRow*map[0].length+edge.rockCol):null,paletteSector:scene.layout.sector??1,portal:(edge.d===2&&map[edge.a[1]-1]?.[edge.b[0]]==="e")||(scene.layout.passage&&edge.d===0&&map[edge.a[1]]?.[edge.a[0]]==="e")},li,ei,loopLength:loop.length})));
+  const edges=loops.flatMap((loop,li)=>loop.map((edge,ei)=>({edge:{...edge,geology:map[edge.rockRow]?.[edge.rockCol]?wallGeology(scene.layout,edge.rockRow*map[0].length+edge.rockCol):null,paletteSector:scene.layout.sector??1,portal:isCavePortalEdge(scene.layout,map,edge)},li,ei,loopLength:loop.length})));
   const capacity=32,serial=scene.caveAtlasSerial=(scene.caveAtlasSerial??0)+1;
   const pageOrder=Array.from({length:Math.ceil(edges.length/capacity)},(_,i)=>i);
   if(!initial&&scene.cameraAnchor){
@@ -602,12 +612,12 @@ function wallNearCamera(camera,focus,edge){
 function paintWallPreview(scene,wall,edge){
   edge.paletteSector=scene.layout.sector??1;
   edge.geology=scene.layout.grid[edge.rockRow]?.[edge.rockCol]?wallGeology(scene.layout,edge.rockRow*scene.layout.grid[0].length+edge.rockCol):null;
-  edge.portal=edge.d===2&&scene.layout.grid[edge.a[1]-1]?.[edge.b[0]]==='e';
+  edge.portal=isCavePortalEdge(scene.layout,scene.layout.grid,edge);
   wall.image.setVisible(true);
   const pts=edge.samples.flatMap(s=>[s.foot,s.lower,s.mid,s.ledge,s.cap]),footline=edge.samples.map(s=>s.foot);
   Object.assign(wall,{mask:null,left:Math.min(...pts.map(p=>p.x)),right:Math.max(...pts.map(p=>p.x)),
     top:Math.min(...pts.map(p=>p.y)),bottom:Math.max(...pts.map(p=>p.y)),
-    depthY:Math.max(...footline.map(p=>p.y))+2,footline,front:edge.front,polygons:caveWallPolygons(edge.samples)});
+    depthY:Math.max(...footline.map(p=>p.y))+2,footline,front:edge.front,polygons:caveWallPolygons(edge.samples,edge.portal)});
   if(!wall.image.clear){
     const alpha=wall.image.alpha;wall.image.destroy();wall.image=scene.add.graphics().setAlpha(alpha).setName('cave-wall');
   }

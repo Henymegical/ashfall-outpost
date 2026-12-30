@@ -4,7 +4,7 @@ import {MAX_CAVE_SECTOR} from '../simulation/cave-sector.js';
 import { slots } from '../simulation/factory.js';
 import { resourceKeys,conveyorResources } from '../simulation/inventory.js';
 
-export const PROTOCOL_VERSION = 26;
+export const PROTOCOL_VERSION = 27;
 export const ROOM_NAME = 'outpost';
 export const COMMAND_MESSAGE = 'command';
 export const RESULT_MESSAGE = 'command-result';
@@ -143,6 +143,14 @@ export function readSnapshot(state, playerId) {
   const selected=typeof encoded==='string'?JSON.parse(encoded):sector!==1?levels?.[sector]:null;
   const activity=readCaveActivity(state,sector);
   const cave={...baseCave,...surface,...selected,...activity};
+  // A connector can see the real adjacent terrain across its aperture. The
+  // floor payload is already present in the shared room; expose only that
+  // neighbour's static excavation mask to the renderer, not its private bag.
+  const caveNeighbors={};
+  if(player?.zone==='passage')for(const n of [player.passageDepth-1,player.passageDepth]){
+    if(n<1)continue;const encoded=n===1?rawCave:typeof state.caveLevels?.[n]==='string'?JSON.parse(state.caveLevels[n]):levels?.[n];
+    if(encoded)caveNeighbors[n]={excavated:encoded.excavated??[],veins:encoded.veins??[]};
+  }
   return {
     version: state.version,
     ...selectFields(state, matchFields),
@@ -152,7 +160,7 @@ export function readSnapshot(state, playerId) {
     rounds: selectEntities(state.rounds, roundFields),
     natural: selectEntities(state.natural, naturalFields),
     reserves: { ...state.reserves },
-    cave,
+    cave,caveNeighbors,
     bag: personal ? selectFields(personal, resourceKeys) : null,
     stock: personal ? selectFields(personal.stock, slots) : null,
   };

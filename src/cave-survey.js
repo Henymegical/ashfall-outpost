@@ -1,3 +1,5 @@
+import {worldAddress,surfaceMouthAnchor} from '../shared/simulation/underground-topology.js';
+import {activeTerrain} from '../shared/simulation/terrain.js';
 import {annexDiscovered} from '../shared/simulation/cave-annexes.js';
 import {surveyCave,centerOf} from '../shared/simulation/cave-layout.js';
 import {MAX_CAVE_SECTOR,caveStratum,shaftSite,shaftDiscovered} from '../shared/simulation/cave-sector.js';
@@ -157,7 +159,8 @@ function paint(scene,s,panel,live){
  text(panel.querySelector('.survey-mode'),data.current?'ТЕКУЩЕЕ ПОЛОЖЕНИЕ':data.live?'СОХРАНЁННАЯ СХЕМА':data.cached?'ПОСЛЕДНЯЯ СХЕМА':'ПЛАН ПО ГЕНЕРАТОРУ');
  for(const b of panel.querySelectorAll('[data-depth]')){const depth=Number(b.dataset.depth);b.classList.toggle('selected',depth===s.selected);b.classList.toggle('visited',opened.has(depth));b.classList.toggle('current',depth===scene.layout.sector);}
  const station=data.station,reachable=station&&!l.passage&&freightReach(station)>=l.sector;
- text(panel.querySelector('.survey-info'),l.passage?'Физический проход: два открытых выхода.':`Добыто клеток: ${l.dug?.size??0}. ${l.annexes?.length?'Боковые полости: '+l.annexes.filter(a=>annexDiscovered(l,a)).length+'/'+l.annexes.length+'. ':''}${reachable?'Грузовой узел подключён.':'Грузовая линия не достигла пласта.'} ${down&&!shaftDiscovered(l,down)?'Спуск закупорен породой.':''}`);
+ const global=worldAddress(activeTerrain,l.passage?'passage':'cave',l.sector,data.current?viewPosition(scene):l.exit),surface=worldAddress(activeTerrain,'surface',0,surfaceMouthAnchor(activeTerrain)),altitude=global&&surface?Math.round((global.z-surface.z)/64*10)/10:null;
+ text(panel.querySelector('.survey-info'),(altitude!==null?'Отметка: '+altitude+' кл. относительно входа. ':'')+(l.passage?'Физический проход: два открытых выхода.':`Добыто клеток: ${l.dug?.size??0}. ${l.annexes?.length?'Боковые полости: '+l.annexes.filter(a=>annexDiscovered(l,a)).length+'/'+l.annexes.length+'. ':''}${reachable?'Грузовой узел подключён.':'Грузовая линия не достигла пласта.'} ${down&&!shaftDiscovered(l,down)?'Спуск закупорен породой.':''}`));
  const target=targetFor(s,data);
  let message=!data.current?'Выбран другой пласт. Маршрут доступен на текущей глубине.':!target?'Выбери цель или точку на карте.':!s.route?'Нет безопасного пути: проверь стену и залежи.':`Путь · ${Math.round(s.route.length/CELL*10)/10} клеток${s.route.obstruction?' · кристалл перекрывает проход: добудь его':s.route.blocked?' · цель в породе: маршрут до доступной грани':''}`;
  text(panel.querySelector('.survey-route-note'),message);

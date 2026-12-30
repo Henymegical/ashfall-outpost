@@ -265,15 +265,31 @@ try{
         };
         const mouth=terrain.mouth,approach={x:mouth.x+mouth.w/2,y:mouth.y+mouth.h+36};
         await setPosition(approach.x,approach.y);await walk({x:mouth.x+mouth.w/2,y:mouth.y+mouth.h/2},async()=>await zone()==='passage');
-        const corridor=surveyPassage(seed,1);await waitFor(()=>get('!!s.passageText&&!!s.cameraAnchor'),'actual ramp scene');await shot(name+'-ramp-entry');
+        const corridor=surveyPassage(seed,1);await waitFor(()=>get('!!s.passageText&&!!s.cameraAnchor'),'actual ramp scene');let seamPeer;
+        if(process.env.SEAM_PEER&&mode==='online'){
+          const {Client}=await import('@colyseus/sdk'),{PROTOCOL_VERSION,COMMAND_MESSAGE,RESULT_MESSAGE}=await import('../shared/protocol/index.js');
+          seamPeer=await new Client(endpoint).joinById(room.roomId,{version:PROTOCOL_VERSION});seamPeer.onMessage(RESULT_MESSAGE,()=>{});
+          const peerPlayer=room.match.players.get(seamPeer.sessionId);Object.assign(peerPlayer,{x:approach.x+8,y:approach.y+28});
+          await waitFor(()=>get(`s.undergroundSeamsVisual?.entries.get('upper')?.cells>0&&s.undergroundSeamsVisual.entries.get('upper').peers.get(${JSON.stringify(seamPeer.sessionId)})?.visible`),'real adjacent surface peer visible from ramp');
+          await shot(name+'-across-upper-seam');
+        }
+        await shot(name+'-ramp-entry');
         await walk({x:corridor.upper.x,y:416},async()=>await get('s.position.y<455'));
         await shot(name+'-ramp-midway');await walk(corridor.upper,async()=>await zone()==='surface');await waitFor(()=>get('!!s.cameraAnchor'),'return surface end');check(await get('s.health')===70,'U-turn did not grant free cave heal');
         await wait(1500);await setPosition(approach.x,approach.y);await walk({x:mouth.x+mouth.w/2,y:mouth.y+mouth.h/2},async()=>await zone()==='passage');
+        if(seamPeer){
+          const {COMMAND_MESSAGE}=await import('../shared/protocol/index.js');const p=room.match.players.get(seamPeer.sessionId);Object.assign(p,approach);seamPeer.send(COMMAND_MESSAGE,{type:'cave-door',id:1});
+          await waitFor(()=>p.zone==='cave','second real peer entered grotto');const cave=room.match.caves.get(1);cave.enemies=[];cave.vents=[];Object.assign(p,{x:cave.layout.exit.x+24,y:cave.layout.exit.y-68});
+          await walk({x:corridor.lower.x,y:corridor.lower.y+140},async()=>await get(`s.position.y<${corridor.lower.y+160}`));
+          await waitFor(()=>get(`s.undergroundSeamsVisual?.entries.get('lower')?.cells>0&&s.undergroundSeamsVisual.entries.get('lower').peers.get(${JSON.stringify(seamPeer.sessionId)})?.visible`),'real adjacent cave peer visible from ramp');
+          await shot(name+'-across-lower-seam');steps.push('real second SDK peer visible through both adjoining physical regions while in a different simulation region');
+        }
         await walk(corridor.lower,async()=>await zone()==='cave');await waitFor(async()=>await floor()===1,'entered first grotto via ramp');await clearRoomDanger(1);await shot(name+'-ramp-underground');
         const l1=surveyCave(1,seed),shaft=shaftSite(l1);await wait(1500);
         const p=[[1,0],[-1,0],[0,1],[0,-1]].map(([dx,dy])=>({x:shaft.x+dx*42,y:shaft.y+dy*42})).find(p=>l1.open(p.x,p.y,12));check(Boolean(p),'shaft approach');
         await setPosition(p.x,p.y);await walk(shaft,async()=>await zone()==='passage');const second=surveyPassage(seed,2);
         await walk(second.lower,async()=>await zone()==='cave');await waitFor(async()=>await floor()===2,'second grotto via actual ramp');await clearRoomDanger(2);await shot(name+'-second-grotto');
+        if(seamPeer)await seamPeer.leave();
         steps.push('ordinary keyboard movement into natural aperture, walked halfway down and reversed, walked full surface-to-cave descent and another physical descent to level 2; no teleport within either connector');
         const gl=await get('s.game.renderer.gl?.getError()??0');result.push({name,steps,errors:[...errors],gl});console.log(JSON.stringify(result.at(-1)));
         if(name!=='solo')await get("(async()=>{await s.session.close();return true})()");continue;

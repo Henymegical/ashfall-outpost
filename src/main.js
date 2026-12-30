@@ -485,7 +485,7 @@ class Planet extends Phaser.Scene {
     if(moving&&!this.building&&!this.inBag&&!this.mining&&this.game.loop.time>=(this.portalCooldownUntil??0)){
       const link=surfaceWalkPassage(this.position,caveMouth,groundDirection);
       if(link){this.select(false);this.mining=null;this.caveEnteredAt=this.game.loop.time;this.portalCooldownUntil=this.game.loop.time+PASSAGE_COOLDOWN;
-        this.scene.launch('Passage',link);this.scene.pause();return;}
+        this.scene.launch('Passage',{...link,from:{...this.position,zone:'surface'}});this.scene.pause();return;}
     }
     const walked = this.position.x !== x || this.position.y !== y;
     this.walking = walked;

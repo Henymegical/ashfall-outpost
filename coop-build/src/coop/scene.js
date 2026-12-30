@@ -1,3 +1,4 @@
+import {updateUndergroundSeams,disposeUndergroundSeams} from '../../../src/underground-seams-visual.js';
 import {annexVisible} from '../../../shared/simulation/cave-annexes.js';
 import {initCaveSurvey,updateCaveSurvey,hideCaveSurvey} from '../../../src/cave-survey.js';
 import {registerPropIndex} from '../../../shared/simulation/prop-index.js';
@@ -343,7 +344,7 @@ export class Coop extends SurfaceView {
     disableHeightLens(this.cameras.main);this.heightLens=null;
     this.cameraAnchor=null;this.surfaceCamera=null;
     this.wallPages?.return?.();
-    this.surfaceGroundStream?.dispose?.();this.farPropStream?.dispose?.();this.children.removeAll(true);this.roomEventViews=null;this.roomEventMarkers=[];this.fieldFindViews=null;this.sampleVisual=null;this.shaftVisual=null;hideExpeditionHUD();hideSurfaceSurvey(this);hideCaveFreight();hideCaveHud();hideCaveIndustry();hideCaveSurvey(this);this.freightLanding=null;this.industryVisual=null;this.industryNotice='';this.industryTarget=null;this.passageText=null;this.passageMarkers=[];
+    this.surfaceGroundStream?.dispose?.();this.farPropStream?.dispose?.();disposeUndergroundSeams(this);this.children.removeAll(true);this.roomEventViews=null;this.roomEventMarkers=[];this.fieldFindViews=null;this.sampleVisual=null;this.shaftVisual=null;hideExpeditionHUD();hideSurfaceSurvey(this);hideCaveFreight();hideCaveHud();hideCaveIndustry();hideCaveSurvey(this);this.freightLanding=null;this.industryVisual=null;this.industryNotice='';this.industryTarget=null;this.passageText=null;this.passageMarkers=[];
     resetWorldVfx(this);
     releaseCaveWallCache(this);
     this.caveDecor=[];this.wardenSite=null;this.caveVfx=null;this.layout=null;this.caveLayout=null;this.motion.relief=null;
@@ -749,7 +750,7 @@ export class Coop extends SurfaceView {
     this.caveText.setScale(z).setPosition(camera.width/2+(16-camera.width/2)*z,camera.height/2+(16-camera.height/2)*z);
     updateCaveEnvironment(this,time,clock);
     this.expedition.scanner=cave.scanner;
-    Cave.prototype.drawMap.call(this);updateCaveSurvey(this,time);
+    Cave.prototype.drawMap.call(this);updateCaveSurvey(this,time);updateUndergroundSeams(this);
     this.radar.setScale(z).setPosition(camera.width/2*(1-z),camera.height/2*(1-z));
   }
 }

@@ -135,3 +135,17 @@ test('version two surface saves receive only new far nature and deposits; versio
  const v3=serializeWorld({...scene,props:restored.props.filter(p=>propId(p)!==propId(far))});const again={props:createProps(),seed:54};restoreWorld(again,v3,false);
  assert.ok(!again.props.some(p=>propId(p)===propId(far)));assert.equal(again.props.find(p=>propId(p)===propId(ore)).reserve,48);
 }));
+test('adjacent relief mesh projects its actual world translation, with unchanged local material coordinates through orbit',()=>{
+ withYaw(-30,()=>{
+  const image={x:0,y:0,scaleX:1,scaleY:1,displayOriginX:1000,displayOriginY:1000,displayWidth:2000,displayHeight:2000,setPosition(){return this},setOrigin(){return this},setDisplaySize(){return this}};
+  const relief={height:(x,y)=>x*.13-y*.08},offset={x:200,y:-120,z:-100},origin={x:32,y:64};
+  groundMesh(image,64,64,relief,origin,{padding:0,worldOffset:offset});
+  const local={x:64,y:96},flat=project(local.x,local.y);
+  for(const yaw of [-30,60,150,240])withYaw(yaw,()=>{
+   const vertices=[],pipe={setGameObject:()=>0,shouldFlush:()=>false,batchVert:(...args)=>vertices.push(args)},camera={matrix:{getX:x=>x+1000,getY:(x,y)=>y+1000},width:2000,height:2000,scrollX:0,scrollY:0};
+   image.renderWebGL({pipelines:{set:()=>pipe}},image,camera);const p=project(local.x+offset.x,local.y+offset.y);p.y-=relief.height(local.x,local.y)+offset.z;
+   const v=vertices.find(q=>Math.hypot(q[0]-1000-p.x,q[1]-1000-p.y)<1e-6);assert.ok(v,'translated neighbouring tile rendered in correct position');
+   assert.ok(Math.abs(v[2]-(flat.x+1000)/2000)<1e-9);assert.ok(Math.abs(v[3]-(flat.y+1000)/2000)<1e-9);
+  });
+ });
+});

@@ -1,3 +1,4 @@
+import {updateUndergroundSeams,disposeUndergroundSeams} from './underground-seams-visual.js';
 import {bindAnnexArt} from './cave-annex-visual.js';
 import {annexProfile,annexVisible} from '../shared/simulation/cave-annexes.js';
 import {initCaveSurvey,updateCaveSurvey,hideCaveSurvey} from './cave-survey.js';
@@ -109,9 +110,9 @@ export class Cave extends Phaser.Scene {
     super('Cave');
   }
 
-  create({ depleted, expedition,sector=1,arrival='down' }) {
+  create({ depleted, expedition,sector=1,arrival='down',arrivalPosition=null }) {
     hideExpeditionHUD();hideCaveFreight();hideCaveHud();hideCaveIndustry();hideCaveSurvey(this);this.freightLanding=null;this.industryVisual=null;this.industryTarget=null;
-    this.events.once('shutdown',()=>{hideCaveFreight();hideCaveHud();hideCaveIndustry();});initCaveSurvey(this);
+    this.events.once('shutdown',()=>{hideCaveFreight();hideCaveHud();hideCaveIndustry();disposeUndergroundSeams(this);});initCaveSurvey(this);
     this.viewAngle=undefined;
     this.expedition = expedition;
     this.base = this.scene.get('Planet');
@@ -139,7 +140,7 @@ export class Cave extends Phaser.Scene {
     this.depleted = progress.depleted??depleted;
     excavationOpen(this.layout,this.depleted);
     this.dust = driftingDust(this,true);
-    this.position = caveArrival(this.layout,arrival==='up');
+    this.position = arrivalPosition&&this.layout.open(arrivalPosition.x,arrivalPosition.y)?{...arrivalPosition}:caveArrival(this.layout,arrival==='up');
     this.facing = { x: 0, y: 1 };
     this.mining = null;
     this.mineIntentUntil=-Infinity;
@@ -147,7 +148,7 @@ export class Cave extends Phaser.Scene {
     this.lastEncounterRewardAt=-Infinity;this.lastEncounterReward=0;
     this.veins = [];
     this.drawTerrain();
-    this.position=caveArrival(this.layout,arrival==='up',[],(x,y)=>caveCanStand(this.layout,this.veins,x,y));
+    if(!arrivalPosition||!caveCanStand(this.layout,this.veins,this.position.x,this.position.y))this.position=caveArrival(this.layout,arrival==='up',[],(x,y)=>caveCanStand(this.layout,this.veins,x,y));
 
     this.player = this.add.graphics();
     const foot = this.layout.relief.project(this.position.x, this.position.y);
@@ -395,7 +396,7 @@ export class Cave extends Phaser.Scene {
     const actuallyMoving=Math.hypot(this.position.x-x,this.position.y-y)>.01;
     if(actuallyMoving&&!this.mining&&this.game.loop.time>=this.portalCooldownUntil){
       const link=caveWalkPassage(this.layout,this.position,this.expedition.sample,true);
-      if(link){this.returning=true;this.base.health=this.health;this.base.zoom=this.zoom;this.base.saveProgress?.();this.scene.start('Passage',link);return;}
+      if(link){this.returning=true;this.base.health=this.health;this.base.zoom=this.zoom;this.base.saveProgress?.();this.scene.start('Passage',{...link,from:{...this.position,zone:'cave'}});return;}
     }
 
     const distance = point => Math.hypot(point.x - this.position.x, point.y - this.position.y);
@@ -509,6 +510,6 @@ export class Cave extends Phaser.Scene {
     const frame=this.surfaceCamera.update(this.position,delta,this.position.x!==x||this.position.y!==y);
     this.heightLens?.setPosition(this.position,delta,frame.reset);
     applyCameraFrame(this.surfaceCamera,this.cameras.main,this.cameraAnchor,frame);
-    updateCaveOcclusion(this,[this.player],delta);
+    updateUndergroundSeams(this);updateCaveOcclusion(this,[this.player],delta);
   }
 }

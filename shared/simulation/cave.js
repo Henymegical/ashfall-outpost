@@ -1,3 +1,4 @@
+import {portalTransfer} from './underground-topology.js';
 import {annexVisible} from './cave-annexes.js';
 import {createCaveIndustry,stepCaveIndustry} from './cave-industry.js';
 import {freightStation} from './freight.js';
@@ -10,7 +11,7 @@ import {finishSampleTrip} from './expedition.js';
 import {worldShot} from './shot.js';
 import { surveyCave, centerOf, TILE } from './cave-layout.js';
 import { project, unproject } from './projection.js';
-import { SPAWN, distanceToProp } from './world.js';
+import { SPAWN, distanceToProp,canStand } from './world.js';
 import {caveCreatureSpawns,caveCreatureReward,caveCreatureShotDamage,caveCreatureMembrane} from './cave-creatures.js';
 import {createCaveCreature,stepCaveCreature,caveCanStand,caveBurstHits,caveContactHits} from './cave-creature-ai.js';
 export {createCaveCreature,stepCaveCreature,caveCanStand,caveBurstHits,caveContactHits};
@@ -49,7 +50,8 @@ function ensureCave(match,sector){
 // crosses the same geological link in both directions.
 export function beginWalkPassage(match,player,link){
  if(!link||!validPassageDepth(link.depth)||match.time<(player.portalCooldown??0))return false;
- const layout=surveyPassage(match.terrain.seed,link.depth),arrival=passageArrival(layout,link.side);
+ const layout=surveyPassage(match.terrain.seed,link.depth),desired=portalTransfer(match.terrain,link.depth,link.side,player.zone,player)?.position;
+ const arrival=desired&&layout.open(desired.x,desired.y)?desired:passageArrival(layout,link.side);
  Object.assign(player,arrival,{zone:'passage',passageDepth:link.depth,passageSide:link.side,caveSector:link.depth,moving:false,mining:null,mineHeld:false,mineResume:false,mineAimed:null,input:{x:0,y:0}});
  return true;
 }
@@ -57,14 +59,15 @@ export function finishWalkPassage(match,player){
  if(player.zone!=='passage'||!validPassageDepth(player.passageDepth))return false;
  const depth=player.passageDepth,layout=surveyPassage(match.terrain.seed,depth),side=passageExitSide(layout,player);
  if(!side)return false;
- const cameFrom=player.passageSide;
+ const cameFrom=player.passageSide,desired=portalTransfer(match.terrain,depth,side,'passage',player)?.position;
  const reset={passageDepth:0,passageSide:'',portalCooldown:match.time+PASSAGE_COOLDOWN,moving:false,mining:null,mineHeld:false,mineResume:false,mineAimed:null,input:{x:0,y:0}};
  if(side===PASSAGE_UPPER&&depth===1){
   if(cameFrom===PASSAGE_LOWER&&match.expedition)finishSampleTrip(match.expedition,player.id,true);
-  Object.assign(player,match.terrain.entry,reset,{zone:'surface',caveSector:1,health:cameFrom===PASSAGE_LOWER?Math.min(100,player.health+25):player.health});return true;
+  Object.assign(player,desired&&canStand(desired.x,desired.y,match.props)?desired:match.terrain.entry,reset,{zone:'surface',caveSector:1,health:cameFrom===PASSAGE_LOWER?Math.min(100,player.health+25):player.health});return true;
  }
  const sector=side===PASSAGE_LOWER?depth:depth-1,cave=ensureCave(match,sector),occupied=[...match.players.values()].filter(p=>p!==player&&p.zone==='cave'&&sectorOf(p)===sector);
- Object.assign(player,caveArrival(cave.layout,side===PASSAGE_UPPER,occupied,(x,y)=>caveCanStand(cave.layout,cave.veins,x,y)),reset,{zone:'cave',caveSector:sector});return true;
+ const arrival=desired&&caveCanStand(cave.layout,cave.veins,desired.x,desired.y)&&occupied.every(p=>distance(p,desired)>=20)?desired:caveArrival(cave.layout,side===PASSAGE_UPPER,occupied,(x,y)=>caveCanStand(cave.layout,cave.veins,x,y));
+ Object.assign(player,arrival,reset,{zone:'cave',caveSector:sector});return true;
 }
 export function enterCave(match,player){
   const reset={input:{x:0,y:0},moving:false,mining:null,mineHeld:false,mineResume:false,mineAimed:null,passageDepth:0,passageSide:'',portalCooldown:match.time+PASSAGE_COOLDOWN};
