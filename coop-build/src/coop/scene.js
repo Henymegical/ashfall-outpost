@@ -12,7 +12,8 @@ import {GENERATOR_VERSION} from '../../../shared/simulation/geography.js';
 import {worldAim,projectShot} from '../../../shared/simulation/shot.js';
 import {bindOrbit,updateOrbit,coversPlayer} from '../../../src/orbit-view.js';
 import {caveCreaturePose,creatureImpact} from '../../../src/creature-motion.js';
-import {caveCreatureStatus} from '../../../shared/simulation/cave-creatures.js';
+import {caveCreatureStatus,caveCreatureSpawns} from '../../../shared/simulation/cave-creatures.js';
+import {createCaveLair} from '../../../src/cave-lair.js';
 import {enableHeightLens,disableHeightLens,cameraRenderZoom} from '../../../src/height-lens.js';
 import {SurfaceCameraRig,applyCameraFrame} from '../../../src/surface-camera.js';
 import {caveWorldGrade,caveDirection} from '../../../shared/simulation/cave-relief.js';
@@ -311,7 +312,7 @@ export class Coop extends SurfaceView {
     this.children.removeAll(true);this.fieldFindViews=null;this.sampleVisual=null;this.shaftVisual=null;hideExpeditionHUD();hideSurfaceSurvey(this);
     resetWorldVfx(this);
     releaseCaveWallCache(this);
-    this.caveDecor=[];this.caveVfx=null;this.layout=null;this.caveLayout=null;this.motion.relief=null;
+    this.caveDecor=[];this.wardenSite=null;this.caveVfx=null;this.layout=null;this.caveLayout=null;this.motion.relief=null;
     this.epoch = epoch;
     this.zone = zone;
     this.lastInput = '';
@@ -370,6 +371,8 @@ export class Coop extends SurfaceView {
         if(cell==='c' && !active.has(row*line.length+col))this.depleted.add(row*line.length+col);
       this.veins=[]; this.vents=[]; this.enemies=[];
       Cave.prototype.drawTerrain.call(this);
+      this.wardenSite=caveCreatureSpawns(this.layout,this.caveSector).find(spawn=>spawn.species==='warden')??null;
+      createCaveLair(this,this.wardenSite);
       this.caveCreatures=new Map();
       this.caveText=this.add.text(16,16,'',{
         fontFamily:'monospace',fontSize:'15px',color:'#d9efed',
@@ -663,7 +666,7 @@ export class Coop extends SurfaceView {
     if(clock-this.wardenEncounter.defeatedAt<2600)hint='Хранитель повержен';
     const encounter=caveCreatureStatus(cave.enemies,this.position);
     const radio=baseRadio({phase:this.snapshot.phase,coreHealth:this.snapshot.coreHealth,nextWaveIn:this.snapshot.nextWaveAt-this.snapshot.time,hasCore:this.snapshot.hasCore});
-    const caveHint=sectorTitle(cave.sector)+" · уровень "+cave.sector+" · Здоровье "+this.health+radio+"\nКристаллы "+this.bag.crystal+" · Биогель K: "+(this.bag.medgel??0)+"\n"+sampleHint(cave.expedition,this.session.playerId)+"\n"+hint+(encounter?"\n"+encounter:"");
+    const caveHint=sectorTitle(cave.sector)+" · уровень "+cave.sector+" · Здоровье "+this.health+radio+"\nКристаллы "+this.bag.crystal+" · Биогель K: "+(this.bag.medgel??0)+"\n"+sampleHint(cave.expedition,this.session.playerId,cave.sector,aliveWarden)+"\n"+hint+(encounter?"\n"+encounter:"");
     if(this.caveText.text!==caveHint)this.caveText.setText(caveHint);
     const camera=this.cameras.main, z=cameraRenderZoom(camera,1)/camera.zoom;
     this.caveText.setScale(z).setPosition(camera.width/2+(16-camera.width/2)*z,camera.height/2+(16-camera.height/2)*z);

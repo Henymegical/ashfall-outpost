@@ -1,6 +1,6 @@
 import {gameState} from './world.js';
 import {baseRadio,preparationHint} from './expedition-alert.js';
-import {shaftSite} from '../shared/simulation/cave-sector.js';
+import {shaftSite,MAX_CAVE_SECTOR} from '../shared/simulation/cave-sector.js';
 import {PixelBrush} from './pixel-brush.js';
 import {lightPool} from './atmosphere.js';
 import {sampleSite} from '../shared/simulation/expedition.js';
@@ -39,11 +39,11 @@ export function paintExpeditionSample(scene,state){
     scene.sampleVisual.yaw=cameraSettings.yaw;
   }
 }
-export function sampleHint(state,id){
+export function sampleHint(state,id,sector=1,wardenAlive=true){
   switch(state?.stage){
     case 'carried':return state.carrier===id?'Образец у тебя • вернись живым к выходу':'Образец несёт союзник • прикрой его';
     case 'delivered':return 'Образец доставлен • J рядом с ядром: установить анализатор';
-    case 'installed':return 'Анализатор активен • ищи бирюзовый разлом на карте';
+    case 'installed':return sector===MAX_CAVE_SECTOR?(wardenAlive?'Нижняя глубина • Хранитель и богатые жилы':'Нижняя глубина • добери ресурсы и возвращайся к подъёму'):'Анализатор активен • ищи бирюзовый разлом на карте';
     default:return 'Найди янтарный глубинный образец за второй камерой';
   }
 }

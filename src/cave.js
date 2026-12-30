@@ -410,7 +410,7 @@ export class Cave extends Phaser.Scene {
     const radio=baseRadio({phase:this.base.phase,coreHealth:gameState.coreHealth,nextWaveIn:this.base.nextWaveIn,hasCore:this.base.hasCore()});
     const encounter=caveCreatureStatus(this.enemies,this.position);
     if(time-(this.medgelNoticeAt??-Infinity)<1800)hint=this.medgelNotice;
-    this.prompt.setText(sectorTitle(this.layout.sector)+" · уровень "+this.layout.sector+" · Здоровье "+this.health+radio+"\nКристаллы "+gameState.crystal+" · Биогель K: "+(gameState.medgel??0)+"\n"+sampleHint(this.expedition.sample,'solo')+"\n"+hint+(encounter?"\n"+encounter:""));
+    this.prompt.setText(sectorTitle(this.layout.sector)+" · уровень "+this.layout.sector+" · Здоровье "+this.health+radio+"\nКристаллы "+gameState.crystal+" · Биогель K: "+(gameState.medgel??0)+"\n"+sampleHint(this.expedition.sample,'solo',this.layout.sector,this.enemies.some(e=>e.species==='warden'))+"\n"+hint+(encounter?"\n"+encounter:""));
     const pose=shotPose(this.facing,this.shotFacing,time,this.playerShotAt,carbine.cooldown,Boolean(this.mining));
     placeActor(this.player, this.layout.relief.project(this.position.x, this.position.y), pose.facing, false, {
       occlusion:true,recoil:pose.recoil,equipment: this.mining ? 'drill' : 'carbine', aiming:pose.aiming,
