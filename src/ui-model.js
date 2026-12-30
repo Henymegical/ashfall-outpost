@@ -1,3 +1,4 @@
+import {REPAIR_AMOUNT,REPAIR_TIME,REPAIR_RANGE,repairStationTarget} from '../shared/simulation/base-services.js';
 import {items,footprints,outputs} from '../shared/simulation/factory.js';
 import {capacity,craftLimit,machineResources,recipes,resourceKeys,STORAGE_CAPACITY,BUFFER_CAPACITY,totalCargo} from '../shared/simulation/inventory.js';
 import {INTERACT_RANGE} from '../shared/simulation/actions.js';
@@ -7,13 +8,13 @@ import {CORE_HEALTH,distanceToProp} from '../shared/simulation/world.js';
 const categoryNames={
   drill:'Добыча',belt:'Логистика',furnace:'Производство',crate:'Хранение',
   machine:'Энергия',turret:'Оборона',relay:'Штаб',lamp:'Освещение',
-  synth:'Производство',medbay:'Снабжение',
+  synth:'Производство',medbay:'Снабжение',repairbay:'Обслуживание',
 };
 const roles={
   drill:'Автоматическая добыча',belt:'Транспорт',furnace:'Переработка руды',
   crate:'Общее хранилище',machine:'Источник энергии',turret:'Автономная защита',
   relay:'Центр аванпоста',lamp:'Локальный свет',
-  synth:'Резонансный сплав',medbay:'Восстановление здоровья',
+  synth:'Резонансный сплав',medbay:'Восстановление здоровья',repairbay:'Автономный ремонт базы',
 };
 export const isInspectableBuilding=p=>Boolean(p&&Object.hasOwn(items,p.kind));
 export function buildingProfile(kind){
@@ -75,6 +76,12 @@ export function buildingStatus(p,{coreHealth,scanner,health=100,rocketModules,sa
       if(connected){title=(p.alloy??0)>=(capacity(p,'alloy')||BUFFER_CAPACITY)?'Выход заполнен':p.metal>=2&&p.crystal>=1?'Синтез сплава':'Ожидает материалы';}
       progress=clamp(p.elapsed/5000);progressLabel='Цикл синтеза';
       break;
+    case 'repairbay': {
+      const target=repairStationTarget(p,units,{coreHealth});
+      detail='1 руда → до +'+REPAIR_AMOUNT+' HP · радиус '+REPAIR_RANGE+' · цикл 5 с';
+      if(connected)title=!p.ore?'Загрузите руду':target?'Ремонт: '+items[target.kind]?.[0]:'Все объекты рядом исправны';
+      progress=clamp(p.elapsed/REPAIR_TIME);progressLabel='Цикл ремонта';break;
+    }
     case 'medbay':
       detail='1 волокно → до +40 HP · заряд 4,5 с';
       if(connected){title=!p.fiber?'Нужны волокна':p.elapsed>=4500?'Готова к лечению':'Заряд медстанции';}

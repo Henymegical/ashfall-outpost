@@ -36,3 +36,19 @@ test('shared base actions respect range, installed sample and ownership of perso
  for(let i=0;i<3;i++)assert.equal(applyCommand(m,a,cmd).error,null);
  assert.equal(m.rocketModules,3);assert.equal(applyCommand(m,a,cmd).error,'full');assert.equal(b.bag.alloy,0);
 });
+import {REPAIR_TIME,repairStationTarget} from './base-services.js';
+test('repair station consumes ore only to repair a damaged powered base and prioritizes the core',()=>{
+ const s=unit('repairbay',128,0),core=unit('relay',0,0),turret=unit('turret',128,64),far=unit('turret',600,600),base={coreHealth:120};
+ const units=[s,core,turret,far];s.ore=3;turret.hp=45;far.hp=10;supply(units,true);
+ assert.equal(repairStationTarget(s,units,base),core);tick(units,REPAIR_TIME-50,[],base);assert.equal(base.coreHealth,120);assert.equal(s.ore,3);
+ supply(units,false);tick(units,8000,[],base);assert.equal(base.coreHealth,120);
+ supply(units,true);tick(units,50,[],base);assert.equal(base.coreHealth,135);assert.equal(s.ore,2);
+ tick(units,REPAIR_TIME,[],base);assert.equal(base.coreHealth,150);assert.equal(s.ore,1);
+ tick(units,REPAIR_TIME,[],base);assert.equal(turret.hp,60);assert.equal(s.ore,0);assert.equal(far.hp,10);
+ tick(units,REPAIR_TIME*5,[],base);assert.equal(turret.hp,60);
+});
+test('repair station receives real ore via a belt and cannot restore a destroyed core',()=>{
+ const b=unit('belt',0,0,0),station=unit('repairbay',32,0),core=unit('relay',128,0),base={coreHealth:0};const units=[b,station,core];
+ b.ore=1;supply(units,true);tick(units,900,[],base);assert.equal(station.ore,1);assert.equal(b.ore,0);
+ tick(units,REPAIR_TIME,[],base);assert.equal(base.coreHealth,0);assert.equal(station.ore,1);
+});

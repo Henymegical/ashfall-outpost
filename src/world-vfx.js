@@ -101,6 +101,8 @@ function machines(scene,fx,time){
      if(cooldown(fx,key+':spark',time,560))emit(scene,fx,'spark',x,y+p.h*.41,17,0xffcb83,1);
    }else if(p.kind==='drill'&&p.drillVisual?.contact&&p.deposit?.reserve>0&&p.ore<8&&cooldown(fx,key,time,230)){
      emit(scene,fx,'dust',x,y,1,0x829e9d,1);
+   }else if(p.kind==='repairbay'&&p.ore>0&&p.elapsed>0&&cooldown(fx,key,time,470)){
+     emit(scene,fx,'spark',x+4,y-8,34,0xffd69f,1);
    }else if(p.kind==='machine'&&cooldown(fx,key,time,460)){
      emit(scene,fx,'steam',x+18,y-12,44,0xa99ca6,1);
    }

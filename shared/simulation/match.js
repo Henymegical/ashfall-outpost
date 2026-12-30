@@ -473,7 +473,7 @@ function advance(match,dt){
     if (player.zone === 'surface') updateMining(match, player, dt);
     if (player.zone === 'cave') stepCaveMining(match, player, dt);
   }
-  if (match.hasCore||match.powerOverride) tick(match.units, dt, match.oreCells);
+  if (match.hasCore||match.powerOverride) tick(match.units, dt, match.oreCells,match);
   if(match.ecology){
     const players=[...match.players.values()].filter(p=>p.connected&&p.zone==='surface');
     const ecology=advanceSurfaceEcology(match.ecology,{units:match.units,props:match.props,enemies:match.enemies,players,dt,hasCore:match.hasCore,wave:match.wave});

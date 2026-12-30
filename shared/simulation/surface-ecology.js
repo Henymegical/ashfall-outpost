@@ -46,7 +46,8 @@ export function baseThreat(units,noise=0){
     u.kind==='drill'&&u.deposit?.reserve>0&&u.ore<8?.95:
     u.kind==='furnace'&&u.ore>0&&u.metal<8?.9:
     u.kind==='synth'&&u.crystal>0&&u.metal>=2&&u.alloy<8?1.15:
-    u.kind==='medbay'&&u.fiber>0?.3:.12),0);
+    u.kind==='medbay'&&u.fiber>0?.3:
+    u.kind==='repairbay'&&u.ore>0&&u.elapsed>0?.45:.12),0);
   const passive=Math.max(0,units.filter(u=>u.kind==='crate').length-1)*.12+units.filter(u=>u.kind==='belt').length*.04;
   const pressure=infrastructure.reduce((n,u)=>n+(u.kind==='turret'?.22:.42),0)+powered.reduce((n,u)=>n+(u.kind==='turret'?.12:.35),0)+working+passive+Math.min(noise,15)*.15;
   return {pressure,level:Math.min(5,Math.floor(pressure/2)),interval:Math.max(65000,185000-pressure*6500)};

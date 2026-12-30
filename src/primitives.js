@@ -338,6 +338,16 @@ function synth(g,w,h){
   for(let i=0;i<4;i++)panel(g,5+i*4,22.8,2,13,12,0x2d2834,false);
   for(const y of [-16,13])box(g,23,y,5,7,10,14,[0x9c7d72,0x6f5058,0x493744]);
 }
+function repairbay(g,w,h){
+  chassis(g,w,h);
+  box(g,-25,-23,50,46,6,16,[0x826b63,0x64504f,0x463b43]);
+  box(g,-24,-22,48,44,22,4,[0xaaa18d,0x6e625d,0x4c494c]);
+  box(g,-21,-19,20,34,26,13,[0x6e7472,0x505c5e,0x33404a]);
+  box(g,1,-17,20,30,26,7,[0x997c69,0x755855,0x4e3e49]);
+  post(g,10,-10,33,8,4,0x8c817b);post(g,10,9,33,8,4,0x8c817b);
+  for(const z of [8,12,16,20])panel(g,-18,23.2,15,z,2,0x2d303a,false);
+  for(const x of [3,11,19])panel(g,x,23.3,3,11,12,0xc38d61,false);
+}
 function medbay(g,w,h){
   chassis(g,w,h);
   box(g,-25,-22,50,44,6,24,[0x738a89,0x4b6065,0x33404e]);
@@ -614,7 +624,7 @@ function tree(g,w,h,r) {
     poly(g,0x64364e,[xy(0,2),xy(x-4,-3),xy(x+j*5,-10),xy(x+5,-3)],true);
   }
 }
-const heights = {relay:100,machine:52,crate:36,belt:5,furnace:70,drill:63,turret:34,ruin:99,rock:24,tree:54,crystal:35,deposit:0,lamp:43,synth:62,medbay:47};
+const heights = {relay:100,machine:52,crate:36,belt:5,furnace:70,drill:63,turret:34,ruin:99,rock:24,tree:54,crystal:35,deposit:0,lamp:43,synth:62,medbay:47,repairbay:52};
 const equipment = new Set(Object.keys(items));
 export const isEquipmentProp=kind=>equipment.has(kind);
 export function artAngle({kind,x,y}){
@@ -662,7 +672,7 @@ export function createProp(scene,prop,forceSprite=false,reuse=null,textureOnly=f
       if(kind==='deposit') ore(g,w,h,r);
       else if(kind==='rock'||kind==='crystal') rock(g,w,h,r,kind==='crystal',style);
       else if(kind==='tree') style==='standard'?tree(g,w,h,r):frontierPlant(g,w,h,r,style);
-      else ({relay,machine,drill,turret,ruin,crate,belt,furnace,lamp:lantern,synth,medbay})[kind](g,w,h);
+      else ({relay,machine,drill,turret,ruin,crate,belt,furnace,lamp:lantern,synth,medbay,repairbay})[kind](g,w,h);
     },reuse,scene.surfaceRelief&&kind!=='deposit'&&kind!=='belt',textureOnly);
   if(textureOnly)return view;
   prop.view=view;
@@ -825,6 +835,14 @@ function drawMechanism(g,prop,angle){
     poly(g,a,[xy(p.x-2,p.y-8),xy(p.x+3,p.y-7),xy(p.x+5,p.y-1),xy(p.x,p.y+1)]);
     if(active)for(let i=0;i<3;i++){const u=(t+i)%3;lamp(g,point(-12+i*11,0,38),u!==0,3.2,3.2,0xf5b777,0xffe6bc);}
     faceLamp(g,-15,23.2,8,15,4,on);
+  }else if(kind==='repairbay'){
+    const active=on&&prop.ore>0&&prop.elapsed>0;
+    for(const side of [-1,1]){
+      const a=point(10,side*9.5,41),b=point(2+(active?Math.sin(t*.38+side)*2:0),side*8,46),c=point(-4,side*5,36+(active?Math.sin(t*.38+side)*2:0));
+      path(g,C.ink,6,[a,b,c]);path(g,0xb8a293,3,[a,b,c]);ellipse(g,b.x,b.y,6,4,0x78615d,true);
+      lamp(g,c,active,4,4,0xe6b477,0xffe6b0);
+    }
+    faceLamp(g,-15,23.7,8,16,4,on);
   }else if(kind==='medbay'){
     const ready=on&&prop.fiber>0&&prop.elapsed>=4500;
     const p=point(-5,-1,39);

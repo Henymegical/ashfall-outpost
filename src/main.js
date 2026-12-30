@@ -622,7 +622,7 @@ class Planet extends Phaser.Scene {
   advanceBase(time,delta,away=false){
     if(this.lastBaseFrame===time||this.phase==='lost'||this.phase==='won')return;
     this.lastBaseFrame=time;const dt=Math.min(delta,100);
-    if(this.hasCore()||this.powerOverride)tick(this.units,dt,this.oreCells);
+    if(this.hasCore()||this.powerOverride)tick(this.units,dt,this.oreCells,gameState);
     const info=advanceSurfaceEcology(this.ecology,{units:this.units,props:this.props,enemies:this.enemies,
       players:away?[]:[this.position],dt,hasCore:this.hasCore(),wave:this.wave});
     this.threatLevel=info.level;this.nextWaveIn=info.nextWaveIn;

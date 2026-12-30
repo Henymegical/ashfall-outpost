@@ -1,5 +1,5 @@
 import { CELL, oreAt } from './world.js';
-import {SYNTH_TIME,MED_READY,synthesisReady} from './base-services.js';
+import {SYNTH_TIME,MED_READY,synthesisReady,advanceRepairStation} from './base-services.js';
 import { BUFFER_CAPACITY, freeCapacity, withdrawAll, conveyorResources, acceptsDeposit } from './inventory.js';
 
 export const items = {
@@ -14,10 +14,11 @@ export const items = {
 };
 items.synth=['Резонансный синтезатор',7,'Перерабатывает 2 слитка и 1 кристалл в резонансный сплав за 5 секунд. Подача через буфер, выход на конвейер.'];
 items.medbay=['Медстанция',5,'Загрузи волокно и подай питание. После подготовки восстанавливает до 40 здоровья находящемуся рядом исследователю.'];
+items.repairbay=['Ремонтный узел',8,'Автоматически расходует 1 руду за 5 секунд на восстановление до 15 HP ближайшей постройки или ядра в радиусе 224. Принимает руду с конвейера.'];
 export const slots=Object.keys(items);
 export const directions=[[1,0],[0,1],[-1,0],[0,-1]];
 export const outputs=['drill','belt','furnace','synth'];
-export const footprints={belt:[1,1],crate:[2,1],drill:[2,2],furnace:[2,2],machine:[2,2],turret:[2,2],relay:[4,4],lamp:[1,1],synth:[2,2],medbay:[2,2]};
+export const footprints={belt:[1,1],crate:[2,1],drill:[2,2],furnace:[2,2],machine:[2,2],turret:[2,2],relay:[4,4],lamp:[1,1],synth:[2,2],medbay:[2,2],repairbay:[2,2]};
 export function outputLanes(p){return (p.dir%2===0?p.h:p.w)/CELL;}
 function laneOf(p){return Math.max(0,Math.min(outputLanes(p)-1,p.portLane??0));}
 export function outputCell(p){
@@ -85,7 +86,7 @@ export function supply(units,powerOverride=false) {
 export function take(p, bag) {
   return withdrawAll(p,bag);
 }
-export function tick(units,dt,oreCells=[]) {
+export function tick(units,dt,oreCells=[],baseState=null) {
   connectBelts(units);
   const map=new Map();
   for(const p of units) for(let x=p.x;x<p.x+p.w;x+=CELL) for(let y=p.y;y<p.y+p.h;y+=CELL) map.set(x+','+y,p);
@@ -102,6 +103,7 @@ export function tick(units,dt,oreCells=[]) {
     }
     if(p.kind==='synth'&&synthesisReady(p)){p.elapsed+=dt;if(p.elapsed>=SYNTH_TIME){p.metal-=2;p.crystal--;p.alloy++;p.elapsed-=SYNTH_TIME;p.pulse=6;}}
     if(p.kind==='medbay'&&p.fiber>0)p.elapsed=Math.min(MED_READY,p.elapsed+dt);
+    if(p.kind==='repairbay')advanceRepairStation(p,units,dt,baseState);
     if(p.kind==='belt'&&conveyorResources.some(k=>p[k]>0))p.elapsed=Math.min(900,p.elapsed+dt);
   }
   for(const p of units) {
@@ -133,5 +135,5 @@ export function createStartingUnits() {
 }
 
 export function createStock() {
-  return { drill: 1, belt: 20, furnace: 1, crate: 2, machine: 1, turret: 2, relay: 0, lamp: 2, synth:0, medbay:0 };
+  return { drill: 1, belt: 20, furnace: 1, crate: 2, machine: 1, turret: 2, relay: 0, lamp: 2, synth:0, medbay:0, repairbay:0 };
 }
