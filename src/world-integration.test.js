@@ -113,3 +113,17 @@ test('pre-frontier save populates appended resources but never revives old mined
  const reload={props:createProps()};restoreWorld(reload,next,false);
  assert.ok(!reload.props.some(p=>propId(p)===propId(outer)));
 }));
+
+import {createSurfaceEcology,saveSurfaceEcology} from '../shared/simulation/surface-ecology.js';
+test('new expedition save keeps medical cargo and per-depth progress; legacy bag never inherits newer resources',()=>withTerrain(createTerrain(54),()=>{
+ const oldBag={...gameState};try{
+  const props=createProps(),crate=unit('crate',960,1120),eco=createSurfaceEcology(createTerrain(54));crate.medgel=2;eco.activated.add('frontier:0');eco.rest['frontier:0']=30000;
+  Object.assign(gameState,{medgel:3,alloy:7});
+  const levels={1:{kills:new Set([3]),visited:new Set([9]),depleted:new Set([32])},2:{kills:new Set([7]),visited:new Set([72]),depleted:new Set([42])},3:{kills:new Set([8]),visited:new Set([90]),depleted:new Set([55])}};
+  const scene={seed:54,position:{x:1110,y:1002},props,units:[crate],enemies:[],stock:{},ecology:eco,surfaceFinds:[{id:'sample-0',collected:true}],depletedCaveVeins:new Set([55]),expedition:{sector:3,kills:levels[3].kills,visited:levels[3].visited,levels,scanner:1,sample:{stage:'installed'},rocketModules:2}};
+  const data=JSON.parse(JSON.stringify(serializeWorld(scene))),copy={props:createProps()};restoreWorld(copy,data,false);
+  assert.equal(gameState.medgel,3);assert.equal(copy.units[0].medgel,2);assert.equal(copy.expedition.rocketModules,2);assert.equal(copy.expedition.sample.stage,'installed');assert.ok(copy.expedition.levels[3].kills.has(8));assert.ok(copy.expedition.levels[2].depleted.has(42));
+  assert.equal(data.surfaceFinds[0],'sample-0');assert.equal(saveSurfaceEcology(createSurfaceEcology(createTerrain(54),data.surfaceEcology)).rest['frontier:0'],30000);
+  delete data.bag.medgel;delete data.bag.alloy;restoreWorld(copy,data,false);assert.equal(gameState.medgel,0);assert.equal(gameState.alloy,0);
+ }finally{Object.assign(gameState,oldBag);}
+}));
