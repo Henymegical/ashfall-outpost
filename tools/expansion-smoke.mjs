@@ -239,7 +239,7 @@ try{
       await setPosition(1120,1010);await shot(name+'-base');for(let i=0;i<4;i++){const yaw=await get('s.viewAngle');await press('e','KeyE',69);await waitFor(()=>get(`Math.abs(s.viewAngle-(${yaw+90}))<.2`),'base camera turn');await shot(name+'-base-'+i);}steps.push('journal and new building art visible in four camera angles');
       }
       if(process.env.PASSAGE_ONLY){
-        const {surveyPassage,PASSAGE_UPPER,PASSAGE_LOWER}=await import('../shared/simulation/passage.js');
+        const {surveyPassage,PASSAGE_UPPER,PASSAGE_LOWER}=await import('../shared/simulation/passage.js');const preparations=[];
         if(mode==='online'){room.match.ecology.groups=[];room.match.enemies=[];room.match.surfaceHazards=[];}
         else if(mode==='local')await evaluate("(()=>{const m=window.__ashTestLocalMatch;m.ecology.groups=[];m.enemies=[];m.surfaceHazards=[];return true})()");
         else await get("(()=>{s.ecology.groups=[];s.enemies=[];s.surfaceHazards=[];return true})()");
@@ -265,7 +265,7 @@ try{
         };
         const mouth=terrain.mouth,approach={x:mouth.x+mouth.w/2,y:mouth.y+mouth.h+36};
         await setPosition(approach.x,approach.y);await walk({x:mouth.x+mouth.w/2,y:mouth.y+mouth.h/2},async()=>await zone()==='passage');
-        const corridor=surveyPassage(seed,1);await waitFor(()=>get('!!s.passageText&&!!s.cameraAnchor'),'actual ramp scene');let seamPeer;
+        const corridor=surveyPassage(seed,1);await waitFor(()=>get('!!s.passageText&&!!s.cameraAnchor'),'actual ramp scene');preparations.push({region:'passage1',...await get('s.lastRegionPreparation??{}')});let seamPeer;
         if(process.env.SEAM_PEER&&mode==='online'){
           const {Client}=await import('@colyseus/sdk'),{PROTOCOL_VERSION,COMMAND_MESSAGE,RESULT_MESSAGE}=await import('../shared/protocol/index.js');
           seamPeer=await new Client(endpoint).joinById(room.roomId,{version:PROTOCOL_VERSION});seamPeer.onMessage(RESULT_MESSAGE,()=>{});
@@ -284,14 +284,15 @@ try{
           await waitFor(()=>get(`s.undergroundSeamsVisual?.entries.get('lower')?.cells>0&&s.undergroundSeamsVisual.entries.get('lower').peers.get(${JSON.stringify(seamPeer.sessionId)})?.visible`),'real adjacent cave peer visible from ramp');
           await shot(name+'-across-lower-seam');steps.push('real second SDK peer visible through both adjoining physical regions while in a different simulation region');
         }
-        await walk(corridor.lower,async()=>await zone()==='cave');await waitFor(async()=>await floor()===1,'entered first grotto via ramp');await clearRoomDanger(1);await shot(name+'-ramp-underground');
+        await walk(corridor.lower,async()=>await zone()==='cave');await waitFor(async()=>await floor()===1,'entered first grotto via ramp');preparations.push({region:'cave1',...await get('s.lastRegionPreparation??{}')});await clearRoomDanger(1);await shot(name+'-ramp-underground');
         const l1=surveyCave(1,seed),shaft=shaftSite(l1);await wait(1500);
         const p=[[1,0],[-1,0],[0,1],[0,-1]].map(([dx,dy])=>({x:shaft.x+dx*42,y:shaft.y+dy*42})).find(p=>l1.open(p.x,p.y,12));check(Boolean(p),'shaft approach');
         await setPosition(p.x,p.y);await walk(shaft,async()=>await zone()==='passage');const second=surveyPassage(seed,2);
-        await walk(second.lower,async()=>await zone()==='cave');await waitFor(async()=>await floor()===2,'second grotto via actual ramp');await clearRoomDanger(2);await shot(name+'-second-grotto');
+        await walk(second.lower,async()=>await zone()==='cave');await waitFor(async()=>await floor()===2,'second grotto via actual ramp');preparations.push({region:'cave2',...await get('s.lastRegionPreparation??{}')});await clearRoomDanger(2);await shot(name+'-second-grotto');
         if(seamPeer)await seamPeer.leave();
+        if(process.env.PREWARM_ONLY)check(preparations.some(p=>p.usedPrepared),'actual region handoff consumed a completed worker bake '+JSON.stringify(preparations));
         steps.push('ordinary keyboard movement into natural aperture, walked halfway down and reversed, walked full surface-to-cave descent and another physical descent to level 2; no teleport within either connector');
-        const gl=await get('s.game.renderer.gl?.getError()??0');result.push({name,steps,errors:[...errors],gl});console.log(JSON.stringify(result.at(-1)));
+        const gl=await get('s.game.renderer.gl?.getError()??0');result.push({name,steps,errors:[...errors],gl,preparations});console.log(JSON.stringify(result.at(-1)));
         if(name!=='solo')await get("(async()=>{await s.session.close();return true})()");continue;
       }
       if(process.env.ANNEX_ONLY){

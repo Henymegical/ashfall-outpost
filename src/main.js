@@ -1,3 +1,4 @@
+import {prepareSurfacePassage} from './underground-seams-visual.js';
 import {registerPropIndex,invalidatePropIndex,somePropNear} from '../shared/simulation/prop-index.js';
 import {advanceSoloCaveIndustry} from './cave-industry-state.js';
 import {Passage} from './passage.js';
@@ -502,7 +503,7 @@ class Planet extends Phaser.Scene {
         this.updateStatus();
       }
     }
-    this.advanceBase(time,delta);
+    prepareSurfacePassage(this);this.advanceBase(time,delta);
     const hazard=surfaceHazardHit(this.surfaceHazards,this.position,time,this.hazardHits);
     if(hazard){const {health,respawn}=damagePlayer(this.health,gearDamage(this.gear,hazard.damage));this.health=health;this.playerFlashUntil=time+200;this.mining=null;if(respawn)this.position=respawn;this.updateStatus();}
     paintSurfaceHazards(this,this.surfaceHazards,time);

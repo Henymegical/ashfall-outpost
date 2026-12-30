@@ -1,3 +1,4 @@
+import {takePreparedCaveRegion,caveRegionKey} from './cave-region-cache.js';
 import {refreshAnnexArt} from './cave-annex-visual.js';
 import {annexProfile} from '../shared/simulation/cave-annexes.js';
 import {caveStratum,shaftSite} from '../shared/simulation/cave-sector.js';
@@ -192,39 +193,40 @@ export function caveMaterialSampler(layout,map,tile,params,distance=caveDistance
     pixels[k]=r;pixels[k+1]=g;pixels[k+2]=b;pixels[k+3]=255;
  };
 }
+// The full material bake is pure CPU work: it can run on a worker while
+// the adjoining physical corridor is being traversed. Both paths use the
+// identical geological palette, fine texture and real relief.
+export function caveMaterialPlan(layout,map,tile){
+ const corners=footprint(0,0,map[0].length*tile,map.length*tile);
+ const x0=Math.floor(Math.min(...corners.map(p=>p.x)))-850,y0=Math.floor(Math.min(...corners.map(p=>p.y)))-700;
+ const x1=Math.ceil(Math.max(...corners.map(p=>p.x)))+850,y1=Math.ceil(Math.max(...corners.map(p=>p.y)))+700;
+ const step=PIXEL_SIZE,sampleStep=3.2,w=Math.ceil((x1-x0)/step),h=Math.ceil((y1-y0)/step),bw=Math.ceil((x1-x0)/sampleStep),bh=Math.ceil((y1-y0)/sampleStep);
+ let seed=0;for(const row of layout.grid)for(const ch of row)seed=(Math.imul(seed,31)+ch.charCodeAt(0))|0;
+ let visualSeed=0;for(const row of map)for(const ch of row)visualSeed=(Math.imul(visualSeed,31)+ch.charCodeAt(0))|0;
+ return {x0,y0,step,sampleStep,w,h,bw,bh,seed,visualSeed,yaw:cameraSettings.yaw,params:{x0,y0,sampleStep,...basis()}};
+}
+export function bakeCaveMaterialData(layout,map,tile,plan=caveMaterialPlan(layout,map,tile),distance=caveDistanceField(map,tile)){
+ const {x0,y0,step,sampleStep,w,h,bw,bh,seed,params}=plan,pixels=new Uint8ClampedArray(bw*bh*4),sample=caveMaterialSampler(layout,map,tile,params,distance);
+ for(let j=0;j<bh;j++)for(let i=0;i<bw;i++)sample(i,j,pixels,(j*bw+i)*4);
+ const fine=materialRegion(pixels,bw,bh,0,0,w,h,sampleStep/step),material={layout:{...layout,grid:map},seed,x0,y0,step,basePixels:pixels,baseWidth:bw,baseHeight:bh,sampleStep,c:params.c,s:params.s,tilt:params.tilt};
+ applyCaveStoneMaterial(fine,w,h,material);bakeCaveStoneChips(fine,w,h,material);bakeCaveVentFissures(fine,w,h,material);
+ return {plan,basePixels:pixels,finePixels:fine};
+}
 export function paintCaveMaterial(scene,map,tile){
-  const height=scene.layout.relief.height,sector=scene.layout.sector??1;
-  const corners=footprint(0,0,map[0].length*tile,map.length*tile);
-  const x0=Math.floor(Math.min(...corners.map(p=>p.x)))-850,y0=Math.floor(Math.min(...corners.map(p=>p.y)))-700;
-  const x1=Math.ceil(Math.max(...corners.map(p=>p.x)))+850,y1=Math.ceil(Math.max(...corners.map(p=>p.y)))+700;
-  // Same texel scale as the surface sprite material. Bake the expensive
-  // broad lighting at a lower resolution, then paint crisp mineral details
-  // on the final 1.6-world-unit canvas. One texture and one mesh at runtime.
-  const step=PIXEL_SIZE,sampleStep=3.2,w=Math.ceil((x1-x0)/step),h=Math.ceil((y1-y0)/step);
-  const bw=Math.ceil((x1-x0)/sampleStep),bh=Math.ceil((y1-y0)/sampleStep);
-  let seed=0;for(const row of scene.layout.grid)for(const ch of row)seed=(Math.imul(seed,31)+ch.charCodeAt(0))|0;
-  let visualSeed=0;for(const row of map)for(const ch of row)visualSeed=(Math.imul(visualSeed,31)+ch.charCodeAt(0))|0;
-  const key='ash-cave-material-v23-'+scene.sys.settings.key+'-'+visualSeed+'-'+cameraSettings.yaw;
-  if(!scene.textures.exists(key)){
-    const tex=scene.textures.createCanvas(key,w,h),ctx=tex.context;
-    const low=document.createElement('canvas');low.width=bw;low.height=bh;
-    const base=low.getContext('2d'),img=base.createImageData(bw,bh),pixels=img.data;
-    const params={x0,y0,sampleStep,...basis()},distance=caveDistanceField(map,tile),sample=caveMaterialSampler(scene.layout,map,tile,params,distance);
-    for(let j=0;j<bh;j++)for(let i=0;i<bw;i++)sample(i,j,pixels,(j*bw+i)*4);
-    base.putImageData(img,0,0);
-    const fine=ctx.createImageData(w,h);
-    materialRegion(pixels,bw,bh,0,0,w,h,sampleStep/step,fine.data);
-    const material={layout:{...scene.layout,grid:map},seed,x0,y0,step,basePixels:pixels,baseWidth:bw,baseHeight:bh,sampleStep,...basis()};
-    applyCaveStoneMaterial(fine.data,w,h,material);
-    bakeCaveStoneChips(fine.data,w,h,material);
-    bakeCaveVentFissures(fine.data,w,h,material);
-    ctx.putImageData(fine,0,0);
-    tex.refresh();tex.setFilter(1);
-    scene.caveGroundMaterial={tex,ctx,low,base,img,pixels,material,params,map,tile,w,h,bw,bh,distance};
-  }
-  const image=scene.add.image(x0,y0,key).setOrigin(0).setScale(step).setDepth(-12);
-  image.once('destroy',()=>{if(scene.textures.exists(key))scene.textures.remove(key);});
-  return groundMesh(image,map[0].length*tile,map.length*tile,scene.layout.relief);
+ const started=performance.now(),plan=caveMaterialPlan(scene.layout,map,tile),{x0,y0,step,sampleStep,w,h,bw,bh,seed,params}=plan;
+ const key='ash-cave-material-v24-'+scene.sys.settings.key+'-'+caveRegionKey(scene.layout,map,plan.yaw);
+ if(!scene.textures.exists(key)){
+  const tex=scene.textures.createCanvas(key,w,h),ctx=tex.context,distance=caveDistanceField(map,tile);
+  const prepared=takePreparedCaveRegion(scene.layout,map,plan),data=prepared??bakeCaveMaterialData(scene.layout,map,tile,plan,distance),pixels=data.basePixels;
+  const fine=ctx.createImageData(w,h);fine.data.set(data.finePixels);ctx.putImageData(fine,0,0);
+  const material={layout:{...scene.layout,grid:map},seed,x0,y0,step,basePixels:pixels,baseWidth:bw,baseHeight:bh,sampleStep,c:params.c,s:params.s,tilt:params.tilt};
+  tex.refresh();tex.setFilter(1);
+  scene.caveGroundMaterial={tex,ctx,pixels,material,params,map,tile,w,h,bw,bh,distance};
+  scene.lastRegionPreparation={usedPrepared:Boolean(prepared),workerMs:prepared?.workerMs??null,mainMs:performance.now()-started,bytes:data.basePixels.byteLength+data.finePixels.byteLength};
+ }
+ const image=scene.add.image(x0,y0,key).setOrigin(0).setScale(step).setDepth(-12);
+ image.once('destroy',()=>{if(scene.textures.exists(key))scene.textures.remove(key);});
+ return groundMesh(image,map[0].length*tile,map.length*tile,scene.layout.relief);
 }
 
 // A single existing texture is patched only around newly excavated tiles.

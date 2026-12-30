@@ -1,3 +1,6 @@
+import {prepareCaveRegion} from './cave-region-prewarm.js';
+import {surveyPassage} from '../shared/simulation/passage.js';
+import {shaftSite,shaftDiscovered} from '../shared/simulation/cave-sector.js';
 import {groundMesh} from './ground-mesh.js';
 import {materialRegion} from './texture-region.js';
 import {applyCaveStoneMaterial,bakeCaveStoneChips,bakeCaveVentFissures} from './cave-floor-material.js';
@@ -104,6 +107,35 @@ function peerViews(scene,entry,link,data,active){
  }
  for(const [id,v] of entry.peers)if(!seen.has(id))v.setVisible(false);
 }
+function requestPrewarm(scene,layout){
+ if(!layout)return;
+ const key=[layout.seed,layout.sector,layout.passage,layout.dug?.size,cameraSettings.yaw].join(':'),last=scene.regionPrewarmRequest,now=performance.now();
+ if(last?.key===key&&now-last.time<1500)return;
+ if(prepareCaveRegion(layout))scene.regionPrewarmRequest={key,time:now};
+}
+export function prepareSurfacePassage(scene){
+ if(scene.inBag||!scene.position||activeTerrain.seed===null)return;
+ const p=scene.motion?.position??scene.position,m=activeTerrain.mouth;
+ if(Math.hypot(p.x-m.x-m.w/2,p.y-m.y-m.h/2)<380)requestPrewarm(scene,surveyPassage(activeTerrain.seed,1));
+}
+function prepareNextRegion(scene,state,position){
+ const l=scene.layout,n=l.sector;
+ if(l.passage){
+  // The actual travel direction chooses the adjoining region. On a pause
+  // or after a short U-turn don't thrash the one worker with both targets.
+  const dy=state.lastY===undefined?0:position.y-state.lastY;state.lastY=position.y;
+  if(state.preferred===undefined){const side=scene.side??scene.snapshot?.players?.[scene.session?.playerId]?.passageSide;state.preferred=side==='lower'?'upper':'lower';}
+  if(Math.abs(dy)>.6)state.preferred=dy>0?'upper':'lower';
+  const link=state.links.find(l=>l.key===state.preferred);
+  if(link?.to.zone==='cave'){
+   const entry=state.entries.get(link.key)??(state.prewarmData??={});
+   const data=dataFor(scene,link,entry);entry.data=data;requestPrewarm(scene,data.layout);
+  }
+  return;
+ }
+ const site=shaftSite(l),up=dist(position,l.exit),down=shaftDiscovered(l,site)?dist(position,site):Infinity;
+ if(Math.min(up,down)<340)requestPrewarm(scene,surveyPassage(activeTerrain.seed,down<up?n+1:n));
+}
 export function disposeUndergroundSeams(scene){
  const state=scene.undergroundSeamsVisual;if(!state)return;for(const e of state.entries.values()){for(const v of [e.floorImage,e.wallImage])if(v?.scene)v.destroy();for(const k of [e.floorTexture,e.wallTexture])if(k&&scene.textures.exists(k))scene.textures.remove(k);for(const v of e.peers.values())v.destroy();}
  scene.undergroundSeamsVisual=null;
@@ -112,7 +144,7 @@ export function updateUndergroundSeams(scene){
  if(!scene.layout||!scene.position)return;
  let state=scene.undergroundSeamsVisual;
  if(!state||state.layout!==scene.layout){disposeUndergroundSeams(scene);state={layout:scene.layout,entries:new Map(),links:links(scene)};scene.undergroundSeamsVisual=state;}
- const position=scene.motion?.position??scene.position;
+ const position=scene.motion?.position??scene.position;prepareNextRegion(scene,state,position);
  for(const link of state.links){
   let entry=state.entries.get(link.key);const active=dist(position,link.source)<VISIBLE_RANGE;
   if(!active&&!entry)continue;

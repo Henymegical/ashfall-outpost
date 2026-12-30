@@ -1,4 +1,4 @@
-import {updateUndergroundSeams,disposeUndergroundSeams} from '../../../src/underground-seams-visual.js';
+import {updateUndergroundSeams,disposeUndergroundSeams,prepareSurfacePassage} from '../../../src/underground-seams-visual.js';
 import {annexVisible} from '../../../shared/simulation/cave-annexes.js';
 import {initCaveSurvey,updateCaveSurvey,hideCaveSurvey} from '../../../src/cave-survey.js';
 import {registerPropIndex} from '../../../shared/simulation/prop-index.js';
@@ -666,7 +666,8 @@ export class Coop extends SurfaceView {
     this.captureMovementInput(now);
     this.renderPair=this.timeline.sample(now,delta);
     this.drawAvatars(time, delta);
-    if (this.zone === 'surface') {this.drawSurface(time, delta);surfaceExpeditionHUD(this,this.snapshot.cave.expedition,this.session.playerId,this.caveMouth);updateSurfaceSurvey(this,time);paintFieldFinds(this,this.snapshot.cave.surfaceFinds);}
+    if (this.zone === 'surface') {
+      prepareSurfacePassage(this);this.drawSurface(time, delta);surfaceExpeditionHUD(this,this.snapshot.cave.expedition,this.session.playerId,this.caveMouth);updateSurfaceSurvey(this,time);paintFieldFinds(this,this.snapshot.cave.surfaceFinds);}
     else if(this.zone==='facility') {
       drawFacilityCreature(this.creature, this.renderPair?.time ?? this.snapshot.time);
       const view = this.avatars.get(this.session.playerId);
