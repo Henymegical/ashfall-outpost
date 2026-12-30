@@ -63,7 +63,7 @@ export function surfaceExpeditionHUD(scene,state,id,mouth){
     head=dir+' Пещера · глубинный образец';help=`${Math.round(Math.hypot(mouth.x+mouth.w/2-scene.position.x,mouth.y+mouth.h/2-scene.position.y)/32)} кл. • T у входа`;
   }else if(state?.stage==='carried'){head='Экспедиция в процессе';help=sampleHint(state,id);}
   else if(state?.stage==='delivered'){head='Образец на базе';help='J у ядра — установить глубинный анализатор';}
-  else if(state?.stage==='installed'){const modules=scene.snapshot?.cave?.rocketModules??scene.expedition?.rocketModules??0;head=modules>=3?'Прототип ядра ракеты собран':'Ядро ракеты · модули '+modules+'/3';help=modules>=3?'Экспедиции и развитие базы продолжаются':'Следующий: '+(rocketModuleRecipe(modules)?.name??'Модуль')+' · разломы открыты';}
+  else if(state?.stage==='installed'){const modules=scene.snapshot?.cave?.rocketModules??scene.expedition?.rocketModules??0;head=modules>=3?'Начальный технический узел готов':'Подготовка ракетного узла · '+modules+'/3';help=modules>=3?'Экспедиции и развитие базы продолжаются':'Следующий: '+(rocketModuleRecipe(modules)?.name??'Модуль')+' · разломы открыты';}
   if(title.textContent!==head)title.textContent=head;if(detail.textContent!==help)detail.textContent=help;
   const note=panel.querySelector('.expedition-preparation'),radio=baseRadio({phase:scene.snapshot?.phase??scene.phase,coreHealth:scene.snapshot?.coreHealth??scene.bag?.coreHealth??gameState.coreHealth,nextWaveIn:scene.snapshot?scene.snapshot.nextWaveAt-scene.snapshot.time:scene.nextWaveIn,hasCore:scene.snapshot?.hasCore??scene.hasCore?.()??true,defenses:scene.defenses??defenseTelemetry(scene.units)});
   const content=radio?radio.replace(/^ · /,''):(state?.stage==='available'?preparationHint(scene.units??[]):'');

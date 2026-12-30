@@ -335,8 +335,8 @@ export function setupUI(scene,{bag=soloBag,dispatch}={}){
       const modules=rocketModules(),complete=modules>=3,hasSample=sampleStage()==='installed';
       const recipe=rocketModuleRecipe(modules),hasMaterials=Boolean(recipe)&&Object.entries(recipe.cost).every(([k,n])=>(bag[k]??0)>=n);
       el('machine-rocket').disabled=!onCore||complete||!hasSample||!hasMaterials;
-      setText(el('machine-rocket'),complete?'Ракетный узел готов':'Собрать '+(modules+1)+'/3 · '+(recipe?.name??'Модуль'));
-      setText(el('rocket-hint'),complete?'Узел собран':!hasSample?(delivered?'Установи доставленный анализатор':'Сначала доставь и установи образец'):
+      setText(el('machine-rocket'),complete?'Экспериментальный узел готов':'Собрать '+(modules+1)+'/3 · '+(recipe?.name??'Модуль'));
+      setText(el('rocket-hint'),complete?'Первая техническая ступень завершена · ракета ещё не построена':!hasSample?(delivered?'Установи доставленный анализатор':'Сначала доставь и установи образец'):
         Object.entries(recipe?.cost??{}).map(([k,n])=>({alloy:'Сплав',crystal:'Кристаллы',metal:'Слитки'}[k]??resources[k])+' '+(bag[k]??0)+'/'+n).join(' · '));
     }
     if(el('machine-heal')){
