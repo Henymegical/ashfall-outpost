@@ -8,3 +8,12 @@ test('survey reveals only nearby tiles, never out of bounds, and does not duplic
  const far=revealSurvey(seen,{x:3515,y:3195},cols,rows);assert.ok(far>0);assert.ok([...seen].every(i=>i>=0&&i<cols*rows));
  assert.ok(seen.size<cols*rows/10);
 });
+
+import {surfaceSurveyRange} from './surface-survey-state.js';
+test('installed deep analyzer expands surface reconnaissance without revealing the entire map',()=>{
+ const {cols,rows}=surveyGrid(3520,3200),p={x:1700,y:1600},seen=new Set();
+ const before=revealSurvey(seen,p,cols,rows,surfaceSurveyRange(0,'available'));
+ assert.equal(revealSurvey(seen,p,cols,rows,surfaceSurveyRange(0,'available')),0);
+ const extra=revealSurvey(seen,p,cols,rows,surfaceSurveyRange(1,'installed'));assert.ok(extra>before/2);
+ assert.ok(seen.size<cols*rows/10);assert.ok(surfaceSurveyRange(3,'installed')>surfaceSurveyRange(1,'installed'));
+});

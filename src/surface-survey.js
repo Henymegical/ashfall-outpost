@@ -1,4 +1,4 @@
-import {surveyGrid,revealSurvey} from './surface-survey-state.js';
+import {surveyGrid,revealSurvey,surfaceSurveyRange} from './surface-survey-state.js';
 import {activeTerrain,terrainHeight} from '../shared/simulation/terrain.js';
 import {surfaceLocation,SITE_NAMES} from '../shared/simulation/surface-ecology.js';
 import {WIDTH,HEIGHT} from '../shared/simulation/world.js';
@@ -54,13 +54,13 @@ function paint(scene,survey){
  for(const site of activeTerrain.frontier?.sites??[]){const id=Math.floor(site.y/CELL)*survey.cols+Math.floor(site.x/CELL);if(!survey.visited.has(id))continue;found++;const find=(scene.snapshot?.cave?.surfaceFinds??scene.surfaceFinds)?.find(f=>f.site===site.id);marker(site,find?.collected?'#647d80':siteColors[site.kind],SITE_NAMES[site.kind]?.split(' ')[0],3);}
  if(scene.snapshot)for(const [id,p] of Object.entries(scene.snapshot.players))if(id!==scene.session?.playerId&&p.connected&&p.zone==='surface')marker(p,'#e1aae4','',3);
  marker(scene.motion?.position??scene.position,'#f5eedb','',4);
- const location=surfaceLocation(activeTerrain,scene.position),summary=`Разведано ${Math.round(survey.visited.size/(survey.cols*survey.rows)*100)}% · участков ${found}/${activeTerrain.frontier?.sites.length??0}${location?' · '+SITE_NAMES[location.kind]:''}`;
+ const location=surfaceLocation(activeTerrain,scene.position),summary=`Разведано ${Math.round(survey.visited.size/(survey.cols*survey.rows)*100)}% · участков ${found}/${activeTerrain.frontier?.sites.length??0}${location?' · '+SITE_NAMES[location.kind]:''}${survey.range>4.5?' · Сканер+':''}`;
  if(panel.querySelector('.survey-summary').textContent!==summary)panel.querySelector('.survey-summary').textContent=summary;
 }
 export function updateSurfaceSurvey(scene,time){
  const survey=ensure(scene),panel=createPanel(),button=makeMapButton();
  if(button.hidden)button.hidden=false;const visible=survey.open&&!scene.inBag;if(panel.hidden===visible)panel.hidden=!visible;const pressed=String(visible);if(button.getAttribute('aria-pressed')!==pressed)button.setAttribute('aria-pressed',pressed);
- const p=scene.motion?.position??scene.position,cell=Math.floor(p.x/CELL)+':'+Math.floor(p.y/CELL);
- if(cell!==survey.lastCell){survey.lastCell=cell;revealSurvey(survey.visited,p,survey.cols,survey.rows);survey.lastPaint=-Infinity;}
+ const p=scene.motion?.position??scene.position,range=surfaceSurveyRange(scene.snapshot?.cave?.scanner??scene.expedition?.scanner,scene.snapshot?.cave?.expedition?.stage??scene.expedition?.sample?.stage),cell=Math.floor(p.x/CELL)+':'+Math.floor(p.y/CELL)+':'+range;
+ if(cell!==survey.lastCell){survey.lastCell=cell;survey.range=range;revealSurvey(survey.visited,p,survey.cols,survey.rows,range);survey.lastPaint=-Infinity;}
  if(survey.open&&!scene.inBag&&time-survey.lastPaint>160){paint(scene,survey);survey.lastPaint=time;}
 }
