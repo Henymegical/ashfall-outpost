@@ -191,7 +191,7 @@ try{
       await evaluate(`(()=>{const m=window.__ashTestLocalMatch;if(!m)throw Error('Local fixture instrumentation missing');const p=m.players.get('local');Object.assign(p.bag,${JSON.stringify(fixtureBag)});p.health=70;m.expedition={stage:'delivered',carrier:null};m.rocketModules=0;return true})()`);
     }
     await waitFor(async()=>{const s=await status();return s.health===70&&s.stage==='delivered'&&await bagNumber('metal')===fixtureBag.metal;},name+' fixture applied');
-    check(await bagNumber('alloy')===fixtureBag.alloy&&await stock('workbench')===0&&await stock('battery')===0,'fixture preloaded new buildings');
+    check(await bagNumber('alloy')===fixtureBag.alloy&&await stock('workbench')===5&&await stock('battery')===5,'fixture preloaded new buildings');
     await wait(450);
   };
   const craftOne=async kind=>{const before=await stock(kind);await openCraft(kind);await click('#craft');await waitFor(async()=>await stock(kind)===before+1,kind+' actual craft');await press('Escape','Escape',27);};

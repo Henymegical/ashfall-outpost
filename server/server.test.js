@@ -69,8 +69,8 @@ test('SDK clients share storage, construction and waves while keeping separate z
   assert.equal(firstResults[2].error, null);
   const addedUnit = state => [...state.units].find(([, unit]) => unit.x === 1152 && unit.y === 992);
   await waitFor(() => addedUnit(first.state) && addedUnit(second.state));
-  assert.equal(first.state.bags.get(sessionId).stock.belt, 19);
-  assert.equal(second.state.bags.get(second.sessionId).stock.belt, 20);
+  assert.equal(first.state.bags.get(sessionId).stock.belt, 4);
+  assert.equal(second.state.bags.get(second.sessionId).stock.belt, 5);
 
   const localRoom = matchMaker.getLocalRoomById(first.roomId);
   const guest = localRoom.match.players.get(second.sessionId);

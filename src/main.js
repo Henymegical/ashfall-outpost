@@ -27,7 +27,7 @@ import {createTerrain,useTerrain} from '../shared/simulation/terrain.js';
 import {bindOrbit,updateOrbit,coversPlayer} from './orbit-view.js';
 import {enableHeightLens,cameraRenderZoom} from './height-lens.js';
 import {SurfaceCameraRig,applyCameraFrame} from './surface-camera.js';
-import { unit, items, slots, outputs, supply, tick, take, beltInput, drillOre, outputCell, rotateOutput, outputLanes } from './factory.js';
+import { unit, items, slots, outputs, supply, tick, take, beltInput, drillOre, outputCell, rotateOutput, outputLanes, restoreStock } from './factory.js';
 import { setupUI } from './ui.js';
 import { machineResources, depositResource, totalCargo, recoverCargoForDismantle } from './inventory.js';
 import { inspectionTarget, isInspectableBuilding } from './ui-model.js';
@@ -168,7 +168,7 @@ class Planet extends Phaser.Scene {
     this.cameraAnchor=this.add.zone(framing.x,framing.y,1,1);
     camera.setZoom(cameraRenderZoom(camera,this.zoom)).centerOn(framing.x,framing.y).startFollow(this.cameraAnchor,false,1,1);
     setupUI(this);initSurfaceSurvey(this);
-    if(save)Object.assign(this.stock,save.stock);
+    if(save)Object.assign(this.stock,restoreStock(save.stock,save.starterStockVersion));
     autosave(this);
     const bind=(key,fn)=>this.keys[key].on('down',(_,event)=>{
       if(event.repeat || (event.target?.closest?.('input,textarea,[contenteditable=true]')) || (this.inBag && !['I','ESC'].includes(key) && !(this.openUnit&&['T','Z','C'].includes(key)) && !(this.openUnit?.kind==='relay'&&key==='J')))return;

@@ -176,7 +176,7 @@ try{
       await evaluate(`(()=>{const m=window.__ashTestLocalMatch;if(!m)throw Error('Local fixture instrumentation missing');const p=m.players.get('local');Object.assign(p.bag,${JSON.stringify(fixtureBag)});p.health=40;m.expedition={stage:'delivered',carrier:null};m.rocketModules=0;return true})()`);
     }
     await waitFor(async()=>{const s=await status();return s.health===40&&s.stage==='delivered'&&await bagNumber('metal')===fixtureBag.metal;},name+' fixture applied');
-    check(await bagNumber('alloy')===0&&await stock('synth')===0&&await stock('medbay')===0,'fixture preloaded production');
+    check(await bagNumber('alloy')===0&&await stock('synth')===5&&await stock('medbay')===5,'fixture preloaded production');
     await wait(450);
   };
   const scenarios=[['solo','/?seed=8237'],['local','/?coop=local&seed=8237'],['online','/?coop=online&seed=8237']].filter(([name])=>!process.env.UI_MODE||process.env.UI_MODE===name);
@@ -195,7 +195,7 @@ try{
       await press('Escape','Escape',27);
       steps.push('sample installation via real scanner button; rocket prerequisite and ingredient gate');
       await openCraft('synth');await shot(name+'-synth-recipe');
-      await click('#craft');await waitFor(async()=>await stock('synth')===1&&await bagNumber('metal')===37,'craft synth');
+      await click('#craft');await waitFor(async()=>await stock('synth')===6&&await bagNumber('metal')===37,'craft synth');
       check(await bagNumber('stone')===17&&await bagNumber('crystal')===13,'synth cost mismatch');
       await press('Escape','Escape',27);
       await placeAt('machine',5,1280,960);await placeAt('synth',9,1120,1088);await placeAt('belt',2,1088,1088);
@@ -218,7 +218,7 @@ try{
       await shot(name+'-alloy-inventory');
       steps.push('real synth recipe/build, actual buffers, pause with power off, 4 alloy produced and transported via belt to existing crate');
       await press('Escape','Escape',27);
-      await openCraft('medbay');await click('#craft');await waitFor(async()=>await stock('medbay')===1&&await bagNumber('alloy')===2,'medbay craft');
+      await openCraft('medbay');await click('#craft');await waitFor(async()=>await stock('medbay')===6&&await bagNumber('alloy')===2,'medbay craft');
       check(await bagNumber('fiber')===6&&await bagNumber('metal')===27,'medbay exact craft costs');
       await press('Escape','Escape',27);await placeAt('medbay',0,1184,960);
       await openTarget('synth');await click('[data-count=all]');await click('[data-resource=metal] [data-put]');

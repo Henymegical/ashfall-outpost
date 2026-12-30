@@ -4,7 +4,7 @@ import {restoreExpedition} from '../shared/simulation/expedition.js';
 import {saveSurfaceEcology,persistedSurfaceEnemy} from '../shared/simulation/surface-ecology.js';
 import {GENERATOR_VERSION,isFrontier,isOuterFrontier,FIRST_FRONTIER_WIDTH,INNER_WIDTH,FRONTIER_WIDTH} from '../shared/simulation/geography.js';
 import {gameState,propId,naturalResources,createBag,CORE_HEALTH} from './world.js';
-import {unit} from './factory.js';
+import {unit,STARTER_STOCK_VERSION} from './factory.js';
 
 const key=seed=>'ashfall.world.v'+GENERATOR_VERSION+'.'+seed;
 const last='ashfall.lastSeed';
@@ -38,7 +38,7 @@ export function serializeWorld(s){
   }
   const units=s.units.map(p=>Object.fromEntries(Object.keys(unit(p.kind,p.x,p.y,p.dir,p.portLane)).map(k=>[k,p[k]])));
   const {sector,scanner,kills,visited}=s.expedition;
-  return {generator:GENERATOR_VERSION,surfaceFrontier:2,surfaceSurveyCols:Math.ceil(s.surfaceSurvey?.cols??(s.seed===null?INNER_WIDTH:FRONTIER_WIDTH)/64),seed:s.seed,resources,units,bag:{...gameState},
+  return {generator:GENERATOR_VERSION,starterStockVersion:STARTER_STOCK_VERSION,surfaceFrontier:2,surfaceSurveyCols:Math.ceil(s.surfaceSurvey?.cols??(s.seed===null?INNER_WIDTH:FRONTIER_WIDTH)/64),seed:s.seed,resources,units,bag:{...gameState},
     position:{...s.position},health:s.health,gear:createGear(s.gear),stock:s.stock,savedHp:s.savedHp,equipped:s.equipped,
     wave:s.wave,phase:s.phase,enemies:s.enemies.map(persistedSurfaceEnemy),surfaceEcology:saveSurfaceEcology(s.ecology),surfaceSurvey:[...(s.surfaceSurvey?.visited??s.savedSurfaceSurvey??[])],surfaceFinds:(s.surfaceFinds??[]).filter(f=>f.collected).map(f=>f.id),
     sector,scanner,kills:[...kills],visited:[...visited],depleted:[...s.depletedCaveVeins],sample:s.expedition.sample,rocketModules:s.expedition.rocketModules??0,caveLevels:encodeCaveProgress(s.expedition.levels??{1:{kills,visited,depleted:s.depletedCaveVeins}})};

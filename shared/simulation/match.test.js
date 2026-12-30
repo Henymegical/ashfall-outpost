@@ -57,9 +57,9 @@ test('building, dismantling and repair use player stock and a common grid', () =
   const second = addPlayer(match, 'second');
   const build = { type: 'build', kind: 'belt', x: 1152, y: 992, dir: 2, portLane: 0 };
   assert.equal(applyCommand(match, first, build).error, null);
-  assert.equal(first.stock.belt, 19);
+  assert.equal(first.stock.belt, 4);
   assert.equal(applyCommand(match, second, build).error, 'occupied');
-  assert.equal(second.stock.belt, 20);
+  assert.equal(second.stock.belt, 5);
   const [id, belt] = [...match.unitsById].find(([, unit]) => unit.x === build.x && unit.y === build.y);
   assert.equal(applyCommand(match, second, { type: 'rotate', unitId: id }).error, null);
   assert.equal(belt.dir, 3);
@@ -70,7 +70,7 @@ test('building, dismantling and repair use player stock and a common grid', () =
   assert.equal(belt.hp, 85);
   assert.equal(first.bag.ore, 2);
   assert.equal(applyCommand(match, second, { type: 'demolish', unitId: id }).error, null);
-  assert.equal(second.stock.belt, 21);
+  assert.equal(second.stock.belt, 6);
   assert.equal(match.unitsById.has(id), false);
   assert.equal(applyCommand(match, second, build).error, null);
   assert.equal(match.units.find(unit => unit.x === build.x && unit.y === build.y).hp, 85);
@@ -91,9 +91,9 @@ test('manual mining consumes a shared ore cell and crafting spends only the acto
   assert.equal(second.bag.ore, 4);
   first.bag.metal = 1;
   assert.deepEqual(applyCommand(match, first, { type: 'craft', kind: 'belt', quantity: 1 }), { moved: 2, error: null });
-  assert.equal(first.stock.belt, 22);
+  assert.equal(first.stock.belt, 7);
   assert.equal(first.bag.metal, 0);
-  assert.equal(second.stock.belt, 20);
+  assert.equal(second.stock.belt, 5);
 });
 
 test('players in the complex are isolated while production and waves keep ticking on the surface', () => {
@@ -147,7 +147,7 @@ test('server shots damage foes, end a wave and support restarting the same room'
   assert.equal(match.phase, 'prepare');
   assert.equal(match.epoch, 1);
   assert.deepEqual([...match.players.keys()], ['first', 'second']);
-  assert.equal(match.players.get('second').stock.belt, 20);
+  assert.equal(match.players.get('second').stock.belt, 5);
 });
 
 test('the core pauses waves while carried and passes to a teammate if the carrier leaves', () => {

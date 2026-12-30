@@ -1,5 +1,6 @@
 const CELL=64;
 export const surveyGrid=(width,height)=>({cols:Math.ceil(width/CELL),rows:Math.ceil(height/CELL)});
+export function fullSurfaceSurvey(cols,rows){return new Set(Array.from({length:cols*rows},(_,i)=>i));}
 export function surfaceSurveyRange(scanner=0,sampleStage){
  return 3.3+Math.max(0,Math.min(3,Number(scanner)||0))*.35+(sampleStage==='installed'?1.4:0);
 }

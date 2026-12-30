@@ -176,7 +176,7 @@ try{
       await evaluate(`(()=>{const m=window.__ashTestLocalMatch;if(!m)throw Error('Local fixture instrumentation missing');const p=m.players.get('local');Object.assign(p.bag,${JSON.stringify(fixtureBag)});p.health=40;m.expedition={stage:'delivered',carrier:null};m.rocketModules=0;return true})()`);
     }
     await waitFor(async()=>{const s=await status();return s.health===40&&s.stage==='delivered'&&await bagNumber('metal')===fixtureBag.metal;},name+' fixture applied');
-    check(await bagNumber('alloy')===2&&await stock('medbay')===0,'fixture preloaded production');
+    check(await bagNumber('alloy')===2&&await stock('medbay')===5,'fixture preloaded production');
     await wait(450);
   };
 
@@ -187,7 +187,7 @@ try{
     errors.length=0;const steps=['Fixture raw resources incl 2 alloy and 40 HP, delivered sample unrelated; no medgel or new buildings. Displacement near cave mouth/exit used only for transition.'],feedback={};
     try{
       await prepare(name,url);
-      await openCraft('medbay');await click('#craft');await waitFor(async()=>await stock('medbay')===1&&await bagNumber('alloy')===0,'real medbay recipe');
+      await openCraft('medbay');await click('#craft');await waitFor(async()=>await stock('medbay')===6&&await bagNumber('alloy')===0,'real medbay recipe');
       check(await bagNumber('metal')===38&&await bagNumber('fiber')===6,'medbay cost');
       await press('Escape','Escape',27);await placeAt('medbay',0,1184,960);
       await openTarget('medbay');await click('[data-count=all]');await click('[data-resource=fiber] [data-put]');await waitFor(()=>get('s.openUnit.fiber===6'),'load real fiber');

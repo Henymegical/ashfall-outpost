@@ -58,7 +58,7 @@ test('four real peers: max capacity, isolated deep sectors, concurrent movement,
  assert.equal((await command(b,'build',{kind:'drill',x:1216,y:1088,dir:2,portLane:0})).error,null);
  const [machineId,machine]=[...m.unitsById].find(([,u])=>u.kind==='machine'),[drillId,drill]=[...m.unitsById].find(([,u])=>u.kind==='drill'),[crateId,crate]=[...m.unitsById].find(([,u])=>u.kind==='crate');
  await until(()=>peers.every(p=>p.state.online&&p.state.units.get(drillId)?.powered),'shared powered production');
- assert.equal(pa.stock.machine,0);assert.equal(pb.stock.drill,0);assert.equal(pc.stock.machine,1);assert.equal(pd.stock.drill,1);
+ assert.equal(pa.stock.machine,4);assert.equal(pb.stock.drill,4);assert.equal(pc.stock.machine,5);assert.equal(pd.stock.drill,5);
  assert.equal((await command(a,'power',{unitId:machineId})).error,null);await until(()=>peers.every(p=>!p.state.online&&!p.state.units.get(drillId)?.powered),'shared outage');
  assert.equal((await command(b,'power-override',{enabled:true})).error,null);await until(()=>peers.every(p=>p.state.powerOverride&&p.state.units.get(drillId)?.powered),'shared override');
  assert.equal((await command(b,'power-override',{enabled:false})).error,null);assert.equal((await command(a,'power',{unitId:machineId})).error,null);

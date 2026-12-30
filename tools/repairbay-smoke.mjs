@@ -175,7 +175,7 @@ try{
       await evaluate(`(()=>{const m=window.__ashTestLocalMatch;if(!m)throw Error('Local fixture instrumentation missing');const p=m.players.get('local');Object.assign(p.bag,${JSON.stringify(fixtureBag)});p.health=40;m.expedition={stage:'delivered',carrier:null};m.rocketModules=0;return true})()`);
     }
     await waitFor(async()=>{const s=await status();return s.health===40&&s.stage==='delivered'&&await bagNumber('metal')===fixtureBag.metal;},name+' fixture applied');
-    check(await bagNumber('alloy')===1&&await stock('repairbay')===0,'fixture preloaded production');
+    check(await bagNumber('alloy')===1&&await stock('repairbay')===5,'fixture preloaded production');
     await wait(450);
   };
 
@@ -186,7 +186,7 @@ try{
       await prepare(name,url);
       check(await vital('coreHealth')===120&&await unitRead('crate','hp')===70,'fixture damage missing');
       await openCraft('repairbay');await shot(name+'-recipe');await click('#craft');
-      await waitFor(async()=>await stock('repairbay')===1&&await bagNumber('alloy')===0,'real repair station craft');
+      await waitFor(async()=>await stock('repairbay')===6&&await bagNumber('alloy')===0,'real repair station craft');
       check(await bagNumber('metal')===37&&await bagNumber('stone')===18,'craft costs');
       await press('Escape','Escape',27);await placeAt('repairbay',null,1184,960);
       await openTarget('repairbay');check(!await get('s.openUnit.powered'),'powered without generator');

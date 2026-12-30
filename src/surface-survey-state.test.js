@@ -1,6 +1,6 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
-import {surveyGrid,revealSurvey} from './surface-survey-state.js';
+import {surveyGrid,revealSurvey,fullSurfaceSurvey} from './surface-survey-state.js';
 test('survey reveals only nearby tiles, never out of bounds, and does not duplicate discovery',()=>{
  const {cols,rows}=surveyGrid(3520,3200),seen=new Set();assert.deepEqual({cols,rows},{cols:55,rows:50});
  const count=revealSurvey(seen,{x:10,y:12},cols,rows);assert.ok(count>0&&count<35);assert.equal(seen.size,count);
@@ -16,4 +16,10 @@ test('installed deep analyzer expands surface reconnaissance without revealing t
  assert.equal(revealSurvey(seen,p,cols,rows,surfaceSurveyRange(0,'available')),0);
  const extra=revealSurvey(seen,p,cols,rows,surfaceSurveyRange(1,'installed'));assert.ok(extra>before/2);
  assert.ok(seen.size<cols*rows/10);assert.ok(surfaceSurveyRange(3,'installed')>surfaceSurveyRange(1,'installed'));
+});
+
+test('the default surface survey opens every cell even on the expanded world',()=>{
+ const {cols,rows}=surveyGrid(5120,4480),seen=fullSurfaceSurvey(cols,rows);
+ assert.equal(seen.size,5600);assert.ok(seen.has(0)&&seen.has(5599));
+ assert.equal(revealSurvey(seen,{x:10,y:12},cols,rows),0);
 });

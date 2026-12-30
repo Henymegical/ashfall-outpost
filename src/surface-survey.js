@@ -1,4 +1,4 @@
-import {surveyGrid,revealSurvey,surfaceSurveyRange,revealBeaconCoverage} from './surface-survey-state.js';
+import {surveyGrid,fullSurfaceSurvey,revealSurvey,surfaceSurveyRange,revealBeaconCoverage} from './surface-survey-state.js';
 import {activeTerrain,terrainHeight} from '../shared/simulation/terrain.js';
 import {surfaceLocation,SITE_NAMES} from '../shared/simulation/surface-ecology.js';
 import {WIDTH,HEIGHT} from '../shared/simulation/world.js';
@@ -8,7 +8,7 @@ const siteColors={grove:'#92c8a9',basalt:'#e0a77c',shard:'#ba97e7',basin:'#84cbd
 function createPanel(){
  let panel=document.getElementById('surface-survey');if(panel)return panel;
  panel=document.createElement('aside');panel.id='surface-survey';panel.hidden=true;panel.setAttribute('aria-label','Разведывательная карта');
- panel.innerHTML='<header><div><span>ПОЛЕВАЯ КАРТОГРАФИЯ</span><strong>Поверхность</strong></div><button type="button" title="Закрыть карту" aria-label="Закрыть карту">×</button></header><canvas width="280" height="230"></canvas><div class="survey-legend"><span><i style="background:#ffbc83"></i> База</span><span><i style="background:#95dfd1"></i> Пещера</span><span><i style="background:#f5eedb"></i> Игрок</span></div><div class="survey-summary"></div><small>Новые районы отмечаются по мере разведки. M — закрыть</small>';
+ panel.innerHTML='<header><div><span>ПОЛЕВАЯ КАРТОГРАФИЯ</span><strong>Поверхность</strong></div><button type="button" title="Закрыть карту" aria-label="Закрыть карту">×</button></header><canvas width="280" height="230"></canvas><div class="survey-legend"><span><i style="background:#ffbc83"></i> База</span><span><i style="background:#95dfd1"></i> Пещера</span><span><i style="background:#f5eedb"></i> Игрок</span></div><div class="survey-summary"></div><small>Полная карта поверхности · M — закрыть</small>';
  document.body.append(panel);return panel;
 }
 function makeMapButton(){
@@ -20,7 +20,7 @@ function makeMapButton(){
 function ensure(scene){
  const epoch=scene.snapshot?.epoch??0,key=`${activeTerrain.seed}:${epoch}`,size=surveyGrid(WIDTH,HEIGHT);
  if(scene.surfaceSurvey?.key===key)return scene.surfaceSurvey;
- const visited=new Set((scene.savedSurfaceSurvey??[]).filter(n=>Number.isSafeInteger(n)&&n>=0&&n<size.cols*size.rows));
+ const visited=fullSurfaceSurvey(size.cols,size.rows);
  return scene.surfaceSurvey={key,...size,visited,open:false,lastCell:'',lastPaint:-Infinity,terrain:null};
 }
 export function initSurfaceSurvey(scene){
@@ -42,10 +42,15 @@ function paint(scene,survey){
  const pad=8,scale=Math.min((width-2*pad)/survey.cols,(height-2*pad)/survey.rows),ox=(width-survey.cols*scale)/2,oy=(height-survey.rows*scale)/2;
  const x=p=>ox+p.x/CELL*scale,y=p=>oy+p.y/CELL*scale;
  ctx.clearRect(0,0,width,height);ctx.fillStyle='#111822';ctx.fillRect(0,0,width,height);
- if(!survey.terrain){survey.terrain=[];for(let j=0;j<survey.rows;j++)for(let i=0;i<survey.cols;i++)survey.terrain.push(terrainHeight((i+.5)*CELL,(j+.5)*CELL));}
- for(const id of survey.visited){const col=id%survey.cols,row=Math.floor(id/survey.cols),z=survey.terrain[id];
-  const q=Math.max(-20,Math.min(25,z*.3));ctx.fillStyle=`rgb(${Math.round(53+q)},${Math.round(66+q*.5)},${Math.round(78+q*.25)})`;
-  ctx.fillRect(Math.floor(ox+col*scale),Math.floor(oy+row*scale),Math.ceil(scale),Math.ceil(scale));}
+ if(!survey.terrain){
+  survey.terrain=document.createElement('canvas');survey.terrain.width=width;survey.terrain.height=height;
+  const background=survey.terrain.getContext('2d');
+  for(const id of survey.visited){const col=id%survey.cols,row=Math.floor(id/survey.cols),z=terrainHeight((col+.5)*CELL,(row+.5)*CELL);
+   const q=Math.max(-20,Math.min(25,z*.3));background.fillStyle=`rgb(${Math.round(53+q)},${Math.round(66+q*.5)},${Math.round(78+q*.25)})`;
+   background.fillRect(Math.floor(ox+col*scale),Math.floor(oy+row*scale),Math.ceil(scale),Math.ceil(scale));
+  }
+ }
+ ctx.drawImage(survey.terrain,0,0);
  ctx.strokeStyle='#536375';ctx.lineWidth=1;ctx.strokeRect(ox,oy,survey.cols*scale,survey.rows*scale);
  const marker=(p,color,label,size=3)=>{if(!p)return;ctx.fillStyle=color;ctx.beginPath();ctx.arc(x(p),y(p),size,0,Math.PI*2);ctx.fill();ctx.strokeStyle='#17212a';ctx.stroke();if(label){ctx.font='10px system-ui';ctx.fillStyle=color;ctx.fillText(label,Math.min(width-55,x(p)+5),Math.max(12,y(p)-4));}};
  for(const mast of scene.units??[])if(mast.kind==='beacon'&&mast.powered&&mast.hp>0)marker({x:mast.x+mast.w/2,y:mast.y+mast.h/2},'#c5e0b0','Маяк',3);

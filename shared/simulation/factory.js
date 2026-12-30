@@ -162,6 +162,17 @@ export function createStartingUnits() {
   ];
 }
 
+// Testing defaults approved by the owner: every placeable item is stocked.
+export const STARTER_STOCK_VERSION=1;
 export function createStock() {
-  return { drill: 1, belt: 20, furnace: 1, crate: 2, machine: 1, turret: 2, relay: 0, lamp: 2, synth:0, medbay:0, repairbay:0, battery:0,dampener:0,feeder:0,workbench:0,fabricator:0,beacon:0 };
+  return Object.fromEntries(slots.map(kind=>[kind,kind==='relay'?0:5]));
+}
+export function restoreStock(saved,version){
+  const stock=createStock();
+  for(const kind of slots){
+    const value=saved?.[kind];
+    if(!Number.isSafeInteger(value)||value<0)continue;
+    stock[kind]=version===STARTER_STOCK_VERSION||kind==='relay'?value:Math.max(stock[kind],value);
+  }
+  return stock;
 }

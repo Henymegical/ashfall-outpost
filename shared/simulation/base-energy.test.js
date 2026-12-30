@@ -31,7 +31,7 @@ test('two new base investments have actual recipes, stock, placement and authori
  const battery=m.units.find(p=>p.kind==='battery'),gen=m.units.find(p=>p.kind==='machine'),id=[...m.unitsById].find(([,u])=>u===gen)[0];
  for(let i=0;i<20;i++)stepMatch(m);assert.equal(battery.elapsed,1000);assert.ok(m.online);
  Object.assign(a,{x:1320,y:1020});assert.equal(applyCommand(m,a,{type:'power',unitId:id}).error,null);assert.ok(m.online);stepMatch(m);assert.equal(battery.elapsed,950);
- const snap=readSnapshot(projectMatch(m),'a');assert.ok(snap.online);assert.equal(Object.values(snap.units).find(p=>p.kind==='battery').elapsed,950);assert.equal(snap.stock.dampener,0);
+ const snap=readSnapshot(projectMatch(m),'a');assert.ok(snap.online);assert.equal(Object.values(snap.units).find(p=>p.kind==='battery').elapsed,950);assert.equal(snap.stock.dampener,5);
 });
 test('filtered warehouse feeder pulls one real resource and routes it onto a belt without deleting other cargo',()=>{
  const source=unit('crate',0,0),loader=unit('feeder',64,0,0),belt=unit('belt',96,0,0),target=unit('crate',128,0),nodes=[source,loader,belt,target];
