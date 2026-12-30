@@ -75,13 +75,14 @@ function scree(g,t,slope,seed){
     if(i===0)g.lineStyle(1.6,terrainMaterialColor(wx,wy,13),.37).lineBetween(p.x-w*.25,p.y-2,p.x+w*.8,p.y-1);
   }
 }
-function details(g,width,height){
-  let n=38271^(activeTerrain.seed??0);
+function details(g,width,height,x0=0,y0=0){
+  let n=38271^(activeTerrain.seed??0)^Math.imul(x0,713)^Math.imul(y0,311);
+  const density=width*height/(2240*1920);
   const rand=()=>((n=(Math.imul(n,1664525)+1013904223)>>>0)/4294967296);
   // Wind-combed ripples follow the local strata. Split the crest into
   // short flecks so the bands dissolve towards open construction pads.
-  for(let i=0;i<330;i++){
-    const x=65+rand()*(width-130),y=65+rand()*(height-130);
+  for(let i=0;i<Math.round(330*density);i++){
+    const x=x0+65+rand()*(width-130),y=y0+65+rand()*(height-130);
     const slope=noise(x/390,y/420)*1.6;
     const warm=terrainHeight(x,y)>12;
     const hue=warm?0xb58a76:0x86afa0;
@@ -97,8 +98,8 @@ function details(g,width,height){
     }
   }
   // Low lichen and split mineral flakes cluster on broken ground.
-  for(let i=0;i<500;i++){
-    const x=36+rand()*(width-72),y=36+rand()*(height-72);
+  for(let i=0;i<Math.round(500*density);i++){
+    const x=x0+36+rand()*(width-72),y=y0+36+rand()*(height-72);
     const tone=terrainHeight(x,y)<10&&rand()<.52?0x729688:0x966677;
     for(let j=0;j<9;j++){
       const p=projectMaterial(x+(rand()-.5)*53,y+(rand()-.5)*32);
@@ -109,8 +110,8 @@ function details(g,width,height){
     }
   }
   // Mineral grains inherit the local shade.
-  for(let i=0;i<6200;i++){
-    const x=8+rand()*(width-16),y=8+rand()*(height-16),tone=(i%3?5:-9)+rand()*3;
+  for(let i=0;i<Math.round(6200*density);i++){
+    const x=x0+8+rand()*(width-16),y=y0+8+rand()*(height-16),tone=(i%3?5:-9)+rand()*3;
     const p=projectMaterial(x,y);
     g.fillStyle(terrainMaterialColor(x,y,tone),.57).fillRect(p.x,p.y,1.6+rand()*1.8,1.6);
     if(i%5===0){
@@ -119,16 +120,16 @@ function details(g,width,height){
     }
   }
   // Tiny scoria fragments with local lighting and contact shadows.
-  for(let i=0;i<330;i++){
-    const x=12+rand()*(width-24),y=12+rand()*(height-24),p=projectMaterial(x,y);
+  for(let i=0;i<Math.round(330*density);i++){
+    const x=x0+12+rand()*(width-24),y=y0+12+rand()*(height-24),p=projectMaterial(x,y);
     const w=2+rand()*4,h=1+rand()*2.5;
     g.fillStyle(terrainMaterialColor(x,y,-13),.55).fillPoints([{x:p.x-w,y:p.y+1},{x:p.x-w*.4,y:p.y-h},{x:p.x+w*.6,y:p.y-h},{x:p.x+w,y:p.y+1},{x:p.x+w*.1,y:p.y+h*.75}],true);
     g.fillStyle(terrainMaterialColor(x,y,+10),.60).fillPoints([{x:p.x-w*.65,y:p.y},{x:p.x-w*.4,y:p.y-h},{x:p.x+w*.6,y:p.y-h},{x:p.x+w*.35,y:p.y}],true);
   }
   // Broken miniature fissures follow projected terrain rather than forming
   // large flat patches. They are subtle in both shade and scale.
-  for(let i=0;i<130;i++){
-    const x=30+rand()*(width-60),y=30+rand()*(height-60),angle=rand()*Math.PI*2;
+  for(let i=0;i<Math.round(130*density);i++){
+    const x=x0+30+rand()*(width-60),y=y0+30+rand()*(height-60),angle=rand()*Math.PI*2;
     const len=6+rand()*13,dx=Math.cos(angle)*len,dy=Math.sin(angle)*len;
     const p=projectMaterial(x,y),q=projectMaterial(x+dx*.5+2,y+dy*.5-2),r=projectMaterial(x+dx,y+dy);
     g.lineStyle(1.6,terrainMaterialColor(x,y,-11),.40).strokePoints([p,q,r],false);
@@ -137,11 +138,13 @@ function details(g,width,height){
 }
 // Bake attributes in the original flat material plane. Heights affect
 // colour/strata, never the UV location; the render mesh applies relief once.
-export function paintSurfaceRelief(g,width,height){
+export function paintSurfaceRelief(g,width,height,x0=0,y0=0,margin=0){
   const node=(x,y)=>({x,y,z:terrainHeight(x,y),p:projectMaterial(x,y)});
   const triangles=[];
-  for(let y=0;y<height;y+=TERRAIN_STEP)for(let x=0;x<width;x+=TERRAIN_STEP){
-    const x2=Math.min(width,x+TERRAIN_STEP),y2=Math.min(height,y+TERRAIN_STEP);
+  const xMin=Math.max(0,x0-margin),yMin=Math.max(0,y0-margin);
+  const xMax=Math.min(activeTerrain.width,x0+width+margin),yMax=Math.min(activeTerrain.height,y0+height+margin);
+  for(let y=yMin;y<yMax;y+=TERRAIN_STEP)for(let x=xMin;x<xMax;x+=TERRAIN_STEP){
+    const x2=Math.min(xMax,x+TERRAIN_STEP),y2=Math.min(yMax,y+TERRAIN_STEP);
     const a=node(x,y),b=node(x2,y),c=node(x2,y2),d=node(x,y2);
     for(const t of [[a,b,c],[a,c,d]]){
       const seed=x*17+y*71,m=material(...t);
@@ -164,5 +167,5 @@ export function paintSurfaceRelief(g,width,height){
       scree(g,t,slope,seed);
     }
   }
-  details(g,width,height);
+  details(g,width,height,x0,y0);
 }

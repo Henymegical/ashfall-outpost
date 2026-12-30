@@ -1,3 +1,4 @@
+import {createHash} from 'node:crypto';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {createTerrain,withTerrain,projectSurface,unprojectSurface,isLevelFootprint} from './terrain.js';
@@ -15,7 +16,7 @@ test('64 worlds have accessible resources, level camps and invertible slopes',()
       assert.ok(isLevelFootprint(960,800,400,384));
       assert.ok(canStand(SPAWN.x,SPAWN.y,props));
       assert.ok(canStand(world.entry.x,world.entry.y,props));
-      const width=280,height=240,grid=new Uint8Array(width*height);
+      const width=world.width/8,height=world.height/8,grid=new Uint8Array(width*height);
       for(const p of props){
         if(p.kind==='deposit')continue;
         for(let j=Math.floor((p.y-11)/8);j<=(p.y+p.h+11)/8;j++)
@@ -27,7 +28,7 @@ test('64 worlds have accessible resources, level camps and invertible slopes',()
       for(let k=0;k<queue.length;k++){
         const a=queue[k];
         for(const b of [a-1,a+1,a-width,a+width]){
-          if(b%width<2||b%width>277||b<2*width||b>=238*width||grid[b])continue;
+          if(b%width<2||b%width>width-3||b<2*width||b>=(height-2)*width||grid[b])continue;
           grid[b]=2;queue.push(b);
         }
       }
@@ -48,4 +49,26 @@ test('64 worlds have accessible resources, level camps and invertible slopes',()
   assert.ok(mouths.size>40);
   assert.deepEqual(createTerrain(983),createTerrain(983));
   assert.deepEqual(withTerrain(createTerrain(682),createProps),withTerrain(createTerrain(682),createProps));
+});
+
+// Hashes were recorded on 8909538 before appending the frontier. They cover
+// every original vertex and all old resource coordinates, types and IDs.
+test('expanded worlds preserve the old basin byte for byte',()=>{
+ const expected={8237:'004d73dd15e4cc4a1639e670b0c921822ea3304830e7198e360ea19ffd1f3e6b',54:'5823ee5209b1f1fa89acfdb844b8a9edd403ee4843754a90d3407a718298f0b6',123:'abe4bf3ba93848729a1df6fd5168c9eadc9c76ff35b6687331aae9b7250c8f16'};
+ for(const [seed,hash] of Object.entries(expected)){
+  const terrain=createTerrain(Number(seed));
+  assert.ok(terrain.width*terrain.height>2240*1920*2.5);
+  withTerrain(terrain,()=>{
+   const props=createProps(),old=props.filter(p=>p.x<2240&&p.y<1920);
+   assert.equal(createHash('sha256').update(JSON.stringify([terrain.heights.slice(0,61).map(row=>row.slice(0,71)),old])).digest('hex'),hash);
+   assert.ok(props.length>old.length+50);
+   assert.equal(terrain.frontier.sites.length,6);
+   for(const yaw of [-30,60,150,240])withYaw(yaw,()=>{
+    for(let x=2080;x<terrain.width;x+=61)for(let y=1760;y<terrain.height;y+=67){
+     const p=projectSurface(x,y),q=unprojectSurface(p.x,p.y);
+     assert.ok(Math.hypot(x-q.x,y-q.y)<.001,`frontier projection ${seed} ${yaw} ${x},${y}`);
+    }
+   });
+  });
+ }
 });

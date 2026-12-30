@@ -26,6 +26,12 @@ export function placeMistBanks({width,height,elevation,open=()=>true,seed=1,unde
       lift:underground?8+rand()*6:12+rand()*10,heading:(underground?-.5:.28)+(rand()-.5)*.8});
   }
   // The number of drawables stays bounded as maps and player count grow.
+  if(!underground&&width>2240){
+    // Keep a fixed maximum but distribute banks over the frontier as well as
+    // the original basin instead of truncating the map's southern half.
+    const count=Math.min(56,banks.length);
+    return Array.from({length:count},(_,i)=>banks[Math.floor(i*banks.length/count)]);
+  }
   return banks.slice(0,underground?38:32);
 }
 // Each local bank is a pair of irregular, independently drifting wisps.

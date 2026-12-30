@@ -1,5 +1,5 @@
 import {restoreExpedition} from '../shared/simulation/expedition.js';
-import {GENERATOR_VERSION} from '../shared/simulation/geography.js';
+import {GENERATOR_VERSION,isFrontier} from '../shared/simulation/geography.js';
 import {gameState,propId,naturalResources} from './world.js';
 import {unit} from './factory.js';
 
@@ -35,7 +35,7 @@ export function serializeWorld(s){
   }
   const units=s.units.map(p=>Object.fromEntries(Object.keys(unit(p.kind,p.x,p.y,p.dir,p.portLane)).map(k=>[k,p[k]])));
   const {sector,scanner,kills,visited}=s.expedition;
-  return {generator:GENERATOR_VERSION,seed:s.seed,resources,units,bag:{...gameState},
+  return {generator:GENERATOR_VERSION,surfaceFrontier:1,seed:s.seed,resources,units,bag:{...gameState},
     position:{...s.position},health:s.health,stock:s.stock,savedHp:s.savedHp,equipped:s.equipped,
     wave:s.wave,phase:s.phase,enemies:s.enemies.map(({x,y,health})=>({x,y,health})),
     sector,scanner,kills:[...kills],visited:[...visited],depleted:[...s.depletedCaveVeins],sample:s.expedition.sample};
@@ -43,7 +43,8 @@ export function serializeWorld(s){
 export function restoreWorld(s,data,preview){
   Object.assign(gameState,data.bag);
   s.props=s.props.filter(p=>{
-    const value=data.resources[propId(p)];
+    const value=data.resources?.[propId(p)];
+    if(value===undefined&&!data.surfaceFrontier&&isFrontier(p.x,p.y))return true; // old saves lack all frontier IDs
     if(p.kind==='deposit')p.reserve=value;
     if(naturalResources[p.kind]){p.hp=value;return value>0;}
     return true;

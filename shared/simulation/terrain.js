@@ -1,4 +1,4 @@
-import {geography} from './geography.js';
+import {geography,INNER_WIDTH,INNER_HEIGHT,FRONTIER_WIDTH,FRONTIER_HEIGHT} from './geography.js';
 import { basis, project, unproject } from './projection.js';
 
 // One deterministic surface, used by server, solo and cooperative renderer.
@@ -36,7 +36,7 @@ function nodeElevation(x,y,regions=RELIEF_REGIONS){
 }
 // Precompute vertex heights once; geometry is piecewise planar over the
 // same triangles that the renderer draws, so picking and height agree.
-const columns=2240/TERRAIN_STEP+1,rows=1920/TERRAIN_STEP+1;
+const columns=INNER_WIDTH/TERRAIN_STEP+1,rows=INNER_HEIGHT/TERRAIN_STEP+1;
 export function createTerrain(seed=null){
   const world=seed===null?{seed,regions:RELIEF_REGIONS,mouth:legacyMouth,entry:{x:800,y:800},deposits:RELIEF_DEPOSITS}:geography(seed);
   const heights=Array.from({length:rows},(_,j)=>Array.from({length:columns},(_,i)=>{
@@ -80,13 +80,47 @@ export function createTerrain(seed=null){
       }
     }
   }
-  return {...world,heights};
+  if(seed===null)return {...world,heights,width:INNER_WIDTH,height:INNER_HEIGHT};
+  // Append the frontier after finishing the original field. Preserve every
+  // original vertex; blend from the old edge into the new independent relief.
+  const fullCols=FRONTIER_WIDTH/TERRAIN_STEP+1,fullRows=FRONTIER_HEIGHT/TERRAIN_STEP+1;
+  const full=Array.from({length:fullRows},(_,j)=>Array.from({length:fullCols},(_,i)=>{
+    if(i<columns&&j<rows)return heights[j][i];
+    const x=i*TERRAIN_STEP,y=j*TERRAIN_STEP;
+    const edge=Math.max(x-INNER_WIDTH,y-INNER_HEIGHT,0);
+    const t=Math.min(1,edge/224),blend=t*t*(3-2*t);
+    const old=heights[Math.min(rows-1,j)][Math.min(columns-1,i)];
+    const z=nodeElevation(x,y,world.frontier.regions);
+    return old*(1-blend)+z*blend;
+  }));
+  // Keep the extension uniquely invertible in all four camera azimuths. Only
+  // change appended vertices; no re-clamping of the original terrain.
+  for(const sign of [1,-1,1,-1]){
+    const row=sign>0?0:fullRows-1,col=sign>0?0:fullCols-1;
+    for(let j=row;j>=0&&j<fullRows;j+=sign)for(let i=col;i>=0&&i<fullCols;i+=sign){
+      if(i<columns&&j<rows)continue;
+      let v=full[j][i];
+      if(i!==col)v=Math.max(full[j][i-sign]-13,Math.min(full[j][i-sign]+13,v));
+      if(j!==row)v=Math.max(full[j-sign][i]-13,Math.min(full[j-sign][i]+13,v));
+      full[j][i]=v;
+    }
+  }
+  for(const d of world.frontier.deposits){
+    const x=d.x/32,y=d.y/32,z=full[y+1][x+1];
+    for(let j=0;j<fullRows;j++)for(let i=0;i<fullCols;i++){
+      if(i<columns&&j<rows)continue;
+      const radius=13*(Math.max(0,x-i,i-x-3)+Math.max(0,y-j,j-y-3));
+      full[j][i]=Math.max(z-radius,Math.min(z+radius,full[j][i]));
+    }
+  }
+  return {...world,deposits:[...world.deposits,...world.frontier.deposits],heights:full,width:FRONTIER_WIDTH,height:FRONTIER_HEIGHT};
 }
 const legacyMouth=CAVE_MOUTH;
 export let activeTerrain=createTerrain();
 export let CAVE_ENTRY=activeTerrain.entry;
+export let worldWidth=activeTerrain.width,worldHeight=activeTerrain.height;
 export function useTerrain(world){
-  activeTerrain=world;CAVE_MOUTH=world.mouth;CAVE_ENTRY=world.entry;
+  activeTerrain=world;CAVE_MOUTH=world.mouth;CAVE_ENTRY=world.entry;worldWidth=world.width??INNER_WIDTH;worldHeight=world.height??INNER_HEIGHT;
 }
 // Room updates are synchronous. Restore the caller's world even on failure.
 export function withTerrain(world,fn){
@@ -94,7 +128,7 @@ export function withTerrain(world,fn){
   try {useTerrain(world);return fn();}
   finally {useTerrain(old);}
 }
-const at=(i,j)=>activeTerrain.heights[j]?.[i]??(activeTerrain.seed===null?nodeElevation(i*32,j*32):activeTerrain.heights[Math.max(0,Math.min(rows-1,j))][Math.max(0,Math.min(columns-1,i))]);
+const at=(i,j)=>activeTerrain.heights[j]?.[i]??(activeTerrain.seed===null?nodeElevation(i*32,j*32):activeTerrain.heights[Math.max(0,Math.min(activeTerrain.heights.length-1,j))][Math.max(0,Math.min(activeTerrain.heights[0].length-1,i))]);
 
 export function terrainHeight(x,y){
   const u=x/TERRAIN_STEP,v=y/TERRAIN_STEP,i=Math.floor(u),j=Math.floor(v),fx=u-i,fy=v-j;

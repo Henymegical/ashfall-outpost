@@ -1,7 +1,7 @@
 import Phaser from 'phaser';
 import {graphicsSettings} from './graphics-settings.js';
 import {finishUniforms,finishFunctions,bindFinishUniforms} from './graphics-finish-shader.js';
-import {projectSurface} from '../shared/simulation/terrain.js';
+import {projectSurface,worldWidth,worldHeight} from '../shared/simulation/terrain.js';
 import {HEIGHT_LENS_OVERSCAN,HEIGHT_LENS_MIN,HEIGHT_LENS_MAX,HEIGHT_LENS_STRENGTH,RADIAL_SMOOTH_RADIUS,makeHeightField,unprojectHeightLens,projectHeightLens} from './height-perspective.js';
 
 const NAME='AshfallHeightLens',TEX='ashfall-height-lens-v2';
@@ -75,9 +75,11 @@ export function enableHeightLens(scene,camera,position,relief=null){
   if(!manager||!camera.setPostPipeline)return null;
   if(camera.heightLens)return camera.heightLens;
   const workspace={};
-  const key=relief?TEX+'-cave':TEX;
+  const key=relief?TEX+'-cave':`${TEX}-${worldWidth}x${worldHeight}`;
   const ground=relief?.project??projectSurface;
-  const make=()=>makeHeightField(relief?.width??2240,relief?.heightUnits??1920,12,true,workspace,relief);
+  // Limit the global lens raster's work as the playable area grows. This
+  // remains much finer than the terrain's 32-unit triangles.
+  const make=()=>makeHeightField(relief?.width??worldWidth,relief?.heightUnits??worldHeight,!relief&&worldWidth>2240?16:12,true,workspace,relief);
   let f=make();
   const texture=scene.textures.exists(key)?scene.textures.get(key):scene.textures.createCanvas(key,f.w,f.h);
   const ctx=texture.context,img=ctx.createImageData(f.w,f.h);

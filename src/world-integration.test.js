@@ -101,3 +101,15 @@ test('surface UVs remain in an undeformed flat plane while rendered triangles ke
    });
  }));
 });
+
+test('pre-frontier save populates appended resources but never revives old mined nature',()=>withTerrain(createTerrain(54),()=>{
+ const props=createProps(),old=props.filter(p=>p.x<2240&&p.y<1920),gone=old.find(p=>p.kind==='rock'),outer=props.find(p=>p.kind==='tree'&&(p.x>=2240||p.y>=1920));
+ const scene={seed:54,position:{x:1110,y:1002},props:old.filter(p=>p!==gone),units:[],enemies:[],stock:{},depletedCaveVeins:new Set(),expedition:{sector:1,kills:new Set(),visited:new Set()}};
+ const data=serializeWorld(scene);delete data.surfaceFrontier;
+ const copy={props:createProps()};restoreWorld(copy,data,false);
+ assert.ok(!copy.props.some(p=>propId(p)===propId(gone)));
+ assert.ok(copy.props.some(p=>propId(p)===propId(outer)));
+ const next=serializeWorld({...scene,props:copy.props.filter(p=>propId(p)!==propId(outer))});
+ const reload={props:createProps()};restoreWorld(reload,next,false);
+ assert.ok(!reload.props.some(p=>propId(p)===propId(outer)));
+}));

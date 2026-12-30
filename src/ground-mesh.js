@@ -3,13 +3,13 @@ import {terrainHeight} from '../shared/simulation/terrain.js';
 
 // Material coordinates stay on the original 32-unit triangles. Only their
 // screen vertices change during orbit. All relief UVs use the flat material plane.
-export function groundMesh(image,width,height,relief){
+export function groundMesh(image,width,height,relief,origin={x:0,y:0}){
   const ox=image.x-image.displayOriginX*image.scaleX,oy=image.y-image.displayOriginY*image.scaleY;
   const pad=relief?.height?384:0;
   width+=2*pad;height+=2*pad;
   const nodes=[],chunks=[],cols=relief?width/32:1,rows=relief?height/32:1;
   for(let j=0;j<=rows;j++)for(let i=0;i<=cols;i++){
-    const x=i*width/cols-pad,y=j*height/rows-pad,z=relief?(relief.height??terrainHeight)(x,y):0,p=project(x,y);
+    const x=origin.x+i*width/cols-pad,y=origin.y+j*height/rows-pad,z=relief?(relief.height??terrainHeight)(x,y):0,p=project(x,y);
     nodes.push({x,y,z,u:(p.x-ox)/image.displayWidth,v:(p.y-oy)/image.displayHeight});
 
   }

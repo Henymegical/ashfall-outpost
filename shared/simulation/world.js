@@ -1,9 +1,8 @@
 import {populate,randomSource} from './geography.js';
 export {randomSource};
-import {activeTerrain,RELIEF_DEPOSITS} from './terrain.js';
+import {activeTerrain,RELIEF_DEPOSITS,worldWidth as WIDTH,worldHeight as HEIGHT} from './terrain.js';
 // World coordinates use a square grid, independent of the camera.
-export const WIDTH = 2240;
-export const HEIGHT = 1920;
+export {WIDTH,HEIGHT};
 export const CELL = 32;
 export const SPAWN = { x: 1120, y: 1010 };
 export const PLAYER_SCALE = .75;

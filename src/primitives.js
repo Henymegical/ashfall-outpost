@@ -113,6 +113,26 @@ export function ground(scene,width,height,indoors=false) {
   // The rock material has one stable authoring yaw, independent of the
   // angle at which the player entered or returned to the surface.
   if(relief&&cameraSettings.yaw!==BASE_YAW)return withYaw(BASE_YAW,()=>ground(scene,width,height,indoors));
+  // The old basin retains its original material. Bounded frontier tiles each
+  // have their own texture and culled terrain mesh; no giant world image.
+  if(relief&&width>2240){
+    const xs=[0,2240,width],ys=[0,1920,height];
+    for(let j=0;j<ys.length-1;j++)for(let i=0;i<xs.length-1;i++){
+      const x=xs[i],y=ys[j],w=xs[i+1]-x,h=ys[j+1]-y;
+      if(!w||!h)continue;
+      const margin=32; // UV bleed at a shared texture boundary
+      const x0=Math.max(0,x-margin),y0=Math.max(0,y-margin);
+      const x1=Math.min(width,x+w+margin),y1=Math.min(height,y+h+margin);
+      const corners=footprint(x0,y0,x1-x0,y1-y0);
+      const left=Math.min(...corners.map(p=>p.x)),right=Math.max(...corners.map(p=>p.x));
+      const top=Math.min(...corners.map(p=>p.y)),bottom=Math.max(...corners.map(p=>p.y));
+      const key=`terrain-frontier-v1-${activeTerrain.seed}-${i}-${j}`;
+      const image=pixelImage(scene,key,0,0,left-4,top-4,right+4,bottom+4,
+        g=>paintSurfaceRelief(g,w,h,x,y,margin)).setDepth(-3);
+      groundMesh(image,w,h,true,{x,y});
+    }
+    return;
+  }
   const corners=footprint(0,0,width,height);
   const bounds=relief?{left:Math.min(...corners.map(p=>p.x)),right:Math.max(...corners.map(p=>p.x)),top:Math.min(...corners.map(p=>p.y)),bottom:Math.max(...corners.map(p=>p.y))}:{left:0,top:corners[1].y,right:corners[2].x,bottom:corners[3].y};
   const image=pixelImage(scene,relief?'terrain-relief-v8-'+activeTerrain.seed:'terrain-'+indoors,0,0,bounds.left-4,bounds.top-4,bounds.right+4,bounds.bottom+4,

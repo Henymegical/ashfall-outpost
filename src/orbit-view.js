@@ -4,7 +4,7 @@ import {updateBuildingMeshView,meshCoversActor} from './building-mesh-renderer.j
 import {isSurfaceBillboard} from './surface-billboard.js';
 import {projectShot} from '../shared/simulation/shot.js';
 import {Orbit,cameraSettings,withYaw,basis,reproject} from './projection.js';
-import {projectSurface,surfaceLine} from '../shared/simulation/terrain.js';
+import {projectSurface,surfaceLine,worldWidth,worldHeight} from '../shared/simulation/terrain.js';
 import {propArtAngle,createProp,paintEquipment,updatePropHitArea,isEquipmentProp} from './primitives.js';
 import {rotateWalls,ensureCaveWallVisibility} from './cave-visual.js';
 
@@ -52,8 +52,8 @@ function refreshSurface(scene){
   const grid=scene.grid;
   if(!grid.visible&&orbit.yaw!==orbit.target)return;
   grid.clear().lineStyle(1,0xc997ae,.15);
-  for(let x=0;x<=2240;x+=32)grid.strokePoints(surfaceLine(x,0,x,1920),false);
-  for(let y=0;y<=1920;y+=32)grid.strokePoints(surfaceLine(0,y,2240,y),false);
+  for(let x=0;x<=worldWidth;x+=32)grid.strokePoints(surfaceLine(x,0,x,worldHeight),false);
+  for(let y=0;y<=worldHeight;y+=32)grid.strokePoints(surfaceLine(0,y,worldWidth,y),false);
 }
 export function updateOrbit(scene,delta){
   const old=scene.viewAngle??cameraSettings.yaw;

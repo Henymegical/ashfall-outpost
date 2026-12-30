@@ -162,7 +162,7 @@ function worldMist(scene,cave){
   if(!cave&&!scene.surfaceRelief)return {banks:[],group:null,project:project};
   const relief=cave?scene.layout.relief:null,elevation=relief?.height??terrainHeight;
   const projector=relief?.project??projectSurface;
-  const descriptors=placeMistBanks({width:relief?.width??2240,height:relief?.heightUnits??1920,elevation,
+  const descriptors=placeMistBanks({width:relief?.width??activeTerrain.width,height:relief?.heightUnits??activeTerrain.height,elevation,
     open:cave?scene.layout.open:undefined,seed:Number(activeTerrain.seed??392)+(cave?scene.caveSector??scene.expedition?.sector??1:0)*7919,underground:cave});
   const group=scene.add.container(0,0).setDepth(-1.73).setName('world-fog-banks');
   const banks=descriptors.flatMap(bank=>splitMistBank(bank,cave?scene.layout.open:undefined)).map(bank=>{

@@ -1,4 +1,23 @@
 export const GENERATOR_VERSION=1;
+// The inhabited basin is stable across existing saves. A deterministic
+// frontier extends only east and south; existing resource IDs never change.
+export const INNER_WIDTH=2240,INNER_HEIGHT=1920;
+export const FRONTIER_WIDTH=3520,FRONTIER_HEIGHT=3200;
+export const isFrontier=(x,y)=>x>=INNER_WIDTH||y>=INNER_HEIGHT;
+export function frontierGeography(seed){
+  const r=randomSource(mixSeed(seed^0x59cef761)),regions=[],sites=[],deposits=[];
+  const families=['grove','basalt','shard','basin','grove','shard'];
+  const anchors=[[2736,528],[3056,1248],[2736,2368],[1152,2560],[448,2624],[3008,2848]];
+  for(const [i,[ax,ay]] of anchors.entries()){
+    const kind=families[i],x=ax+Math.floor((r()-.5)*5)*32,y=ay+Math.floor((r()-.5)*5)*32;
+    const z=kind==='basin'?-56:kind==='basalt'?72:kind==='shard'?56:24;
+    regions.push({name:kind,x0:x-160,y0:y-128,x1:x+160,y1:y+128,z,ramp:240,corner:90,warp:28});
+    const radius=kind==='grove'?185:150;
+    sites.push({id:`frontier:${i}`,kind,x,y,radius});
+    if(kind==='shard'||kind==='basalt')deposits.push({kind:'deposit',x:Math.floor(x/32)*32-32,y:Math.floor(y/32)*32-32,w:96,h:96});
+  }
+  return {regions,sites,deposits};
+}
 export function randomSource(seed) {
   let state=seed;
   return ()=>((state=(Math.imul(state,1664525)+1013904223)>>>0)/4294967296);
@@ -32,16 +51,20 @@ export function geography(seed){
     }
   }
   add('Разлом',entry.x,entry.y-32,62,54,-44,160,12);
-  return {seed,entry,mouth,regions,deposits};
+  return {seed,entry,mouth,regions,deposits,frontier:frontierGeography(seed)};
 }
 
 export function populate(terrain,ores,resources){
   const {seed,entry,mouth}=terrain,r=randomSource(mixSeed(seed^0x71ae019d));
   const props=[...ores];
   const occupied=[...ores,mouth,{x:entry.x-36,y:entry.y-10,w:72,h:44}];
-  function place(x,y,w,kind){
+  function place(x,y,w,kind,frontier=false){
     const h=Math.round(w*.77);
-    if(x<40||y<40||x+w>2200||y+h>1880)return;
+    if(frontier){
+      if(!isFrontier(x,y)||x<40||y<40||x+w>FRONTIER_WIDTH-40||y+h>FRONTIER_HEIGHT-40)return;
+      // Keep old edge coordinates and smooth routes between biomes clear.
+      if(x<INNER_WIDTH+40&&y<INNER_HEIGHT+40)return;
+    }else if(x<40||y<40||x+w>2200||y+h>1880)return;
     if(occupied.some(o=>x<o.x+o.w+32&&x+w+32>o.x&&y<o.y+o.h+32&&y+h+32>o.y))return;
     const p={x,y,w,h,kind,hp:resources[kind].hp};
     props.push(p);occupied.push(p);
@@ -61,6 +84,24 @@ export function populate(terrain,ores,resources){
       const t=Math.max(0,Math.min(1,((x-1120)*dx+(y-1010)*dy)/(dx*dx+dy*dy)));
       if(Math.hypot(x-1120-t*dx,y-1010-t*dy)<90)continue;
       place(x,y,24+Math.floor(r()*8)*4,r()<.81?family:r()<.25?'crystal':'rock');
+    }
+  }
+  // Independent random stream: base resources stay exactly where they were.
+  const frontier=terrain.frontier;
+  if(frontier){
+    const random=randomSource(mixSeed(seed^0xf7318a3d));
+    for(const site of frontier.sites){
+      const preferred=site.kind==='grove'?'tree':site.kind==='shard'?'crystal':'rock';
+      for(let i=0;i<42;i++){
+        const a=random()*Math.PI*2,d=Math.sqrt(random())*site.radius;
+        const x=Math.round(site.x+Math.cos(a)*d),y=Math.round(site.y+Math.sin(a)*d);
+        place(x,y,28+Math.floor(random()*7)*4,random()<.80?preferred:random()<.5?'tree':'rock',true);
+      }
+    }
+    // Scattered small resource groups leave open lanes around large sites.
+    for(let i=0;i<160;i++){
+      const x=Math.round(random()*FRONTIER_WIDTH),y=Math.round(random()*FRONTIER_HEIGHT);
+      place(x,y,24+Math.floor(random()*7)*4,random()<.48?'tree':random()<.7?'rock':'crystal',true);
     }
   }
   return props;
