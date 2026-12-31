@@ -73,8 +73,10 @@ export function outputPort(p){
 }
 // Every belt's incoming heading is derived from its neighbours, not cargo.
 export function beltInput(belt,units) {
-  const inputs=units.filter(p=>p!==belt && outputs.includes(p.kind)).map(p=>{const out=outputCell(p);return {...out,dir:out.dir??p.dir};}).filter(out=>out.x===belt.x&&out.y===belt.y&&out.dir!==(belt.dir+2)%4);
-  return inputs.find(p=>p.dir===belt.dir)?.dir ?? inputs[0]?.dir ?? belt.dir;
+  const entries=topology(units).incoming.get(belt.x+','+belt.y)??[];
+  let first=null;
+  for(const entry of entries){if(entry.source===belt||entry.dir===(belt.dir+2)%4)continue;if(entry.dir===belt.dir)return entry.dir;first??=entry.dir;}
+  return first??belt.dir;
 }
 // Layout changes are infrequent compared with 20 Hz factory ticks. Cache only
 // topology, never cargo, power or health; verify every structural value to
@@ -90,16 +92,16 @@ function topology(units){
     if(outputs.includes(p.kind)){
       const {x,y,dir}=outputCell(p),key=x+','+y;
       if(!incoming.has(key))incoming.set(key,[]);
-      incoming.get(key).push(dir??p.dir);arrivalDirs.set(p,dir??p.dir);destinations.set(p,key);
+      incoming.get(key).push({source:p,dir:dir??p.dir});arrivalDirs.set(p,dir??p.dir);destinations.set(p,key);
     }
   }
   for(const [p,key] of destinations)destinations.set(p,cells.get(key));
   for(const p of units)if(p.kind==='feeder'){const [dx,dy]=directions[p.dir],neighbor=p.volumeGrid?volumeGridNeighbor(p,(p.dir+2)%4):null;sources.set(p,cells.get(neighbor?neighbor.x+','+neighbor.y:(p.x-dx*CELL)+','+(p.y-dy*CELL)));}
   for(const p of units)if(p.kind==='belt'){
-    const dirs=(incoming.get(p.x+','+p.y)||[]).filter(dir=>dir!==(p.dir+2)%4);
+    const dirs=(incoming.get(p.x+','+p.y)||[]).filter(entry=>entry.source!==p&&entry.dir!==(p.dir+2)%4).map(entry=>entry.dir);
     headings.set(p,dirs.includes(p.dir)?p.dir:dirs[0]??p.dir);
   }
-  cache={layout:units.map(p=>({unit:p,kind:p.kind,x:p.x,y:p.y,w:p.w,h:p.h,dir:p.dir,lane:p.portLane??0,volumeGrid:Boolean(p.volumeGrid)})),destinations,headings,sources,arrivalDirs};
+  cache={layout:units.map(p=>({unit:p,kind:p.kind,x:p.x,y:p.y,w:p.w,h:p.h,dir:p.dir,lane:p.portLane??0,volumeGrid:Boolean(p.volumeGrid)})),destinations,headings,sources,arrivalDirs,incoming};
   networkTopology.set(units,cache);return cache;
 }
 function applyHeadings(network){for(const [belt,dir] of network.headings)belt.inDir=dir;}

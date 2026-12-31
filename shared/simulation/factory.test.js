@@ -138,3 +138,11 @@ test('body quarter-turn preserves outlet relative to the chassis and turns a rec
  const p=unit('furnace',0,0,0,0),old=outputCell(p);rotateBody(p);assert.equal(p.dir,1);assert.equal(p.portLane,1);assert.notDeepEqual(outputCell(p),old);
  const crate=unit('crate',0,0,2);assert.deepEqual([crate.w,crate.h],[64,32]);rotateBody(crate);assert.deepEqual([crate.w,crate.h,crate.dir],[32,64,3]);rotateBody(crate);assert.deepEqual([crate.w,crate.h,crate.dir],[64,32,0]);
 });
+test('ghost heading uses cached real incoming layout and invalidates after any source rotation or replacement',()=>{
+ const source=unit('belt',0,0,0),ghost=unit('belt',32,0,1),nodes=[source];
+ assert.equal(beltInput(ghost,nodes),0);
+ source.dir=3;assert.equal(beltInput(ghost,nodes),1);
+ nodes[0]=unit('belt',32,-32,1);assert.equal(beltInput(ghost,nodes),1);
+ ghost.dir=0;assert.equal(beltInput(ghost,nodes),1);
+ nodes[0].y=-64;assert.equal(beltInput(ghost,nodes),0);
+});

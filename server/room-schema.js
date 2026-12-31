@@ -1,9 +1,8 @@
-import {projectVolumeActor} from '../shared/simulation/volume-match.js';
 import { defineTypes, MapSchema, Schema, StateView, view } from '@colyseus/schema';
 import {
   enemyFields, matchFields, naturalFields, playerFields, roundFields, unitFields,
 } from '../shared/protocol/index.js';
-import { projectMatch } from '../shared/protocol/match-state.js';
+import { projectMatch,projectedUnitValue } from '../shared/protocol/match-state.js';
 import { slots } from '../shared/simulation/factory.js';
 import { resourceKeys } from '../shared/simulation/inventory.js';
 
@@ -66,17 +65,24 @@ defineTypes(RoomState, {
 view()(RoomState.prototype, 'bags');
 
 function assignFields(target, source, fields) {
-  for (const key of fields) if (source[key] !== undefined) target[key] = source[key];
+  for (const key of fields) {const value=source[key];if(value!==undefined&&target[key]!==value)target[key]=value;}
 }
 
 function syncEntities(collection, entities, Type, fields) {
   for (const id of collection.keys()) if (!Object.hasOwn(entities, id)) collection.delete(id);
   for (const [id, item] of Object.entries(entities)) {
-    if (!collection.has(id)) collection.set(id, new Type());
-    assignFields(collection.get(id), item, fields);
+    let target=collection.get(id);if(!target){target=new Type();collection.set(id,target);}
+    assignFields(target,item,fields);
   }
 }
 
+function syncUnitEntities(collection,unitsById){
+ for(const id of collection.keys())if(!unitsById.has(id))collection.delete(id);
+ for(const [id,unit] of unitsById){
+  let target=collection.get(id);if(!target){target=new UnitState();collection.set(id,target);}
+  for(const key of unitFields){const value=projectedUnitValue(unit,key);if(value!==undefined&&target[key]!==value)target[key]=value;}
+ }
+}
 export function addPlayerView(state, client, player) {
   const bag = new BagState();
   bag.stock = new StockState();
@@ -88,13 +94,13 @@ export function addPlayerView(state, client, player) {
 }
 
 export function syncRoomState(state, match) {
-  const source = projectMatch(match);
+  const source = projectMatch(match,{includeUnits:false});
   state.worldMode=match.volumeWorld?'volume':'legacy';
   if(match.volumeWorld){
     state.volumeSeed=match.volumeWorld.seed;state.volumeRevision=match.volumeRevision;
     for(const field of ['volumeEnemies','volumeShots']){for(const id of state[field].keys())if(!Object.hasOwn(source[field],id))state[field].delete(id);for(const [id,value] of Object.entries(source[field]))if(state[field].get(id)!==value)state[field].set(id,value);}
     for(const id of state.volumeActors.keys())if(!match.players.has(id))state.volumeActors.delete(id);
-    for(const [id,player] of match.players){const value=JSON.stringify(projectVolumeActor(player));if(state.volumeActors.get(id)!==value)state.volumeActors.set(id,value);}
+    for(const [id,value] of Object.entries(source.volumeActors))if(state.volumeActors.get(id)!==value)state.volumeActors.set(id,value);
   }
   assignFields(state, source, ['version', 'cave','surface','research', ...matchFields]);
   for(const sector of state.caveLevels.keys())if(!Object.hasOwn(source.caveLevels,sector))state.caveLevels.delete(sector);
@@ -109,12 +115,12 @@ export function syncRoomState(state, match) {
   for(const id of state.surfaceCarriers.keys())if(!Object.hasOwn(source.surfaceCarriers,id))state.surfaceCarriers.delete(id);
   for(const [id,value] of Object.entries(source.surfaceCarriers))if(state.surfaceCarriers.get(id)!==value)state.surfaceCarriers.set(id,value);
   syncEntities(state.players, source.players, PlayerState, playerFields);
-  syncEntities(state.units, source.units, UnitState, unitFields);
+  syncUnitEntities(state.units,match.unitsById);
   syncEntities(state.enemies, source.enemies, EnemyState, enemyFields);
   syncEntities(state.rounds, source.rounds, RoundState, roundFields);
   syncEntities(state.natural, source.natural, NaturalState, naturalFields);
   for(const id of state.reserves.keys())if(!Object.hasOwn(source.reserves,id))state.reserves.delete(id);
-  for (const [id, reserve] of Object.entries(source.reserves)) state.reserves.set(id, reserve);
+  for (const [id, reserve] of Object.entries(source.reserves)) if(state.reserves.get(id)!==reserve)state.reserves.set(id, reserve);
   for (const [id, personal] of Object.entries(source.bags)) {
     const bag = state.bags.get(id);
     assignFields(bag, personal, resourceKeys);

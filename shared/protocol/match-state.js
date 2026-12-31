@@ -9,7 +9,21 @@ import {GENERATOR_VERSION} from '../simulation/geography.js';
 import { PROTOCOL_VERSION } from './index.js';
 import { naturalResources, propId } from '../simulation/world.js';
 
-export function projectMatch(match) {
+// Normalize the seven wire defaults without copying every field of a large
+// base. The protocol projection and live Schema synchronizer share this rule.
+export function projectedUnitValue(unit,key){
+ switch(key){
+  case 'volumeGrid':return Boolean(unit.volumeGrid);
+  case 'inDir':return unit.inDir??unit.dir;
+  case 'flashUntil':return unit.flashUntil??0;
+  case 'aimAngle':return unit.aimAngle??0;
+  case 'filter':return unit.filter??'ore';
+  case 'process':return unit.process??'';
+  case 'routeTo':return unit.routeTo??'';
+  default:return unit[key];
+ }
+}
+export function projectMatch(match,{includeUnits=true}={}) {
   const caves=match.volumeWorld?new Map():match.caves??new Map([[1,match.cave]]);
   const players=[...match.players.values()];
   const level=c=>({sector:c.sector,shaftSite:shaftSite(c.layout),veins:c.veins,excavated:[...(c.layout.dug??[])],excavationTargets:[...new Set(players.filter(p=>p.zone==='cave'&&(p.caveSector??1)===c.sector&&p.mining?.target.excavation).map(p=>p.mining.target.id))],vents:c.vents,roomEventClaims:[...(c.claimedRoomEvents??[])]});
@@ -50,12 +64,10 @@ export function projectMatch(match) {
       miningKind: player.mining?.target.kind ?? '',miningMaterial:player.mining?.target.kind==='deposit'?surfaceOreKey(player.mining.target):'',suitLevel:player.gear?.suit??0,cutterLevel:player.gear?.cutter??0,
     }])),
     bags: Object.fromEntries([...match.players].map(([id, player]) => [id, { ...player.bag, stock: player.stock }])),
-    units: Object.fromEntries([...match.unitsById].map(([id, unit]) => [id, {
-      ...unit,volumeGrid:Boolean(unit.volumeGrid),
-      inDir: unit.inDir ?? unit.dir,
-      flashUntil: unit.flashUntil ?? 0,
-      aimAngle: unit.aimAngle ?? 0,filter:unit.filter??'ore',process:unit.process??'',routeTo:unit.routeTo??'',
-    }])),
+    units: includeUnits?Object.fromEntries([...match.unitsById].map(([id,unit])=>[id,{
+      ...unit,volumeGrid:projectedUnitValue(unit,'volumeGrid'),inDir:projectedUnitValue(unit,'inDir'),
+      flashUntil:projectedUnitValue(unit,'flashUntil'),aimAngle:projectedUnitValue(unit,'aimAngle'),filter:projectedUnitValue(unit,'filter'),process:projectedUnitValue(unit,'process'),routeTo:projectedUnitValue(unit,'routeTo'),
+    }])):null,
     enemies: Object.fromEntries(match.enemies.map(enemy => [enemy.id, {
       ...enemy,kind:enemy.kind??'',raid:enemy.raid!==false,maxHealth:enemy.maxHealth??3,
       windupStart:enemy.windupStart??0,windupUntil:enemy.windupUntil??0,lastAttackAt:enemy.lastAttackAt??0,aimX:enemy.aimX??0,aimY:enemy.aimY??0,

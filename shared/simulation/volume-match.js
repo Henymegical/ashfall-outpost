@@ -1,7 +1,7 @@
 import {initializeVolumeCombat,serializeVolumeCombat,fireVolumePlayer,startVolumeRaid} from './volume-combat.js';
 import {createPlanetVolume,serializePlanetVolume,volumeDepth,volumeTemperature,excavateVolume,vadd,vsub,vscale,vnorm,vlength,VOLUME_DIG_REACH,VOLUME_RADIUS} from './planet-volume.js';
 import {createVolumePlayer,stepVolumePlayer,serializeVolumePlayer} from './planet-volume-player.js';
-import {radialToVolumeGrid,physicalVolumeGridGround,volumeUnitCenter,volumeFootprintLevel,validVolumeFootprint,volumeFootprintsOverlap,volumeDistanceToFootprint,createVolumeCollisionIndex,VOLUME_GRID_SPAWN} from './volume-grid.js';
+import {radialToVolumeGrid,physicalVolumeGridGround,volumeUnitCenter,volumeFootprintLevel,validVolumeFootprint,volumeDistanceToFootprint,createVolumeCollisionIndex,createVolumeFootprintIndex,VOLUME_GRID_SPAWN} from './volume-grid.js';
 import {volumeSurfaceProps,startVolumeUnits,createVolumeStarterDeposits} from './volume-surface.js';
 import {volumeChunkKey} from './planet-volume.js';
 import {createGroundResearch} from './ground-research.js';
@@ -38,10 +38,14 @@ export function initializeVolumeMatch(match,raw={}){
  return match;
 }
 export function reconcileVolumeSurface(match,force=false){
- const w=match.volumeWorld,centers=new Map();
+ const w=match.volumeWorld,centers=new Map();match.volumeUnitCenters??=new WeakMap();
  const add=p=>{if(p)centers.set(volumeChunkKey(p),p);};
  for(const p of match.players.values())if(p.connected&&p.volumeActor&&volumeDepth(w,p.volumeActor.position)<60)add(p.volumeActor.position);
- for(const p of match.units)add(volumeUnitCenter(w,p));
+ for(const p of match.units){
+  let entry=match.volumeUnitCenters.get(p);
+  if(!entry||entry.x!==p.x||entry.y!==p.y||entry.w!==p.w||entry.h!==p.h){entry={x:p.x,y:p.y,w:p.w,h:p.h,point:volumeUnitCenter(w,p)};match.volumeUnitCenters.set(p,entry);}
+  add(entry.point);
+ }
  if(!centers.size)add([0,0,w.radius]);
  const signature=[...centers.keys()].sort().join('|');if(!force&&signature===match.volumeRegionKey)return;
  match.volumeRegionKey=signature;
@@ -50,9 +54,11 @@ export function reconcileVolumeSurface(match,force=false){
   const id=propId(p);if(!nature.has(id))nature.set(id,old.get(id)??p);
  }
  // Starter and constructed footprints take priority over natural objects.
- for(const [id,p] of nature)if(match.units.some(u=>volumeFootprintsOverlap(u,p)))nature.delete(id);
+ const construction=createVolumeFootprintIndex(match.units);
+ for(const [id,p] of nature)if(construction.some(p))nature.delete(id);
  match.natureById=nature;
  match.props=registerPropIndex([...match.units,...match.volumeStarterDeposits,...nature.values()]);
+ match.volumeFootprintIndex=createVolumeFootprintIndex(match.props);
  match.oreCells=match.props.filter(p=>p.kind==='deposit');
  match.volumeCollision=createVolumeCollisionIndex(w,match.props);w.collideActor=p=>match.volumeCollision(p);
 }
@@ -133,7 +139,7 @@ export function volumeCommand(match,player,command){
   if(volumeDistanceToFootprint(player.volumeActor.position,p,match.volumeWorld.radius)>BUILD_RANGE)return {error:'out-of-range'};
   if(command.type==='rotate'&&command.body){
    const turned=rotateBody({...p});if(!volumeBuildAvailable(p.kind)||!validVolumeFootprint(turned))return {error:'unavailable'};
-   if(turned.w!==p.w||turned.h!==p.h){if(!volumeFootprintLevel(match.volumeWorld,turned,7))return {error:'uneven-ground'};if(match.props.some(q=>q!==p&&q.kind!=='deposit'&&q.hp!==0&&volumeFootprintsOverlap(q,turned)))return {error:'occupied'};if([...match.players.values()].some(q=>q.connected&&q.zone==='surface'&&q.volumeActor&&volumeDistanceToFootprint(q.volumeActor.position,turned,match.volumeWorld.radius)<9))return {error:'player-blocking'};}
+   if(turned.w!==p.w||turned.h!==p.h){if(!volumeFootprintLevel(match.volumeWorld,turned,7))return {error:'uneven-ground'};if((match.volumeFootprintIndex??createVolumeFootprintIndex(match.props)).some(turned,q=>q!==p&&q.kind!=='deposit'&&q.hp!==0))return {error:'occupied'};if([...match.players.values()].some(q=>q.connected&&q.zone==='surface'&&q.volumeActor&&volumeDistanceToFootprint(q.volumeActor.position,turned,match.volumeWorld.radius)<9))return {error:'player-blocking'};}
   }
  }
  return null;

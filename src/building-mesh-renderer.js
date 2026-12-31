@@ -140,6 +140,7 @@ export function meshContainsScreenPoint(view,x,y){
  if(!view?.gpuMesh||!view.visible)return false;
  const scale=view.scaleX/PIXEL_SIZE;if(!(scale>0))return false;
  x=(x-view.x)/scale;y=(y-view.y)/scale;
+ const m=view.gpuMesh;if(x< -m.ox*PIXEL_SIZE||x>(m.width-m.ox)*PIXEL_SIZE||y< -m.oy*PIXEL_SIZE||y>(m.height-m.oy)*PIXEL_SIZE)return false;
  const cross=(a,b)=>(b[0]-a[0])*(y-a[1])-(b[1]-a[1])*(x-a[0]);
  for(const {p,l,r,t,b} of projected(view.gpuMesh)){
   if(x<l||x>r||y<t||y>b)continue;const a=cross(p[0],p[1]),d=cross(p[1],p[2]),c=cross(p[2],p[0]);
