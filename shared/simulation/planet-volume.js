@@ -315,6 +315,19 @@ export function manualVolumeDigPlan(world,hit){
  const radius=volumeDepth(world,hit.point)>30?34:26,offset=12;
  return {center:vsub(hit.point,vscale(hit.normal,offset)),radius,faceRadius:Math.sqrt(radius*radius-offset*offset)};
 }
+// Conservative exact-inventory preflight. Every actually rewarded cell was
+// solid before a cut, and its centre lies inside this radius; already-mined
+// cells cannot pay again unless they contain deliberately filled regolith.
+// This upper bound lets a finite machine reserve space before editing rock.
+export function volumeExcavationRewardBound(world,center,radius){
+ if(!Array.isArray(center)||center.length!==3||!center.every(Number.isFinite)||!Number.isFinite(radius)||radius<16||radius>42)return Infinity;
+ const lo=center.map(v=>Math.floor((v-radius)/VOLUME_VOXEL)-1),hi=center.map(v=>Math.ceil((v+radius)/VOLUME_VOXEL)+1);let n=0;
+ for(let z=lo[2];z<hi[2];z++)for(let y=lo[1];y<hi[1];y++)for(let x=lo[0];x<hi[0];x++){
+  const id=key(x,y,z),p=[(x+.5)*VOLUME_VOXEL,(y+.5)*VOLUME_VOXEL,(z+.5)*VOLUME_VOXEL];
+  if(vlength(vsub(p,center))<=radius&&(!world.mined.has(id)||world.filled.has(id))&&sampleVolumeDensity(world,p)>0)n++;
+ }
+ return n;
+}
 export function excavateVolume(world,center,radius=26,{player=null,reach=VOLUME_DIG_REACH}={}){
  if(!Array.isArray(center)||center.length!==3||!center.every(Number.isFinite)||!Number.isFinite(radius)||radius<16||radius>42)return {error:'invalid',reward:{},dirty:[]};
  if(player&&vlength(vsub(center,player))>reach)return {error:'out-of-range',reward:{},dirty:[]};

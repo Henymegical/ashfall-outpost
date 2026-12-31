@@ -1,4 +1,4 @@
-import {vadd,vnorm,vscale,vsub,vlength,vdot,volumeDepth,volumeGeology,sampleVolumeDensity,canExcavateVolume,excavateVolume,volumeTemperature,VOLUME_MAX_DIG_HEAT} from './planet-volume.js';
+import {vadd,vnorm,vscale,vsub,vlength,vdot,volumeDepth,volumeGeology,sampleVolumeDensity,canExcavateVolume,excavateVolume,volumeExcavationRewardBound,volumeTemperature,VOLUME_MAX_DIG_HEAT} from './planet-volume.js';
 import {raycastVolume} from './planet-volume-mesh.js';
 import {planetTangentBasis} from './planet-camera.js';
 
@@ -63,11 +63,16 @@ export function undergroundHeadTarget(world,head){
 }
 export function advanceUndergroundHead(world,head,dt,{powered=true,pathReady=true,witness=true}={}){
  if(!head?.ok||!head.enabled||!powered||!pathReady){if(head?.ok)head.reason=!powered?'no-power':!pathReady?'cable-blocked':'disabled';return {changed:0};}
- if(count(head.buffer)>0){head.reason='buffer-full';return {changed:0};}
+ const occupied=count(head.buffer),free=HEAD_CAPACITY-occupied;if(free<=0){head.reason='buffer-full';return {changed:0};}
  if(!head.feet.every(p=>supported(world,p))){head.reason='foundation-lost';head.elapsed=0;head._target=null;return {changed:0};}
- let target=head._target;if(!target){target=undergroundHeadTarget(world,head);if(target.error){head.reason=target.error;head.elapsed=0;head.process=null;return {changed:0};}head._target=target;}
- head.reason=null;head.process=target.material;head.visualTarget={point:[...target.point],lane:target.lane,distance:target.distance,material:target.material};head.elapsed+=dt;if(head.elapsed<HEAD_CYCLE)return {changed:0};head.elapsed-=HEAD_CYCLE;
- target=undergroundHeadTarget(world,head);head._target=null;if(target.error){head.reason=target.error;return {changed:0};}
- const r=excavateVolume(world,target.point,HEAD_RADIUS);if(r.error){head.reason=r.error;return {changed:0};}const total=count(r.reward);if(total>HEAD_CAPACITY)throw Error('Physical head exceeds bounded buffer');head.buffer={...r.reward};head.witness=witness?{...r.reward}:{};head.cutDistance=target.distance;head.lane=target.lane;
+ let target=head._target;if(!target){target=undergroundHeadTarget(world,head);if(target.error){head.reason=target.error;head.elapsed=0;head.process=null;return {changed:0};}target.rewardBound=volumeExcavationRewardBound(world,target.point,HEAD_RADIUS);head._target=target;}
+ if(target.rewardBound>free){head.reason='buffer-full';return {changed:0};}
+ head.reason=null;head.process=target.material;head.visualTarget={point:[...target.point],lane:target.lane,distance:target.distance,material:target.material};head.elapsed+=dt;if(head.elapsed<HEAD_CYCLE)return {changed:0};
+ target=undergroundHeadTarget(world,head);head._target=null;if(target.error){head.reason=target.error;head.elapsed=0;return {changed:0};}
+ // The world might have been edited during the cutting cycle. Re-check the
+ // actual target before committing, and reserve room for every possible cell.
+ target.rewardBound=volumeExcavationRewardBound(world,target.point,HEAD_RADIUS);if(target.rewardBound>free){head._target=target;head.elapsed=HEAD_CYCLE;head.reason='buffer-full';return {changed:0};}
+ head.elapsed-=HEAD_CYCLE;const r=excavateVolume(world,target.point,HEAD_RADIUS);if(r.error){head.reason=r.error;return {changed:0};}const total=count(r.reward);if(total>free)throw Error('Physical head exceeds reserved buffer');
+ head.buffer??={};head.witness??={};for(const [k,n] of Object.entries(r.reward)){head.buffer[k]=amount(head.buffer[k])+n;if(witness)head.witness[k]=amount(head.witness[k])+n;}head.cutDistance=target.distance;head.lane=target.lane;
  return {...r,material:target.material,point:target.point};
 }
