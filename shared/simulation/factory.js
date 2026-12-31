@@ -53,6 +53,9 @@ export function outputCell(p){
 }
 // Walk the entire perimeter clockwise, one grid-cell outlet at a time.
 export function rotateOutput(p){
+  // Spherical construction: Z changes only the lane of the chosen face.
+  // R is the only control that changes the chassis and its output direction.
+  if(p.volumeGrid){p.portLane=(laneOf(p)+1)%Math.max(1,outputLanes(p));return p;}
   const step=p.dir===0||p.dir===3?1:-1;
   const next=laneOf(p)+step;
   if(next>=0&&next<outputLanes(p))p.portLane=next;

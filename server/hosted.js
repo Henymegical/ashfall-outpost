@@ -1,5 +1,5 @@
 import {resolve} from 'node:path';
-import {existsSync} from 'node:fs';
+import {existsSync,readFileSync} from 'node:fs';
 import {pathToFileURL} from 'node:url';
 import express from 'express';
 import {Server,ServerError} from '@colyseus/core';
@@ -46,6 +46,11 @@ export function createHostedPreview({accessKey,secret,secure=true,dist=resolve('
    if(!hostAllowed(req)||!auth.verifyKey(req.body?.key))return res.status(401).type('html').send(loginPage(next,'Ключ не принят.'));
    res.setHeader('Set-Cookie',auth.cookie());return res.redirect(303,next);
   });
+  // Render's Docker build need not receive .git or runtime env variables.
+  // Bind the served HTML to this exact deployment at request time, rather
+  // than ask a newer server for a hash after an older script has loaded.
+  const deployedCommit=/^[a-f0-9]{40}$/.test(process.env.RENDER_GIT_COMMIT??'')?process.env.RENDER_GIT_COMMIT:null;
+  if(deployedCommit){const page=readFileSync(resolve(dist,'index.html'),'utf8').replace(/<\/head>/i,'<meta name="ashfall-build-commit" content="'+deployedCommit+'"></head>');app.get(['/','/index.html'],(_req,res)=>res.status(200).type('html').send(page));}
   app.use(express.static(dist,{index:'index.html',dotfiles:'deny',fallthrough:true}));
   app.use((_req,res)=>res.status(404).type('text').send('Not found'));
  }});

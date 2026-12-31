@@ -1,0 +1,19 @@
+import {directions,outputCell,outputLanes,outputs} from '../shared/simulation/factory.js';
+import {CELL} from '../shared/simulation/world.js';
+import {gridFaceAt,physicalVolumeGridGround} from '../shared/simulation/volume-grid.js';
+import {vadd,vnorm,vscale} from '../shared/simulation/planet-volume.js';
+import {projectPlanetPoint} from '../shared/simulation/planet-camera.js';
+
+// A production outlet is a physical address, not a local icon drawn in the
+// model's approximated yaw/pitch. Work in the source chart, including the
+// face seam, then project the actual receiving cell and chevron in the world.
+export function volumeOutputGeometry(world,p){
+ if(!p.volumeGrid||p.kind==='belt'||!outputs.includes(p.kind))return null;
+ const face=gridFaceAt(p.x,p.y)?.face;if(!face)return null;
+ const dir=p.dir??2,[dx,dy]=directions[dir],lane=Math.max(0,Math.min(outputLanes(p)-1,p.portLane??0)),offset=lane*CELL+CELL*.5;
+ const x=p.x+(dx>0?p.w:dx<0?0:offset),y=p.y+(dy>0?p.h:dy<0?0:offset),cell=outputCell(p);
+ const at=(u,v)=>{const ground=physicalVolumeGridGround(world,x+dx*u-dy*v,y+dy*u+dx*v,{accurate:true,faceHint:face});return vadd(ground,vscale(vnorm(ground),1.7));};
+ const dest=physicalVolumeGridGround(world,cell.x+CELL*.5,cell.y+CELL*.5,{accurate:true});
+ return {cell,dir,lane,port:at(0,0),tip:at(13,0),points:[at(4,-5),at(13,0),at(4,5)],destination:dest};
+}
+export function projectVolumeOutput(camera,geometry){if(!geometry)return null;const points=geometry.points.map(p=>projectPlanetPoint(camera,p));return points.every(Boolean)?{points,tip:points[1],destination:projectPlanetPoint(camera,geometry.destination)}:null;}

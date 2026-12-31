@@ -12,7 +12,7 @@ import {planetTangentBasis,projectPlanetFacing} from '../shared/simulation/plane
 import {applyVolumeEdits,volumeDepth,vlength,vsub,vscale,vadd} from '../shared/simulation/planet-volume.js';
 import {STEP_MS} from '../shared/simulation/match.js';
 import {gameState} from './world.js';
-import {unit,rotateBody} from './factory.js';
+import {unit,rotateBody,rotateOutput,outputs} from './factory.js';
 import {paintEquipment,placeActor} from './primitives.js';
 import {projectPlanetPoint} from '../shared/simulation/planet-camera.js';
 import {invalidatePropIndex} from '../shared/simulation/prop-index.js';
@@ -119,7 +119,7 @@ export function attachVolumeSession(scene,state){
  scene.keys.F.on('up',()=>state.dispatch('volume-mine-stop'));
  const oldInteract=scene.interact.bind(scene);scene.interact=key=>{
   if(scene.building&&key==='R'&&scene.ghost){const p=rotateBody(scene.ghost);scene.dir=p.dir;scene.portLane=p.portLane;return;}
-  if(scene.building&&key==='Z')return oldInteract(key);
+  if(scene.building&&key==='Z'){const p=scene.ghost;if(p&&outputs.includes(p.kind)){p.volumeGrid=true;rotateOutput(p);scene.dir=p.dir;scene.portLane=p.portLane;scene.updateStatus();}return;}
   const p=scene.openUnit??scene.targetUnit();if(!p?.id)return feedback('Наведи курсор на постройку');
   if(key==='R')state.dispatch('rotate',{unitId:p.id,body:true});else if(key==='Z')state.dispatch('rotate',{unitId:p.id});else if(key==='X')state.dispatch('demolish',{unitId:p.id});else if(key==='C')state.dispatch('transfer',{unitId:p.id,resource:'all',direction:'withdraw',quantity:null});else if(key==='V')state.dispatch('transfer',{unitId:p.id,resource:'ore',direction:'deposit',quantity:1});
  };

@@ -948,11 +948,7 @@ export function paintEquipment(prop,angle=prop.aimAngle||0) {
     // All attached lights, motion and moving bodies now live in the mesh.
     // The outlet remains an explicit ground-oriented UI indicator only.
     prop.marker?.setVisible(false);
-    if(outputs.includes(kind)&&kind!=='belt'){
-      const indicator=prop.portMarker??=scene.add.graphics().setPosition(view.x,view.y).setDepth(view.depth+.2);
-      indicator.setVisible(view.visible);const yaw=prop.chartArtYaw??view.gpuMesh.yaw,pitch=view.gpuMesh.pitch,stamp=[yaw,pitch,prop.dir,prop.portLane,prop.powered].join(':');
-      if(prop.portState!==stamp){prop.portState=stamp;const old=cameraSettings.pitch;cameraSettings.pitch=pitch;try{withYaw(yaw,()=>outputIndicator(new PixelBrush(indicator.clear()),prop));}finally{cameraSettings.pitch=old;}}
-    }
+    // The spherical adapter paints the physically projected port directly.
     return;
   }
   if(kind==='drill'){
@@ -972,7 +968,7 @@ export function paintEquipment(prop,angle=prop.aimAngle||0) {
       marker.staticState=state;
     }
   }else drawMechanism(new PixelBrush(marker.clear()),prop,angle);
-  if(outputs.includes(kind)&&kind!=='belt'){
+  if(!scene.volumePlanet&&outputs.includes(kind)&&kind!=='belt'){
     const indicator=prop.portMarker??=view.scene.add.graphics().setPosition(view.x,view.y).setDepth(view.depth>19000?19999:19000);
     if(!ghost)indicator.setVisible(view.visible&&!(kind==='dock'&&prop.routeTo));
     const state=(prop.chartArtYaw??cameraSettings.yaw)+':'+prop.dir+':'+prop.portLane+':'+prop.powered+':'+(prop.routeTo??'');

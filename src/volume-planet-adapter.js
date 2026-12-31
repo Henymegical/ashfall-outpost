@@ -1,3 +1,4 @@
+import {volumeOutputGeometry,projectVolumeOutput} from './volume-output-visual.js';
 import {createVolumeGroundCache} from './volume-ground-cache.js';
 import {advanceDrillMotion} from './drill-motion.js';
 import {relayBeaconOn} from './relay-visual.js';
@@ -208,6 +209,15 @@ export function attachVolumePlanet(scene,saved){
   }
   return result;
  }
+ const portCache=new Map();
+ function drawPhysicalPort(viewProp,placed,alpha=1){
+  if(!placed.volumeGrid||placed.kind==='belt'||!outputs.includes(placed.kind)||placed.kind==='dock'&&placed.routeTo){viewProp.portMarker?.setVisible(false);viewProp.volumePort=null;return;}
+  const key=[placed.x,placed.y,placed.w,placed.h,placed.dir,placed.portLane,state.worldEditRevision??0].join(':');let geometry=portCache.get(key);
+  if(!geometry){geometry=volumeOutputGeometry(world,placed);if(!geometry)return;portCache.set(key,geometry);if(portCache.size>512)portCache.delete(portCache.keys().next().value);}
+  const marker=viewProp.portMarker??=scene.add.graphics(),projection=projectVolumeOutput(state.camera,geometry);marker.clear();if(!projection){marker.setVisible(false);viewProp.volumePort=null;return;}
+  const {points,tip}=projection,s=Math.max(.65,Math.min(3,tip.scale));marker.setVisible(true).setPosition(0,0).setScale(1).setRotation(0).setDepth(18990).setAlpha(alpha);marker.lineStyle(Math.max(2,4*s),0x241e29,.95).strokePoints(points,false);marker.lineStyle(Math.max(1.3,1.8*s),placed.powered?0xffc483:0xa99a9c,1).strokePoints(points,false);
+  viewProp.volumePort={cell:geometry.cell,dir:geometry.dir,lane:geometry.lane,tip:{x:tip.x,y:tip.y},destination:projection.destination};
+ }
  function positionProp(p,dt=16,time=scene.time.now){
   const v=p.view;if(!v?.scene)return;const depth=state.frameDepth??volumeDepth(world,actor.position),approx=p.volumeApprox??=volumeUnitCenter(world,p);
   const horizon=approx?vdot(vnorm(approx),vsub(state.camera.eye,approx)):-Infinity;
@@ -235,7 +245,7 @@ export function attachVolumePlanet(scene,saved){
   if(p.kind==='belt'&&v.gpuMesh){const elapsed=Math.min(900,(p.elapsed??0)+(p.powered?Math.max(0,Math.min(80,performance.now()-(p.volumeCargoUpdatedAt??performance.now()))):0));updateSharedBeltCargo(scene,p,p.chartArtYaw??cameraSettings.yaw,factor,elapsed,v);}
   if(state.unitSet.has(p)&&(p.viewYaw!==oldYaw||time-(p.volumePaintAt??-Infinity)>33)&&!(p.kind==='belt'&&v.gpuMesh)){p.animTime=time;p.frame=Math.floor(time/90);p.volumePaintAt=time;const aim=state.turretVisuals?.get(p.id);if(aim&&!v.gpuMesh?.mechanism){const screen=projectPlanetFacing(state.camera,point,aim.direction);p.volumeVisualAngle=Math.atan2(screen.y,screen.x);p.volumeVisualShotAt=aim.time;}withYaw(p.viewYaw??cameraSettings.yaw,()=>paintEquipment(p,p.volumeVisualAngle??p.aimAngle));}
   if(p.marker){p.marker.setVisible(!v.gpuMesh?.mechanism&&!(p.kind==='belt'&&v.gpuMesh)).setRotation(v.rotation??0).setPosition(proj.x,proj.y-(p.kind==='turret'?18*factor:0)).setScale(factor).setDepth(v.depth+.15).setAlpha(v.alpha);}
-  if(p.portMarker){p.portMarker.setVisible(p.kind!=='dock'||!p.routeTo).setRotation(v.rotation??0).setPosition(proj.x,proj.y).setScale(factor).setDepth(v.depth+.2).setAlpha(v.alpha);}
+  if(state.unitSet.has(p))drawPhysicalPort(p,p,v.alpha);
   p.front=proj.y+v.displayHeight*.2;p.top=proj.y-v.displayHeight*.75;p.halfWidth=v.displayWidth*.5;
  }
  const footprintIndex=()=>state.placementIndex??=createVolumeFootprintIndex(scene.props);
@@ -357,15 +367,15 @@ export function attachVolumePlanet(scene,saved){
    }return;
   }
   if(scene.building&&scene.ghost){
-   const cell=scene.pointerInGame?scene.getCell(scene.input.activePointer):null,p=scene.ghost;if(!cell){p.view.setVisible(false);return;}
-   const placed={...p,x:cell.x,y:cell.y,volumeGrid:true},q=projectPlanetPoint(state.camera,volumeUnitCenter(world,placed));if(!q){p.view.setVisible(false);return;}
+   const cell=scene.pointerInGame?scene.getCell(scene.input.activePointer):null,p=scene.ghost;if(!cell){p.view.setVisible(false);p.portMarker?.setVisible(false);return;}
+   const placed={...p,x:cell.x,y:cell.y,volumeGrid:true},q=projectPlanetPoint(state.camera,anchor(placed));if(!q){p.view.setVisible(false);p.portMarker?.setVisible(false);return;}
    const {variant,pitch,roll,yaw,bodyYaw}=artFrame(placed);if(p.kind==='belt')p.inDir=beltInput(placed,scene.units);
    if(p.view.gpuMesh){const dir=p.dir??2,inDir=p.inDir??dir,sig=[variant,p.w,p.h,dir,p.kind==='belt'?inDir:0].join(':');
     if(p.previewSignature!==sig){withYaw(yaw,()=>createBuildingMeshView(scene,p.kind,p.w,p.h,p.view.x,p.view.y,p.artHeight??5,{dir,inDir,bodyDir:dir,variant:variant+'-ghost',pitch,dynamicPitch:true,mechanism:p.kind!=='belt'},p.view));p.previewSignature=sig;p.previewDir=dir;p.previewInDir=inDir;}
     updateBuildingMeshView(p.view,yaw,scene.time.now,pitch,p.view.gpuMesh.mechanism?mechanismState(p,scene.time.now,true):null);p.viewYaw=bodyYaw;p.chartArtYaw=yaw;p.volumeArtPitch=pitch;p.view.setRotation(roll);
    }else if(p.viewYaw!==propArtAngle(p,true)){withYaw(propArtAngle(p,true),()=>createProp(scene,p,false,p.view));}
    p.ghostScale??={x:p.view.scaleX,y:p.view.scaleY};const f=q.scale*(p.view.gpuMesh?volumeChartScale(world,placed):1),reason=scene.placementError(cell);p.view.setVisible(true).setPosition(q.x,q.y).setScale(p.ghostScale.x*f,p.ghostScale.y*f).setDepth(19000);p.view.setAlpha(reason?.4:.85);
-   state.previewFootprint=outline(placed,reason?0xef8676:0x9bdabc,.9,2);outputOutline(placed);powerRing(placed);
+   state.previewFootprint=outline(placed,reason?0xef8676:0x9bdabc,.9,2);outputOutline(placed);powerRing(placed);drawPhysicalPort(p,placed,.9);
   }else if(scene.pointerInGame&&state.hoverUnit?.view?.visible){const p=state.hoverUnit;state.previewFootprint=outline(p,0xf1ba87,.9);outputOutline(p);powerRing(p);}
   else if(scene.pointerInGame&&hit?.fromPointer){
    if(state.cutaway<.25){const cell=canonicalVolumeCell(hit.point);state.previewFootprint=outline({...cell,w:CELL,h:CELL},0xd7d1aa,.8);}

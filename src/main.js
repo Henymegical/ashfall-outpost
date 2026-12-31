@@ -64,7 +64,9 @@ import { PixelBrush } from './pixel-brush.js';
 import './style.css';
 import './ashfall-terminal.css';
 const gameVersionLabel=document.getElementById('game-version');
-if(gameVersionLabel)gameVersionLabel.textContent=__ASHFALL_VERSION__+' · '+__ASHFALL_COMMIT__;
+const hostedBuildCommit=document.querySelector('meta[name=ashfall-build-commit]')?.content;
+const gameCommit=/^[a-f0-9]{40}$/.test(hostedBuildCommit??'')?hostedBuildCommit.slice(0,7):__ASHFALL_COMMIT__;
+if(gameVersionLabel)gameVersionLabel.textContent=__ASHFALL_VERSION__+' · '+gameCommit;
 
 
 const surfaceReturn = { x: 1728, y: 785 };
@@ -346,7 +348,7 @@ class Planet extends Phaser.Scene {
       this.message(kind==='relay'?'Сначала сними ядро клавишей X':'Нет в рюкзаке · I — собрать');
     }
     if(this.building){
-      const p=this.ghost=unit(kind,0,0,this.dir,this.portLane);
+      const p=this.ghost=unit(kind,0,0,this.dir,this.portLane);if(this.volumeMode)p.volumeGrid=true;
       this.portLane=p.portLane;
       createProp(this,p,false).disableInteractive().setDepth(19998).setVisible(false);
       p.powered=true;
