@@ -60,7 +60,13 @@ export function raycastVolume(world,origin,direction,maxDistance=2200){
 // The curved section lies at a constant radius, matching the shader's roof cut.
 export function meshVolumeSection(world,center,height,{radius=480,step=16,slope=[0,0,0],rear=[0,0,0],connected=true}={}){
  const radial=vnorm(center),base=Math.hypot(...center)+height,axis=Math.abs(radial[2])>.94?[1,0,0]:[0,0,1],right=vnorm(cross(axis,radial)),forward=vnorm(cross(radial,right));
- const onSection=(direction,layerBase=base)=>{const d=vnorm(direction),den=1-vdot(d,slope),rearDot=vdot(d,rear);if(rearDot<=0)return vscale(d,layerBase/den);const adjusted=layerBase/Math.max(.4,den-rearDot*.36);return vscale(d,adjusted*rearDot<=100?adjusted:(layerBase+36)/den);};
+ const centerSlope=vdot(center,slope),centerRear=vdot(center,rear);
+ const onSection=(direction,layerBase=base)=>{
+  const d=vnorm(direction),den=1-vdot(d,slope),rearDot=vdot(d,rear),b=layerBase-centerSlope,flat=b/den;
+  if(flat*rearDot-centerRear<=0)return vscale(d,flat);
+  const adjusted=(b-centerRear*.36)/Math.max(.4,den-rearDot*.36);
+  return vscale(d,adjusted*rearDot-centerRear<=100?adjusted:(b+36)/den);
+ };
  const n=Math.ceil(radius/step),side=2*n+1,points=new Array(side*side),positions=[],normals=[],colors=[];
  const direction=(x,y)=>vadd(vscale(radial,base),vadd(vscale(right,(x-n)*step),vscale(forward,(y-n)*step)));
  let connectivity=null,hiddenAir=0;
@@ -83,5 +89,5 @@ export function meshVolumeSection(world,center,height,{radius=480,step=16,slope=
   const a=points[y*side+x],b=points[y*side+x+1],c=points[(y+1)*side+x+1],d=points[(y+1)*side+x];
   clip([a,b,c]);clip([a,c,d]);
  }
- return {positions:Float32Array.from(positions),normals:Float32Array.from(normals),colors:Uint8Array.from(colors),triangles:positions.length/9,connectivity:{reachable:connectivity?.count??0,hiddenAir},aperture:connectivity?{base,slope,rear,side,step,n,radial,right,forward,mask:connectivity.top.slice()}:null};
+ return {positions:Float32Array.from(positions),normals:Float32Array.from(normals),colors:Uint8Array.from(colors),triangles:positions.length/9,connectivity:{reachable:connectivity?.count??0,hiddenAir},aperture:connectivity?{base,center:[...center],slope,rear,side,step,n,radial,right,forward,mask:connectivity.top.slice()}:null};
 }

@@ -14,4 +14,5 @@ test('cutaway objects are hidden by the same oblique section cap rather than flo
  const section={base:100,slope:[0,0,0],side:5,step:10,n:2,radial:[0,0,1],right:[1,0,0],forward:[0,1,0],mask};
  assert.equal(sectionApertureVisible(section,[0,0,150],[0,0,90]),true);assert.equal(sectionApertureVisible(section,[0,0,150],[-18,-18,85]),false);
  assert.equal(sectionApertureVisible(section,[18,0,150],[-2,0,90]),true);assert.equal(sectionApertureVisible(section,[0,0,150],[0,0,110]),true);
+ assert.equal(sectionApertureVisible(section,[0,0,150],[0,0,110],true),true);assert.equal(sectionApertureVisible(section,[0,0,150],[-18,-18,110],true),false);
 });

@@ -1,3 +1,4 @@
+import {beginVolumeScreencast} from './volume-screencast.mjs';
 import {createServer} from 'node:http';
 import {readFile,mkdtemp,writeFile,mkdir,rm} from 'node:fs/promises';
 import {tmpdir} from 'node:os';
@@ -46,11 +47,12 @@ try{
  if(process.env.VOLUME_MECHANISM_QA==='1'){await until(()=>get("s.units.some(p=>p.kind==='drill'&&p.process&&p.drillVisual?.stage!=='rest'&&p.drillVisual?.lift<19)"),'authoritative drilling animated');console.log('DRILL_ANIM_PASS',JSON.stringify(await get("s.units.filter(p=>p.kind==='drill').map(p=>({process:p.process,motion:p.drillVisual}))")));const before=await get("s.units.find(p=>p.kind==='machine').frame");await until(()=>get("s.units.find(p=>p.kind==='machine').frame>"+before),'generator mechanism clock advances');}
 
  if(process.env.VOLUME_SHADOW_QA==='1'){await until(()=>get('v.shadowMetrics?.visible>=5&&s.children.list.some(o=>o.name==="volume-world-shadows"&&o.commandBuffer.length>0)'),'physical world shadow layer');console.log('VOLUME_SHADOW_PASS',JSON.stringify(await get('v.shadowMetrics')));}
+ const stopVideo=process.env.VOLUME_VIDEO_QA==='1'?await beginVolumeScreencast(socket,call,out,'factory-in-motion'):null;
  const cargo=await until(()=>get("s.units.some(p=>p.kind==='belt'&&p.cargoView?.visible&&p.ore>0)"),'physical cargo drawn on powered GPU belt');
  const poses=[];for(let i=0;i<8;i++){const p=await get("s.units.filter(p=>p.kind==='belt'&&p.cargoView?.visible).map(p=>({x:p.x,y:p.y,elapsed:p.elapsed,cx:p.cargoView.x,cy:p.cargoView.y,draws:p.view.gpuMesh.draws,phase:p.view.gpuMesh.phase}))");poses.push(...p);await wait(80);}
  await until(()=>get("s.units.some(p=>p.kind==='crate'&&p.x===3136&&p.y===3072&&p.ore>=1)"),'actual authoritative delivery to receiving crate');
  assert.ok(new Set(poses.map(p=>p.cx+':'+p.cy)).size>=2,'cargo actually moves across the frame');await shot('01-powered-line');
- await tap('Q');await until(()=>get('v.orbit.yaw===v.orbit.target'),'orbit settles');await shot('02-rotated-factory');
+ await tap('Q');await until(()=>get('v.orbit.yaw===v.orbit.target'),'orbit settles');await shot('02-rotated-factory');if(stopVideo)await stopVideo();
  const factory=await get("s.units.map(p=>({kind:p.kind,ore:p.ore,mesh:!!p.view.gpuMesh,powered:p.powered}))");assert.ok(factory.every(p=>p.mesh));
  const unauthorized=await get("(v.dispatch('build',{kind:'synth',x:3072,y:3008,dir:0,portLane:0}),true)");assert.ok(unauthorized);await wait(500);assert.ok(!await get("s.units.some(p=>p.kind==='synth')"));
  assert.equal(await evaluate("document.querySelector('[data-item=synth]').disabled"),true);

@@ -1,3 +1,4 @@
+import {beginVolumeScreencast} from './volume-screencast.mjs';
 import {createServer} from 'node:http';
 import {readFile,mkdtemp,writeFile,mkdir,rm} from 'node:fs/promises';
 import {tmpdir} from 'node:os';
@@ -51,8 +52,9 @@ try{
   await keys('');throw Error('Stuck on physical route '+JSON.stringify([goal,await state()]));
  }
  await walk(mouth.approach,17);await shot('03-natural-mouth');const approach=await state();samples.push(approach);console.log('approach',approach.position,approach.depth);
+ const stopVideo=process.env.VOLUME_VIDEO_QA==='1'?await beginVolumeScreencast(socket,call,out,'entrance-in-motion'):null;
  for(const [i,target] of mouth.tunnel.slice(1).entries()){
-  const p=await walk(target,18);await keys('');await wait(400);const s=await state();samples.push(s);console.log('tunnel',i,s.position,s.depth);await shot('04-tunnel-'+i);
+  const p=await walk(target,18);await keys('');await wait(400);const s=await state();samples.push(s);console.log('tunnel',i,s.position,s.depth);await shot('04-tunnel-'+i);if(i===1&&stopVideo)await stopVideo();
  }
  const deep=await until(async()=>{const p=await state();return p.depth>120&&p;},'natural descent into same physical volume',400);await shot('05-underground');assert.ok(deep.depth>120);
  if(process.env.VOLUME_SECTION_QA==='1'){const connected=await until(()=>get('v.renderer.metrics.sectionConnectivity?.reachable>0&&v.renderer.metrics.sectionConnectivity?.hiddenAir>0&&v.renderer.metrics.sectionConnectivity'),'connected physical cave section');console.log('VOLUME_SECTION_PASS',JSON.stringify(connected));await shot('05a-connected-cutaway');await tap('Q');await until(()=>get('v.orbit.yaw===v.orbit.target'),'cave orbit');await shot('05b-connected-orbit');await tap('E');await until(()=>get('v.orbit.yaw===v.orbit.target'),'return cave yaw');}

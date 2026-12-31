@@ -22,12 +22,19 @@ export function connectedSectionAir(side,layers,seed,sample){
 
 // Presentation-only occlusion test against the same physical cap as the
 // rendered cutaway. Sample the *oblique camera ray*, not a flat radial point.
-export function sectionApertureVisible(section,eye,point){
+export function sectionApertureVisible(section,eye,point,requireOpening=false){
  if(!section?.mask)return true;
- const {base,slope,rear=[0,0,0],side,step,n,radial,right,forward,mask}=section;
- const dot=(a,b)=>a[0]*b[0]+a[1]*b[1]+a[2]*b[2],height=p=>Math.hypot(...p)-dot(p,slope)-base-Math.max(0,Math.min(100,dot(p,rear)))*.36;
- if(height(point)>=-.5||height(eye)<=0)return true;
+ const {base,center=[0,0,0],slope,rear=[0,0,0],side,step,n,radial,right,forward,mask}=section;
+ const dot=(a,b)=>a[0]*b[0]+a[1]*b[1]+a[2]*b[2],height=p=>Math.hypot(...p)-dot(p,slope)+dot(center,slope)-base-Math.max(0,Math.min(100,dot(p,rear)-dot(center,rear)))*.36;
+ if(height(eye)<=0)return true;
  const at=t=>eye.map((v,i)=>v+(point[i]-v)*t);let lo=0,hi=1;
+ // An above-roof sprite can otherwise float over a dark sealed pocket.
+ // For terrain-anchored decor test its screen ray through to the aperture.
+ if(height(point)>=-.5){
+  if(!requireOpening)return true;
+  while(hi<2&&height(at(hi))>0)hi+=.125;
+  if(height(at(hi))>0)return false;
+ }
  // A point below the cap intersects the radial cut once from the near eye.
  for(let k=0;k<14;k++){const mid=(lo+hi)*.5;if(height(at(mid))>0)lo=mid;else hi=mid;}
  const p=at((lo+hi)*.5),d=dot(p,radial);if(d<=0)return false;
