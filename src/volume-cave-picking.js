@@ -22,7 +22,7 @@ export function roofRayEntry(ray,section,maxDistance=1400){
 }
 export function pickCaveRock(world,actor,camera,pointer,section,{reach=68,isVisible=()=>true}={}){
  if(!camera||!section||!pointer)return null;
- const ray=planetScreenRay(camera,pointer.x,pointer.y),entry=roofRayEntry(ray,section);if(!entry)return null;
+ const ray=planetScreenRay(camera,pointer.x,pointer.y),entry=roofRayEntry(ray,section,1400+(ray.distanceOffset??0));if(!entry)return null;
  const head=vadd(actor.position,vscale(actor.frame.up,16));
  // The artificial roof may be solid; expose only geometry directly beneath
  // the real opening. If the ray falls on the cap, target the real blocking

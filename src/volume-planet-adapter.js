@@ -3,7 +3,7 @@ import {relayBeaconOn} from './relay-visual.js';
 import {smeltingJob} from '../shared/simulation/materials.js';
 import {totalCargo} from '../shared/simulation/inventory.js';
 import {VOLUME_POWER_RADIUS} from '../shared/simulation/volume-power.js';
-import {attachVolumeDevCamera,devCameraPose,devCameraMovementYaw} from './volume-dev-camera.js';
+import {attachVolumeDevCamera,devCameraPose,devCameraNear,devCameraMovementYaw} from './volume-dev-camera.js';
 import {attachVolumePauseMenu} from './volume-pause-menu.js';
 import {attachVolumeCaveNavigation} from './volume-cave-navigation.js';
 import {pickCaveRock} from './volume-cave-picking.js';
@@ -139,7 +139,7 @@ export function attachVolumePlanet(scene,saved){
   const pitch=Math.PI/4+state.cutaway*Math.PI/12,dist=580,viewPose=devCameraPose(state.devCamera,state.yaw,pitch);
   state.visualZoom+=(580/state.distance-state.visualZoom)*(1-Math.exp(-dt/105));
   const focus=updateVolumeCameraFollow(state.cameraFollow,state.renderPosition??actor.position,actor.frame.up,dt,scene.walking,graphicsSettings.enabled('cameraLock'));
-  state.camera=makePlanetCamera(focus,actor.frame,{yaw:viewPose.yaw,distance:dist,pitch:viewPose.pitch,perspective:.16,zoom:state.visualZoom*(1-.05*state.cutaway),width:state.logicalWidth,height:state.logicalHeight});
+  state.camera=makePlanetCamera(focus,actor.frame,{yaw:viewPose.yaw,distance:dist,pitch:viewPose.pitch,perspective:.16,near:devCameraNear(state.devCamera,viewPose.pitch,state.cutaway,dist),zoom:state.visualZoom*(1-.05*state.cutaway),width:state.logicalWidth,height:state.logicalHeight});
   state.camera.cutaway=state.cutaway;state.camera.fog=fogPreference.enabled;state.camera.grade=graphicsSettings.enabled('grade');state.camera.grain=graphicsSettings.enabled('grain');
   if(state.cutaway>.06){
    const feet=actor.position,epsilon=5,normal=vnorm([0,1,2].map(i=>{const a=[...feet],b=[...feet];a[i]-=epsilon;b[i]+=epsilon;return sampleVolumeDensity(world,a)-sampleVolumeDensity(world,b);}));
@@ -224,7 +224,7 @@ export function attachVolumePlanet(scene,saved){
   if(!c||!pointer)return null;
   const cached=state.surfaceTrace;
   if(cached?.camera===c&&cached.x===pointer.x&&cached.y===pointer.y&&cached.rev===rev)return cached.hit;
-  const ray=planetScreenRay(c,pointer.x,pointer.y),hit=raycastVolume(world,ray.origin,ray.direction,1800);
+  const ray=planetScreenRay(c,pointer.x,pointer.y),hit=raycastVolume(world,ray.origin,ray.direction,1800+(ray.distanceOffset??0));
   state.surfaceTrace={camera:c,x:pointer.x,y:pointer.y,rev,hit};return hit;
  };
  scene.getCell=pointer=>{
