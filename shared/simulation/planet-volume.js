@@ -190,8 +190,8 @@ function writeVolumeEdit(world,id,next,dirty){
  world.edits.set(id,next);world.nodeVersions.set(id,++world.editSequence);invalidateVolumeNode(world,...vec(id),dirty);
 }
 function rewardExcavatedCell(world,id,p,reward){
- if(world.filled.delete(id)){world.mined.add(id);reward.stone=(reward.stone??0)+1;return;}
- if(world.mined.has(id))return;world.mined.add(id);const material=volumeGeology(world,p);reward[material]=(reward[material]??0)+1;
+ if(world.filled.delete(id)){world.mined.add(id);reward.stone=(reward.stone??0)+1;return null;}
+ if(world.mined.has(id))return null;world.mined.add(id);const material=volumeGeology(world,p);reward[material]=(reward[material]??0)+1;return material;
 }
 // A coarse lattice can retain positive interpolated density between already
 // excavated nodes. This exact preflight prevents a drill targeting the same
@@ -220,8 +220,8 @@ export function excavateVolume(world,center,radius=26,{player=null,reach=VOLUME_
   if(next>=old||world.edits.size>=MAX_EDIT_NODES&&!world.edits.has(key(x,y,z)))continue;
   writeVolumeEdit(world,key(x,y,z),next,dirty);changed++;
  }
- const reward={};for(const {id,p} of before)if(sampleVolumeDensity(world,p)<=0)rewardExcavatedCell(world,id,p,reward);
- return {error:changed?null:'empty',reward,dirty:[...dirty],changed};
+ const reward={},samples=[];for(const {id,p} of before)if(sampleVolumeDensity(world,p)<=0){const material=rewardExcavatedCell(world,id,p,reward);if(material)samples.push({material,point:p});}
+ return {error:changed?null:'empty',reward,samples,dirty:[...dirty],changed};
 }
 // Cut-only surface grading. A capped radial plane removes high rock from
 // the central pad and feathers the rim; never fills caves or edits beds below

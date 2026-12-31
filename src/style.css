@@ -540,3 +540,11 @@ body.volume-world{overflow:hidden}body.volume-world #game{position:relative;over
 .volume-world .volume-field-gear small{display:block;line-height:1.4;color:#a8babb}
 .volume-world #volume-raid-status{margin:4px 0 0;padding:4px 5px;border-left:2px solid #d6aa73;background:#503b2d8a;color:#f1d0a0;font:10px/1.3 Consolas,monospace}
 .volume-world #volume-raid-status[data-phase=wave]{border-color:#d78b79;background:#52343b91;color:#f2b5a2}
+
+.journal-geology{border:1px solid #546d73;background:#22313c;padding:8px 10px;color:#bfd0d1}
+.journal-geology>summary{cursor:pointer;font:600 12px Consolas,monospace;color:#e5c4a0}
+#journal-geology-rows{display:grid;gap:4px;margin-top:8px;max-height:210px;overflow:auto}
+.journal-sample{display:grid;grid-template-columns:12px minmax(0,1fr) auto;align-items:start;gap:8px;border-top:1px solid #41565f;padding:6px 1px}
+.journal-sample>i{width:10px;height:10px;border:1px solid #aeb9b0;margin-top:3px}
+.journal-sample strong,.journal-sample small{display:block}.journal-sample strong{color:#e0e0d9}.journal-sample small{font-size:11px;color:#b6c6cd}.journal-sample>b{font:11px Consolas,monospace;color:#b6d2c6}
+@media(max-width:720px){.journal-sample{grid-template-columns:12px minmax(0,1fr)}.journal-sample>b{grid-column:2}}

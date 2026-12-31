@@ -1,3 +1,4 @@
+import {recordVolumeCatalogue} from './volume-catalogue.js';
 import {recordVolumeEvidence} from './volume-programme.js';
 import {volumeUnitCenter} from './volume-grid.js';
 import {planetSurfaceRadius,volumeGeology,excavateVolume,canExcavateVolume,sampleVolumeDensity,vnorm,vscale,vlength,vadd,volumeTemperature,VOLUME_MAX_DIG_HEAT} from './planet-volume.js';
@@ -35,7 +36,7 @@ export function advanceVolumeDrill(p,dt,match){
  // Radius 16 at a 16-unit lattice can expose at most eight cell centres.
  // The buffer starts empty, so no mined material is silently discarded.
  if(amount!==Object.values(result.reward).reduce((a,b)=>a+b,0))throw Error('Volume drill produced beyond physical buffer');
- if(!match.powerOverride)recordVolumeEvidence(match.research?.volume,'drilled',amount);
+ if(!match.powerOverride){recordVolumeEvidence(match.research?.volume,'drilled',amount);recordVolumeCatalogue(match.research?.volume,match.volumeWorld,result.samples,'drilled');}
  for(const id of result.dirty)match.volumeUpdates.add(id);match.volumeRevision++;if(target.depth<54)match.volumeNatureDirty=true;
  return true;
 }

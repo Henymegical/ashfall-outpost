@@ -9,3 +9,8 @@ test('journal is derived from real solo and server progress, not an independent 
 test('spherical journal describes actual physical milestones, not obsolete lifts or rocket unlocks',()=>{
  const scene={volumeMode:true,snapshot:{research:{volume:{handMined:8,depth:160,returnedSurveys:1}}},units:[]};const j=journalState(scene);assert.equal(j.volume,true);assert.equal(j.depth,160);assert.equal(j.returned,1);assert.equal(j.goals[0].done,true);assert.equal(j.stageCount,4);assert.ok(!JSON.stringify(j).includes('подъёмник'));
 });
+
+test('spherical journal displays only actual valid material records with canonical biome names',()=>{
+ const scene={volumeMode:true,snapshot:{research:{volume:{catalogue:{ore:{manual:2,drilled:1,minDepth:1,maxDepth:20,firstBiome:'garden',deepBiome:'garden'},evil:{manual:2,firstBiome:'garden',deepBiome:'garden'}}}}},units:[]};
+ const j=journalState(scene);assert.equal(j.catalogue.length,1);assert.equal(j.catalogue[0].name,'Реголит');assert.equal(j.catalogue[0].firstBiome,'Споровые сады');assert.equal(j.catalogue[0].manual,2);
+});

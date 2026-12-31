@@ -1,3 +1,4 @@
+import {recordVolumeCatalogue} from './volume-catalogue.js';
 import {retireVolumeMovement} from './volume-input.js';
 import {restoredVolumeIdentity} from './volume-save-state.js';
 import {upgradeVolumeFieldGear} from './volume-field-gear.js';
@@ -201,7 +202,7 @@ export function stepVolumeMatchActor(match,player,dt){
    }
    const hit=aimVolume(match.volumeWorld,actor,mining.direction);
    if(hit){const r=excavateVolume(match.volumeWorld,vsub(hit.point,vscale(hit.normal,12)),26,{player:actor.position});
-    if(!r.error){for(const [k,n] of Object.entries(r.reward))player.bag[k]=(player.bag[k]??0)+n;recordVolumeEvidence(match.research.volume,'handMined',Object.values(r.reward).reduce((a,b)=>a+b,0));surveyMining(player.volumeSurvey,depth,r.reward);for(const id of r.dirty)match.volumeUpdates.add(id);match.volumeRevision++;if(volumeDepth(match.volumeWorld,hit.point)<54)match.volumeNatureDirty=true;}
+    if(!r.error){for(const [k,n] of Object.entries(r.reward))player.bag[k]=(player.bag[k]??0)+n;recordVolumeEvidence(match.research.volume,'handMined',Object.values(r.reward).reduce((a,b)=>a+b,0));surveyMining(player.volumeSurvey,depth,r.reward);recordVolumeCatalogue(match.research.volume,match.volumeWorld,r.samples,'manual');for(const id of r.dirty)match.volumeUpdates.add(id);match.volumeRevision++;if(volumeDepth(match.volumeWorld,hit.point)<54)match.volumeNatureDirty=true;}
     player.volumeMineResult={...r,at:match.time};
    }
    player.volumeMine=mining.held&&hit?{...mining,elapsed:0}:null;

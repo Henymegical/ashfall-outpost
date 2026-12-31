@@ -1,9 +1,10 @@
+import {createVolumeCatalogue} from './volume-catalogue.js';
 // Evidence belongs to the physical spherical expedition, not the old flat
 // world technology tree. Counters are bounded and derived only from actual
 // server operations; no timer, duplicate unlock or transferred bag claim.
 const LIMITS=Object.freeze({handMined:12,drilled:16,smelted:8,factoryExported:8,storedByBelt:8,depth:400,returnedSurveys:2,turretKills:3,defendedWaves:2});
 const bounded=(n,max)=>Math.max(0,Math.min(max,Number.isFinite(n)?Math.floor(n):0));
-export const createVolumeProgramme=(raw={})=>Object.fromEntries(Object.entries(LIMITS).map(([k,max])=>[k,bounded(raw?.[k],max)]));
+export const createVolumeProgramme=(raw={})=>({...Object.fromEntries(Object.entries(LIMITS).map(([k,max])=>[k,bounded(raw?.[k],max)])),catalogue:createVolumeCatalogue(raw?.catalogue)});
 export function recordVolumeEvidence(programme,key,quantity=1){
  if(!programme||!Object.hasOwn(LIMITS,key)||!Number.isFinite(quantity)||quantity<=0)return;
  programme[key]=bounded((programme[key]??0)+quantity,LIMITS[key]);

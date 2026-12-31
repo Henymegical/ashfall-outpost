@@ -177,6 +177,13 @@ try{
   assert.ok(ground,'actual clear physical rock under cursor');await pointer(ground);await press('F');await wait(120);await press('F',false);
   try{await until(()=>get('v.world.edits.size>0'),'actual volume excavation',500);}catch(error){console.log('VOLUME_MINE_DIAGNOSTIC',JSON.stringify(await get('({position:v.actor.position,aim:v.aim,mining:v.serverMining,health:v.actor.health,travel:v.actor.travel,editCount:v.world.edits.size})')));await shot('04-mining-diagnostic');throw error;}await shot('04-real-excavation');
   const mined=await state();assert.ok(mined.edits>0);
+  let catalogue=null;
+  if(process.env.VOLUME_CATALOGUE_QA==='1'){
+   catalogue=await until(()=>get('Object.keys(s.snapshot?.research?.volume?.catalogue??{}).length>0&&s.snapshot.research.volume.catalogue'),'authoritative geology sample');
+   assert.ok(Object.values(catalogue).some(r=>r.manual>0));await tap('I');await until(()=>evaluate("!document.querySelector('#shade').hidden"),'inventory after mining');await evaluate("document.querySelector('#journal-tab').click()");await until(()=>evaluate("!document.querySelector('#journal-geology').hidden&&document.querySelectorAll('.journal-sample').length>0"),'actual geological journal rows');
+   await evaluate("document.querySelector('#journal-geology').open=true");await shot('04a-geological-journal');await tap('Escape');
+  }
+
   // The freshly built generator or crate may obstruct a cardinal direction.
   // Choose a passable ordinary walking direction rather than teleporting.
   for(const key of ['A','S','D','W']){
@@ -192,7 +199,9 @@ try{
    await shot('05b-rotated-model');
    console.log('VOLUME_VISUAL_METRICS',JSON.stringify({worker:await get('v.session.worker'),relayGpu:true,modelDraws:[initial,turned],motionFrames:motion.length,movingFrames:motion.filter(p=>p.gait>.035).length,zeroTravel:motion.filter(p=>p.travel<.01).length,mesh:end.metrics}));
   }
-  await get('(s.saveProgress(),true)');await call('Page.reload');const restored=await until(async()=>{const p=await state();return p?.metrics?.chunks>=8&&await get("!!v.session&&s.snapshot?.worldMode==='volume'")&&p;},'actual saved volume reload');assert.equal(restored.edits,mined.edits);assert.ok(restored.units.some(u=>u.kind==='machine'));assert.ok(vlength(vsub(restored.position,end.position))<25);await shot('06-restored');assert.deepEqual(errors,[]);
+  await get('(s.saveProgress(),true)');await call('Page.reload');const restored=await until(async()=>{const p=await state();return p?.metrics?.chunks>=8&&await get("!!v.session&&s.snapshot?.worldMode==='volume'")&&p;},'actual saved volume reload');assert.equal(restored.edits,mined.edits);assert.ok(restored.units.some(u=>u.kind==='machine'));assert.ok(vlength(vsub(restored.position,end.position))<25);
+  if(catalogue){const saved=await until(()=>get('Object.keys(s.snapshot?.research?.volume?.catalogue??{}).length>0&&s.snapshot.research.volume.catalogue'),'restored geological catalogue');assert.deepEqual(saved,catalogue);console.log('VOLUME_CATALOGUE_PASS',JSON.stringify({catalogue:saved,restored:true}));}
+await shot('06-restored');assert.deepEqual(errors,[]);
   console.log('VOLUME_MAIN_PASS',JSON.stringify({start:{position:start.position,metrics:start.metrics},end:{position:end.position,edits:end.edits,metrics:end.metrics},restored:{position:restored.position,edits:restored.edits},errors}));
  }
 }finally{socket?.close();browser.kill();server.close();await wait(200);await rm(profile,{recursive:true,force:true}).catch(()=>{});}
