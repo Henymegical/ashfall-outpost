@@ -43,7 +43,7 @@ void main(){
  // The deep cut cap covers most pixels, but pure sealed rock is deliberately
  // exactly the same dark as the sky. Skip triplanar textures and all 8 lights
  // on these pixels instead of shading an invisible plane.
- if(uMode>1.5&&uCutaway>.92&&length(vWorld)<2882.&&uGrade<.5&&uGrain<.5&&(vColor.r<.018||distance(vWorld,uPlayer)>=mix(350.,500.,uWalkSection))){
+ if(uMode>1.5&&uCutaway>.92&&length(vWorld)<2882.&&uGrade<.5&&uGrain<.5&&((vColor.r<.018&&uWalkSection<.5)||distance(vWorld,uPlayer)>=mix(350.,500.,uWalkSection))){
   gl_FragColor=vec4(floor(vec3(.054,.049,.075)*96.)/96.,1.);return;
  }
  // The low LOD is an uninterrupted background layer, NOT a cut sphere.
@@ -71,6 +71,11 @@ void main(){
   float radialRoof=uSectionBase+2.*(field.r*255.-127.);
   walkCoverage=field.g*step(0.,uv.x)*step(uv.x,1.)*step(0.,uv.y)*step(uv.y,1.);walkOpening=field.b;
   height=length(vWorld)-radialRoof;roof=0.;
+ }
+ // Most sealed rock is invisible. Only the real cap adjoining a connected
+ // walkable chamber receives a short textured shale shoulder.
+ if(uMode>1.5&&uWalkSection>.5&&uCutaway>.92&&uGrade<.5&&uGrain<.5&&walkCoverage<.025&&vColor.r<.018){
+  gl_FragColor=vec4(floor(vec3(.054,.049,.075)*96.)/96.,1.);return;
  }
  float fade=smoothstep(roof-4.0,roof+8.0,height)*smoothstep(.06,.68,uCutaway);
  if(uWalkSection>.5&&uMode<.5&&uCutaway>.92&&walkCoverage<.025)discard;
@@ -166,9 +171,20 @@ void main(){
   // Solid beyond the readable wall lip is darkness, not a second fake floor.
   // Retain a true textured stone rim at the opening, with taller rear walls.
   float lip=smoothstep(.02,.85,rim);
-  if(uWalkSection>.5)lip*=smoothstep(.10,.65,walkCoverage);
+  float shoulder=0.;
+  if(uWalkSection>.5){
+   lip*=smoothstep(.10,.65,walkCoverage);
+   // The connected walk mask's dilated band is already computed from
+   // physical floor connectivity, not a circle near the player. Keep only
+   // a restrained secondary layer of the genuine cut rock.
+   shoulder=smoothstep(.04,.77,walkCoverage)*(1.-smoothstep(.10,.85,walkOpening));
+   lip=max(lip,shoulder*.45);
+  }
   vec3 dark=vec3(.054,.049,.075);
-  color=mix(dark,mix(vec3(.255,.229,.233),rock,.32)+grain*.55,lip*.94);
+  vec3 shale=mix(vec3(.255,.229,.233),rock,.32)+grain*.55;
+  shale*=mix(1.0,.76,front*.65);
+  shale+=shoulder*strata*vec3(.024,.017,.010);
+  color=mix(dark,shale,lip*.94);
   color+=lip*strata*vec3(.025,.018,.012);
   color=mix(color,dark,edge);
   if(h(floor(vWorld/3.2))>smoothstep(.28,.90,uCutaway))discard;
