@@ -114,13 +114,17 @@ function alphaScratch(width,height){
 }
 // Bounds are in projected world coordinates. The texture origin stays at the
 // ground contact point, including for asymmetric buildings and tall antennas.
-export function pixelImage(scene,key,x,y,left,top,right,bottom,paint,reuse=null,captureOcclusion=false,textureOnly=false) {
+export function pixelImage(scene,key,x,y,left,top,right,bottom,paint,reuse=null,captureOcclusion=false,textureOnly=false,prepaintCanvas=false) {
   const step=PIXEL_SIZE, ox=Math.ceil(-left/step), oy=Math.ceil(-top/step);
   if(!scene.textures.exists(key)){
-    const tex=scene.textures.createCanvas(key,ox+Math.ceil(right/step),oy+Math.ceil(bottom/step));
-    const ctx=tex.context;
+    const width=ox+Math.ceil(right/step),height=oy+Math.ceil(bottom/step);
+    let tex,source,ctx;
+    if(prepaintCanvas&&typeof document!=='undefined'){
+      source=document.createElement('canvas');source.width=width;source.height=height;
+      ctx=source.getContext('2d',{willReadFrequently:true});ctx.imageSmoothingEnabled=false;
+    }else{tex=scene.textures.createCanvas(key,width,height);source=tex.getSourceImage();ctx=tex.context;}
     ctx.translate(ox,oy);
-    const source=tex.getSourceImage(),coverage=captureOcclusion?alphaScratch(source.width,source.height):null;
+    const coverage=captureOcclusion&&tex?alphaScratch(source.width,source.height):null;
     if(coverage){coverage.translate(ox,oy);coverage.fillStyle='#fff';}
     paint(new PixelBrush({
       fillStyle(color,alpha) {
@@ -138,7 +142,9 @@ export function pixelImage(scene,key,x,y,left,top,right,bottom,paint,reuse=null,
       if(coverageNeedsReadback(rgba))prepareOcclusionMask(source);
       else cacheOcclusionMask(source,rgba);
     }else if(captureOcclusion)prepareOcclusionMask(source);
-    tex.refresh();
+    // Immutable world art is painted before registering it: upload completed pixels
+    // once instead of uploading an empty canvas and immediately refreshing it.
+    if(!tex)tex=scene.textures.addCanvas(key,source);else tex.refresh();
     tex.setFilter(1);
   }
   if(captureOcclusion)prepareOcclusionMask(scene.textures.get(key).getSourceImage());

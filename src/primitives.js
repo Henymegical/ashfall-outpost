@@ -856,7 +856,7 @@ export function createProp(scene,prop,forceSprite=false,reuse=null,textureOnly=f
       else if(kind==='rock'||kind==='crystal') rock(g,w,h,r,kind==='crystal',style);
       else if(kind==='tree') style==='standard'?tree(g,w,h,r):frontierPlant(g,w,h,r,style);
       else ({relay,machine,drill,turret,ruin,crate,belt,furnace,lamp:lantern,synth,medbay,repairbay,battery,dampener,feeder,workbench,fabricator,beacon,assembler,freight,caveprobe,dock})[kind](g,w,h);
-    },reuse,scene.surfaceRelief&&kind!=='deposit'&&kind!=='belt',textureOnly);
+    },reuse,scene.surfaceRelief&&kind!=='deposit'&&kind!=='belt',textureOnly,Boolean(scene.volumePlanet&&(isSurfaceBillboard(kind)||isSurfaceDecal(kind))));
   if(textureOnly)return view;
   prop.view=view;
   if(scene.surfaceRelief&&isSurfaceDecal(kind))groundDecal(view,yaw);

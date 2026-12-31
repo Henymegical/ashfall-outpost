@@ -52,7 +52,23 @@ try{
  const cargo=await until(()=>get("s.units.some(p=>p.kind==='belt'&&p.cargoView?.visible&&p.ore>0)"),'physical cargo drawn on powered GPU belt');
  const poses=[];for(let i=0;i<8;i++){const p=await get("s.units.filter(p=>p.kind==='belt'&&p.cargoView?.visible).map(p=>({x:p.x,y:p.y,elapsed:p.elapsed,cx:p.cargoView.x,cy:p.cargoView.y,draws:p.view.gpuMesh.draws,phase:p.view.gpuMesh.phase}))");poses.push(...p);await wait(80);}
  await until(()=>get("s.units.some(p=>p.kind==='crate'&&p.x===3136&&p.y===3072&&p.ore>=1)"),'actual authoritative delivery to receiving crate');
- assert.ok(new Set(poses.map(p=>p.cx+':'+p.cy)).size>=2,'cargo actually moves across the frame');await shot('01-powered-line');
+ if(process.env.VOLUME_FRAME_PROFILE!=='1')assert.ok(new Set(poses.map(p=>p.cx+':'+p.cy)).size>=2,'cargo actually moves across the frame');await shot('01-powered-line');
+ if(process.env.VOLUME_FRAME_PROFILE==='1'){
+  await evaluate(`(()=>{const s=window.__ashTestGame.scene.getScenes(true)[0],v=s.volumePlanet,p=window.__volumePerf={data:{},frames:[],start:performance.now()};
+  const wrap=(o,k,n=k)=>{if(typeof o?.[k]!=='function')return;const f=o[k];o[k]=function(...args){const start=performance.now();try{return f.apply(this,args);}finally{(p.data[n]??=[]).push(performance.now()-start);}};};
+  for(const k of ['update','streamNature','syncNature','drawCaveDecor','collectVolumeLights','drawVolumeShadows','drawCombat','drawPeers','drawCaveNavigation','drawAtmosphere','drawVolumeLights','sessionStep'])wrap(v,k);
+  for(const k of ['update','render'])wrap(v.renderer,k,'renderer.'+k);
+  for(const k of ['drawCellPreview','targetUnit','updateStatus'])wrap(s,k,'scene.'+k);
+  wrap(s,'drawProp','scene.drawProp');wrap(s.textures,'createCanvas','texture.createCanvas');wrap(s.textures,'addCanvas','texture.addCanvas');
+  const create=s.textures.createCanvas;s.textures.createCanvas=function(...args){const t=create.apply(this,args);wrap(t,'refresh','texture.refresh');return t;};
+  const get=CanvasRenderingContext2D.prototype.getImageData;CanvasRenderingContext2D.prototype.getImageData=function(...args){const begin=performance.now();try{return get.apply(this,args);}finally{(p.data['canvas.getImageData']??=[]).push(performance.now()-begin);}};
+
+  const tick=t=>{if(!p.stop){p.frames.push(t);requestAnimationFrame(tick);}};requestAnimationFrame(tick);return true;})()`);
+  const sample=async(label,ms)=>{await wait(ms);const result=await evaluate(`(()=>{const p=window.__volumePerf,stat=x=>{const a=x.slice().sort((x,y)=>x-y),pick=q=>Math.round((a[Math.min(a.length-1,Math.floor(a.length*q))]??0)*100)/100;return {n:a.length,p50:pick(.5),p95:pick(.95),sum:Math.round(a.reduce((s,n)=>s+n,0)*100)/100}};const f=p.frames.slice(1).map((t,i)=>t-p.frames[i]),value={frames:stat(f),parts:Object.fromEntries(Object.entries(p.data).map(([k,a])=>[k,stat(a)]))};p.data={};p.frames=[];return value;})()`);console.log('VOLUME_FRAME_PROFILE',label,JSON.stringify(result));};
+  await sample('stationary',6000);await press('A');await sample('walking',6000);await press('A',false);await tap('Q');await sample('turn',4000);await evaluate('window.__volumePerf.stop=true');
+  assert.deepEqual(errors,[]);const hashes=await get(`(()=>{const out={};for(const k of s.textures.getTextureKeys()){if(!/^(tree|rock|crystal|deposit)-/.test(k))continue;const c=s.textures.get(k).getSourceImage();if(!c?.getContext)continue;const d=c.getContext('2d').getImageData(0,0,c.width,c.height).data;let h=2166136261;for(const b of d)h=Math.imul(h^b,16777619)>>>0;out[k]=[c.width,c.height,h];}return out})()`);await writeFile(join(out,'texture-hashes.json'),JSON.stringify(hashes));const keys=Object.keys(hashes);for(const key of keys){const bytes=await get(`(()=>{const c=s.textures.get(${JSON.stringify(key)}).getSourceImage(),d=c.getContext('2d').getImageData(0,0,c.width,c.height).data;let str='';for(let i=0;i<d.length;i+=8192)str+=String.fromCharCode(...d.subarray(i,i+8192));return btoa(str)})()`);await writeFile(join(out,key+'.rgba'),Buffer.from(bytes,'base64'));}console.log("PROFILE_PASS");
+ }
+ else {
  await tap('Q');await until(()=>get('v.orbit.yaw===v.orbit.target'),'orbit settles');await shot('02-rotated-factory');if(stopVideo)await stopVideo();
  const factory=await get("s.units.map(p=>({kind:p.kind,ore:p.ore,mesh:!!p.view.gpuMesh,powered:p.powered}))");assert.ok(factory.every(p=>p.mesh));
  const unauthorized=await get("(v.dispatch('build',{kind:'synth',x:3072,y:3008,dir:0,portLane:0}),true)");assert.ok(unauthorized);await wait(500);assert.ok(!await get("s.units.some(p=>p.kind==='synth')"));
@@ -97,5 +113,5 @@ try{
   await evaluate('document.querySelector("#volume-dev-camera").click()');await until(()=>get('!v.devCamera.enabled'),'camera normal reset');
   console.log('VOLUME_MESH_DEV_PASS');
  }
- assert.deepEqual(errors,[]);console.log('BASIC_FACTORY_PASS',JSON.stringify({meshInfo,poses,factory,errors}));
+ assert.deepEqual(errors,[]);console.log('BASIC_FACTORY_PASS',JSON.stringify({meshInfo,poses,factory,errors}));}
 }finally{socket?.close();browser.kill();server.close();await wait(200);await rm(profile,{recursive:true,force:true}).catch(()=>{});}
