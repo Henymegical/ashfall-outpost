@@ -1,3 +1,4 @@
+import {VOLUME_DRILL_MATERIALS} from './materials.js';
 import {stepVolumeCombat} from './volume-combat.js';
 import {volumeFootprintsOverlap,volumeDistanceToFootprint} from './volume-grid.js';
 import {initializeVolumeMatch,attachVolumeActor,clearVolumeActor,volumeCommand,stepVolumeMatchActor,reconcileVolumeHealth,reconcileVolumeSurface} from './volume-match.js';
@@ -149,11 +150,12 @@ function restartMatch(match) {
   Object.assign(match, next);
 }
 
+const storageDistance=(match,player,p)=>match.volumeWorld&&player.volumeActor&&p.volumeGrid?volumeDistanceToFootprint(player.volumeActor.position,p,match.volumeWorld.radius):distanceToProp(player,p);
 export function transferCargo(match, player, request) {
   const building = match.unitsById.get(request.unitId);
   if (!building || !machineResources(building).length) return { moved: 0, error: 'unknown-storage' };
   const maxRange = request.resource === 'all' ? BUILD_RANGE : STORAGE_RANGE;
-  if (player.zone !== 'surface' || distanceToProp(player, building) > maxRange) return { moved: 0, error: 'out-of-range' };
+  if (player.zone !== 'surface' || storageDistance(match,player,building) > maxRange) return { moved: 0, error: 'out-of-range' };
   if (request.resource === 'all') {
     const moved = withdrawAll(building, player.bag);
     return { moved, error: moved ? null : 'unavailable' };
@@ -395,9 +397,9 @@ function apply(match,player,command){
   switch (command.type) {
     case 'gear-upgrade': return upgradeGear(match.unitsById.get(command.unitId),player,command.kind,match.expedition);
     case 'freight-upgrade': return upgradeFreight(match.unitsById.get(command.unitId),player);
-    case 'assembly-process': {const station=match.unitsById.get(command.unitId);if(station?.kind!=='assembler')return {error:'no-target'};if(distanceToProp(player,station)>STORAGE_RANGE)return {error:'out-of-range'};return {error:setAssemblyProcess(station,command.process)?null:'unavailable'};}
-    case 'filter': {const station=match.unitsById.get(command.unitId);if(!station||!['feeder','drill','dock'].includes(station.kind))return {error:'no-target'};if(distanceToProp(player,station)>STORAGE_RANGE)return {error:'out-of-range'};const valid=station.kind==='drill'?command.resource==='auto'||surfaceRawMaterials.includes(command.resource):station.kind==='dock'?dockMaterials.includes(command.resource):conveyorResources.includes(command.resource);if(!valid)return {error:'unavailable'};if(station.filter!==command.resource&&station.kind==='drill'){station.elapsed=0;station.deposit=undefined;}station.filter=command.resource;return {error:null};}
-    case 'dock-route': {const station=match.unitsById.get(command.unitId);if(!station||station.kind!=='dock')return {error:'no-target'};if(distanceToProp(player,station)>STORAGE_RANGE)return {error:'out-of-range'};return configureDockRoute(match.units,station,command.targetId,match.rocketModules);}
+    case 'assembly-process': {const station=match.unitsById.get(command.unitId);if(station?.kind!=='assembler')return {error:'no-target'};if(storageDistance(match,player,station)>STORAGE_RANGE)return {error:'out-of-range'};return {error:setAssemblyProcess(station,command.process)?null:'unavailable'};}
+    case 'filter': {const station=match.unitsById.get(command.unitId);if(!station||!['feeder','drill','dock'].includes(station.kind))return {error:'no-target'};if(storageDistance(match,player,station)>STORAGE_RANGE)return {error:'out-of-range'};const valid=station.kind==='drill'?command.resource==='auto'||(station.volumeGrid?VOLUME_DRILL_MATERIALS:surfaceRawMaterials).includes(command.resource):station.kind==='dock'?dockMaterials.includes(command.resource):conveyorResources.includes(command.resource);if(!valid)return {error:'unavailable'};if(station.filter!==command.resource&&station.kind==='drill'){station.elapsed=0;station.deposit=undefined;}station.filter=command.resource;return {error:null};}
+    case 'dock-route': {const station=match.unitsById.get(command.unitId);if(!station||station.kind!=='dock')return {error:'no-target'};if(storageDistance(match,player,station)>STORAGE_RANGE)return {error:'out-of-range'};return configureDockRoute(match.units,station,command.targetId,match.rocketModules);}
     case 'dock-recover': return recoverSurfaceCargo(match.surfaceTransport,player,command.targetId);
     case 'field-collect': return collectFieldFind(match.surfaceFinds,player,command.targetId);
     case 'medgel-pack': return packMedgel(match.unitsById.get(command.unitId),player);

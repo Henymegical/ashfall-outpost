@@ -1,10 +1,11 @@
+import {supplyVolumePower} from './volume-power.js';
 import {advanceVolumeDrill} from './volume-industry.js';
 import {volumeGridOutput,volumeFootprintCells,volumeGridNeighbor} from './volume-grid.js';
 import {DOCK_CHARGE_MS,dockMaterials} from './surface-transport.js';
 import {surfaceRawMaterials,surfaceOreKey} from './surface-geology.js';
 import {advanceFreight,freightResources} from './freight.js';
 import {recordResearch,recordReserveUse} from './ground-research.js';
-import {emptyMaterials,smeltingJob,smeltingOutputs,assemblyState,assemblyOutputs} from './materials.js';
+import {emptyMaterials,smeltingJob,smeltingOutputs,VOLUME_FURNACE_BYPASS,assemblyState,assemblyOutputs} from './materials.js';
 import {advanceReserve,advanceDampener,hasPoweredCore,hasGenerator,hasReserve,reserveTime} from './base-energy.js';
 import { CELL, oreAt } from './world.js';
 import {SYNTH_TIME,MED_READY,synthesisReady,advanceRepairStation} from './base-services.js';
@@ -15,7 +16,7 @@ export const items = {
   belt: ['Конвейер', 1, 'Переносит груз на соседнюю клетку. Поверни выход для поворота линии.'],
   furnace: ['Плавильня', 5, 'Спекает реголит в керамику, перерабатывает конкретные руды с графитом. Автоматический выбор полностью обеспеченного процесса.'],
   crate: ['Склад', 2, 'Хранит добычу, материалы и походные инъекторы. T/ПКМ — открыть, C — забрать доступное содержимое.'],
-  machine: ['Генератор', 6, 'Питает всю базу. Для работы устройств нужен хотя бы один включённый генератор.'],
+  machine: ['Генератор', 6, 'Питает устройства. На сфере действует локальное поле 480 м; для работы сети нужно активное ядро.'],
   turret: ['Турель', 5, 'Автоматически обстреливает существ в радиусе 300 единиц.'],
   relay: ['Ядро', 0, 'Центр базы. Переносится между волнами. Пока ядро снято, производство и отсчёт остановлены.'],
   lamp: ['Фонарь', 2, 'Автономный кристаллический светильник. Освещает местность, не расходует топливо. Включается и выключается ПКМ.'],
@@ -129,6 +130,7 @@ export function unit(kind,x,y,dir=2,portLane=0) {
 }
 export function supply(units,powerOverride=false) {
   connectBelts(units);
+  if(units.some(p=>p.volumeGrid))return supplyVolumePower(units,powerOverride);
   const online=Boolean(powerOverride)||(hasPoweredCore(units)&&(hasGenerator(units)||hasReserve(units)));
   for(const p of units) p.powered=p.enabled && (online || p.kind==='machine' || p.kind==='lamp');
   return online;
@@ -193,7 +195,7 @@ export function tick(units,dt,oreCells=[],baseState=null,enemies=baseState?.enem
   }
   for(const p of units) {
     if(!p.powered || !outputs.includes(p.kind) || (['belt','feeder'].includes(p.kind) && p.elapsed<900)) continue;
-    const candidates=p.kind==='fabricator'?['matrix']:p.kind==='synth'?['alloy']:p.kind==='furnace'?smeltingOutputs:p.kind==='freight'?freightResources:p.kind==='dock'?(p.routeTo?[]:dockMaterials):p.kind==='assembler'?assemblyOutputs.filter(k=>!assemblyState(p).recipe?.input[k]):p.kind==='drill'?(p.volumeGrid?conveyorResources:surfaceRawMaterials):conveyorResources;
+    const candidates=p.kind==='fabricator'?['matrix']:p.kind==='synth'?['alloy']:p.kind==='furnace'?(p.volumeGrid?[...smeltingOutputs,...VOLUME_FURNACE_BYPASS]:smeltingOutputs):p.kind==='freight'?freightResources:p.kind==='dock'?(p.routeTo?[]:dockMaterials):p.kind==='assembler'?assemblyOutputs.filter(k=>!assemblyState(p).recipe?.input[k]):p.kind==='drill'?(p.volumeGrid?conveyorResources:surfaceRawMaterials):conveyorResources;
     const dest=network.destinations.get(p);
     if(!dest?.powered) continue;
     const cargo=candidates.find(key=>p[key]>0&&freeCapacity(dest,key)>0&&(dest.kind==='belt'?dest.inDir===network.arrivalDirs.get(p):acceptsDeposit(dest,key)));
@@ -202,7 +204,7 @@ export function tick(units,dt,oreCells=[],baseState=null,enemies=baseState?.enem
       dest[cargo]++;
       // These outputs cannot be manually deposited back into the producing
       // station; switching assembler recipes must not recycle a witness.
-      if(['furnace','synth','fabricator'].includes(p.kind))recordResearch(research,'exported');
+      if(['furnace','synth','fabricator'].includes(p.kind)&&!(p.kind==='furnace'&&VOLUME_FURNACE_BYPASS.includes(cargo)))recordResearch(research,'exported');
       if(['belt','feeder'].includes(p.kind)) p.elapsed=0;
       dest.pulse=6;
     }

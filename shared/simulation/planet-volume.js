@@ -193,6 +193,17 @@ function rewardExcavatedCell(world,id,p,reward){
  if(world.filled.delete(id)){world.mined.add(id);reward.stone=(reward.stone??0)+1;return;}
  if(world.mined.has(id))return;world.mined.add(id);const material=volumeGeology(world,p);reward[material]=(reward[material]??0)+1;
 }
+// A coarse lattice can retain positive interpolated density between already
+// excavated nodes. This exact preflight prevents a drill targeting the same
+// empty cut forever rather than advancing to the next physical layer.
+export function canExcavateVolume(world,center,radius=16){
+ const lo=center.map(v=>Math.floor((v-radius)/VOLUME_VOXEL)),hi=center.map(v=>Math.ceil((v+radius)/VOLUME_VOXEL));
+ for(let z=lo[2];z<=hi[2];z++)for(let y=lo[1];y<=hi[1];y++)for(let x=lo[0];x<=hi[0];x++){
+  const p=[x*VOLUME_VOXEL,y*VOLUME_VOXEL,z*VOLUME_VOXEL],d=vlength(vsub(p,center))-radius,id=key(x,y,z);
+  if(d<=0&&vlength(p)>=world.coreRadius+32&&(world.edits.size<MAX_EDIT_NODES||world.edits.has(id))&&densityNode(world,x,y,z)>quantize(d))return true;
+ }
+ return false;
+}
 export function excavateVolume(world,center,radius=26,{player=null,reach=VOLUME_DIG_REACH}={}){
  if(!Array.isArray(center)||center.length!==3||!center.every(Number.isFinite)||!Number.isFinite(radius)||radius<16||radius>42)return {error:'invalid',reward:{},dirty:[]};
  if(player&&vlength(vsub(center,player))>reach)return {error:'out-of-range',reward:{},dirty:[]};

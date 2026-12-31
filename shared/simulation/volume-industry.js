@@ -1,5 +1,5 @@
 import {volumeUnitCenter} from './volume-grid.js';
-import {planetSurfaceRadius,volumeGeology,excavateVolume,sampleVolumeDensity,vnorm,vscale,vlength,vadd,volumeTemperature,VOLUME_MAX_DIG_HEAT} from './planet-volume.js';
+import {planetSurfaceRadius,volumeGeology,excavateVolume,canExcavateVolume,sampleVolumeDensity,vnorm,vscale,vlength,vadd,volumeTemperature,VOLUME_MAX_DIG_HEAT} from './planet-volume.js';
 import {BUFFER_CAPACITY,totalCargo} from './inventory.js';
 
 // A placed drill removes actual global rock under its cutting head. Neither a
@@ -14,6 +14,7 @@ export function volumeDrillTarget(world,p){
   if(sampleVolumeDensity(world,point)<6||volumeTemperature(world,point)>VOLUME_MAX_DIG_HEAT)continue;
   const material=volumeGeology(world,point);
   if(p.filter&&p.filter!=='auto'&&p.filter!==material)continue;
+  if(!canExcavateVolume(world,point,16))continue;
   return {point,depth,material};
  }
  return null;

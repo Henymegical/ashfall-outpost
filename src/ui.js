@@ -1,3 +1,4 @@
+import {VOLUME_DRILL_MATERIALS} from '../shared/simulation/materials.js';
 import {dockKey,dockRange,dockMaterials,configureDockRoute,DOCK_STAGE} from '../shared/simulation/surface-transport.js';
 import {surfaceRawMaterials} from '../shared/simulation/surface-geology.js';
 import {freightUpgradeRecipe,freightReach} from '../shared/simulation/freight.js';
@@ -332,7 +333,7 @@ export function setupUI(scene,{bag=soloBag,dispatch}={}){
       +(p.kind==='freight'?'<button id="freight-upgrade" class="primary"></button><small id="freight-upgrade-hint" class="muted"></small>':'')
       +(p.kind==='assembler'?'<label class="machine-filter">Операция<select id="assembly-process">'+ASSEMBLY.map(r=>'<option value="'+r.id+'">'+r.name+'</option>').join('')+'</select></label><small class="muted">Выход и входы зависят от выбранной операции. Смена сбрасывает незавершённый цикл, но не материалы.</small>':'')
       +(p.kind==='feeder'?'<label class="machine-filter">Фильтр загрузки<select id="machine-filter">'+conveyorResources.map(k=>'<option value="'+k+'">'+resources[k]+'</option>').join('')+'</select></label>':'')
-      +(p.kind==='drill'?'<label class="machine-filter">Сырьё под головкой<select id="machine-filter"><option value="auto">Авто · предпочтение минералу</option>'+surfaceRawMaterials.map(k=>'<option value="'+k+'">'+resources[k]+'</option>').join('')+'</select></label><small class="muted">Выбор ограничен четырьмя реальными клетками под буром. Буфер общий на 8 единиц.</small>':'')
+      +(p.kind==='drill'?'<label class="machine-filter">Сырьё под головкой<select id="machine-filter"><option value="auto">Авто · '+(p.volumeGrid?'ближайшая порода':'предпочтение минералу')+'</option>'+(p.volumeGrid?VOLUME_DRILL_MATERIALS:surfaceRawMaterials).map(k=>'<option value="'+k+'">'+resources[k]+'</option>').join('')+'</select></label><small class="muted">'+(p.volumeGrid?'Реальная порода под головкой, глубина до 176 м. Общий буфер 8 единиц.':'Выбор ограничен реальными клетками под буром. Буфер общий на 8 единиц.')+'</small>':'')
       +(p.kind==='dock'?'<label class="machine-filter">Получатель<select id="dock-route"></select></label><label class="machine-filter">Материал отправки<select id="machine-filter">'+dockMaterials.map(k=>'<option value="'+k+'">'+resources[k]+'</option>').join('')+'</select></label><small id="dock-route-hint" class="muted"></small>':'')
       +(p.kind==='relay'&&(dispatch||scene.upgradeScanner)?'<button id="machine-scanner" class="scanner-action">Сканер / находка · J</button>':'')
       +(p.kind==='relay'&&Number.isFinite(rocketModules())&&(dispatch||scene.assembleRocketCore)?'<button id="machine-rocket" class="scanner-action">Подготовка будущей экспедиции</button><small id="rocket-hint" class="muted"></small>':'')

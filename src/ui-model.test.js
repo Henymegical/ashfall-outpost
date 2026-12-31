@@ -115,3 +115,11 @@ test('surface freight terminal presents actual shared buffer, receiver state and
  const state=buildingStatus(a,{units:[a,b],surfaceTransport:{carriers:[carrier]}});assert.equal(state.title,'Груз в пути');assert.equal(state.progress,.5);assert.match(state.detail,/Гематит ×8/);
  assert.equal(buildingStatus(b,{units:[a,b]}).title,'Приёмный терминал');
 });
+
+test('spherical drill reports actual physical material and shows all tailings, not legacy fixed reserve',()=>{
+ const p={...unit('drill',3200,3136),volumeGrid:true,powered:true,process:'stone',elapsed:1200};
+ const s=buildingStatus(p);assert.equal(s.title,'Добыча: Базальт');assert.ok(s.resourceList.includes('stone')&&s.resourceList.includes('resonite'));assert.ok(!s.detail.includes('Запас жилы'));
+ assert.equal(buildingStatus({...p,stone:1}).title,'Ожидает вывода груза');
+ const f={...unit('furnace',3296,3136),volumeGrid:true,powered:true,stone:2};
+ assert.equal(buildingStatus(f).title,'Отвод породы');assert.ok(buildingStatus(f).resourceList.includes('stone'));
+});

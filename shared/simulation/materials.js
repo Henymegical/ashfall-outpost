@@ -43,6 +43,10 @@ export const SMELTING=Object.freeze([
 export const smeltingInputs=[...new Set(SMELTING.flatMap(r=>Object.keys(r.input)))];
 export const smeltingOutputs=[...new Set(SMELTING.map(r=>r.output))];
 export const smeltingMaterials=[...new Set([...smeltingInputs,...smeltingOutputs])];
+// The basic spherical furnace has a small reject chute: solid basalt and
+// non-reactive sulfur pass through unchanged instead of clogging a real line.
+export const VOLUME_FURNACE_BYPASS=Object.freeze(['stone','sulfur']);
+export const VOLUME_DRILL_MATERIALS=Object.freeze(['ore','stone','crystal','hematite','cuprite','resonite','cassiterite','sulfur']);
 export const smeltingReady=(p,recipe)=>Boolean(recipe)&&Object.entries(recipe.input).every(([k,n])=>(p[k]??0)>=n)&&(p[recipe.output]??0)<8;
 export function smeltingJob(p){
  const running=SMELTING.find(r=>r.id===p.process);

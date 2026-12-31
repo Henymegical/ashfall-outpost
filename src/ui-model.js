@@ -1,3 +1,4 @@
+import {VOLUME_POWER_RADIUS,volumePowerInRange} from '../shared/simulation/volume-power.js';
 import {DOCK_BUFFER,DOCK_CHARGE_MS,dockKey,activeDockCarrier} from '../shared/simulation/surface-transport.js';
 import {surfaceOreName,surfaceRawMaterials} from '../shared/simulation/surface-geology.js';
 import {freightReach,freightDuration,freightCargoDescription} from '../shared/simulation/freight.js';
@@ -59,7 +60,7 @@ export function buildingStatus(p,{coreHealth,scanner,health=100,rocketModules,sa
   const local=p.kind==='machine'||p.kind==='lamp';
   const powerText=!switched?'Отключено':!connected?'Нет питания':local?'Автономно':'В сети';
   const powerTone=!switched?'offline':!connected?'warning':'positive';
-  const powerState=!switched?'Выключено вручную':!connected?'Требуется питание сети':local?'Не требует питания сети':'Получает питание';
+  const powerState=!switched?'Выключено вручную':!connected?(p.volumeGrid?'Нужен работающий генератор поблизости и активное ядро':'Требуется питание сети'):local?'Не требует питания сети':'Получает питание';
   const hpMax=p.kind==='relay'?CORE_HEALTH:(p.maxHp??100);
   const hp=Math.max(0,Math.min(hpMax,p.kind==='relay'?(coreHealth??p.hp??hpMax):(p.hp??hpMax)));
   const cargo=totalCargo(p),resourceList=machineResources(p),sharedCargo=p.kind==='crate'||p.kind==='drill'||p.kind==='dock'||['belt','feeder'].includes(p.kind);
@@ -87,13 +88,15 @@ export function buildingStatus(p,{coreHealth,scanner,health=100,rocketModules,sa
       break;
     }
     case 'drill':
+      if(p.volumeGrid){detail='Реальный слой под буром · '+(p.filter&&p.filter!=='auto'?(resources[p.filter]??p.filter):'авто')+' · цикл 4 с';if(connected)title=cargo>0?'Ожидает вывода груза':p.process?'Добыча: '+(resources[p.process]??p.process):'Доступная порода не найдена';progress=clamp(p.elapsed/4000);progressLabel='Цикл добычи';break;}
       detail=(p.deposit?surfaceOreName(p.deposit)+' · ':surfaceRawMaterials.includes(p.filter)?'Выбран: '+surfaceOreName({material:p.filter})+' · ':'')+'Запас жилы: '+(p.deposit?.reserve??0)+' · цикл 4 с';
       if(connected){title=cargo>=BUFFER_CAPACITY?'Выход заполнен':!(p.deposit?.reserve>0)?(surfaceRawMaterials.includes(p.filter)?'Нет выбранного сырья':'Залежь истощена'):'Добыча: '+surfaceOreName(p.deposit);}
       progress=clamp(p.elapsed/4000);progressLabel='Цикл добычи';
       break;
     case 'furnace':
       {const plan=smeltingPlan(p),job=plan.running;detail=smeltingDescription(job);
-      if(connected){title=job?job.name:plan.blocked?'Выход заполнен':'Ожидает сырьё';}
+      if(p.volumeGrid&&(p.stone||p.sulfur))detail+=' · Отвод породы '+((p.stone??0)+(p.sulfur??0));
+      if(connected){title=job?job.name:plan.blocked?'Выход заполнен':p.volumeGrid&&(p.stone||p.sulfur)?'Отвод породы':'Ожидает сырьё';}
       progress=clamp((p.elapsed??0)/(job?.ms??3000));progressLabel='Цикл переработки';}
       break;
     case 'synth':
@@ -160,6 +163,7 @@ export function buildingStatus(p,{coreHealth,scanner,health=100,rocketModules,sa
       const n=units.filter(u=>u.powered).length;
       detail=powerOverride?'Принудительное питание включено':online?'Устройств в сети: '+n+' / '+units.length+(reserveTime(units)>0?' · резерв '+Math.ceil(reserveTime(units)/1000)+' с':''):
         'Для питания базы нужны включённые генератор и ядро';
+      if(p.volumeGrid&&!powerOverride){const local=units.filter(u=>u!==p&&u.powered&&volumePowerInRange(p,u)).length;detail='Поле питания '+VOLUME_POWER_RADIUS+' м · '+(online?local+' устройств в поле':'требуется активное ядро');}
       break;
     }
     case 'turret':

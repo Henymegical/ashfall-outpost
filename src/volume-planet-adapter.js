@@ -1,3 +1,4 @@
+import {VOLUME_POWER_RADIUS} from '../shared/simulation/volume-power.js';
 import {attachVolumeDevCamera,devCameraPose} from './volume-dev-camera.js';
 import {attachVolumePauseMenu} from './volume-pause-menu.js';
 import {attachVolumeCaveNavigation} from './volume-cave-navigation.js';
@@ -214,6 +215,7 @@ export function attachVolumePlanet(scene,saved){
   const visible=under.sort((a,b)=>b.view.depth-a.view.depth)[0];if(visible||!allowGroundFallback)return visible??null;const cell=scene.getCell(pointer);return cell&&footprintIndex().at(cell,p=>state.unitSet?.has(p)??scene.units.includes(p));
  };
  scene.near=(p,range=78)=>{if(!p)return false;return volumeDistanceToFootprint(actor.position,p,world.radius)<=range;};
+ scene.volumeInspectionTarget=(hovered,range)=>{if(hovered&&scene.units.includes(hovered)&&scene.near(hovered,range))return hovered;let nearest=null,d=range;for(const p of scene.units){const distance=volumeDistanceToFootprint(actor.position,p,world.radius);if(distance<=d){nearest=p;d=distance;}}return nearest;};
  scene.placementError=cell=>{
   if(!cell)return 'Выбери участок на поверхности';
   if(volumeDepth(world,actor.position)>24)return 'Наземная постройка требует поверхности';
@@ -294,7 +296,14 @@ export function attachVolumePlanet(scene,saved){
   const screen=projectVolumeFootprint(state.camera,points);if(screen.length===4&&screen.every(Boolean)){scene.cellPreview.lineStyle(width,color,alpha).strokePoints(screen,true,true);return screen;}
   return [];
  }
- function outputOutline(p){if(outputs.includes(p.kind)){const cell=outputCell(p);outline({x:cell.x,y:cell.y,w:CELL,h:CELL},0xe9ba83,.7,1);}}
+ // Show the physical spherical field only on a generator preview/hover.
+ // This is a measurement overlay, not a heavy persistent world effect.
+ const powerRingCache=new Map();
+ function powerRing(p){if(p.kind!=='machine')return;const key=[p.x,p.y,state.worldEditRevision??0].join(':');let pts=powerRingCache.get(key);
+  if(!pts){const at=volumeUnitCenter(world,p,{accurate:true});if(!at)return;const f=planetTangentBasis(at),a=VOLUME_POWER_RADIUS/world.radius;pts=Array.from({length:48},(_,i)=>{const t=i*Math.PI/24,n=vadd(vscale(f.up,Math.cos(a)),vscale(vadd(vscale(f.right,Math.cos(t)),vscale(f.forward,Math.sin(t))),Math.sin(a)));return vscale(n,planetSurfaceRadius(world,n)+2);});if(powerRingCache.size>32)powerRingCache.clear();powerRingCache.set(key,pts);}
+  const screen=pts.map(p=>projectPlanetPoint(state.camera,p));if(screen.every(Boolean))scene.cellPreview.lineStyle(1.5,0xf2bd80,.65).strokePoints(screen,true,true);
+ }
+  function outputOutline(p){if(outputs.includes(p.kind)){const cell=outputCell(p);outline({x:cell.x,y:cell.y,w:CELL,h:CELL},0xe9ba83,.7,1);}}
  scene.drawCellPreview=()=>{
   scene.cellPreview.clear();const hit=state.aim;state.previewFootprint=[];
   if(state.levelMode){
@@ -315,8 +324,8 @@ export function attachVolumePlanet(scene,saved){
     updateBuildingMeshView(p.view,yaw,scene.time.now,pitch);p.viewYaw=bodyYaw;p.chartArtYaw=yaw;p.volumeArtPitch=pitch;p.view.setRotation(roll);
    }else if(p.viewYaw!==propArtAngle(p,true)){withYaw(propArtAngle(p,true),()=>createProp(scene,p,false,p.view));}
    p.ghostScale??={x:p.view.scaleX,y:p.view.scaleY};const f=q.scale*(p.view.gpuMesh?volumeChartScale(world,placed):1),reason=scene.placementError(cell);p.view.setVisible(true).setPosition(q.x,q.y).setScale(p.ghostScale.x*f,p.ghostScale.y*f).setDepth(19000);p.view.setAlpha(reason?.4:.85);
-   state.previewFootprint=outline(placed,reason?0xef8676:0x9bdabc,.9,2);outputOutline(placed);
-  }else if(scene.pointerInGame&&state.hoverUnit?.view?.visible){const p=state.hoverUnit;state.previewFootprint=outline(p,0xf1ba87,.9);outputOutline(p);}
+   state.previewFootprint=outline(placed,reason?0xef8676:0x9bdabc,.9,2);outputOutline(placed);powerRing(placed);
+  }else if(scene.pointerInGame&&state.hoverUnit?.view?.visible){const p=state.hoverUnit;state.previewFootprint=outline(p,0xf1ba87,.9);outputOutline(p);powerRing(p);}
   else if(scene.pointerInGame&&hit?.fromPointer){
    if(state.cutaway<.25){const cell=canonicalVolumeCell(hit.point);state.previewFootprint=outline({...cell,w:CELL,h:CELL},0xd7d1aa,.8);}
    else{

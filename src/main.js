@@ -222,7 +222,7 @@ class Planet extends Phaser.Scene {
       const find=nearbyFieldFind(this.surfaceFinds,this.position);
       if(find){const r=collectFieldFind(this.surfaceFinds,{...this.position,bag:gameState},find.id);if(!r.error){this.message(find.name+' · +'+r.moved);this.updateStatus();this.saveProgress?.();}return;}
       const hovered=this.pointerInGame?this.targetUnit():null;
-      const near=inspectionTarget(this.position,this.units,hovered,INTERACT_RANGE);
+      const near=this.volumeMode?this.volumeInspectionTarget?.(hovered,INTERACT_RANGE):inspectionTarget(this.position,this.units,hovered,INTERACT_RANGE);
       if(near)this.inspectMachine(near);
       else this.message('Подойди к постройке · T — открыть');
     });

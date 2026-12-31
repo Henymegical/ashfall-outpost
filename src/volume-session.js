@@ -61,7 +61,7 @@ export function attachVolumeSession(scene,state){
   for(const p of previous.values()){changed=true;if(scene.openUnit===p)scene.toggleBag(false);p.view?.destroy();p.marker?.destroy();p.portMarker?.destroy();p.cargoView?.destroy();const i=scene.props.indexOf(p);if(i>=0)scene.props.splice(i,1);}
   const sameOrder=scene.units.length===next.length&&scene.units.every((p,i)=>p===next[i]);
   if(!sameOrder){scene.units=next;state.unitSet=new Set(next);}if(changed){invalidatePropIndex(scene.props);state.rebuildCollision?.();}
-  const power=document.getElementById('power');power.textContent=(s.online?'● Сеть':'○ Нет питания')+'  '+next.filter(p=>p.powered).length+'/'+next.length;
+  const power=document.getElementById('power');power.textContent=(s.powerOverride?'● Тест-питание':s.online?'● Поле сети':'○ Нет питания')+'  '+next.filter(p=>p.powered).length+'/'+next.length;
   const ids=new Set(Object.keys(s.volumeActors));
   for(const [id,view] of peerViews)if(!ids.has(id)){view.destroy();peerViews.delete(id);}
   for(const [id,p] of Object.entries(s.volumeActors))if(id!==session.playerId){
