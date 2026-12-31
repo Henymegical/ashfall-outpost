@@ -69,6 +69,10 @@ try{
   const id=JSON.stringify(natureFixture.id);
   await until(()=>get('v.natural.get('+id+')?.view?.visible&&v.natural.get('+id+').view.alpha>.2'),'real living prop on untouched hill');
   const before=await get('({revision:v.natureGeometryRevision,anchor:v.natural.get('+id+').volumeLastPoint,position:v.actor.position,installed:v.natureInstalledRevision})');
+  let control=null,cacheBefore=null;
+  if(process.env.VOLUME_GROUND_CACHE_QA==='1'){
+   control=await until(()=>get('(()=>{const target=v.natural.get('+id+').volumeApprox;for(const [id,p] of v.natural){if(p.volumeGroundRevision&&p.volumeApprox&&Math.hypot(...p.volumeApprox.map((n,i)=>n-target[i]))>600)return {id,revision:p.volumeGroundRevision};}return null;})()'),'distant prepared ground anchor');cacheBefore=await get('v.anchors.metrics');
+  }
   await shot('01a-supported-nature');await tap('Y');await until(()=>get('v.levelMode'),'nature brush active');
   const ref=projectPlanetPoint(await get('v.camera'),natureFixture.ref);assert.ok(ref);await pointer(ref);
   await until(()=>get('v.levelPlan&&v.levelGuardCache?.reason===null'),'actual lower reference preview');await pointer(ref,'mousePressed',{button:'left',buttons:1,clickCount:1});
@@ -77,6 +81,8 @@ try{
   const after=await until(()=>get('v.natureGeometryRevision>'+before.revision+'&&!v.natural.has('+id+')&&v.natureInstalledRevision===v.natureGeometryRevision&&({revision:v.natureGeometryRevision,installed:v.natureInstalledRevision,position:v.actor.position,edits:v.world.edits.size,override:v.naturalOverrides.has('+id+'),collision:s.props.some(p=>p.kind==="tree"&&p.x===4000&&p.y===1792)})'),'shallow cut reconciles stationary flora');
   await pointer(q,'mouseReleased',{button:'left',buttons:0,clickCount:1});await until(()=>get('!v.levelHeld'),'brush released');
   assert.ok(after.edits>0&&vlength(vsub(before.position,after.position))<15);assert.equal(after.override,false);assert.equal(after.collision,false);
+  if(control){const stable=await get('v.natural.get('+JSON.stringify(control.id)+')?.volumeGroundRevision'),cacheAfter=await get('v.anchors.metrics');assert.equal(stable,control.revision,'actual edit preserved distant cached anchor');assert.ok(cacheAfter.invalidated>cacheBefore.invalidated&&cacheAfter.hits>cacheBefore.hits);console.log('VOLUME_GROUND_CACHE_PASS',JSON.stringify({control,stable,cacheBefore,cacheAfter}));}
+
   await until(()=>get('!v.natureRetiring.has('+id+')'),'unsupported prop visual fade completed');await shot('01b-unsupported-nature');
   const edits=after.edits;await get('(s.saveProgress(),true)');await call('Page.reload');await until(()=>get('v.world.edits.size>= '+edits+'&&v.natureInstalledRevision>=0&&!v.natural.has('+id+')'),'physical removal persisted after reload');await shot('01c-nature-restored');
   console.log('VOLUME_NATURE_EDIT_PASS',JSON.stringify({before,after}));

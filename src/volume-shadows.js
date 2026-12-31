@@ -16,8 +16,8 @@ export function attachVolumeShadows(scene,state,anchor){
  state.drawVolumeShadows=time=>{
   draw.clear();let budget=MAX_NEW,visible=0,detailed=0;
   const pos=state.actor.position,candidates=scene.units.filter(p=>p.kind!=='belt'&&p.view?.visible&&p.view.alpha>.004&&p.hp!==0).map(p=>({p,d:vlength(vsub(p.volumeApprox??anchor(p),pos))})).sort((a,b)=>a.d-b.d);
-  for(const {p} of candidates){const revision=state.worldEditRevision??0,signature=[p.x,p.y,p.w,p.h].join(':');let entry=cache.get(p);
-   if(!entry||entry.rev!==revision||entry.signature!==signature){const point=anchor(p);entry={rev:revision,signature,point,rough:rough(point,p)};cache.set(p,entry);}
+  for(const {p} of candidates){const point=anchor(p),revision=p.volumeGroundRevision??0,signature=[p.x,p.y,p.w,p.h].join(':');let entry=cache.get(p);
+   if(!entry||entry.rev!==revision||entry.signature!==signature){entry={rev:revision,signature,point,rough:rough(point,p)};cache.set(p,entry);}
    if(!entry.shapes&&budget>0&&detailed<MAX_DETAIL){budget--;entry.shapes=volumeShadowGeometry(state.world,entry.point,p.w,p.h,p.artHeight??30);entry.readyAt=time;}
    const mix=entry.shapes?Math.max(0,Math.min(1,(time-entry.readyAt)/260)):0;
    if(mix<1)for(const shape of entry.rough)polygon(shape,p.view.alpha*(1-mix));

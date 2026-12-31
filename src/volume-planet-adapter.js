@@ -1,3 +1,4 @@
+import {createVolumeGroundCache} from './volume-ground-cache.js';
 import {advanceDrillMotion} from './drill-motion.js';
 import {relayBeaconOn} from './relay-visual.js';
 import {smeltingJob} from '../shared/simulation/materials.js';
@@ -60,7 +61,7 @@ export function attachVolumePlanet(scene,saved){
  scene.surfaceGroundStream?.dispose?.();scene.farPropStream?.dispose?.();disableHeightLens(camera);scene.heightLens=null;
  camera.stopFollow();camera.removeBounds();camera.setZoom(1);camera.setScroll(0,0);camera.setBackgroundColor('rgba(0,0,0,0)');
  scene.grid?.setVisible(false);scene.caveLabel?.setVisible(false);
- const state={world,actor,renderer,canvas,camera:null,cameraFollow:createVolumeCameraFollow(),orbit:new Orbit(-30),yaw:-Math.PI/6,targetYaw:-Math.PI/6,distance:580,visualZoom:1,cutaway:0,cutSlope:[0,0,0],lastUI:-Infinity,lastStep:0,mining:null,aim:null,anchors:new Map(),lastDepth:0};
+ const state={world,actor,renderer,canvas,camera:null,cameraFollow:createVolumeCameraFollow(),orbit:new Orbit(-30),yaw:-Math.PI/6,targetYaw:-Math.PI/6,distance:580,visualZoom:1,cutaway:0,cutSlope:[0,0,0],lastUI:-Infinity,lastStep:0,mining:null,aim:null,anchors:createVolumeGroundCache(),lastDepth:0};
  scene.volumePlanet=state;state.unitSet=new Set(scene.units);
  // Fixed 65% terrain-only resolution by the owner's explicit choice. UI and sprites remain full resolution.
  state.terrainScale=.65;
@@ -168,16 +169,16 @@ export function attachVolumePlanet(scene,saved){
  orbit('Q',-1);orbit('E',1);
  scene.input.on('wheel',(_pointer,_objects,_dx,dy)=>{if(scene.inBag||state.menuOpen)return;if(state.levelMode){state.adjustBrush?.(Math.sign(dy));return;}state.distance=Math.max(300,Math.min(1150,state.distance+Math.sign(dy)*65));});
  function anchor(p){
-  const k=p.kind+':'+p.x+':'+p.y+':'+p.w+':'+p.h;let point=state.anchors.get(k);
-  if(!point){point=volumeUnitCenter(world,p,{accurate:true});state.anchors.set(k,point);if(state.anchors.size>3000)state.anchors.delete(state.anchors.keys().next().value);}
-  return point;
+  const k=p.kind+':'+p.x+':'+p.y+':'+p.w+':'+p.h,base=p.volumeApprox??=volumeUnitCenter(world,p);
+  const entry=state.anchors.get(k,base,Math.max(p.w??0,p.h??0)*.5,()=>volumeUnitCenter(world,p,{accurate:true}));p.volumeGroundRevision=entry.revision;
+  return entry.point;
  }
  const artAxesCache=new Map(),artGroupCache=new Map();
  function artFrame(p){
   const face=gridFaceAt(p.x,p.y)?.face??'pz';let base=state.chartYaws?.get(face);if(base===undefined){base=volumeChartArtYaw(state.camera,face);state.chartYaws?.set(face,base);}
-  const point=anchor(p),key=[p.kind,p.x,p.y,p.w,p.h,state.worldEditRevision??0].join(':');
-  if(p.volumeArtAxesKey!==key){p.volumeArtAxesKey=key;let axes=artAxesCache.get(key);if(!axes){axes=volumeChartAxes(world,p,point,{terrain:p.kind==='belt',accurate:p.kind==='belt'&&world.edits.size>0&&vlength(vsub(point,actor.position))<300});if(artAxesCache.size>=1800)artAxesCache.clear();artAxesCache.set(key,axes);}p.volumeArtAxes=axes;}
-  const local=volumeChartPose(state.camera,point,p.volumeArtAxes,base),group=volumeArtGroup(p),groupKey=group.variant+':'+(state.worldEditRevision??0);
+  const point=anchor(p),accurate=p.kind==='belt'&&world.edits.size>0&&vlength(vsub(point,actor.position))<300,key=[p.kind,p.x,p.y,p.w,p.h,p.volumeGroundRevision,accurate].join(':');
+  if(p.volumeArtAxesKey!==key){p.volumeArtAxesKey=key;let axes=artAxesCache.get(key);if(!axes){axes=volumeChartAxes(world,p,point,{terrain:p.kind==='belt',accurate});if(artAxesCache.size>=1800)artAxesCache.clear();artAxesCache.set(key,axes);}p.volumeArtAxes=axes;}
+  const local=volumeChartPose(state.camera,point,p.volumeArtAxes,base),group=volumeArtGroup(p),groupKey=group.variant;
   if(p.kind!=='belt')return {...local,face,variant:group.variant+'-unit-'+p.x+'-'+p.y,bodyYaw:local.yaw+bodyQuarterTurn(p.dir)};
   let pose=state.artGroupPoses?.get(group.variant);
   if(!pose){let reference=artGroupCache.get(groupKey);if(!reference){const ref={kind:p.kind,x:group.x,y:group.y,w:group.size,h:group.size},anchor=volumeUnitCenter(world,ref);reference={point:anchor,axes:volumeChartAxes(world,ref,anchor,{terrain:p.kind==='belt'})};if(artGroupCache.size>=1200)artGroupCache.clear();artGroupCache.set(groupKey,reference);}
@@ -382,7 +383,7 @@ export function attachVolumePlanet(scene,saved){
    state.mining.elapsed+=dt;
    if(state.mining.elapsed>=gearMiningTime(scene.gear,1100)){
     const h=state.mining.hit,center=vsub(h.point,vscale(h.normal,12)),r=excavateVolume(world,center,26,{player:actor.position});state.mining=null;
-    if(!r.error){for(const [k,n] of Object.entries(r.reward))gameState[k]=(gameState[k]??0)+n;state.worldEditRevision=(state.worldEditRevision??0)+1;renderer.excavated(r.dirty);if(volumeDepth(world,h.point)<76)state.invalidateNatureGeometry(r.dirty);state.anchors.clear();scene.message(Object.entries(r.reward).map(([k,n])=>'+'+n+' '+MATERIALS[k].short).join(' · ')||'Порода снята');scene.saveProgress?.();}
+    if(!r.error){for(const [k,n] of Object.entries(r.reward))gameState[k]=(gameState[k]??0)+n;state.worldEditRevision=(state.worldEditRevision??0)+1;renderer.excavated(r.dirty);if(volumeDepth(world,h.point)<76)state.invalidateNatureGeometry(r.dirty);state.anchors.invalidate(r.dirty);scene.message(Object.entries(r.reward).map(([k,n])=>'+'+n+' '+MATERIALS[k].short).join(' · ')||'Порода снята');scene.saveProgress?.();}
     else scene.message(r.error==='core-heat'?'Горячая зона ядра — порода недоступна':r.error==='out-of-range'?'Подойди ближе':'Здесь уже пусто');
     if(keys.F.isDown)scene.mine();
    }
