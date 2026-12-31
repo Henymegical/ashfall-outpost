@@ -14,13 +14,17 @@ test('navigation map only includes the real connected aperture mask, not sealed 
  assert.deepEqual(apertureMapPoints(null),[]);
 });
 
-test('world-space return chevrons use the traversed route, never a shortcut or blocked floor',async()=>{
- const {caveReturnMarks}=await import('./volume-cave-navigation.js');
- const t={known:true,surface:[0,0,3072],points:[[0,0,3072],[30,0,3040],[60,0,3020],[90,0,3000],[90,30,2990],[90,60,2980],[90,90,2970]]},position=[90,100,2969];
- const marks=caveReturnMarks(t,position);assert.ok(marks.length>=2&&marks.length<=4);
- assert.ok(marks.every(m=>m.points.length===3&&t.points.includes(m.at)));
- assert.ok(marks[0].points[1][1]<marks[0].at[1],'first return mark points along the actual bend backwards');
- assert.deepEqual(caveReturnMarks({...t,known:false},position),[]);
- assert.deepEqual(caveReturnMarks(t,position,{clear:()=>false}),[]);
- assert.deepEqual(caveReturnMarks(t,position,{floor:()=>null}),[]);
+test('physical return route stays available in the notebook without ground arrows',async()=>{
+ const {attachVolumeCaveNavigation}=await import('./volume-cave-navigation.js');
+ const priorDocument=globalThis.document,priorWindow=globalThis.window,priorLocation=globalThis.location;
+ const node=()=>({append(){},setAttribute(){},addEventListener(){},getContext(){return null;},remove(){}});
+ try{
+  globalThis.document={createElement:node,body:node()};
+  globalThis.window={addEventListener(){},removeEventListener(){}};
+  globalThis.location={search:'?coop=online'};
+  const scene={add:{graphics(){assert.fail('the cave map must not create world-space return graphics');}},input:{keyboard:{on(){}}},events:{once(){}}};
+  const state={world:{seed:3}};
+  attachVolumeCaveNavigation(scene,state);
+  assert.equal(typeof state.drawCaveNavigation,'function');
+ }finally{globalThis.document=priorDocument;globalThis.window=priorWindow;globalThis.location=priorLocation;}
 });

@@ -1,9 +1,6 @@
-import {projectPlanetPoint} from '../shared/simulation/planet-camera.js';
-import {raycastVolume} from '../shared/simulation/planet-volume-mesh.js';
 import {lineClearVolume} from '../shared/simulation/volume-combat.js';
 import {vlength,vsub,vnorm,vscale,vadd,vdot,volumeDepth} from '../shared/simulation/planet-volume.js';
 const distance=(a,b)=>vlength(vsub(a,b));
-const clamp=(v,l,h)=>Math.max(l,Math.min(h,v));
 export const CAVE_TRAIL_STEP=24,CAVE_TRAIL_LIMIT=512;
 export function recordCaveTrail(trail,position,depth,canConnect=()=>false){
  // The route is a local notebook of actual traversed positions. Never
@@ -27,30 +24,11 @@ export function apertureMapPoints(section){
   const p=vscale(dir,section.floor&&Number.isFinite(section.floor[i])?section.floor[i]:base),edge=x===0||y===0||x===side-1||y===side-1||!mask[i-1]||!mask[i+1]||!mask[i-side]||!mask[i+side];out.push({point:p,edge});}
  return out;
 }
-// Small return marks follow only walked, connected floor. Never point to an
-// entrance through a wall, draw on adjacent vertically stacked chambers,
-// or invent a route when the explorer has not recorded an actual way back.
-export function caveReturnMarks(trail,position,{floor=p=>p,clear=()=>true,max=4}={}){
- if(!trail.known||!trail.surface)return [];
- const route=trail.points??[],out=[];let along=0,last=position,previousMark=-Infinity;
- for(let i=route.length-1;i>0&&out.length<max;i--){
-  const at=route[i],toward=route[i-1];along+=distance(at,last);last=at;
-  if(along>240||distance(at,position)>205)break;
-  if(along<25||along-previousMark<42)continue;
-  const up=vnorm(at),delta=vsub(toward,at),heading=vnorm(vsub(delta,vscale(up,vdot(delta,up))));
-  if(vlength(heading)<.5||!clear(position,at)||!clear(at,toward))continue;
-  const side=vnorm([heading[1]*up[2]-heading[2]*up[1],heading[2]*up[0]-heading[0]*up[2],heading[0]*up[1]-heading[1]*up[0]]);
-  const points=[vadd(vadd(at,vscale(heading,-7.5)),vscale(side,-8)),vadd(at,vscale(heading,7.5)),vadd(vadd(at,vscale(heading,-7.5)),vscale(side,8))].map(floor);
-  if(points.some(p=>!p))continue;
-  out.push({at,points,alpha:clamp(1-along/250,.15,.9)});previousMark=along;
- }
- return out;
-}
 export function attachVolumeCaveNavigation(scene,state){
  const panel=document.createElement('section');panel.id='volume-cave-map';panel.className='panel';panel.hidden=true;panel.setAttribute('aria-label','Карта исследованного прохода');
  const button=document.createElement('button');button.type='button';button.textContent='Карта недр · M';button.className='volume-cave-map-toggle';button.setAttribute('aria-expanded','true');
  const map=document.createElement('canvas');map.width=174;map.height=138;const ctx=map.getContext('2d');const description=document.createElement('div');description.className='volume-cave-map-caption';panel.append(button,map,description);document.body.append(panel);
- let open=true,lastDraw=-Infinity,lastSave=-Infinity,trail={surface:null,points:[],known:false},aperture=null,points=[];const floorGuide=scene.add.graphics().setDepth(9410).setName('volume-cave-return-guide');let guide=[],guideAt=-Infinity,guidePosition=null,guideRevision=-1;const key='ashfall.cave-trail.v1.'+state.world.seed,solo=!new URLSearchParams(location.search).has('coop');
+ let open=true,lastDraw=-Infinity,lastSave=-Infinity,trail={surface:null,points:[],known:false},aperture=null,points=[];const key='ashfall.cave-trail.v1.'+state.world.seed,solo=!new URLSearchParams(location.search).has('coop');
  if(solo)try{const raw=JSON.parse(localStorage.getItem(key));if(raw&&Array.isArray(raw.points)&&raw.points.length<=CAVE_TRAIL_LIMIT&&raw.points.every(p=>Array.isArray(p)&&p.length===3&&p.every(Number.isFinite)))trail=raw;}catch{}
  const saveTrail=()=>{if(solo&&state.session&&scene.snapshot?.worldMode==='volume')try{localStorage.setItem(key,JSON.stringify(trail));}catch{}};window.addEventListener('pagehide',saveTrail);
  function toggle(){if(panel.hidden)return;open=!open;map.hidden=!open;description.hidden=!open;button.setAttribute('aria-expanded',String(open));button.blur();}
@@ -59,25 +37,7 @@ export function attachVolumeCaveNavigation(scene,state){
   if(!state.session||scene.snapshot?.worldMode!=='volume'||!scene.snapshot?.volumeActors?.[state.session.playerId])return;
   const actor=state.actor,position=actor.position,depth=volumeDepth(state.world,position);trail=recordCaveTrail(trail,position,depth,(a,b)=>lineClearVolume(state.world,vadd(a,vscale(vnorm(a),14)),vadd(b,vscale(vnorm(b),14))));panel.hidden=depth<22||scene.inBag||state.menuOpen;
   if(solo&&time-lastSave>2000){lastSave=time;saveTrail();}
-  floorGuide.clear();
-  if(!panel.hidden&&state.cutaway>.78&&trail.known){
-   const rev=state.worldEditRevision??0;
-   if(!guidePosition||time-guideAt>220||distance(position,guidePosition)>12||rev!==guideRevision){
-    guideAt=time;guidePosition=[...position];guideRevision=rev;
-    const raised=p=>vadd(p,vscale(vnorm(p),10));
-    guide=caveReturnMarks(trail,position,{floor:p=>{const up=vnorm(p),hit=raycastVolume(state.world,vadd(p,vscale(up,8)),vscale(up,-1),26);return hit&&vdot(hit.normal,up)>.55?vadd(hit.point,vscale(hit.normal,1.1)):null;},clear:(a,b)=>lineClearVolume(state.world,raised(a),raised(b))});
-   }
-   let drawn=0;
-   for(const g of guide){if(!state.renderer.isSectionVisible(g.at,state.camera,true)||g.points.some(p=>!state.renderer.isSectionVisible(p,state.camera,true)))continue;
-    const projected=g.points.map(p=>projectPlanetPoint(state.camera,p));if(projected.some(p=>!p))continue;
-    const alpha=g.alpha*clamp((state.cutaway-.78)/.22,0,1)*.80;
-    // Ground strokes are subdued, below sprites, with a tiny dark backing
-    // for legibility on mineral deposits. They move with physical projection.
-    floorGuide.lineStyle(4,0x211c21,alpha*.8).strokePoints(projected,false,false);
-    floorGuide.lineStyle(2,0xe3bd83,alpha).strokePoints(projected,false,false);drawn++;
-   }
-   state.caveGuideMetrics={prepared:guide.length,drawn};
-  }else{guide=[];guidePosition=null;state.caveGuideMetrics={prepared:0,drawn:0};}
+  // The return route belongs to the notebook only; never paint arrows over natural rock.
   if(panel.hidden||!open||time-lastDraw<125||!ctx)return;lastDraw=time;
   const cut=state.renderer.aperture;if(cut!==aperture){aperture=cut;points=apertureMapPoints(cut);}
   const {right,up}=planBasis(state.camera,actor),cx=map.width/2,cy=map.height/2,scale=.24,xy=p=>{const d=vsub(p,position);return [cx+vdot(d,right)*scale,cy-vdot(d,up)*scale];};
@@ -91,5 +51,5 @@ export function attachVolumeCaveNavigation(scene,state){
   description.textContent=trail.known&&trail.surface?'Обратный путь · '+Math.round(routeLength(trail,position))+' м':'Обратный путь ещё не записан';
   state.caveMapMetrics={points:points.length,trail:trail.points.length,known:trail.known,length:routeLength(trail,position),depth};
  };
- scene.events.once('shutdown',()=>{saveTrail();window.removeEventListener('pagehide',saveTrail);floorGuide.destroy();panel.remove();});
+ scene.events.once('shutdown',()=>{saveTrail();window.removeEventListener('pagehide',saveTrail);panel.remove();});
 }
