@@ -1,7 +1,7 @@
 import {initializeVolumeCombat,serializeVolumeCombat,fireVolumePlayer,startVolumeRaid} from './volume-combat.js';
 import {createPlanetVolume,serializePlanetVolume,volumeDepth,volumeTemperature,excavateVolume,vadd,vsub,vscale,vnorm,vlength,VOLUME_DIG_REACH,VOLUME_RADIUS} from './planet-volume.js';
 import {createVolumePlayer,stepVolumePlayer,serializeVolumePlayer} from './planet-volume-player.js';
-import {radialToVolumeGrid,physicalVolumeGridGround,volumeUnitCenter,volumeFootprintLevel,volumePlacementLevel,validVolumeFootprint,volumeDistanceToFootprint,createVolumeCollisionIndex,createVolumeFootprintIndex,VOLUME_GRID_SPAWN} from './volume-grid.js';
+import {radialToVolumeGrid,canonicalVolumeCell,physicalVolumeGridGround,volumeUnitCenter,volumeFootprintLevel,volumePlacementLevel,validVolumeFootprint,volumeDistanceToFootprint,createVolumeCollisionIndex,createVolumeFootprintIndex,VOLUME_GRID_SPAWN} from './volume-grid.js';
 import {volumeSurfaceProps,startVolumeUnits,createVolumeStarterDeposits} from './volume-surface.js';
 import {volumeChunkKey} from './planet-volume.js';
 import {createGroundResearch} from './ground-research.js';
@@ -15,7 +15,7 @@ import {canStand,propId} from './world.js';
 import {registerPropIndex} from './prop-index.js';
 import {unit} from './factory.js';
 import {BUILD_RANGE} from './actions.js';
-import {volumeLevelPlan,applyVolumeLevel,VOLUME_LEVEL_COOLDOWN,applyVolumeTerraform,VOLUME_BRUSH_RADII,VOLUME_BRUSH_INTERVAL} from './volume-leveling.js';
+import {volumeLevelPlan,applyVolumeLevel,VOLUME_LEVEL_COOLDOWN,applyVolumeTerraform,VOLUME_BRUSH_RADII,VOLUME_BRUSH_INTERVAL,VOLUME_BRUSH_REACH} from './volume-leveling.js';
 
 // World-space authority extends the established Ashfall match (same bags,
 // construction, research, factory). No actor or rock edit is client-owned.
@@ -81,9 +81,9 @@ function syncVolumeCoordinates(match,player){
  const actor=player.volumeActor,p=radialToVolumeGrid(actor.position),surface=volumeDepth(match.volumeWorld,actor.position)<30;
  player.zone=surface?'surface':'volume';player.x=p.x;player.y=p.y;player.health=actor.health;
 }
-function aimVolume(world,actor,direction){
- const origin=vadd(actor.position,vscale(actor.frame.up,16)),hit=raycastVolume(world,origin,direction,VOLUME_DIG_REACH);
- return hit&&vlength(vsub(hit.point,actor.position))<=VOLUME_DIG_REACH?hit:null;
+function aimVolume(world,actor,direction,reach=VOLUME_DIG_REACH){
+ const origin=vadd(actor.position,vscale(actor.frame.up,16)),hit=raycastVolume(world,origin,direction,reach);
+ return hit&&vlength(vsub(hit.point,actor.position))<=reach?hit:null;
 }
 export function parseVolumeCommand(raw){
  if(!raw||typeof raw!=='object')return null;
@@ -117,18 +117,19 @@ export function volumeCommand(match,player,command){
   if(command.type==='volume-level'){
    if(player.zone!=='surface')return {error:'wrong-zone'};
    const actor=player.volumeActor;
-   if(!(command.stroke!==undefined&&command.sample)&&match.time<(player.volumeLevelAt??0))return {error:'cooldown'};
-   const hit=aimVolume(match.volumeWorld,actor,command.direction);
+   const isBrush=command.stroke!==undefined,sampling=isBrush&&command.sample;
+   if(!sampling&&match.time<(player.volumeLevelAt??0))return {error:'cooldown'};
+   const hit=aimVolume(match.volumeWorld,actor,command.direction,isBrush?VOLUME_BRUSH_REACH:VOLUME_DIG_REACH);
    if(!hit)return {error:'no-target'};
-   const plan=volumeLevelPlan(match.volumeWorld,hit.point);if(!plan||plan.cell.x!==command.x||plan.cell.y!==command.y)return {error:'no-target'};
+   const plan=isBrush?{cell:canonicalVolumeCell(hit.point),center:hit.point}:volumeLevelPlan(match.volumeWorld,hit.point);if(!plan||plan.cell.x!==command.x||plan.cell.y!==command.y)return {error:'no-target'};
    const others=[...match.players.values()].filter(p=>p!==player&&p.connected&&p.volumeActor).map(p=>p.volumeActor.position);
    let result,interval=VOLUME_LEVEL_COOLDOWN;
    if(command.stroke!==undefined){
-    if(command.sample){player.volumeTerraform={stroke:command.stroke,anchor:[...hit.point],targetRadius:vlength(hit.point),radius:command.radius};player.volumeMine=null;return {error:null};}
+    if(command.sample){player.volumeTerraform={stroke:command.stroke,anchor:[...hit.point],targetRadius:vlength(hit.point),radius:command.radius};player.volumeMine=null;if(match.time<(player.volumeLevelAt??0))return {error:null};}
     const stroke=player.volumeTerraform;if(!stroke||stroke.stroke!==command.stroke||stroke.radius!==command.radius||vlength(vsub(stroke.anchor,hit.point))>480)return {error:'sample-height'};
     const brush={...plan,center:hit.point,targetRadius:stroke.targetRadius,radius:stroke.radius};result=applyVolumeTerraform(match.volumeWorld,brush,actor.position,match.props,others,player.bag.stone??0);interval=VOLUME_BRUSH_INTERVAL;
    }else result=applyVolumeLevel(match.volumeWorld,plan,actor.position,match.props,others);
-   if(result.error)return {error:result.error};
+   if(result.error){if(sampling&&['already-level','soil-needed','occupied'].includes(result.error))return {error:null};return {error:result.error};}
    player.volumeMine=null;player.volumeLevelAt=match.time+interval;
    for(const [k,n] of Object.entries(result.reward))player.bag[k]=(player.bag[k]??0)+n;
    if(result.spent)player.bag.stone=Math.max(0,(player.bag.stone??0)-result.spent);

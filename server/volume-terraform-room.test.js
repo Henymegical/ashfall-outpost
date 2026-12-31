@@ -30,7 +30,7 @@ test('two actual SDK peers receive paid terrain fill and cannot regress with a s
  await until(()=>[a,b].every(c=>replicas.get(c).edits.size>0),'both peers receive earlier cut');const stale=received.get(b).flat();
  const cmd=(id,sample,hit,direction)=>{const cell=canonicalVolumeCell(hit.point);return {type:'volume-level',id,stroke:1,sample,radius:24,x:cell.x,y:cell.y,direction};};
  a.send(COMMAND_MESSAGE,cmd(1,true,fixture.high,fixture.highAim));await until(()=>results.some(r=>r.id===1),'sample acknowledgement');assert.equal(results.find(r=>r.id===1).error,null);
- a.send(COMMAND_MESSAGE,cmd(2,false,fixture.low,fixture.lowAim));await until(()=>results.some(r=>r.id===2),'fill acknowledgement');assert.equal(results.find(r=>r.id===2).error,null);assert.ok(w.filled.size>0&&pa.bag.stone<oldStone);
+ await until(()=>match.time>=(pa.volumeLevelAt??0),'brush interval');a.send(COMMAND_MESSAGE,cmd(2,false,fixture.low,fixture.lowAim));await until(()=>results.some(r=>r.id===2),'fill acknowledgement');assert.equal(results.find(r=>r.id===2).error,null);assert.ok(w.filled.size>0&&pa.bag.stone<oldStone);
  await until(()=>[a,b].every(c=>[...w.edits].every(([id,d])=>replicas.get(c).edits.get(id)===d)),'both peers receive physical fill');applyVolumeEdits(replicas.get(b),stale);assert.deepEqual([...replicas.get(b).edits].sort(),[...w.edits].sort());assert.equal(b.state.bags.get(b.sessionId).stone,pb.bag.stone);
  await a.leave();await b.leave();
 });

@@ -237,9 +237,9 @@ export function gradeVolumeSurface(world,center,targetRadius,radius=48){
 // A held, gravity-aligned brush cuts and fills a shallow surface band toward
 // one fixed reference radius. All candidate edits are prepared before
 // mutation; storage expenditure and physical changes are atomic.
-export function terraformVolumeSurface(world,center,targetRadius,radius=36,stone=0){
+export function terraformVolumeSurface(world,center,targetRadius,radius=36,stone=0,{canEdit=()=>true,regolith=false}={}){
  const empty=error=>({error,reward:{},dirty:[],changed:0,spent:0,fillBlocked:false});
- if(!Array.isArray(center)||center.length!==3||!center.every(Number.isFinite)||!Number.isFinite(targetRadius)||!Number.isFinite(stone)||radius<24||radius>56||volumeDepth(world,center)>28||targetRadius<world.radius-140||targetRadius>world.radius+160)return empty('invalid');
+ if(!Array.isArray(center)||center.length!==3||!center.every(Number.isFinite)||!Number.isFinite(targetRadius)||!Number.isFinite(stone)||radius<24||radius>72||volumeDepth(world,center)>28||targetRadius<world.radius-140||targetRadius>world.radius+160)return empty('invalid');
  const up=vnorm(center),base=vlength(center);if(Math.abs(targetRadius-base)>60)return empty('height-range');
  const extent=radius+48,lo=center.map(v=>Math.floor((v-extent)/VOLUME_VOXEL)),hi=center.map(v=>Math.ceil((v+extent)/VOLUME_VOXEL)),changes=new Map(),cells=[];
  const patch=p=>{const off=vsub(p,center),along=vdot(off,up);return {r:vlength(p),d:vlength(vsub(off,vscale(up,along)))};};
@@ -252,7 +252,7 @@ export function terraformVolumeSurface(world,center,targetRadius,radius=36,stone
   localGround.set(k,null);return null;
  }
  for(let z=lo[2];z<=hi[2];z++)for(let y=lo[1];y<=hi[1];y++)for(let x=lo[0];x<=hi[0];x++){
-  const p=[x*VOLUME_VOXEL,y*VOLUME_VOXEL,z*VOLUME_VOXEL],{r,d}=patch(p);if(d>=radius||r<base-70||r>base+70)continue;const surface=ground(p);if(surface===null||r<surface-22||r>surface+34)continue;
+  const p=[x*VOLUME_VOXEL,y*VOLUME_VOXEL,z*VOLUME_VOXEL],{r,d}=patch(p);if(d>=radius||r<base-70||r>base+70||!canEdit(p))continue;const surface=ground(p);if(surface===null||r<surface-22||r>surface+34)continue;
   const t=1-smooth((d-radius*.68)/(radius*.32)),height=surface+clamp(targetRadius-surface,-18,18)*t,old=densityNode(world,x,y,z),desired=quantize(height-r),id=key(x,y,z);
   // Avoid changing deep positive density or disconnected air. Only nodes
   // near the current surface/target crossing need to move.
@@ -265,11 +265,23 @@ export function terraformVolumeSurface(world,center,targetRadius,radius=36,stone
   const p=[(x+.5)*VOLUME_VOXEL,(y+.5)*VOLUME_VOXEL,(z+.5)*VOLUME_VOXEL],{r,d}=patch(p);if(d>radius+16||r<base-85||r>base+85)continue;const old=sampleVolumeDensity(world,p);cells.push({p,id:key(x,y,z),old});
  }
  function transitions(candidate){let filled=[],cut=[];for(const c of cells){const next=sample(c.p,candidate);if(c.old<=0&&next>0)filled.push(c);else if(c.old>0&&next<=0)cut.push(c);}return {filled,cut};}
- let selected=changes,{filled,cut}=transitions(selected),paidCutStone=cut.filter(c=>world.filled.has(c.id)||!world.mined.has(c.id)&&volumeGeology(world,c.p)==='stone').length;
+ let selected=changes,{filled,cut}=transitions(selected),paidCutStone=cut.filter(c=>world.filled.has(c.id)||!world.mined.has(c.id)&&(regolith||volumeGeology(world,c.p)==='stone')).length;
  const adding=[...selected.values()].some(e=>e.next>e.old);let spent=adding?Math.max(1,filled.length):0,fillBlocked=false;
- if(spent>Math.max(0,Math.floor(stone))+paidCutStone){fillBlocked=true;selected=new Map([...changes].filter(([,v])=>v.next<v.old));if(!selected.size)return {...empty('soil-needed'),fillBlocked:true};({filled,cut}=transitions(selected));spent=0;}
+ const stock=Math.max(0,Math.floor(stone));
+ if(spent>stock+paidCutStone){
+  fillBlocked=true;const cutting=new Map([...changes].filter(([,v])=>v.next<v.old));
+  // A soil shortage reduces the fill increment, not the entire stroke.
+  // Compute actual signed-density transitions before charging material.
+  selected=cutting;({filled,cut}=transitions(selected));spent=0;
+  if(regolith){let lo=0,hi=1;for(let i=0;i<6;i++){const t=(lo+hi)*.5,candidate=new Map(cutting);
+   for(const [id,e] of changes)if(e.next>e.old){const next=Math.round(e.old+(e.next-e.old)*t);if(next>e.old)candidate.set(id,{old:e.old,next});}
+   const trial=transitions(candidate),cost=candidate.size>cutting.size?Math.max(1,trial.filled.length):0,soil=trial.cut.filter(c=>world.filled.has(c.id)||!world.mined.has(c.id)).length;
+   if(cost<=stock+soil){lo=t;selected=candidate;filled=trial.filled;cut=trial.cut;spent=cost;}else hi=t;
+  }}
+  if(!selected.size)return {...empty('soil-needed'),fillBlocked:true};
+ }
  const dirty=new Set(),reward={};for(const [id,value] of selected)writeVolumeEdit(world,id,value.next,dirty);
- for(const c of cut)rewardExcavatedCell(world,c.id,c.p,reward);for(const c of filled){world.mined.add(c.id);world.filled.add(c.id);}
+ for(const c of cut){if(regolith){if(world.filled.delete(c.id)||!world.mined.has(c.id)){world.mined.add(c.id);reward.stone=(reward.stone??0)+1;}}else rewardExcavatedCell(world,c.id,c.p,reward);}for(const c of filled){world.mined.add(c.id);world.filled.add(c.id);}
  return {error:null,reward,dirty:[...dirty],changed:selected.size,spent,fillBlocked,filled:filled.length,cut:cut.length};
 }
 const versionedEdit=(world,id)=>world.nodeVersions.has(id)?[id,world.edits.get(id),world.nodeVersions.get(id)]:[id,world.edits.get(id)];

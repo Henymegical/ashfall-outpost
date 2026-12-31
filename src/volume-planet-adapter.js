@@ -2,7 +2,7 @@ import {attachVolumePauseMenu} from './volume-pause-menu.js';
 import {attachVolumeCaveNavigation} from './volume-cave-navigation.js';
 import {pickCaveRock} from './volume-cave-picking.js';
 import {VOLUME_SURFACE_BIOMES,VOLUME_CAVE_BIOMES,surfaceBiomeAt,caveBiomeAt} from '../shared/simulation/volume-biome.js';
-import {volumeLevelPlan,volumeTerraformGuard,VOLUME_BRUSH_RADII,VOLUME_BRUSH_INTERVAL} from '../shared/simulation/volume-leveling.js';
+import {volumeTerraformGuard,volumeTerraformMask,VOLUME_BRUSH_RADII,VOLUME_BRUSH_INTERVAL,VOLUME_BRUSH_REACH} from '../shared/simulation/volume-leveling.js';
 import {volumeChartArtYaw,volumeGroundFootprint,projectVolumeFootprint,volumeChartScale,bodyQuarterTurn,volumeChartAxes,volumeChartPose,volumeArtGroup} from './volume-chart-art.js';
 import {attachVolumeShadows} from './volume-shadows.js';
 import {attachVolumeTouchControls,volumeTouchAxes} from './volume-touch-controls.js';
@@ -233,26 +233,26 @@ export function attachVolumePlanet(scene,saved){
  scene.select=(kind,force=false)=>{if(kind&&!volumeBuildAvailable(kind)){scene.message('Эта постройка пока недоступна');return;}state.levelMode=false;state.levelHeld=false;state.levelReference=null;oldSelect(kind,force);scene.grid.setVisible(false);};
  state.toggleLevel=(on=!state.levelMode)=>{
   if(scene.inBag)return;if(on&&volumeDepth(world,actor.position)>=30){scene.message('Выравнивание доступно на поверхности');return;}
-  scene.select(false);state.levelMode=Boolean(on);state.levelRadius??=36;state.levelReference=null;state.levelHeld=false;scene.message(on?'Выравнивание · нажми ЛКМ для опорной высоты, веди кистью · колесо — размер':'Выравнивание отключено');
+  scene.select(false);state.levelMode=Boolean(on);state.levelRadius??=48;state.levelReference=null;state.levelHeld=false;scene.message(on?'Выравнивание · зажми ЛКМ на нужной высоте и веди кистью':'Выравнивание отключено');
  };
- state.adjustBrush=sign=>{if(state.levelHeld)return;const i=VOLUME_BRUSH_RADII.indexOf(state.levelRadius??36);state.levelRadius=VOLUME_BRUSH_RADII[Math.max(0,Math.min(VOLUME_BRUSH_RADII.length-1,i+sign))];state.levelPlanKey=null;};
+ state.adjustBrush=sign=>{if(state.levelHeld)return;const i=VOLUME_BRUSH_RADII.indexOf(state.levelRadius??48);state.levelRadius=VOLUME_BRUSH_RADII[Math.max(0,Math.min(VOLUME_BRUSH_RADII.length-1,i+sign))];state.levelPlanKey=null;};
  function currentLevelPlan(pointer){
-  const hit=surfaceTrace(pointer);if(!hit)return null;const cell=canonicalVolumeCell(hit.point),reference=state.levelReference,radius=state.levelRadius??36,key=[cell.x,cell.y,...hit.point.map(v=>Math.round(v/4)),state.worldEditRevision??0,radius,reference?.targetRadius??'sample'].join(':');
-  if(state.levelPlanKey!==key){state.levelPlanKey=key;const p=volumeLevelPlan(world,hit.point);state.levelPlan=p?{...p,center:hit.point,radius,targetRadius:reference?.targetRadius??vlength(hit.point),hitPoint:hit.point}:null;}
+  const hit=surfaceTrace(pointer);if(!hit)return null;const cell=canonicalVolumeCell(hit.point),reference=state.levelReference,radius=state.levelRadius??48,key=[cell.x,cell.y,...hit.point.map(v=>Math.round(v/4)),state.worldEditRevision??0,radius,reference?.targetRadius??'sample'].join(':');
+  if(state.levelPlanKey!==key){state.levelPlanKey=key;state.levelPlan={cell,center:hit.point,radius,targetRadius:reference?.targetRadius??vlength(hit.point),hitPoint:hit.point};}
   return state.levelPlan;
  }
  const currentLevelGuard=(plan,fresh=false)=>{
   if(!plan)return 'no-target';const key=[plan.cell.x,plan.cell.y,state.worldEditRevision??0,plan.radius,plan.targetRadius,...actor.position.map(v=>Math.round(v))].join(':');
   if(!fresh&&state.levelGuardCache?.key===key)return state.levelGuardCache.reason;
   let reason=volumeTerraformGuard(world,plan,actor.position,scene.props);
-  if(!reason){const origin=vadd(actor.position,vscale(actor.frame.up,16)),hit=raycastVolume(world,origin,vnorm(vsub(plan.hitPoint,origin)),78),cell=hit&&canonicalVolumeCell(hit.point);if(!cell||cell.x!==plan.cell.x||cell.y!==plan.cell.y)reason='no-target';}
+  if(!reason){const origin=vadd(actor.position,vscale(actor.frame.up,16)),hit=raycastVolume(world,origin,vnorm(vsub(plan.hitPoint,origin)),VOLUME_BRUSH_REACH),cell=hit&&canonicalVolumeCell(hit.point);if(!cell||cell.x!==plan.cell.x||cell.y!==plan.cell.y)reason='no-target';}
   state.levelGuardCache={key,reason};return reason;
  };
  state.applyLevel=pointer=>{
   if(!state.levelMode||!state.dispatch)return;const plan=currentLevelPlan(pointer);if(!plan){scene.message('Выбери участок грунта');return;}
   const origin=vadd(actor.position,vscale(actor.frame.up,16)),direction=vnorm(vsub(plan.hitPoint,origin));
-  state.levelStroke=(state.levelStroke??0)+1;state.levelReference={targetRadius:vlength(plan.hitPoint),anchor:[...plan.hitPoint]};state.levelPlanKey=null;state.levelHeld=true;state.levelPulseAt=scene.time.now+VOLUME_BRUSH_INTERVAL;
-  state.dispatch('volume-level',{direction,x:plan.cell.x,y:plan.cell.y,stroke:state.levelStroke,radius:state.levelRadius??36,sample:true},()=> 'Опорная высота выбрана');
+  state.levelStroke=(state.levelStroke??0)+1;state.levelReference={targetRadius:vlength(plan.hitPoint),anchor:[...plan.hitPoint]};state.levelPlanKey=null;state.levelHeld=true;state.levelPulseAt=scene.time.now+VOLUME_BRUSH_INTERVAL+60;
+  state.dispatch('volume-level',{direction,x:plan.cell.x,y:plan.cell.y,stroke:state.levelStroke,radius:state.levelRadius??48,sample:true},()=> 'Высота зафиксирована — веди кисть');
  };
  const finishLevel=()=>{state.levelHeld=false;state.levelReference=null;state.levelPlanKey=null;};scene.input.on('pointerup',finishLevel);scene.input.on('gameout',finishLevel);window.addEventListener('blur',finishLevel);scene.events.once('shutdown',()=>window.removeEventListener('blur',finishLevel));
  function pulseLevel(time){
@@ -301,7 +301,7 @@ export function attachVolumePlanet(scene,saved){
    const frame=planetTangentBasis(plan.center),points=Array.from({length:16},(_,i)=>{const a=i*Math.PI/8,point=vadd(plan.center,vadd(vscale(frame.right,Math.cos(a)*plan.radius),vscale(frame.forward,Math.sin(a)*plan.radius)));return projectPlanetPoint(state.camera,vscale(vnorm(point),plan.targetRadius+1));});
    if(points.every(Boolean)){const reason=currentLevelGuard(plan),delta=plan.targetRadius-vlength(plan.center),color=reason?0xef8676:delta>3?0x87bce8:delta< -3?0xe9ba83:0x9bdabc;scene.cellPreview.lineStyle(2,color,.95).strokePoints(points,true,true);state.previewFootprint=points;
     if(!reason){const now=performance.now();if(state.levelPreviewKey!==state.levelPlanKey&&now-(state.levelPreviewAt??-Infinity)>80){state.levelPreviewKey=state.levelPlanKey;state.levelPreviewAt=now;state.levelPreview=[];for(let i=0;i<8;i++){const a=i*Math.PI/4,n=vnorm(vadd(plan.center,vadd(vscale(frame.right,Math.cos(a)*plan.radius*.7),vscale(frame.forward,Math.sin(a)*plan.radius*.7)))),r=planetSurfaceRadius(world,n),hit=raycastVolume(world,vscale(n,r+80),vscale(n,-1),140);if(hit)state.levelPreview.push({ground:hit.point,target:vscale(n,plan.targetRadius+1),delta:plan.targetRadius-vlength(hit.point)});}}
-     for(const sample of state.levelPreview??[]){if(Math.abs(sample.delta)<2)continue;const from=projectPlanetPoint(state.camera,sample.ground),to=projectPlanetPoint(state.camera,sample.target);if(!from||!to)continue;const shade=sample.delta>0?0x8ac8ec:0xf0af6d;scene.cellPreview.lineStyle(1.7,shade,.9).lineBetween(from.x,from.y,to.x,to.y);scene.cellPreview.fillStyle(shade,.85).fillRect(to.x-1.6,to.y-1.6,3.2,3.2);}
+     const editable=volumeTerraformMask(world,plan,actor.position,scene.props);for(const sample of state.levelPreview??[]){if(Math.abs(sample.delta)<2||!editable(sample.ground))continue;const from=projectPlanetPoint(state.camera,sample.ground),to=projectPlanetPoint(state.camera,sample.target);if(!from||!to)continue;const shade=sample.delta>0?0x8ac8ec:0xf0af6d;scene.cellPreview.lineStyle(1.7,shade,.9).lineBetween(from.x,from.y,to.x,to.y);scene.cellPreview.fillStyle(shade,.85).fillRect(to.x-1.6,to.y-1.6,3.2,3.2);}
     }
    }return;
   }
@@ -358,7 +358,7 @@ export function attachVolumePlanet(scene,saved){
   if(scene.building||state.levelMode){state.aim=null;state.hoverUnit=null;}
   else if(time-(state.lastAimAt??-Infinity)>60||state.lastAimPointerX!==scene.input.activePointer.x||state.lastAimPointerY!==scene.input.activePointer.y){state.lastAimAt=time;state.lastAimPointerX=scene.input.activePointer.x;state.lastAimPointerY=scene.input.activePointer.y;state.aim=miningTarget();state.hoverUnit=scene.pointerInGame&&state.cutaway<.25?scene.targetUnit(false):null;}
   if(state.levelMode)pulseLevel(time);scene.drawCellPreview();
-  if(time-state.lastUI>200){state.lastUI=time;scene.updateStatus();const modeLabel=document.getElementById('terminal-mode');if(modeLabel){modeLabel.textContent=state.levelMode?'ТЕРРАФОРМ':scene.building?'СТРОИТЕЛЬСТВО':state.frameDepth>25?'ЭКСПЕДИЦИЯ':scene.equipped?'КАРАБИН':'ПОЛЕВОЙ РЕЖИМ';modeLabel.dataset.mode=state.levelMode?'terraform':scene.building?'build':state.frameDepth>25?'cave':'surface';}if(state.mining)document.getElementById('hint').textContent='Выработка породы · '+Math.round(state.mining.elapsed/gearMiningTime(scene.gear,1100)*100)+'%';else if(state.levelMode)document.getElementById('hint').textContent=(state.levelHeld?'Опорная высота '+Math.round(state.levelReference?.targetRadius-world.radius)+' · ':'ЛКМ — выбрать высоту и вести · ')+'Кисть '+(state.levelRadius??36)+' · камень '+(gameState.stone??0)+' · колесо меняет размер · Y/Esc';else if(scene.building)document.getElementById('hint').textContent=scene.placementError(scene.getCell(scene.input.activePointer))||'ЛКМ — поставить · R — повернуть';else document.getElementById('hint').textContent=state.aim?(state.aim.reachable===false?'Порода вне досягаемости: ':'F — копать ')+(MATERIALS[state.aim.material]?.short??'порода'):'WASD — ходьба · Space — прыжок · Q/E — камера · F — копать · R — поворот';}
+  if(time-state.lastUI>200){state.lastUI=time;scene.updateStatus();const modeLabel=document.getElementById('terminal-mode');if(modeLabel){modeLabel.textContent=state.levelMode?'ТЕРРАФОРМ':scene.building?'СТРОИТЕЛЬСТВО':state.frameDepth>25?'ЭКСПЕДИЦИЯ':scene.equipped?'КАРАБИН':'ПОЛЕВОЙ РЕЖИМ';modeLabel.dataset.mode=state.levelMode?'terraform':scene.building?'build':state.frameDepth>25?'cave':'surface';}if(state.mining)document.getElementById('hint').textContent='Выработка породы · '+Math.round(state.mining.elapsed/gearMiningTime(scene.gear,1100)*100)+'%';else if(state.levelMode)document.getElementById('hint').textContent=(state.levelHeld?'Опорная высота '+Math.round(state.levelReference?.targetRadius-world.radius)+' · ':'Зажми ЛКМ на нужной высоте и веди · ')+'Кисть '+(state.levelRadius??48)+' · грунт (камень) '+(gameState.stone??0)+' · голубой — засыпка, янтарный — срез · колесо — размер · Y/Esc';else if(scene.building)document.getElementById('hint').textContent=scene.placementError(scene.getCell(scene.input.activePointer))||'ЛКМ — поставить · R — повернуть';else document.getElementById('hint').textContent=state.aim?(state.aim.reachable===false?'Порода вне досягаемости: ':'F — копать ')+(MATERIALS[state.aim.material]?.short??'порода'):'WASD — ходьба · Space — прыжок · Q/E — камера · F — копать · R — поворот';}
  };
  state.serialize=()=>({volumeWorld:serializePlanetVolume(world),volumePlayer:serializeVolumePlayer(actor)});
  updateCamera();renderer.render(state.camera,actor.position);scene.updateStatus();

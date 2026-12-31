@@ -27,12 +27,24 @@ export function applyVolumeLevel(world,plan,player,props=[],otherPlayers=[]){
  return error?{error,reward:{},dirty:[],changed:0}:gradeVolumeSurface(world,plan.center,plan.targetRadius,plan.radius);
 }
 
-export const VOLUME_BRUSH_RADII=Object.freeze([24,36,48]),VOLUME_BRUSH_INTERVAL=300;
+export const VOLUME_BRUSH_RADII=Object.freeze([24,36,48,56,72]),VOLUME_BRUSH_INTERVAL=400,VOLUME_BRUSH_REACH=150;
+// A brush may overlap feet or foundations. Keep the actual protected
+// columns intact rather than refusing the whole circle.
+export function volumeTerraformMask(world,plan,player,props=[],otherPlayers=[]){
+ const nearActors=[player,...otherPlayers].filter(p=>vlength(vsub(p,plan.center))<plan.radius+52),nearBuildings=props.filter(p=>!p.volumeNatural&&p.kind!=='deposit'&&p.hp!==0&&volumeDistanceToFootprint(plan.center,p,world.radius)<plan.radius+30);
+ return point=>{
+  const ground=vscale(vnorm(point),vlength(plan.center));
+  if(nearActors.some(p=>vlength(vsub(ground,vscale(vnorm(p),vlength(plan.center))))<30))return false;
+  return !nearBuildings.some(p=>volumeDistanceToFootprint(ground,p,world.radius)<20);
+ };
+}
 export function volumeTerraformGuard(world,plan,player,props=[],otherPlayers=[]){
  if(!plan||volumeDepth(world,player)>=30)return 'wrong-zone';const {center,radius,targetRadius}=plan,d=vlength(vsub(center,player));
- if(d>VOLUME_DIG_REACH)return 'out-of-range';if(d<radius+10||otherPlayers.some(p=>vlength(vsub(center,p))<radius+10))return 'player-blocking';
+ if(d>VOLUME_BRUSH_REACH)return 'out-of-range';
  if(world.entrances.some(m=>vlength(vsub(m.surface,center))<radius+90||vlength(vsub(m.tunnel[1],center))<radius+70))return 'protected-mouth';
- if(props.some(p=>!p.volumeNatural&&p.kind!=='deposit'&&p.hp!==0&&volumeDistanceToFootprint(center,p,world.radius)<radius+8))return 'occupied';
  if(Math.abs(targetRadius-vlength(center))>60)return 'height-range';return null;
 }
-export function applyVolumeTerraform(world,plan,player,props=[],others=[],stone=0){const error=volumeTerraformGuard(world,plan,player,props,others);return error?{error,reward:{},dirty:[],changed:0,spent:0}:terraformVolumeSurface(world,plan.center,plan.targetRadius,plan.radius,stone);}
+export function applyVolumeTerraform(world,plan,player,props=[],others=[],stone=0){
+ const error=volumeTerraformGuard(world,plan,player,props,others);
+ return error?{error,reward:{},dirty:[],changed:0,spent:0}:terraformVolumeSurface(world,plan.center,plan.targetRadius,plan.radius,stone,{canEdit:volumeTerraformMask(world,plan,player,props,others),regolith:true});
+}
