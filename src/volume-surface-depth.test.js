@@ -1,8 +1,8 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
-import {makePlanetCamera,planetTangentBasis,projectPlanetPoint} from '../shared/simulation/planet-camera.js';
-import {createPlanetVolume,vnorm,vlength} from '../shared/simulation/planet-volume.js';
-import {volumeSurfaceSpriteDepth,encodeVolumeSpriteDepth,volumeSurfaceSupportNormal} from './volume-surface-depth.js';
+import {makePlanetCamera,planetTangentBasis,projectPlanetPoint,planetScreenRay} from '../shared/simulation/planet-camera.js';
+import {createPlanetVolume,vnorm,vlength,vadd,vsub,vscale,vdot,terraformVolumeSurface,planetSurfaceRadius} from '../shared/simulation/planet-volume.js';
+import {volumeSurfaceSpriteDepth,encodeVolumeSpriteDepth,volumeSurfaceSupportNormal,encodeVolumeGraphicsDepth,volumeCameraActorVisible} from './volume-surface-depth.js';
 test('packed sprite vertex retains independent fog and physical depth in float32',()=>{
  const frame=planetTangentBasis([0,0,3072]);
  for(const near of [3,-1552]){const c=makePlanetCamera([0,0,3072],frame,{near,perspective:.16,distance:580});
@@ -23,4 +23,26 @@ test('support depth adjustment stays bounded at all four natural camera yaws and
    assert.ok(Number.isFinite(z)&&z>=c.near&&z<=q.z&&q.z-z<16);
   }
  }
+});
+
+test('procedural graphics depth is disjoint from sprite fog and retains world depth',()=>{
+ const frame=planetTangentBasis([0,0,3072]);
+ for(const near of [3,-1552]){const c=makePlanetCamera([0,0,3072],frame,{near,perspective:.16,distance:580});
+  for(const z of [c.near+.04,50,400,900,1300,c.far-.04]){
+   const f=Math.fround(encodeVolumeGraphicsDepth(c,z)),decoded=(f-320)*(c.far-c.near)+c.near;
+   assert.ok(f>320&&f<321&&f>encodeVolumeSpriteDepth(c,z,1));
+   assert.ok(Math.abs(decoded-z)<.35);
+  }
+ }
+});
+
+import {createMatch,addPlayer} from '../shared/simulation/match.js';
+import {volumeUnitCenter} from '../shared/simulation/volume-grid.js';
+test('camera-facing procedural fauna interaction respects actual raised terrain and returns after orbit',()=>{
+ const match=createMatch(0,7,{volume:true}),a=addPlayer(match,'local').volumeActor,w=match.volumeWorld,foot=volumeUnitCenter(w,{x:3328,y:3168,w:32,h:32},{accurate:true}),point=vadd(foot,vscale(vnorm(foot),2.3));
+ const opts={pitch:Math.PI/4,distance:580,perspective:.16,zoom:1,width:1280,height:800},camera=makePlanetCamera(a.position,a.frame,{...opts,yaw:Math.PI/3}),q=projectPlanetPoint(camera,point),ray=planetScreenRay(camera,q.x,q.y),up=vnorm(point),along=vnorm(vsub(ray.direction,vscale(up,vdot(ray.direction,up)))),n=vnorm(vsub(point,vscale(along,36))),center=vscale(n,planetSurfaceRadius(w,n));
+ for(let i=0;i<4;i++)assert.ok(terraformVolumeSurface(w,center,vlength(center)+57,24,100000,{regolith:true}).changed>0);
+ const opposite=makePlanetCamera(a.position,a.frame,{...opts,yaw:Math.PI/3+Math.PI});
+ assert.equal(volumeCameraActorVisible(w,camera,point),false);
+ assert.equal(volumeCameraActorVisible(w,opposite,point),true);
 });

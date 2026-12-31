@@ -16,7 +16,8 @@ varying float outTexId,outTintEffect;
 varying vec4 outTint;
 void main(){
  gl_Position=uProjectionMatrix*vec4(inPosition,1.,1.);
- if(inTintEffect>=16.){gl_Position.z=(fract(inTintEffect)*2.-1.)*gl_Position.w;outTintEffect=3.+(floor(inTintEffect)-16.)/255.;}
+ if(inTintEffect>=320.){gl_Position.z=(fract(inTintEffect)*2.-1.)*gl_Position.w;outTintEffect=2.;}
+ else if(inTintEffect>=16.){gl_Position.z=(fract(inTintEffect)*2.-1.)*gl_Position.w;outTintEffect=3.+(floor(inTintEffect)-16.)/255.;}
  else {gl_Position.z=-gl_Position.w;outTintEffect=inTintEffect;}
  outTexCoord=inTexCoord;outTexId=inTexId;outTint=inTint;
 }`;
@@ -41,14 +42,24 @@ void main(){
  gl_FragColor=color;
 }`;
 class VolumeFogPipeline extends Phaser.Renderer.WebGL.Pipelines.MultiPipeline{
- constructor(game){super({game,vertShader:vertex,fragShader:fragment});this.surfaceDepthEnabled=false;}
+ constructor(game){super({game,vertShader:vertex,fragShader:fragment});this.surfaceDepthEnabled=false;this.depthGraphicsInput=null;}
+ // Phaser Graphics emits true batch quads and triangles. Inject only the
+ // depth of those newly appended vertices; keep all authored colours,
+ // blend, pose, shape, and alpha. No texture atlas, no per-actor flush.
+ encodeGraphicsVertices(count){const input=this.depthGraphicsInput;if(!input)return;const data=this.vertexViewF32,stride=this.currentShader.vertexComponentCount;
+  for(let i=this.vertexCount-count;i<this.vertexCount;i++){const j=i*stride;data[j+5]=input(data[j],data[j+1]);}}
+ batchQuad(...args){const result=super.batchQuad(...args);if(this.depthGraphicsInput&&args[17]===2)this.encodeGraphicsVertices(6);return result;}
+ batchTri(...args){const result=super.batchTri(...args);if(this.depthGraphicsInput&&args[14]===2)this.encodeGraphicsVertices(3);return result;}
  onBeforeFlush(){if(this.surfaceDepthEnabled){const gl=this.gl;gl.enable(gl.DEPTH_TEST);gl.depthFunc(gl.LEQUAL);gl.depthMask(false);}}
  onAfterFlush(){const gl=this.gl;gl.disable(gl.DEPTH_TEST);gl.depthMask(true);}
 }
-export function applyVolumeImageFog(view,amount){
- if(!view?.scene)return;view.volumeFog=amount;const manager=view.scene.game.renderer?.pipelines;if(!manager||!view.setPipeline)return;
+export function ensureVolumeFogPipeline(view){
+ if(!view?.scene)return null;const manager=view.scene.game.renderer?.pipelines;if(!manager||!view.setPipeline)return null;
  if(!manager.has(NAME))manager.add(NAME,new VolumeFogPipeline(view.scene.game));
- if(view.pipeline?.name!==NAME)view.setPipeline(NAME);if(view.scene.volumePlanet)view.scene.volumePlanet.surfaceDepthPipeline=manager.get(NAME);
+ if(view.pipeline?.name!==NAME)view.setPipeline(NAME);const pipe=manager.get(NAME);if(view.scene.volumePlanet)view.scene.volumePlanet.surfaceDepthPipeline=pipe;return pipe;
+}
+export function applyVolumeImageFog(view,amount){
+ if(!view?.scene)return;view.volumeFog=amount;if(!ensureVolumeFogPipeline(view))return;
  // No mix when disabled; retain the pipeline and its batching identity.
  view.tintFill=3+Math.max(0,Math.min(1,amount));
 }

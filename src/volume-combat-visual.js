@@ -1,3 +1,5 @@
+import {bindVolumeSurfaceDepthGraphics} from './volume-depth-graphics.js';
+import {volumeSurfaceSupportNormal,volumeCameraActorVisible} from './volume-surface-depth.js';
 import {volumeFogAt,applyVolumeGraphicsFog} from './volume-distance-fog.js';
 import {volumeDistanceFade,volumeEaseVisibility,volumeHorizonFade,volumeSurfaceFade} from './volume-nature-stream.js';
 import {volumeVisualProjectile,sampleVolumeProjectile} from './volume-projectile-motion.js';
@@ -28,6 +30,12 @@ export function attachVolumeCombatVisual(scene,state){
  };
  const project=p=>projectPlanetPoint(state.camera,p);
  const screenDirection=(pos,d)=>{const a=project(pos),b=project(vadd(pos,vscale(d,25)));return a&&b?{x:b.x-a.x,y:b.y-a.y}:{x:1,y:0};};
+ function cameraShowsActor(view,position,time){
+  const c=state.camera,prior=view.volumeCameraUI;
+  if(prior&&time-prior.time<150&&Math.abs(c.yaw-prior.yaw)<.04&&Math.abs(c.pitch-prior.pitch)<.04&&vlength(vsub(prior.eye,c.eye))<8&&vlength(vsub(prior.position,position))<6)return prior.visible;
+  const visible=volumeCameraActorVisible(world,c,position);
+  view.volumeCameraUI={time,yaw:c.yaw,pitch:c.pitch,eye:[...c.eye],position:[...position],visible};return visible;
+ }
  function drawTell(e,position,clock){
   if(e.phase!=='windup'||clock>=e.windupUntil)return;
   const amount=clamp((clock-e.windupStart)/Math.max(1,e.windupUntil-e.windupStart)),frame=planetTangentBasis(position,e.aim),profile=e.cave?CAVE_CREATURES[e.kind]:surfaceProfile(e.kind);
@@ -42,7 +50,7 @@ export function attachVolumeCombatVisual(scene,state){
   }
  }
  state.drawCombat=(time,dt)=>{
-  fx.clear();const clock=serverClock+Math.min(90,performance.now()-lastAt),actorDepth=state.frameDepth??volumeDepth(world,actor.position);let surfaceVisible=0,farVisible=0,transitioning=0,farFog=0;
+  fx.clear();const clock=serverClock+Math.min(90,performance.now()-lastAt),actorDepth=state.frameDepth??volumeDepth(world,actor.position);let surfaceVisible=0,farVisible=0,transitioning=0,farFog=0,surfaceDepthActors=0;
   for(const [id,v] of enemyViews){
    const e=latest[id]??v.volumeLast;if(!e)continue;const retired=v.retiredAt!==undefined;if(retired&&(v.volumeVisibilityAlpha<.01||time-v.retiredAt>1600)){v.destroy();enemyViews.delete(id);continue;}
    const response=1-Math.exp(-dt/65);v.volumePosition=vadd(v.volumePosition,vscale(vsub(e.position,v.volumePosition),response));v.volumeWalkPhase=(v.volumeWalkPhase??e.walkPhase??0)+((e.walkPhase??0)-(v.volumeWalkPhase??e.walkPhase??0))*response;
@@ -63,15 +71,19 @@ export function attachVolumeCombatVisual(scene,state){
     placeActor(v,{x:q.x,y:q.y},null,impact>0,{species:e.kind,time,direction,moving:e.moving,gait:e.moving?1:0,walkPhase:v.volumeWalkPhase,attack:charge,brace:charge,dash:e.phase==='charge'?1:0,forage:e.phase==='forage',impact,exposed:clock<e.exposedUntil?1:0,fury:e.health<e.maxHp/2});
    }else renderSurfaceCreature(v,{x:q.x,y:q.y},{...e,walkPhase:v.volumeWalkPhase,dx:direction.x,dy:direction.y,aimX:aim.x,aimY:aim.y,screenHeading:e.phase==='windup'?aim:direction},time,clock);
    v.setScale(q.scale).setDepth(volumeRenderDepth(state.camera,q));
+   if(!e.cave){
+    if(!v.volumeSupportPoint||vlength(vsub(v.volumeSupportPoint,position))>9){v.volumeSupportPoint=[...position];v.volumeSupportNormal=volumeSurfaceSupportNormal(world,position);}
+    bindVolumeSurfaceDepthGraphics(v,state,position,q,v.volumeSupportNormal);if(v.volumeDepthGraphicsBound)surfaceDepthActors++;
+   }else if(v.volumeDepthGraphicsInput)v.volumeDepthGraphicsInput=null;
    if(v.visible&&!e.cave){surfaceVisible++;farVisible=Math.max(farVisible,distance);farFog=Math.max(farFog,fog);}if(v.visible&&v.volumeVisibilityAlpha>.015&&v.volumeVisibilityAlpha<.985)transitioning++;
    if(!retired&&v.volumeVisibilityAlpha>.4)drawTell(e,position,clock);
    const pointer=scene.input.activePointer,targeted=e.cave&&scene.pointerInGame&&pointer&&Math.hypot(pointer.x-q.x,pointer.y-(q.y-12*q.scale))<23*q.scale;
-   if(!retired&&v.volumeVisibilityAlpha>.4&&(e.health<e.maxHp||targeted||e.cave&&e.phase==='windup')){const width=e.maxHp>10?44:23,y=q.y-31*q.scale;fx.fillStyle(0x30222b,.95).fillRect(q.x-width/2,y,width,4);fx.fillStyle(e.phase==='windup'?0xf0af6d:e.cave?(CAVE_CREATURES[e.kind]?.passive?0xaac7a3:0xd4b38e):0xd9a479,1).fillRect(q.x-width/2,y,width*e.health/e.maxHp,4);
+   if(!retired&&v.volumeVisibilityAlpha>.4&&(e.health<e.maxHp||targeted||e.cave&&e.phase==='windup')&&(e.cave||cameraShowsActor(v,position,time))){const width=e.maxHp>10?44:23,y=q.y-31*q.scale;fx.fillStyle(0x30222b,.95).fillRect(q.x-width/2,y,width,4);fx.fillStyle(e.phase==='windup'?0xf0af6d:e.cave?(CAVE_CREATURES[e.kind]?.passive?0xaac7a3:0xd4b38e):0xd9a479,1).fillRect(q.x-width/2,y,width*e.health/e.maxHp,4);
     if(e.cave&&e.phase==='windup'){fx.fillStyle(0xffbf79,.9).fillRect(q.x-width/2,y-3,width*Math.max(.04,charge),2);}
     if(targeted){const x=q.x,y0=q.y-15*q.scale,r=Math.max(8,12*q.scale),k=Math.max(3,r*.4);fx.lineStyle(1.5,0xf4d9aa,.9);for(const sx of [-1,1])for(const sy of [-1,1]){fx.lineBetween(x+sx*r,y0+sy*r,x+sx*(r-k),y0+sy*r);fx.lineBetween(x+sx*r,y0+sy*r,x+sx*r,y0+sy*(r-k));}}
    }
   }
-  state.combatMetrics={loaded:enemyViews.size,surfaceVisible,farVisible,farFog,transitioning,drawn:[...enemyViews.values()].filter(v=>v.visible).length};
+  state.combatMetrics={loaded:enemyViews.size,surfaceVisible,farVisible,farFog,transitioning,surfaceDepthActors,drawn:[...enemyViews.values()].filter(v=>v.visible).length};
   for(const [id,p] of Object.entries(shots)){
    const m=projectileMotion.get(id),head=m?sampleVolumeProjectile(m,performance.now()):p.position,tail=vsub(head,vscale(p.direction,p.kind==='spore'?7:14));
    const a=project(tail),b=project(head);if(!a||!b||vlength(vsub(p.position,actor.position))>800||!state.renderer.isSectionVisible(head,state.camera))continue;
@@ -81,7 +93,7 @@ export function attachVolumeCombatVisual(scene,state){
   }
  };
  state.aimEnemy=pointer=>{
-  const candidates=[];for(const [id,v] of enemyViews)if(v.visible&&latest[id]){const p=latest[id],q=project(v.volumePosition);if(q&&Math.hypot(q.x-pointer.x,q.y-12*q.scale-pointer.y)<30*q.scale)candidates.push(p);}
+  const candidates=[];for(const [id,v] of enemyViews)if(v.visible&&latest[id]){const p=latest[id],q=project(v.volumePosition);if(q&&Math.hypot(q.x-pointer.x,q.y-12*q.scale-pointer.y)<30*q.scale&&(p.cave||cameraShowsActor(v,v.volumePosition,scene.time.now)))candidates.push(p);}
   return candidates.sort((a,b)=>vlength(vsub(a.position,actor.position))-vlength(vsub(b.position,actor.position)))[0]??null;
  };
  scene.events.once('shutdown',()=>{for(const v of enemyViews.values())v.destroy();fx.destroy();});

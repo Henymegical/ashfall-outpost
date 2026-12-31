@@ -1,4 +1,6 @@
-import {vdot,vsub,vscale,vnorm,vlength,sampleVolumeDensity} from '../shared/simulation/planet-volume.js';
+import {planetScreenRay,projectPlanetPoint} from '../shared/simulation/planet-camera.js';
+import {raycastVolume} from '../shared/simulation/planet-volume-mesh.js';
+import {vdot,vsub,vscale,vnorm,vlength,vadd,sampleVolumeDensity} from '../shared/simulation/planet-volume.js';
 // A depth-only rendering of the very triangles already presented by the
 // terrain canvas. This is a migration bridge: no physics ray per sprite,
 // no readPixels/canvas transfer, no depth based solely on distance to hero.
@@ -70,13 +72,15 @@ export function volumeSurfaceSupportNormal(world,point){
 // Same screen plane as the authored billboard. Only camera-space depth is
 // pushed to the visible side of its local support, bounded to its contact
 // footprint. A separate ridge still defeats each pixel in the depth test.
-export function volumeSurfaceSpriteDepth(camera,point,normal,x,y){
+// Precalculate the local camera/support relationship once per rendered actor
+// or sprite, not per pixel rectangle. The depth formula is identical.
+export function createVolumeSurfaceDepthProjector(camera,point,normal){
  const relative=vsub(point,camera.eye),z=vdot(relative,camera.view),w=camera.distance*(1-(camera.perspective??1))+z*(camera.perspective??1),radial=vnorm(point);
  const n=normal??radial,rn=vdot(camera.right,n),un=vdot(camera.up,n),vn=vdot(camera.view,n),x0=vdot(relative,camera.right),y0=vdot(relative,camera.up),blend=(camera.perspective??1)/Math.max(1,w);
- const signed=1.5*vdot(radial,n)+x*rn-y*un,den=vn+blend*((x0+x)*rn+(y0-y)*un),need=1.8-signed;
- const bias=den<-.15&&need>0?Math.min(14,need/-den):0;
- return Math.max(camera.near+.01,z-1.6-bias);
+ const need0=1.8-1.5*vdot(radial,n),den0=vn+blend*(x0*rn+y0*un),base=z-1.6,min=camera.near+.01;
+ return (x,y)=>{const signed=x*rn-y*un,den=den0+blend*signed,need=need0-signed,bias=den<-.15&&need>0?Math.min(14,need/-den):0;return Math.max(min,base-bias);};
 }
+export function volumeSurfaceSpriteDepth(camera,point,normal,x,y){return createVolumeSurfaceDepthProjector(camera,point,normal)(x,y);}
 export function encodeVolumeSpriteDepth(camera,z,fog){
  // 8 bits of haze and a normalized depth fraction, independently decoded
  // in the vertex shader. 32-bit vertex precision preserves <0.1 world unit.
@@ -94,8 +98,9 @@ export function bindVolumeSurfaceDepthSprite(view,state,point,normal,projection)
   if(!state.surfaceDepthReady||!input||!c||src.alpha<=0||src.pipeline?.name!=='AshfallVolumeDistanceFog')return original.call(src,renderer,src,camera,parentMatrix);
   const texture=src.frame,originX=src.displayOriginX,originY=src.displayOriginY,width=texture.cutWidth,height=texture.cutHeight,alpha=Math.max(0,Math.min(1,src.alpha*(camera.alpha??1)));
   const tint=(((alpha*255|0)<<24)|0xffffff)>>>0,m=camera.matrix,r=src.rotation??0,cos=Math.cos(r),sin=Math.sin(r),scale=Math.max(.001,input.projection.scale),ox=src.x-camera.scrollX*(src.scrollFactorX??1),oy=src.y-camera.scrollY*(src.scrollFactorY??1);
+  const depth=createVolumeSurfaceDepthProjector(c,input.point,input.normal);
   const pts=[[0,0],[1,0],[0,1],[1,1]].map(([u,v])=>{
-   const dx=(u*width-originX)*src.scaleX,dy=(v*height-originY)*src.scaleY,x=dx*cos-dy*sin,y=dx*sin+dy*cos,z=volumeSurfaceSpriteDepth(c,input.point,input.normal,x/scale,y/scale);
+   const dx=(u*width-originX)*src.scaleX,dy=(v*height-originY)*src.scaleY,x=dx*cos-dy*sin,y=dx*sin+dy*cos,z=depth(x/scale,y/scale);
    return {x:m.getX(ox+x,oy+y),y:m.getY(ox+x,oy+y),u:u?texture.u1:texture.u0,v:v?texture.v1:texture.v0,flag:encodeVolumeSpriteDepth(c,z,src.volumeFog??0)};
   });
   const pipe=renderer.pipelines.set(src.pipeline,src);let unit=pipe.setGameObject(src);
@@ -103,4 +108,21 @@ export function bindVolumeSurfaceDepthSprite(view,state,point,normal,projection)
   for(const i of [0,2,1,1,2,3]){const p=pts[i];pipe.batchVert(p.x,p.y,p.u,p.v,unit,p.flag,tint);}
   camera.addToRenderList?.(src);
  };
+}
+
+export function encodeVolumeGraphicsDepth(camera,z){return 320+Math.max(.00004,Math.min(.99996,(z-camera.near)/(camera.far-camera.near)));}
+
+// A physical camera ray for UI/interaction only. Unlike actor-to-target LOS,
+// this follows the exact hybrid projection, including the free-camera near
+// plane. It does not replace the per-fragment occlusion of the actual art.
+export function volumeCameraPointVisible(world,camera,point){
+ const q=projectPlanetPoint(camera,point);if(!q)return false;
+ const ray=planetScreenRay(camera,q.x,q.y),distance=vlength(vsub(point,ray.origin));
+ if(distance<5)return true;
+ const hit=raycastVolume(world,ray.origin,ray.direction,Math.max(3,distance-2.5));
+ return !hit||hit.distance>=distance-4;
+}
+export function volumeCameraActorVisible(world,camera,point){
+ const up=vnorm(point);
+ return [10,23].some(height=>volumeCameraPointVisible(world,camera,vadd(point,vscale(up,height))));
 }
