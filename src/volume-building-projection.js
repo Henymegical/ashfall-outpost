@@ -52,3 +52,20 @@ export function volumeBeltSlopeBand(reference,axes,step=.16){
  let up=vnorm(cross);if(vdot(up,radial)<0)up=vscale(up,-1);
  return {id:ix+':'+iy,point:reference.point,axes:{chartX,chartY,up,east:vnorm(chartX),south:vnorm(chartY)}};
 }
+
+// True ray/triangle interaction for an opaque direct model. The ray is
+// transformed into the very same local chart frame as the rendered body;
+// its parameter remains a distance in world units even for scaled axes.
+export function volumeModelRayDistance(point,axes,parts,ray,heightScale=Math.SQRT2){
+ const cross=(a,b)=>[a[1]*b[2]-a[2]*b[1],a[2]*b[0]-a[0]*b[2],a[0]*b[1]-a[1]*b[0]];
+ const x=axes.chartX,y=axes.chartY,z=vscale(axes.up,heightScale),yz=cross(y,z),zx=cross(z,x),xy=cross(x,y),det=vdot(x,yz);
+ if(Math.abs(det)<.00001)return null;
+ const local=v=>[vdot(v,yz)/det,vdot(v,zx)/det,vdot(v,xy)/det],origin=local(vsub(ray.origin,point)),direction=local(ray.direction);let nearest=Infinity;
+ for(const vertices of parts)for(let i=0;i<vertices.length;i+=21){
+  const a=[vertices[i],vertices[i+1],vertices[i+2]],e1=[vertices[i+7]-a[0],vertices[i+8]-a[1],vertices[i+9]-a[2]],e2=[vertices[i+14]-a[0],vertices[i+15]-a[1],vertices[i+16]-a[2]],p=cross(direction,e2),d=vdot(e1,p);
+  if(Math.abs(d)<1e-8)continue;const inv=1/d,tv=vsub(origin,a),u=vdot(tv,p)*inv;if(u< -1e-6||u>1.000001)continue;
+  const q=cross(tv,e1),v=vdot(direction,q)*inv;if(v< -1e-6||u+v>1.000001)continue;
+  const t=vdot(e2,q)*inv;if(t>=0&&t<nearest)nearest=t;
+ }
+ return Number.isFinite(nearest)?nearest:null;
+}

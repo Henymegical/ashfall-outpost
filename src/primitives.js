@@ -944,7 +944,7 @@ export function paintEquipment(prop,angle=prop.aimAngle||0) {
   if(!view.gpuMesh&&scene.surfaceRelief&&prop.viewYaw!==propArtAngle(prop,true)){
     withYaw(propArtAngle(prop,true),()=>createProp(scene,prop,false,view));
   }
-  if(scene.volumePlanet&&view.gpuMesh?.mechanism){
+  if(scene.volumePlanet&&(view.gpuMesh?.mechanism||view.volumeRigidPose)){
     // All attached lights, motion and moving bodies now live in the mesh.
     // The outlet remains an explicit ground-oriented UI indicator only.
     prop.marker?.setVisible(false);

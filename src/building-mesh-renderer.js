@@ -152,8 +152,8 @@ function projected(m){
 // The same local physical projection used by the direct mesh pass.
 function projectedDirect(direct){
  if(direct.projected)return direct.projected;
- const out=[],v=direct.model?.vertices;if(!v||!direct.physical)return out;
- for(let i=0;i<v.length;i+=21){const p=[];for(let j=i;j<i+21;j+=7)p.push(projectVolumeModelVertex(direct.physical,[v[j],v[j+1],v[j+2]+.30]));
+ const out=[];if(!direct.model?.vertices||!direct.physical)return out;
+ for(const v of [direct.model.vertices,direct.mechanismVertices??[]])for(let i=0;i<v.length;i+=21){const p=[];for(let j=i;j<i+21;j+=7)p.push(projectVolumeModelVertex(direct.physical,[v[j],v[j+1],v[j+2]+(direct.zOffset??.30)]));
   const xs=p.map(q=>q[0]),ys=p.map(q=>q[1]);out.push({p,l:Math.min(...xs),r:Math.max(...xs),t:Math.min(...ys),b:Math.max(...ys)});}
  return direct.projected=out;
 }
@@ -161,7 +161,7 @@ export function meshActorCoverage(view,actor){
  const m=view.gpuMesh;if(!m)return 0;
  const ox=actor.x-view.x,oy=actor.y-view.y,spans=actor.occlusionSpans??[[-8,-31,8,0]];
  const left=ox+Math.min(...spans.map(s=>s[0])),right=ox+Math.max(...spans.map(s=>s[2])),top=oy+Math.min(...spans.map(s=>s[1])),bottom=oy+Math.max(...spans.map(s=>s[3]));
- const triangles=projected(m).filter(t=>t.r>=left&&t.l<=right&&t.b>=top&&t.t<=bottom);
+ const triangles=(view.volumeRigidPose?projectedDirect(view.volumeRigidPose):projected(m)).filter(t=>t.r>=left&&t.l<=right&&t.b>=top&&t.t<=bottom);
  if(!triangles.length)return 0;
  const cross=(a,b,x,y)=>(b[0]-a[0])*(y-a[1])-(b[1]-a[1])*(x-a[0]);
  return sampledActorCoverage(spans,(dx,dy)=>{
@@ -183,7 +183,7 @@ export function setVolumeBeltWarp(view,warp){
  if(view.volumeBeltRenderBound)return;
  view.volumeBeltRenderBound=true;const original=view.renderWebGL;
  view.renderWebGL=(renderer,src,camera,parentMatrix)=>{
-  if(src.volumeDirectBelt&&src.scene.volumePlanet?.surfaceDepthReady){camera.addToRenderList?.(src);return;}
+  if((src.volumeDirectBelt||src.volumeDirectRigid)&&src.scene.volumePlanet?.surfaceDepthReady){camera.addToRenderList?.(src);return;}
   const m=src.gpuMesh,matrix=src.volumeBeltWarp;if(!m||!matrix||parentMatrix){original.call(src,renderer,src,camera,parentMatrix);return;}
   const f=src.scaleX/PIXEL_SIZE,frame=src.frame,cm=camera.matrix,x=src.x-camera.scrollX,y=src.y-camera.scrollY;
   const corners=[[-m.ox,-m.oy,frame.u0,frame.v0],[-m.ox,m.height-m.oy,frame.u0,frame.v1],[m.width-m.ox,m.height-m.oy,frame.u1,frame.v1],[m.width-m.ox,-m.oy,frame.u1,frame.v0]].map(([u,v,tx,ty])=>{const [a,b]=warpVolumeBeltPoint(matrix,u*PIXEL_SIZE*f,v*PIXEL_SIZE*f);return [cm.getX(x+a,y+b),cm.getY(x+a,y+b),tx,ty];});
@@ -197,7 +197,12 @@ export function meshContainsScreenPoint(view,x,y){
  const scale=view.scaleX/PIXEL_SIZE;if(!(scale>0))return false;
  const dx=(x-view.x)/scale,dy=(y-view.y)/scale,c=Math.cos(view.rotation??0),s=Math.sin(view.rotation??0);x=dx*c+dy*s;y=-dx*s+dy*c;
  [x,y]=unwarpVolumeBeltPoint(view.volumeBeltWarp,x,y);
- const direct=view.volumeDirectBelt,m=view.gpuMesh;if(!direct&&(x< -m.ox*PIXEL_SIZE||x>(m.width-m.ox)*PIXEL_SIZE||y< -m.oy*PIXEL_SIZE||y>(m.height-m.oy)*PIXEL_SIZE))return false;
+ const direct=view.volumeDirectBelt??view.volumeRigidPose,m=view.gpuMesh;
+ // Conservative screen bound before expanding the actual triangles. The
+ // dynamic-pitch texture extent includes the model's full radius/height;
+ // a generous margin also covers slope, high zoom and the shallow belt warp.
+ if(direct){const r=Math.max(m.width,m.height)*PIXEL_SIZE*1.6+12;if(Math.abs(x)>r||Math.abs(y)>r)return false;}
+ else if(x< -m.ox*PIXEL_SIZE||x>(m.width-m.ox)*PIXEL_SIZE||y< -m.oy*PIXEL_SIZE||y>(m.height-m.oy)*PIXEL_SIZE)return false;
  const cross=(a,b)=>(b[0]-a[0])*(y-a[1])-(b[1]-a[1])*(x-a[0]);
  for(const {p,l,r,t,b} of direct?projectedDirect(direct):projected(view.gpuMesh)){
   if(x<l||x>r||y<t||y>b)continue;const a=cross(p[0],p[1]),d=cross(p[1],p[2]),c=cross(p[2],p[0]);

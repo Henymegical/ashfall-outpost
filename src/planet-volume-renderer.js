@@ -385,7 +385,7 @@ export function createVolumeTerrainRenderer(canvas,world){
     const fade=Math.min(1,(performance.now()-m.installedAt)/400);gl.uniform1f(u.MeshFade,fade);draw(m);if(cut<.35)depthMeshes.push({positions:m.positions,mode:0,fade});
    }gl.uniform1f(u.MeshFade,1);
    if(activeSection){gl.uniform1f(u.Mode,2);draw(section);}
-   surfaceDepthGeometry=cut<.35?{depth,cut:actualFarCut,roof:desiredHeight,center:activeCut.center,slope:activeCut.slope,rear:activeCut.rear,mouthCuts,meshes:depthMeshes}:null;
+   surfaceDepthGeometry=cut<.35?{depth,cut:actualFarCut,roof:desiredHeight,center:activeCut.center,slope:activeCut.slope,rear:activeCut.rear,mouthCuts,meshes:depthMeshes,ores}:null;
    oreRenderer.render(camera,position,ores,surfaceField,surfaceLightTexture);
    billboards.render(camera,decor);
    particleRenderer.render(camera,position,particles,canvas.height/camera.height,surfaceField,surfaceLightTexture,lights);

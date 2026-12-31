@@ -3,7 +3,7 @@ import {createPlanetVolume,vlength,vsub,vnorm,vdot} from '../shared/simulation/p
 import {physicalVolumeGridGround,volumePlacementLevel} from '../shared/simulation/volume-grid.js';
 import {makePlanetCamera,planetTangentBasis,projectPlanetPoint} from '../shared/simulation/planet-camera.js';
 import {volumeChartAxes,volumeArtGroup} from './volume-chart-art.js';
-import {volumeBuildingProjection,projectVolumeModelVertex,volumeModelPoint,volumeBeltWarp,volumeBeltSlopeBand,warpVolumeBeltPoint,unwarpVolumeBeltPoint,sameVolumeBuildingProjection} from './volume-building-projection.js';
+import {volumeModelRayDistance,volumeBuildingProjection,projectVolumeModelVertex,volumeModelPoint,volumeBeltWarp,volumeBeltSlopeBand,warpVolumeBeltPoint,unwarpVolumeBeltPoint,sameVolumeBuildingProjection} from './volume-building-projection.js';
 import {beltTrackPoint} from './belt-track-geometry.js';
 const world=createPlanetVolume(7),ground=(x,y)=>physicalVolumeGridGround(world,x,y,{accurate:true}),center=p=>ground(p.x+p.w/2,p.y+p.h/2);
 const camera=(target,yaw,pitch,zoom=1)=>makePlanetCamera(target,planetTangentBasis(target),{yaw,pitch,distance:580,perspective:.16,near:-600,zoom});
@@ -40,4 +40,12 @@ test('large natural factory reuses bounded shared slope-band textures without lo
   const r=groups.get(g.variant);if(volumeBeltWarp(r.projection,local)){used.add(g.variant);continue;}const band=volumeBeltSlopeBand(r,axes);if(volumeBeltWarp(volumeBuildingProjection(cam,band.point,band.axes,1),local))used.add(g.variant+':'+band.id);else {exact++;used.add(x+':'+y);}
  }
  assert.ok(legal>900);assert.ok(exact<legal*.05,`${exact} exact / ${legal} legal`);assert.ok(used.size<legal*.3,`${used.size} projection textures / ${legal} belts`);
+});
+
+test('rigid click ray uses physical skewed chart axes and returns nearest solid world distance',()=>{
+ const axes={chartX:[1.2,.3,0],chartY:[.2,.9,0],up:[0,0,1]},at=[15,25,30];
+ const tri=(z)=>new Float32Array([-8,-8,z,1,1,1,1,8,-8,z,1,1,1,1,0,8,z,1,1,1,1]);
+ assert.ok(Math.abs(volumeModelRayDistance(at,axes,[tri(0),tri(7)],{origin:[15,25,70],direction:[0,0,-1]})-(40-7*Math.SQRT2))<1e-5);
+ assert.equal(volumeModelRayDistance(at,axes,[tri(0)],{origin:[100,100,70],direction:[0,0,-1]}),null);
+ assert.equal(volumeModelRayDistance(at,axes,[tri(0)],{origin:[15,25,70],direction:[0,0,1]}),null);
 });

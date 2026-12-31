@@ -1,3 +1,4 @@
+import {createVolumeOreDepthPacket} from './volume-ore-depth.js';
 import {planetScreenRay,projectPlanetPoint} from '../shared/simulation/planet-camera.js';
 import {raycastVolume} from '../shared/simulation/planet-volume-mesh.js';
 import {vdot,vsub,vscale,vnorm,vlength,vadd,sampleVolumeDensity} from '../shared/simulation/planet-volume.js';
@@ -14,7 +15,7 @@ uniform vec4 uMouthCuts[2];
 varying vec3 vWorld;
 void main(){
  vec3 r=aPosition-uEye;float z=dot(r,uView),w=mix(uDistance,z,uPerspective),bias=0.;
- if(uMode>.5){bias=15.;for(int i=0;i<2;i++){vec4 cut=uMouthCuts[i];if(cut.w>35.)bias=max(bias,15.+24.*(1.-smoothstep(cut.w*.45,cut.w+35.,distance(aPosition,cut.xyz))));}}
+ if(uMode>.5&&uMode<1.5){bias=15.;for(int i=0;i<2;i++){vec4 cut=uMouthCuts[i];if(cut.w>35.)bias=max(bias,15.+24.*(1.-smoothstep(cut.w*.45,cut.w+35.,distance(aPosition,cut.xyz))));}}
  gl_Position=vec4(dot(r,uRight)*2.*uScale/uSize.x,dot(r,uUp)*2.*uScale/uSize.y,(2.*(z+bias-uNear)/(uFar-uNear)-1.)*w,w);vWorld=aPosition;
 }`;
 const fragment=`
@@ -23,6 +24,7 @@ uniform float uMode,uMeshFade,uCut,uDepth,uCutaway,uRoof;
 uniform vec4 uMouthCuts[2];
 float h(vec3 p){p=fract(p*0.1031);p+=dot(p,p.yzx+33.33);return fract((p.x+p.y)*p.z);}
 void main(){
+ if(uMode>1.5){gl_FragColor=vec4(0.);return;}
  float mouthCoverage=0.;for(int j=0;j<2;j++){vec4 cut=uMouthCuts[j];if(cut.w>35.)mouthCoverage=max(mouthCoverage,1.-smoothstep(cut.w-30.,cut.w+12.,distance(vWorld,cut.xyz)));}
  if(uMode<.5&&uMeshFade<.999&&distance(vWorld,uPlayer)>190.&&h(floor(vWorld/3.2))>uMeshFade)discard;
  float height=length(vWorld)-length(uSectionCenter)-dot(vWorld-uSectionCenter,uCutSlope)-clamp(dot(vWorld-uSectionCenter,uCutRear),0.,100.)*.26;
@@ -38,11 +40,11 @@ export function createVolumeSurfaceDepthPass(scene,state){
  const renderer=scene.game.renderer,gl=renderer.gl;if(!gl)return null;
  const program=gl.createProgram(),vs=compile(gl,gl.VERTEX_SHADER,vertex),fs=compile(gl,gl.FRAGMENT_SHADER,fragment);gl.attachShader(program,vs);gl.attachShader(program,fs);gl.linkProgram(program);gl.deleteShader(vs);gl.deleteShader(fs);if(!gl.getProgramParameter(program,gl.LINK_STATUS))throw Error(gl.getProgramInfoLog(program));
  const attr=gl.getAttribLocation(program,'aPosition'),u=Object.fromEntries(['Eye','View','Right','Up','Size','Scale','Near','Far','Distance','Perspective','Mode','MouthCuts','Player','MeshFade','Cut','Depth','Cutaway','Roof','SectionCenter','CutSlope','CutRear'].map(k=>[k,gl.getUniformLocation(program,k==='MouthCuts'?'uMouthCuts[0]':'u'+k)]));
- const cache=new Map();let frame=0;
+ const cache=new Map(),orePacket=createVolumeOreDepthPacket();let frame=0,oreBuffer=gl.createBuffer(),oreRevision=-1;
  const pre=scene.add.graphics().setDepth(-20000).setName('volume-terrain-depth-prepass');
  pre.renderWebGL=(r)=>{
   state.surfaceDepthReady=false;if(state.surfaceDepthPipeline)state.surfaceDepthPipeline.surfaceDepthEnabled=false;const c=state.camera,g=state.renderer.surfaceDepthGeometry;if(!g||!c||c.cutaway>.35||r.contextLost){state.surfaceDepthMetrics={active:false,triangles:0,uploads:0};return;}
-  frame++;const start=performance.now();let uploads=0,triangles=0,drawCalls=0;
+  frame++;const start=performance.now();let uploads=0,triangles=0,drawCalls=0,oreTriangles=0;
   // Called as the first object of the scene, not during the terrain pass
   // or before Phaser binds the camera's post-processing framebuffer.
   r.pipelines.clear();
@@ -56,12 +58,17 @@ export function createVolumeSurfaceDepthPass(scene,state){
     if(m.mode>.5){gl.enable(gl.CULL_FACE);gl.cullFace(gl.BACK);}else gl.disable(gl.CULL_FACE);
     gl.drawArrays(gl.TRIANGLES,0,m.positions.length/3);triangles+=m.positions.length/9;drawCalls++;
    }
+   const ore=orePacket(g.ores);oreTriangles=ore.positions.length/9;
+   if(oreTriangles){
+    gl.bindBuffer(gl.ARRAY_BUFFER,oreBuffer);if(oreRevision!==ore.revision){gl.bufferData(gl.ARRAY_BUFFER,ore.positions,gl.DYNAMIC_DRAW);oreRevision=ore.revision;uploads++;}
+    gl.vertexAttribPointer(attr,3,gl.FLOAT,false,0,0);gl.enableVertexAttribArray(attr);gl.uniform1f(u.Mode,2);gl.disable(gl.CULL_FACE);gl.drawArrays(gl.TRIANGLES,0,ore.positions.length/3);triangles+=oreTriangles;drawCalls++;
+   }
    for(const [data,b] of cache)if(frame-b.frame>180){gl.deleteBuffer(b.buffer);cache.delete(data);}
    state.surfaceDepthReady=drawCalls>0;if(state.surfaceDepthPipeline)state.surfaceDepthPipeline.surfaceDepthEnabled=state.surfaceDepthReady;
   }finally{gl.disableVertexAttribArray(attr);gl.disable(gl.CULL_FACE);gl.colorMask(true,true,true,true);gl.depthMask(false);gl.disable(gl.DEPTH_TEST);gl.enable(gl.BLEND);r.pipelines.rebind();gl.depthMask(true);}
-  state.surfaceDepthMetrics={active:state.surfaceDepthReady,triangles,uploads,drawCalls,buffers:cache.size,ms:performance.now()-start};
+  state.surfaceDepthMetrics={active:state.surfaceDepthReady,triangles,uploads,drawCalls,oreTriangles,buffers:cache.size,ms:performance.now()-start};
  };
- scene.events.once('shutdown',()=>{pre.destroy();for(const b of cache.values())gl.deleteBuffer(b.buffer);cache.clear();gl.deleteProgram(program);});
+ scene.events.once('shutdown',()=>{pre.destroy();for(const b of cache.values())gl.deleteBuffer(b.buffer);cache.clear();gl.deleteBuffer(oreBuffer);gl.deleteProgram(program);});
  return pre;
 }
 // Measured support normal once per actual ground revision, not every frame.
