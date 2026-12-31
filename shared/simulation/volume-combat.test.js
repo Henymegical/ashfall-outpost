@@ -4,7 +4,8 @@ import {createMatch,addPlayer,applyCommand,stepMatch} from './match.js';
 import {createVolumePlayer,volumeCanOccupy} from './planet-volume-player.js';
 import {lineClearVolume,fireVolumePlayer,startVolumeRaid,stepVolumeCombat,surfaceRoundPath,surfaceRoundGround,reconcileVolumeFauna,volumeIndustrialActivity,VOLUME_FAUNA_RANGES,projectVolumeEnemy} from './volume-combat.js';
 import {volumeUnitCenter,VOLUME_GRID_SPAWN,canonicalVolumeCell} from './volume-grid.js';
-import {vlength,vsub,vadd,vscale,vnorm,volumeDepth,createPlanetVolume,vdot} from './planet-volume.js';
+import {vlength,vsub,vadd,vscale,vnorm,volumeDepth,createPlanetVolume,vdot,sampleVolumeDensity} from './planet-volume.js';
+import {raycastVolume} from './planet-volume-mesh.js';
 import {unit,supply} from './factory.js';
 import {baseThreat} from './surface-ecology.js';
 test('unified planet has real physically spawned surface raids and underground habitat actors',()=>{
@@ -144,11 +145,12 @@ test('starter survey gallery stays quiet; side and deep habitats stage threats b
  a.volumeActor=createVolumePlayer(w,{position:loop.path[1]});
  for(let i=0;i<15;i++){m.time+=1500;reconcileVolumeFauna(m);}
  const all=()=>[...c.enemies.values(),...c.sleeping.values()];
- assert.ok(all().every(e=>!e.id.includes('branch:loop:')&&!e.id.includes('branch:deep:')),'no early branch defender swarm');
+ assert.ok(all().every(e=>(!e.id.includes('branch:loop:')||e.kind==='lamellid')&&!e.id.includes('branch:deep:')),'no early branch defender swarm');
  a.volumeActor=createVolumePlayer(w,{position:deep.path.at(-1)});
  for(let i=0;i<15;i++){m.time+=1500;reconcileVolumeFauna(m);}
  assert.ok([...c.enemies.values()].some(e=>e.cave),'deeper exploration still has actual hostile fauna');
- assert.ok(all().every(e=>!e.id.includes('branch:loop:')));
+ assert.ok(all().every(e=>!e.id.includes('branch:loop:')||e.kind==='lamellid'));
+ assert.ok(all().some(e=>e.id.includes('branch:loop:')&&e.kind==='lamellid'),'living survey gallery without hostile creatures');
 });
 
 test('a quiet starter camp supports a long expedition, industrial activity still starts a real raid',()=>{
@@ -160,4 +162,20 @@ test('a quiet starter camp supports a long expedition, industrial activity still
  m.units.push(generator);m.unitsById.set('active-exploration-base',generator);
  m.time+=50;stepVolumeCombat(m,50,()=>{});assert.equal(c.raidClock,50,'active working base attracts wildlife');
  c.raidClock=185000;m.time+=50;stepVolumeCombat(m,50,()=>{});assert.ok(m.wave>=1&&m.phase==='wave');
+});
+
+
+test('native gallery lamellid feeds on actual floor, retreats, does not attack and persists',()=>{
+ const m=createMatch(0,7,{volume:true}),p=addPlayer(m,'p'),w=m.volumeWorld,c=m.volumeCombat,loop=w.mouth.branches.find(b=>b.id==='loop');
+ p.volumeActor=createVolumePlayer(w,{position:loop.path[1]});
+ for(let i=0;i<15;i++){m.time+=1500;reconcileVolumeFauna(m);}
+ const e=[...c.enemies.values()].find(e=>e.id.includes('branch:loop:'));assert.equal(e?.kind,'lamellid');
+ const tick=()=>{for(const o of c.enemies.values())if(o!==e){c.killed.add(o.id);c.enemies.delete(o.id);}m.time+=50;stepVolumeCombat(m,50,()=>{});};
+ let fed=false;for(let i=0;i<300;i++){tick();assert.ok(['idle','forage'].includes(e.phase));assert.ok(volumeCanOccupy(w,e.actor.position));assert.ok(vlength(vsub(e.home,e.actor.position))<=95);if(e.phase==='forage'){fed=true;break;}}
+ assert.ok(fed);assert.ok(sampleVolumeDensity(w,vsub(e.actor.position,vscale(vnorm(e.actor.position),6)))>0,'animal feeds on physical rock floor');
+ let near=null;for(const sign of [-1,1]){const q=vadd(e.actor.position,vscale(e.actor.frame.forward,32*sign)),up=vnorm(q),hit=raycastVolume(w,vadd(q,vscale(up,20)),vscale(up,-1),80);if(hit){const pt=vadd(hit.point,vscale(up,1.5));if(volumeCanOccupy(w,pt)&&lineClearVolume(w,vadd(pt,vscale(up,12)),vadd(e.actor.position,vscale(vnorm(e.actor.position),9)))){near=pt;break;}}}
+ assert.ok(near);p.volumeActor=createVolumePlayer(w,{position:near});const hp=p.volumeActor.health,d0=vlength(vsub(e.actor.position,near));
+ for(let i=0;i<30;i++)tick();assert.ok(vlength(vsub(e.actor.position,near))>d0+5);assert.equal(p.volumeActor.health,hp);assert.equal(e.phase,'idle');assert.equal(e.health,2);assert.equal(c.shots.size,0);
+ const id=e.id;e.health=1;p.volumeActor=createVolumePlayer(w,{position:[0,0,w.radius]});c.regions='';m.time+=1500;reconcileVolumeFauna(m);assert.ok(c.sleeping.has(id));assert.equal(c.sleeping.get(id).health,1);
+ p.volumeActor=createVolumePlayer(w,{position:loop.path[1]});c.regions='';m.time+=1500;reconcileVolumeFauna(m);assert.equal(c.enemies.get(id)?.kind,'lamellid');assert.equal(c.enemies.get(id)?.health,1);
 });

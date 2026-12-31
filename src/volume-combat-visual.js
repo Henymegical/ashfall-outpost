@@ -58,13 +58,13 @@ export function attachVolumeCombatVisual(scene,state){
    if(!q||v.volumeVisibilityAlpha<.015||q.x< -160||q.y< -160||q.x>state.camera.width+160||q.y>state.camera.height+160){v.setVisible(false);continue;}
    v.setVisible(true).setAlpha(v.volumeVisibilityAlpha);const direction=screenDirection(position,e.direction),aim=screenDirection(position,e.aim),charge=e.phase==='windup'?clamp((clock-e.windupStart)/Math.max(1,e.windupUntil-e.windupStart)):0,impact=clamp((e.flashUntil-clock)/180);
    if(e.cave){
-    placeActor(v,{x:q.x,y:q.y},null,impact>0,{species:e.kind,time,direction,moving:e.moving,gait:e.moving?1:0,walkPhase:v.volumeWalkPhase,attack:charge,brace:charge,dash:e.phase==='charge'?1:0,impact,exposed:clock<e.exposedUntil?1:0,fury:e.health<e.maxHp/2});
+    placeActor(v,{x:q.x,y:q.y},null,impact>0,{species:e.kind,time,direction,moving:e.moving,gait:e.moving?1:0,walkPhase:v.volumeWalkPhase,attack:charge,brace:charge,dash:e.phase==='charge'?1:0,forage:e.phase==='forage',impact,exposed:clock<e.exposedUntil?1:0,fury:e.health<e.maxHp/2});
    }else renderSurfaceCreature(v,{x:q.x,y:q.y},{...e,walkPhase:v.volumeWalkPhase,dx:direction.x,dy:direction.y,aimX:aim.x,aimY:aim.y,screenHeading:e.phase==='windup'?aim:direction},time,clock);
    v.setScale(q.scale).setDepth(volumeRenderDepth(state.camera,q));
    if(v.visible&&!e.cave){surfaceVisible++;farVisible=Math.max(farVisible,distance);}if(v.visible&&v.volumeVisibilityAlpha>.015&&v.volumeVisibilityAlpha<.985)transitioning++;
    if(!retired&&v.volumeVisibilityAlpha>.4)drawTell(e,position,clock);
    const pointer=scene.input.activePointer,targeted=e.cave&&scene.pointerInGame&&pointer&&Math.hypot(pointer.x-q.x,pointer.y-(q.y-12*q.scale))<23*q.scale;
-   if(!retired&&v.volumeVisibilityAlpha>.4&&(e.health<e.maxHp||targeted||e.cave&&e.phase==='windup')){const width=e.maxHp>10?44:23,y=q.y-31*q.scale;fx.fillStyle(0x30222b,.95).fillRect(q.x-width/2,y,width,4);fx.fillStyle(e.phase==='windup'?0xf0af6d:e.cave?0xd4b38e:0xd9a479,1).fillRect(q.x-width/2,y,width*e.health/e.maxHp,4);
+   if(!retired&&v.volumeVisibilityAlpha>.4&&(e.health<e.maxHp||targeted||e.cave&&e.phase==='windup')){const width=e.maxHp>10?44:23,y=q.y-31*q.scale;fx.fillStyle(0x30222b,.95).fillRect(q.x-width/2,y,width,4);fx.fillStyle(e.phase==='windup'?0xf0af6d:e.cave?(CAVE_CREATURES[e.kind]?.passive?0xaac7a3:0xd4b38e):0xd9a479,1).fillRect(q.x-width/2,y,width*e.health/e.maxHp,4);
     if(e.cave&&e.phase==='windup'){fx.fillStyle(0xffbf79,.9).fillRect(q.x-width/2,y-3,width*Math.max(.04,charge),2);}
     if(targeted){const x=q.x,y0=q.y-15*q.scale,r=Math.max(8,12*q.scale),k=Math.max(3,r*.4);fx.lineStyle(1.5,0xf4d9aa,.9);for(const sx of [-1,1])for(const sy of [-1,1]){fx.lineBetween(x+sx*r,y0+sy*r,x+sx*(r-k),y0+sy*r);fx.lineBetween(x+sx*r,y0+sy*r,x+sx*r,y0+sy*(r-k));}}
    }

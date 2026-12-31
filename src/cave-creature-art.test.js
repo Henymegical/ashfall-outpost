@@ -8,8 +8,8 @@ import {surveyCave} from '../shared/simulation/cave-layout.js';
 import {caveCreatureSpawns} from '../shared/simulation/cave-creatures.js';
 import {caveLairMarks} from './cave-lair.js';
 
-const species=['spitter','skitter','bell','spindle','warden','crusher','burrower','prism'];
-test('eight original silhouettes paint finite, distinct masks in every camera angle, attack and impact',()=>{
+const species=['spitter','skitter','bell','spindle','warden','crusher','burrower','prism','lamellid'];
+test('nine original silhouettes paint finite, distinct masks in every camera angle, attack and impact',()=>{
   const hashes=new Set();
   for(const yaw of [-30,60,150,240])withYaw(yaw,()=>{
     for(const kind of species){

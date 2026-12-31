@@ -6,7 +6,7 @@ import { slots } from '../simulation/factory.js';
 import { resourceKeys,conveyorResources } from '../simulation/inventory.js';
 
 // Starter cave base geometry changed; reject clients with the previous seed interpretation.
-export const PROTOCOL_VERSION = 38;
+export const PROTOCOL_VERSION = 39;
 export const ROOM_NAME = 'outpost';
 export const COMMAND_MESSAGE = 'command';
 export const RESULT_MESSAGE = 'command-result';

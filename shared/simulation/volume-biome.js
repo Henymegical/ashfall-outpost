@@ -11,8 +11,8 @@ export const VOLUME_SURFACE_BIOMES=Object.freeze({
  salts:{name:'Солевые равнины',soil:palette(.28,.275,.257),plants:['reed','lantern','reed'],crystals:['glass','talus-crystal'],rocks:['saltstone','saltstone','standard'],fauna:['grazer','glider','skitter','glider'],density:.62,habitat:.68},
 });
 export const VOLUME_CAVE_BIOMES=Object.freeze({
- root:{name:'Корневой пласт',flora:'fungi',cap:0x9d6d86,highlight:0xbe94ad,light:[.12,.07,.13],fauna:['runner','spitter','skitter','runner']},
- vein:{name:'Рудные трещины',flora:'fan',cap:0x699b91,highlight:0xa2c8a9,light:[.07,.15,.13],fauna:['skitter','spindle','burrower','runner']},
+ root:{name:'Корневой пласт',flora:'fungi',cap:0x9d6d86,highlight:0xbe94ad,light:[.12,.07,.13],fauna:['runner','spitter','skitter','runner','lamellid']},
+ vein:{name:'Рудные трещины',flora:'fan',cap:0x699b91,highlight:0xa2c8a9,light:[.07,.15,.13],fauna:['skitter','spindle','burrower','runner','lamellid']},
  sulfur:{name:'Серные жилы',flora:'mat',cap:0xc19662,highlight:0xe9c58f,light:[.15,.095,.035],fauna:['spitter','bell','burrower','spitter']},
  deep:{name:'Глубинный кварц',flora:'prism',cap:0x8c86b8,highlight:0xc6bbec,light:[.07,.095,.20],fauna:['spindle','bell','burrower','skitter']},
 });

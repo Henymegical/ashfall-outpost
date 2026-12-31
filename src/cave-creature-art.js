@@ -281,10 +281,30 @@ function prism(ctx,pose){
  for(const side of [-1,1])if(n.y*side>-.5)gem(g,p(23,side*4,z+5),2.6,0x58638b,core);
  if(exposed>.1)gem(g,pivot,5+exposed*2,0x7d8ba6,core,.90);
 }
+// Low, rounded mineral-grey plates and tactile feathery feelers: a small
+// detritivore, not a reskinned predatory beetle. Feeding lowers the head.
+function lamellid(ctx,pose){
+ const {g,p,tone,n,bob,time}=ctx,z=4+bob,feed=pose.forage?1:0;
+ const dark=tone(0x31464b),shell=tone(0x647d79),rim=tone(0xb3ba9c),under=tone(0x25383d),legs=[];
+ for(const side of [-1,1])for(let i=0;i<4;i++)legs.push([-11+i*6,side*(10+(i===1?2:0)),5,z,(i+(side===1?1:0))*Math.PI]);
+ ellipse(g,P(0,2),30,12,0x151d22,false,.4);articulatedLegs(ctx,legs,{shell:0x647d79,edge:0x9ca99a,thickness:2.8,width:1.6},true);
+ shape(g,under,[p(-16,0,z),p(-12,-7,z+1),p(9,-7,z+1),p(15,0,z),p(9,7,z+1),p(-12,7,z+1)]);
+ for(let i=0;i<5;i++){const u=-12+i*5,w=6+Math.sin(i*Math.PI/4)*2,crest=z+5+Math.sin(i*Math.PI/4)*3;
+  const a=p(u-3,-w,z+1),b=p(u+3,-w,z+1),c=p(u+5,0,crest),d=p(u+3,w,z+1),e=p(u-3,w,z+1),f=p(u-2,0,crest);
+  shape(g,dark,[a,b,c,d,e,f]);shape(g,shell,[a,b,c,f],false);path(g,rim,1.6,[a,f,e],.85);
+ }
+ articulatedLegs(ctx,legs,{shell:0x647d79,edge:0x9ca99a,thickness:2.8,width:1.6},false);
+ const head=z+2-feed*3;shape(g,shell,[p(9,-5,head),p(15,-4,head),p(18,0,head-1),p(15,4,head),p(9,5,head)]);
+ for(const side of [-1,1])if(n.y*side>-.65){
+  const a=p(15,side*3,head),b=p(19,side*6,head+2),c=p(23,side*(7+Math.sin(time*.008+side)*.9),head+1-feed*3);
+  path(g,dark,2.4,[a,b,c]);path(g,rim,1.6,[a,b,c]);pixel(g,p(15,side*3,head+1),tone(0xc9d4b8));
+ }
+}
 export function drawSpecialCaveCreature(g,hit,pose){
-  if(!['spitter','skitter','bell','spindle','warden','crusher','burrower','prism'].includes(pose.species))return false;
+  if(!['spitter','skitter','bell','spindle','warden','crusher','burrower','prism','lamellid'].includes(pose.species))return false;
   const ctx=context(g,hit,pose);
-  if(pose.species==='spitter')spitter(ctx);
+  if(pose.species==='lamellid')lamellid(ctx,pose);
+  else if(pose.species==='spitter')spitter(ctx);
   else if(pose.species==='skitter')skitter(ctx);
   else if(pose.species==='bell')bell(ctx);
   else if(pose.species==='spindle')spindle(ctx);

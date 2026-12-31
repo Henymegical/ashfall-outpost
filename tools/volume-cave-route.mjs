@@ -51,7 +51,7 @@ try{
  async function defend(p){
   if(process.env.VOLUME_BRANCH_QA!=='1'||p.depth<25||Date.now()-lastDefense<500)return;
   lastDefense=Date.now();const enemies=await get('Object.values(s.snapshot.volumeEnemies??{})');
-  for(const e of (enemies??[]).filter(e=>e.cave&&vlength(vsub(e.position,p.position))<220).sort((a,b)=>vlength(vsub(a.position,p.position))-vlength(vsub(b.position,p.position)))){
+  for(const e of (enemies??[]).filter(e=>e.cave&&e.kind!=='lamellid'&&vlength(vsub(e.position,p.position))<220).sort((a,b)=>vlength(vsub(a.position,p.position))-vlength(vsub(b.position,p.position)))){
    const q=projectPlanetPoint(p.camera,e.position);if(!q)continue;const at={x:q.x,y:q.y-12*q.scale};
    if(!await get('Boolean(v.aimEnemy('+JSON.stringify(at)+'))'))continue;
    await pointer(at);await pointer(at,'mousePressed',{button:'left',clickCount:1});await pointer(at,'mouseReleased',{button:'left',clickCount:1});defenseShots++;break;
@@ -68,7 +68,7 @@ try{
    // Cloud software rendering can delay CDP sampling markedly. Release the
    // actual movement key between near-waypoint steps to avoid overshooting
    // the narrow branch and dropping onto a different physical floor.
-   if(process.env.VOLUME_BRANCH_QA==='1'&&distance<125){await keys('');await wait(110);}
+   if((process.env.VOLUME_BRANCH_QA==='1'||process.env.VOLUME_SCAVENGER_QA==='1')&&distance<125){await keys('');await wait(110);}
   }
   await keys('');throw Error('Stuck on physical route '+JSON.stringify([goal,await state()]));
  }
@@ -92,27 +92,39 @@ try{
   console.log('VOLUME_DECOR_PASS',JSON.stringify(found));
  }
  const stopVideo=process.env.VOLUME_VIDEO_QA==='1'?await beginVolumeScreencast(socket,call,out,'entrance-in-motion'):null;
- const branchQA=process.env.VOLUME_BRANCH_QA==='1',loopBranch=branchQA?mouth.branches.find(b=>b.id==='loop'):null;
+ const scavengerQA=process.env.VOLUME_SCAVENGER_QA==='1',branchQA=process.env.VOLUME_BRANCH_QA==='1'||scavengerQA,loopBranch=branchQA?mouth.branches.find(b=>b.id==='loop'):null;
  const mainPath=loopBranch?[...mouth.tunnel.slice(1,4),...loopBranch.path.slice(1),...mouth.tunnel.slice(6)]:mouth.tunnel.slice(1);
  const forkIndex=2;
- let forkVideo=null;
+ let forkVideo=null,scavengerSeen=null;
+ async function observeScavenger(){
+  const p=await state(),all=await get('Object.values(s.snapshot.volumeEnemies??{})');
+  if(!scavengerSeen)console.log('SCAVENGER_DIAG',JSON.stringify({depth:p.depth,cave:(all??[]).filter(e=>e.cave).map(e=>({id:e.id,kind:e.kind,phase:e.phase,distance:Math.round(vlength(vsub(e.position,p.position)))})),render:await get('v.combatMetrics')}));
+  for(const e of (all??[]).filter(e=>e.kind==='lamellid'&&e.id.includes('branch:loop:'))){
+   const q=projectPlanetPoint(p.camera,e.position);if(!q||q.x<110||q.x>1100||q.y<120||q.y>670)continue;
+   const at={x:q.x,y:q.y-9*q.scale};const hit=await get('v.aimEnemy('+JSON.stringify(at)+')?.id');if(hit!==e.id){console.log('SCAVENGER_VISIBILITY_DIAG',JSON.stringify({id:e.id,phase:e.phase,at,hit,position:e.position,viewer:p.position}));continue;}
+   if(scavengerSeen?.phase==='forage'||scavengerSeen&&e.phase!=='forage')continue;
+   scavengerSeen={id:e.id,phase:e.phase,depth:p.depth,health:e.health,position:e.position};await pointer(at);await shot('04c-native-lamellid');console.log('VOLUME_SCAVENGER_OBSERVED',JSON.stringify(scavengerSeen));
+  }
+ }
+
  for(const [i,target] of mainPath.entries()){
   if(loopBranch&&i>forkIndex&&i<=forkIndex+loopBranch.path.length-1){
    const from=mainPath[i-1],len=vlength(vsub(target,from)),steps=Math.ceil(len/44);
    for(let j=1;j<steps;j++)await walk(vadd(from,vscale(vsub(target,from),j/steps)),20);
   }
-  const p=await walk(target,18);await keys('');await wait(400);const s=await state();samples.push(s);console.log('tunnel',i,s.position,s.depth);await shot('04-tunnel-'+i);if(i===1&&stopVideo)await stopVideo();
+  const p=await walk(target,18);await keys('');await wait(400);const s=await state();samples.push(s);console.log('tunnel',i,s.position,s.depth);await shot('04-tunnel-'+i);if(scavengerQA&&i>=forkIndex){for(let j=0;j<3;j++){await observeScavenger();if(scavengerSeen?.phase==='forage')break;await wait(300);}}if(i===1&&stopVideo)await stopVideo();
   if(loopBranch&&i===forkIndex){
    undergroundCheckpoint=true;
    await until(()=>get('!document.querySelector("#volume-cave-map").hidden&&v.renderer.metrics.sectionConnectivity?.walkable>0'),'real fork section');
    await press('M');await wait(100);await press('M',false);await until(()=>evaluate('document.querySelector("#volume-cave-map canvas").hidden'),'map closed for fork');
    await shot('04a-fork-map-off');
    if(process.env.VOLUME_FORK_VIDEO_QA==='1')forkVideo=await beginVolumeScreencast(socket,call,out,'fork-map-off');
-   await tap('Q');await until(async()=>{const p=await state();if(p.depth<25)throw Error('died while inspecting fork');await defend(p);return get('v.orbit.yaw===v.orbit.target&&v.renderer.metrics.sectionConnectivity?.walkable>0');},'fork camera rotation');await shot('04a-fork-map-off-orbit');await tap('E');await until(async()=>{const p=await state();if(p.depth<25)throw Error('died while inspecting fork');await defend(p);return get('v.orbit.yaw===v.orbit.target&&v.renderer.metrics.sectionConnectivity?.walkable>0');},'restore fork camera');
+   if(!scavengerQA){await tap('Q');await until(async()=>{const p=await state();if(p.depth<25)throw Error('died while inspecting fork');await defend(p);return get('v.orbit.yaw===v.orbit.target&&v.renderer.metrics.sectionConnectivity?.walkable>0');},'fork camera rotation');await shot('04a-fork-map-off-orbit');await tap('E');await until(async()=>{const p=await state();if(p.depth<25)throw Error('died while inspecting fork');await defend(p);return get('v.orbit.yaw===v.orbit.target&&v.renderer.metrics.sectionConnectivity?.walkable>0');},'restore fork camera');}
    console.log('VOLUME_FORK_MAP_OFF_PASS',JSON.stringify(await get('v.renderer.metrics.sectionConnectivity')));if(forkVideo){await forkVideo();forkVideo=null;}
   }
   if(loopBranch&&i===forkIndex+loopBranch.path.length-1){await shot('04a-loop-exit-map-off');if(forkVideo){await forkVideo();forkVideo=null;}await press('M');await wait(100);await press('M',false);await until(()=>evaluate('!document.querySelector("#volume-cave-map canvas").hidden'),'reopen notebook after loop');console.log('VOLUME_PHYSICAL_LOOP_PASS',s.depth);}
  }
+ if(scavengerQA){assert.ok(scavengerSeen,'actual organically spawned visible lamellid in starter loop');console.log('VOLUME_SCAVENGER_PASS',JSON.stringify(scavengerSeen));}
  const routeBranch=process.env.VOLUME_BRANCH_QA==='1'?mouth.branches.find(b=>b.id==='deep'):null;
  if(routeBranch){
   for(const [i,target] of routeBranch.path.slice(1).entries()){const from=routeBranch.path[i],steps=Math.ceil(vlength(vsub(target,from))/44),last=i===routeBranch.path.length-2;for(let j=1;j<steps;j++)await walk(vadd(from,vscale(vsub(target,from),j/steps)),last&&j===steps-1?30:20);await walk(target,last?46:18);await keys('');await wait(400);const s=await state();samples.push(s);console.log('branch deep',i,s.position,s.depth);await shot('04b-deep-branch-'+i);}

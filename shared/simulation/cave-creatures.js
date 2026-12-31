@@ -4,6 +4,7 @@ import {TILE as cellSize,centerOf as center} from './cave-layout.js';
 // Cave fauna use one deterministic catalogue in the simulation and the painter.
 // IDs remain room indices: existing saves keep their depleted veins and kills.
 const kinds={
+  lamellid:{name:'Пластинник',hp:2,radius:8,hitRadius:11,patrol:28,chase:0,speed:32,passive:true,territory:90},
   runner:{name:'Резец',hp:3,radius:10,hitRadius:14,patrol:48,chase:92,range:104,chargeWindup:520,chargeTime:280,chargeSpeed:345,chargeDamage:17,recover:950,coast:180},
   spitter:{name:'Нектарник',hp:3,radius:10,hitRadius:15,patrol:36,chase:0,range:290,sporeWindup:850,sporeRecover:2100,sporeDamage:13,shotHeight:10},
   skitter:{name:'Скользень',hp:2,radius:9,hitRadius:12,patrol:45,chase:115,range:90,chargeWindup:690,chargeTime:200,chargeSpeed:390,chargeDamage:13,recover:1450,coast:120},
@@ -22,7 +23,7 @@ export function caveCreatureSpecies(id){
   return ['runner','spitter','skitter','bell'][Math.max(0,id-2)%4];
 }
 export function caveCreatureProfile(creature){return CAVE_CREATURES[creature?.species??caveCreatureSpecies(creature?.id??2)]??CAVE_CREATURES.runner;}
-export const caveCreatureMembrane=creature=>['spitter','skitter','bell','spindle','burrower'].includes(creature.species)?1:isCaveBoss(creature)?2:0;
+export const caveCreatureMembrane=creature=>['spitter','skitter','bell','spindle','burrower','lamellid'].includes(creature.species)?1:isCaveBoss(creature)?2:0;
 export const prismRingAngles=(count=8,offset=0)=>Array.from({length:count},(_,i)=>offset+i*2*Math.PI/count);
 export const caveCreatureReward=creature=>creature?.reward??caveCreatureProfile(creature).reward??0;
 export const isCaveBoss=creature=>Boolean(caveCreatureProfile(creature).boss);

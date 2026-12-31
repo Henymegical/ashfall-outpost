@@ -5,7 +5,7 @@ import {VOLUME_SURFACE_BIOMES,surfaceBiomeAt,surfaceBiomeFauna,caveBiomeFauna} f
 import {orientVolumePlayer} from './planet-volume-player.js';
 import {createVolumePlayer,stepVolumePlayer,volumeCanOccupy} from './planet-volume-player.js';
 import {planetTangentBasis} from './planet-camera.js';
-import {planetSurfaceRadius,volumeDepth,volumeHabitats,sampleVolumeDensity,vnorm,vlength,vsub,vadd,vscale,vdot,volumeChunkKey} from './planet-volume.js';
+import {planetSurfaceRadius,volumeDepth,volumeGeology,volumeHabitats,sampleVolumeDensity,vnorm,vlength,vsub,vadd,vscale,vdot,volumeChunkKey} from './planet-volume.js';
 import {raycastVolume} from './planet-volume-mesh.js';
 import {volumeUnitCenter,volumeDistanceToFootprint,canonicalVolumeCell,VOLUME_GRID_SIZE} from './volume-grid.js';
 import {localPlanetCells,chartRadial,stablePlanetHash} from './planet-sphere.js';
@@ -81,12 +81,15 @@ function habitatSources(world,position){
    // The starter loop is a survey gallery, while the side and lower
    // chambers introduce actual threats as explorers descend. Do not wake
    // deeper branch defenders all at once before the gallery is explored.
-   if(h.branch==='loop'||h.branch&&depth<h.depth-170)continue;
+   if(h.branch&&depth<h.depth-170)continue;
    out.push({...h,cave:true});
   }
   if(distance(position,world.mouth.chamber)<250)out.push({id:'cave:starter',center:world.mouth.chamber,radius:80,hash:41,cave:true,depth:225});
  }
- return out.sort((a,b)=>distance(a.center,position)-distance(b.center,position));
+ // Reserve the local quiet gallery's ambient animal before distant hostile
+ // sites can fill the cave budget. Existing visible animals are never evicted.
+ const priority=h=>h.branch==='loop'&&distance(h.center,position)<650?1:0;
+ return out.sort((a,b)=>priority(b)-priority(a)||distance(a.center,position)-distance(b.center,position));
 }
 function restoreVolumeRaids(match,players){
  const c=match.volumeCombat,w=match.volumeWorld;if(!players.length||!c.pendingRaids.size||match.time<c.raidRestoreAt)return;c.raidRestoreAt=match.time+1000;
@@ -137,10 +140,10 @@ export function reconcileVolumeFauna(match){
  const queues=players.map(p=>{const position=p.volumeActor.position,d=volumeDepth(w,position),band=d<10?'surface':d<120?'overlap':'cave',prior=c.sourceCache.get(p.id);if(!prior||prior.band!==band||prior.revision!==match.volumeRevision||distance(prior.position,position)>125){const fresh={position:[...position],band,revision:match.volumeRevision,sources:habitatSources(w,position)};c.sourceCache.set(p.id,fresh);return fresh.sources;}return prior.sources;});const visited=new Set();let attempts=0;
  for(let ordinal=0;ordinal<Math.max(0,...queues.map(q=>q.length))&&natives<MAX_NATIVE&&attempts<18;ordinal++)for(const queue of queues){
   const h=queue[ordinal];if(!h||visited.has(h.id)||!permits(h.cave)||attempts>=18)continue;visited.add(h.id);
-  const rare=h.cave&&h.depth>350&&h.radius>75&&h.hash%7===0,count=rare?1:h.branch==='side'?1:h.cave?(h.hash%4===0?2:1):2+h.hash%2;
+  const rare=h.cave&&h.branch!=='loop'&&h.depth>350&&h.radius>75&&h.hash%7===0,count=rare?1:h.branch==='side'||h.branch==='loop'?1:h.cave?(h.hash%4===0?2:1):2+h.hash%2;
   for(let i=0;i<count&&permits(h.cave)&&attempts<18;i++){
    const id=h.id+':'+i;if(c.killed.has(id)||c.enemies.has(id)||c.sleeping.has(id))continue;attempts++;
-   const kind=h.cave?(rare?(['warden','crusher','prism'][(Math.floor(h.depth/300)+h.hash)%3]):(h.branch==='side'?'runner':h.id==='cave:starter'?['burrower','runner'][i%2]:caveBiomeFauna(w,h.center,h.hash+i))):surfaceBiomeFauna(w,h.center,h.hash+i);
+   const kind=h.cave?(rare?(['warden','crusher','prism'][(Math.floor(h.depth/300)+h.hash)%3]):(h.branch==='loop'?'lamellid':h.branch==='side'?'runner':h.id==='cave:starter'?['burrower','runner'][i%2]:caveBiomeFauna(w,h.center,h.hash+i))):surfaceBiomeFauna(w,h.center,h.hash+i);
    const e=spawnAround(match,h.center,kind,id,h.hash*.618+i*2.39,h.cave?Math.min(37,h.radius*.32):38+i*18,h.cave,false);if(e)register(e);
   }
  }
@@ -220,7 +223,7 @@ function harmUnit(match,p,amount,destroy){
 function enemyDamage(match,e,amount,owner=null){
  e.health-=amount;e.flashUntil=match.time+180;if(e.health>0)return false;
  const c=match.volumeCombat;c.enemies.delete(e.id);if(!e.raid)c.killed.add(e.id);
- if(owner){const loot=e.cave?{crystal:caveCreatureReward({species:e.kind}),membrane:caveCreatureMembrane({species:e.kind}),stone:1}:surfaceLoot(e);
+ if(owner){const loot=e.cave?{crystal:caveCreatureReward({species:e.kind}),membrane:caveCreatureMembrane({species:e.kind}),stone:CAVE_CREATURES[e.kind]?.passive?0:1}:surfaceLoot(e);
   for(const [k,n] of Object.entries(loot))if(n)owner.bag[k]=(owner.bag[k]??0)+n;}return true;
 }
 function segmentHit(a,b,c,r){
@@ -290,6 +293,41 @@ export function startVolumeRaid(match,manual=false){
  let spawned=0;for(let i=0;i<count;i++){const kind=['raider','skitter','shellback','glider'][Math.floor((i+match.wave)%4)];if(spawnAround(match,p,kind,'raid:'+(match.wave+1)+':'+i,heading+i*.55,420+i*22,false,true))spawned++;}
  if(!spawned){c.raidRetryAt=match.time+1000;return false;}match.wave++;match.phase='wave';c.raidClock=0;return true;
 }
+// Cave scavengers use the same physical floor and swept collision as the
+// explorer. Feeding sites are real exposed rock, not invented items or ores.
+function caveScavengeSite(match,e,avoid=null){
+ const w=match.volumeWorld,frame=planetTangentBasis(e.home),phase=(match.time/1600+e.home[0]*.37+e.home[2]*.019)*2.399963;
+ let best=null,score=-Infinity;
+ for(let i=0;i<8;i++){
+  const a=phase+i*2.399963,r=24+(i%3)*16,p=vadd(e.home,vadd(vscale(frame.right,Math.cos(a)*r),vscale(frame.forward,Math.sin(a)*r))),q=floorPoint(w,raised(p,20),true);
+  if(!q||distance(q,e.home)>80||distance(q,e.actor.position)<12||!volumeCanOccupy(w,q)||!lineClearVolume(w,raised(e.actor.position,9),raised(q,9)))continue;
+  if(avoid&&distance(q,avoid)<14)continue;
+  const material=volumeGeology(w,vsub(q,vscale(vnorm(q),3))),s=(material==='stone'||material==='resonite'?50:0)-distance(q,e.actor.position)*.3;
+  if(s>score){best=q;score=s;}
+ }
+ return best;
+}
+function stepCaveScavenger(match,e,profile,dt,players){
+ const w=match.volumeWorld,origin=e.actor.position;
+ const near=players.filter(p=>distance(origin,p)<76&&lineClearVolume(w,raised(origin,9),raised(p,12))).sort((a,b)=>distance(origin,a)-distance(origin,b))[0];
+ if(near){
+  e.scavengeSite=null;e.scavengeUntil=0;e.scavengeStall=0;e.phase='idle';
+  const away=vnorm(vsub(origin,near)),goal=vadd(origin,vscale(away,36));
+  // Stay within the colony rather than flee indefinitely across the planet.
+  if(distance(goal,e.home)<profile.territory||distance(goal,e.home)<distance(origin,e.home))steer(match,e,goal,dt,profile.speed*1.35);else e.moving=false;
+  return;
+ }
+ const cadence=idlePatrolStep(e,match.time,players);if(!cadence)return;
+ if(e.phase==='forage'&&match.time<e.scavengeUntil){e.moving=false;return;}
+ if(e.phase==='forage'){e.lastScavengeSite=e.scavengeSite;e.scavengeSite=null;e.phase='idle';}
+ if(!e.scavengeSite&&match.time>=(e.scavengeScanAt??0)){e.scavengeScanAt=match.time+1600;e.scavengeSite=caveScavengeSite(match,e,e.lastScavengeSite);}
+ const target=e.scavengeSite;
+ if(target){
+  if(distance(origin,target)<12){const dir=tangentDirection(e.actor,target);if(vlength(dir)>.01)e.direction=dir;e.phase='forage';e.scavengeUntil=match.time+1800;e.moving=false;return;}
+  steer(match,e,target,dt,profile.speed*cadence);e.scavengeStall=e.moving?0:(e.scavengeStall??0)+dt*cadence;
+  if(e.scavengeStall>=1000){e.lastScavengeSite=target;e.scavengeSite=null;e.scavengeStall=0;e.scavengeScanAt=match.time+1250;}
+ }else if(distance(origin,e.home)>30)steer(match,e,e.home,dt,profile.speed*.65*cadence);else e.moving=false;
+}
 export function stepVolumeCombat(match,dt,destroy){
  const c=match.volumeCombat,w=match.volumeWorld;if(match.phase==='lost')return;
  reconcileVolumeFauna(match);c.noise=Math.max(0,c.noise-dt*.000075);const threat=baseThreat(match.units,c.noise,{volume:true}),sites=volumeActivitySites(match),playerPositions=[...match.players.values()].filter(p=>p.connected&&p.volumeActor).map(p=>p.volumeActor.position);match.threatLevel=threat.level;
@@ -306,6 +344,7 @@ export function stepVolumeCombat(match,dt,destroy){
  for(const e of [...c.enemies.values()]){
   if(match.phase==='lost')return;
   const profile=e.cave?CAVE_CREATURES[e.kind]:surfaceProfile(e.kind),origin=e.actor.position;
+  if(e.cave&&profile.passive){stepCaveScavenger(match,e,profile,dt,playerPositions);continue;}
   if(profile.passive){
    const nearby=[...match.players.values()].filter(p=>p.connected&&distance(origin,p.volumeActor.position)<85).sort((a,b)=>distance(origin,a.volumeActor.position)-distance(origin,b.volumeActor.position))[0];
    // Wild herbivores flee first, then browse living local vegetation. They
