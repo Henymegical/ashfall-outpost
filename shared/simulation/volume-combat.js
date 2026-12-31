@@ -77,7 +77,13 @@ function habitatSources(world,position){
   }
  }
  if(depth>10){
-  for(const h of volumeHabitats(world,position,VOLUME_FAUNA_RANGES.cave.wake))out.push({...h,cave:true});
+  for(const h of volumeHabitats(world,position,VOLUME_FAUNA_RANGES.cave.wake)){
+   // The starter loop is a survey gallery, while the side and lower
+   // chambers introduce actual threats as explorers descend. Do not wake
+   // deeper branch defenders all at once before the gallery is explored.
+   if(h.branch==='loop'||h.branch&&depth<h.depth-170)continue;
+   out.push({...h,cave:true});
+  }
   if(distance(position,world.mouth.chamber)<250)out.push({id:'cave:starter',center:world.mouth.chamber,radius:80,hash:41,cave:true,depth:225});
  }
  return out.sort((a,b)=>distance(a.center,position)-distance(b.center,position));
@@ -131,10 +137,10 @@ export function reconcileVolumeFauna(match){
  const queues=players.map(p=>{const position=p.volumeActor.position,d=volumeDepth(w,position),band=d<10?'surface':d<120?'overlap':'cave',prior=c.sourceCache.get(p.id);if(!prior||prior.band!==band||prior.revision!==match.volumeRevision||distance(prior.position,position)>125){const fresh={position:[...position],band,revision:match.volumeRevision,sources:habitatSources(w,position)};c.sourceCache.set(p.id,fresh);return fresh.sources;}return prior.sources;});const visited=new Set();let attempts=0;
  for(let ordinal=0;ordinal<Math.max(0,...queues.map(q=>q.length))&&natives<MAX_NATIVE&&attempts<18;ordinal++)for(const queue of queues){
   const h=queue[ordinal];if(!h||visited.has(h.id)||!permits(h.cave)||attempts>=18)continue;visited.add(h.id);
-  const rare=h.cave&&h.depth>350&&h.radius>75&&h.hash%7===0,count=rare?1:h.cave?(h.hash%4===0?2:1):2+h.hash%2;
+  const rare=h.cave&&h.depth>350&&h.radius>75&&h.hash%7===0,count=rare?1:h.branch==='side'?1:h.cave?(h.hash%4===0?2:1):2+h.hash%2;
   for(let i=0;i<count&&permits(h.cave)&&attempts<18;i++){
    const id=h.id+':'+i;if(c.killed.has(id)||c.enemies.has(id)||c.sleeping.has(id))continue;attempts++;
-   const kind=h.cave?(rare?(['warden','crusher','prism'][(Math.floor(h.depth/300)+h.hash)%3]):(h.id==='cave:starter'?['burrower','runner'][i%2]:caveBiomeFauna(w,h.center,h.hash+i))):surfaceBiomeFauna(w,h.center,h.hash+i);
+   const kind=h.cave?(rare?(['warden','crusher','prism'][(Math.floor(h.depth/300)+h.hash)%3]):(h.branch==='side'?'runner':h.id==='cave:starter'?['burrower','runner'][i%2]:caveBiomeFauna(w,h.center,h.hash+i))):surfaceBiomeFauna(w,h.center,h.hash+i);
    const e=spawnAround(match,h.center,kind,id,h.hash*.618+i*2.39,h.cave?Math.min(37,h.radius*.32):38+i*18,h.cave,false);if(e)register(e);
   }
  }
@@ -167,8 +173,12 @@ function steer(match,e,target,dt,speed){
 export const volumeIndustrialActivity=p=>Boolean(p.powered&&(p.kind==='machine'||p.kind==='drill'&&p.process&&p.elapsed>0&&totalCargo(p)===0||p.kind==='furnace'&&smeltingJob(p)));
 export function volumeActivitySites(match){return [...match.unitsById].filter(([,p])=>p.hp>0&&volumeIndustrialActivity(p)).map(([id,unit])=>({id,unit,position:match.volumeUnitCenters?.get(unit)?.point??volumeUnitCenter(match.volumeWorld,unit)}));}
 function selectTarget(match,e,range,sites=[]){
- const w=match.volumeWorld,origin=e.actor.position,profile=e.cave?CAVE_CREATURES[e.kind]:surfaceProfile(e.kind),territory=e.cave?Math.max(220,profile.range??200):profile.territory;
- const inTerritory=point=>e.raid||distance(point,e.home)<territory+range*.5;
+ const w=match.volumeWorld,origin=e.actor.position,profile=e.cave?CAVE_CREATURES[e.kind]:surfaceProfile(e.kind),shallow=e.cave&&volumeDepth(w,e.home)<220;
+ // Shallow animals defend their own local chamber instead of pursuing
+ // through the whole new starter network. Deep encounters keep their reach.
+ if(shallow)range=Math.min(range,Math.max(105,profile.range??profile.pulseRadius??100)+35);
+ const territory=e.cave?(shallow?Math.max(125,(profile.range??profile.pulseRadius??100)+35):Math.max(220,profile.range??200)):profile.territory;
+ const inTerritory=point=>e.raid||distance(point,e.home)<territory+(shallow?20:range*.5);
  const players=[...match.players.values()].filter(p=>p.connected&&p.volumeActor&&distance(origin,p.volumeActor.position)<range&&inTerritory(p.volumeActor.position))
   .sort((a,b)=>distance(origin,a.volumeActor.position)-distance(origin,b.volumeActor.position));
  for(const p of players)if(lineClearVolume(w,raised(origin,11),raised(p.volumeActor.position,13)))return {player:p,position:p.volumeActor.position};
@@ -283,7 +293,16 @@ export function startVolumeRaid(match,manual=false){
 export function stepVolumeCombat(match,dt,destroy){
  const c=match.volumeCombat,w=match.volumeWorld;if(match.phase==='lost')return;
  reconcileVolumeFauna(match);c.noise=Math.max(0,c.noise-dt*.000075);const threat=baseThreat(match.units,c.noise,{volume:true}),sites=volumeActivitySites(match),playerPositions=[...match.players.values()].filter(p=>p.connected&&p.volumeActor).map(p=>p.volumeActor.position);match.threatLevel=threat.level;
- if(match.hasCore&&match.phase!=='wave'&&!c.pendingRaids.size&&!([...c.enemies.values()].some(e=>e.raid))){c.raidClock+=dt;match.nextWaveAt=match.time+Math.max(0,threat.interval-c.raidClock);if(c.raidClock>=threat.interval&&match.time>=c.raidRetryAt){if(!startVolumeRaid(match))c.raidRetryAt=match.time+1000;}}
+ if(match.hasCore&&match.phase!=='wave'&&!c.pendingRaids.size&&!([...c.enemies.values()].some(e=>e.raid))){
+  // A dormant starter camp does not emit a periodic attractor while its
+  // explorer surveys the enlarged cave. Working machinery, a substantial
+  // installation or accumulated noise starts real ecological pressure.
+  // Already arrived raids are not cancelled by switching off equipment.
+  const attracting=sites.length>0||threat.pressure>=2||c.noise>=8;
+  c.raidClock=attracting?c.raidClock+dt:0;
+  match.nextWaveAt=match.time+Math.max(0,threat.interval-c.raidClock);
+  if(attracting&&c.raidClock>=threat.interval&&match.time>=c.raidRetryAt){if(!startVolumeRaid(match))c.raidRetryAt=match.time+1000;}
+ }
  for(const e of [...c.enemies.values()]){
   if(match.phase==='lost')return;
   const profile=e.cave?CAVE_CREATURES[e.kind]:surfaceProfile(e.kind),origin=e.actor.position;

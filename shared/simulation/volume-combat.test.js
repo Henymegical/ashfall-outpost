@@ -137,3 +137,27 @@ test('one underground explorer does not attract the entire global native cap; ex
  b.connected=false;m.time+=1500;reconcileVolumeFauna(m);
  assert.ok(ids.every(id=>c.enemies.has(id)),'visible natives are not culled on peer disconnect');
 });
+
+test('starter survey gallery stays quiet; side and deep habitats stage threats by actual depth',()=>{
+ const m=createMatch(0,7,{volume:true}),a=addPlayer(m,'a'),w=m.volumeWorld,c=m.volumeCombat;
+ const loop=w.mouth.branches.find(b=>b.id==='loop'),deep=w.mouth.branches.find(b=>b.id==='deep');
+ a.volumeActor=createVolumePlayer(w,{position:loop.path[1]});
+ for(let i=0;i<15;i++){m.time+=1500;reconcileVolumeFauna(m);}
+ const all=()=>[...c.enemies.values(),...c.sleeping.values()];
+ assert.ok(all().every(e=>!e.id.includes('branch:loop:')&&!e.id.includes('branch:deep:')),'no early branch defender swarm');
+ a.volumeActor=createVolumePlayer(w,{position:deep.path.at(-1)});
+ for(let i=0;i<15;i++){m.time+=1500;reconcileVolumeFauna(m);}
+ assert.ok([...c.enemies.values()].some(e=>e.cave),'deeper exploration still has actual hostile fauna');
+ assert.ok(all().every(e=>!e.id.includes('branch:loop:')));
+});
+
+test('a quiet starter camp supports a long expedition, industrial activity still starts a real raid',()=>{
+ const m=createMatch(0,7,{volume:true}),a=addPlayer(m,'a'),w=m.volumeWorld,c=m.volumeCombat;
+ a.volumeActor=createVolumePlayer(w,{position:w.mouth.branches.find(b=>b.id==='deep').path.at(-1)});
+ c.raidClock=185000;m.time=185000;stepVolumeCombat(m,50,()=>{});
+ assert.equal(m.wave,0);assert.equal(c.raidClock,0);assert.ok(m.nextWaveAt>m.time+180000);
+ const generator={...unit('machine',VOLUME_GRID_SPAWN.x+128,VOLUME_GRID_SPAWN.y),volumeGrid:true,powered:true};
+ m.units.push(generator);m.unitsById.set('active-exploration-base',generator);
+ m.time+=50;stepVolumeCombat(m,50,()=>{});assert.equal(c.raidClock,50,'active working base attracts wildlife');
+ c.raidClock=185000;m.time+=50;stepVolumeCombat(m,50,()=>{});assert.ok(m.wave>=1&&m.phase==='wave');
+});

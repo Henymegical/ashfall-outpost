@@ -32,6 +32,8 @@ export function volumeCaveDecorCandidates(world,position){
   }
   add(mouth.id+':chamber',mouth.chamber,75);
   for(let i=0;i<mouth.lobes.length;i++)add(mouth.id+':lobe:'+i,mouth.lobes[i].center,46);
+  for(const branch of mouth.branches??[])for(let i=1;i<branch.path.length;i++){const a=branch.path[i-1],b=branch.path[i],mid=vadd(a,vscale(vsub(b,a),.5));add(mouth.id+':branch:'+branch.id+':wall:'+i,mid,42,i%2?undefined:'shale');}
+
  }
  if(depth>=20)for(const h of volumeHabitats(world,position,530))add(h.id,h.center,h.radius*.73);
  return out.sort((a,b)=>vlength(vsub(a.point,position))-vlength(vsub(b.point,position))).slice(0,80);

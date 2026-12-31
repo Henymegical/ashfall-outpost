@@ -17,7 +17,7 @@ test('cave pointer targets real reachable rock with the same authoritative drill
   const camera=makePlanetCamera(actor.position,actor.frame,{yaw,pitch:Math.PI/4,distance:580,perspective:.16}),section={center:actor.position,height:40};let found=0;
   for(let y=-68;y<=68;y+=12)for(let x=-92;x<=92;x+=12){
    const pointer={x:camera.width/2+x,y:camera.height/2+y},hit=pickCaveRock(w,actor,camera,pointer,section);
-   if(!hit?.reachable)continue;const authority=raycastVolume(w,head,hit.direction,68);assert.ok(authority&&vlength(vsub(authority.point,hit.point))<.03);assert.ok(vlength(vsub(vsub(hit.point,vscale(hit.normal,12)),actor.position))<=VOLUME_DIG_REACH);
+   if(!hit?.reachable)continue;const authority=raycastVolume(w,head,hit.direction,VOLUME_DIG_REACH);assert.ok(authority&&vlength(vsub(authority.point,hit.point))<.03);assert.ok(vlength(vsub(vsub(hit.point,vscale(hit.normal,12)),actor.position))<=VOLUME_DIG_REACH);
    const screen=projectPlanetPoint(camera,hit.point);assert.ok(Math.hypot(screen.x-pointer.x,screen.y-pointer.y)<26);found++;count++;
   }
   assert.ok(found>0,'each camera yaw must have selectable physical rock');
@@ -39,7 +39,7 @@ test('connected variable-height cave cut allows real reachable pick targets in a
   const camera=makePlanetCamera(actor.position,actor.frame,{yaw,pitch:Math.PI/3,distance:580,perspective:.16,zoom:.95});let count=0;
   for(let y=-72;y<=72;y+=12)for(let x=-84;x<=84;x+=12){
    const pointer={x:640+x,y:400+y},hit=pickCaveRock(w,actor,camera,pointer,section,{isVisible:p=>sectionApertureVisible(mesh.aperture,camera.eye,p)});
-   if(!hit?.reachable)continue;const authority=raycastVolume(w,vadd(actor.position,vscale(actor.frame.up,16)),hit.direction,68);assert.ok(authority&&vlength(vsub(authority.point,hit.point))<.03);count++;
+   if(!hit?.reachable)continue;const authority=raycastVolume(w,vadd(actor.position,vscale(actor.frame.up,16)),hit.direction,VOLUME_DIG_REACH);assert.ok(authority&&vlength(vsub(authority.point,hit.point))<.03);count++;
   }
   assert.ok(count>10,'each yaw has real reachable rock faces');
  }

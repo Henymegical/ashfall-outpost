@@ -32,7 +32,7 @@ try{
  const evaluate=async(expression)=>{const r=await call('Runtime.evaluate',{expression,returnByValue:true});if(r.exceptionDetails)throw Error(r.exceptionDetails.exception?.description??r.exceptionDetails.text);return r.result.value;};
  const get=expression=>evaluate("(()=>{const s=window.__ashTestGame?.scene.getScenes(true)[0],v=s?.volumePlanet;if(!v)return null;return "+expression+"})()");
  const shot=async label=>{const r=await call('Page.captureScreenshot',{format:'png'});await writeFile(join(out,label+'.png'),Buffer.from(r.data,'base64'));};
- const state=()=>get("({position:v.actor.position,frame:v.actor.frame,depth:v.world.radius-Math.hypot(...v.actor.position),yaw:v.yaw,camera:v.camera,travel:v.actor.travel,edits:v.world.edits.size,units:s.units.map(p=>({kind:p.kind,x:p.x,y:p.y,powered:p.powered})),metrics:v.renderer.metrics,mode:s.volumeMode,status:document.querySelector('#game-status').textContent})");
+ const state=()=>get("({position:v.actor.position,frame:v.actor.frame,depth:v.world.radius-Math.hypot(...v.actor.position),yaw:v.yaw,camera:v.camera,travel:v.actor.travel,edits:v.world.edits.size,phase:s.snapshot?.phase,core:s.snapshot?.coreHealth,health:v.actor.health,units:s.units.map(p=>({kind:p.kind,x:p.x,y:p.y,powered:p.powered})),metrics:v.renderer.metrics,mode:s.volumeMode,status:document.querySelector('#game-status').textContent})");
  const until=async(fn,label,max=400)=>{for(let i=0;i<max;i++){if(errors.length)throw Error(errors[0]);const a=await fn();if(a)return a;await wait(120);}throw Error('Timeout '+label);};
  const press=async(code,down=true)=>call('Input.dispatchKeyEvent',{type:down?'keyDown':'keyUp',code:code.length===1?'Key'+code:code,key:code.length===1?code.toLowerCase():code,windowsVirtualKeyCode:code.length===1?code.charCodeAt(0):code==='Escape'?27:0});
  const tap=async(code)=>{await press(code);await press(code,false);await wait(130);};
@@ -47,12 +47,28 @@ try{
  await tap('I');await until(()=>evaluate("!document.querySelector('#shade').hidden&&document.querySelector('#cards')?.children.length>0"),'actual existing inventory');await shot('02-existing-inventory');await tap('Escape');
  const world=createPlanetVolume(7),mouth=naturalMouth(world),held=new Set(),samples=[start];
  async function keys(target){for(const k of [...held])if(!target.includes(k)){await press(k,false);held.delete(k);}for(const k of target)if(!held.has(k)){await press(k,true);held.add(k);}}
+ let lastDefense=-Infinity,defenseShots=0,undergroundCheckpoint=false,returning=false;
+ async function defend(p){
+  if(process.env.VOLUME_BRANCH_QA!=='1'||p.depth<25||Date.now()-lastDefense<500)return;
+  lastDefense=Date.now();const enemies=await get('Object.values(s.snapshot.volumeEnemies??{})');
+  for(const e of (enemies??[]).filter(e=>e.cave&&vlength(vsub(e.position,p.position))<220).sort((a,b)=>vlength(vsub(a.position,p.position))-vlength(vsub(b.position,p.position)))){
+   const q=projectPlanetPoint(p.camera,e.position);if(!q)continue;const at={x:q.x,y:q.y-12*q.scale};
+   if(!await get('Boolean(v.aimEnemy('+JSON.stringify(at)+'))'))continue;
+   await pointer(at);await pointer(at,'mousePressed',{button:'left',clickCount:1});await pointer(at,'mouseReleased',{button:'left',clickCount:1});defenseShots++;break;
+  }
+ }
  async function walk(goal,tol=16,max=600){
   for(let i=0;i<max;i++){
-   const p=await state(),d=vsub(goal,p.position),h=vsub(d,vscale(p.frame.up,vdot(d,p.frame.up))),distance=vlength(h);
+   const p=await state(),d=vsub(goal,p.position),h=vsub(d,vscale(p.frame.up,vdot(d,p.frame.up))),distance=vlength(h);if(process.env.VOLUME_BRANCH_QA==='1'&&i>0&&i%100===0)console.log('branch walk progress',i,JSON.stringify({depth:p.depth,position:p.position,goal,distance,phase:p.phase,health:p.health,core:p.core}));
+   if(process.env.VOLUME_BRANCH_QA==='1'&&p.phase==='lost')throw Error('actual base destroyed during expedition');if(undergroundCheckpoint&&!returning&&p.depth<15)throw Error('player died/left the cave before planned return');
+   await defend(p);
    if(distance<tol){await keys('');return p;}
    const c=Math.cos(p.yaw),s=Math.sin(p.yaw),right=vadd(vscale(p.frame.right,c),vscale(p.frame.forward,s)),forward=vadd(vscale(p.frame.forward,c),vscale(p.frame.right,-s)),x=vdot(h,right),y=vdot(h,forward);
    const target=(Math.abs(x)>.42*Math.abs(y)?(x<0?'A':'D'):'')+(Math.abs(y)>.42*Math.abs(x)?(y<0?'S':'W'):'');await keys(target);await wait(80);
+   // Cloud software rendering can delay CDP sampling markedly. Release the
+   // actual movement key between near-waypoint steps to avoid overshooting
+   // the narrow branch and dropping onto a different physical floor.
+   if(process.env.VOLUME_BRANCH_QA==='1'&&distance<125){await keys('');await wait(110);}
   }
   await keys('');throw Error('Stuck on physical route '+JSON.stringify([goal,await state()]));
  }
@@ -76,10 +92,33 @@ try{
   console.log('VOLUME_DECOR_PASS',JSON.stringify(found));
  }
  const stopVideo=process.env.VOLUME_VIDEO_QA==='1'?await beginVolumeScreencast(socket,call,out,'entrance-in-motion'):null;
- for(const [i,target] of mouth.tunnel.slice(1).entries()){
+ const branchQA=process.env.VOLUME_BRANCH_QA==='1',loopBranch=branchQA?mouth.branches.find(b=>b.id==='loop'):null;
+ const mainPath=loopBranch?[...mouth.tunnel.slice(1,4),...loopBranch.path.slice(1),...mouth.tunnel.slice(6)]:mouth.tunnel.slice(1);
+ const forkIndex=2;
+ let forkVideo=null;
+ for(const [i,target] of mainPath.entries()){
+  if(loopBranch&&i>forkIndex&&i<=forkIndex+loopBranch.path.length-1){
+   const from=mainPath[i-1],len=vlength(vsub(target,from)),steps=Math.ceil(len/44);
+   for(let j=1;j<steps;j++)await walk(vadd(from,vscale(vsub(target,from),j/steps)),20);
+  }
   const p=await walk(target,18);await keys('');await wait(400);const s=await state();samples.push(s);console.log('tunnel',i,s.position,s.depth);await shot('04-tunnel-'+i);if(i===1&&stopVideo)await stopVideo();
+  if(loopBranch&&i===forkIndex){
+   undergroundCheckpoint=true;
+   await until(()=>get('!document.querySelector("#volume-cave-map").hidden&&v.renderer.metrics.sectionConnectivity?.walkable>0'),'real fork section');
+   await press('M');await wait(100);await press('M',false);await until(()=>evaluate('document.querySelector("#volume-cave-map canvas").hidden'),'map closed for fork');
+   await shot('04a-fork-map-off');
+   if(process.env.VOLUME_FORK_VIDEO_QA==='1')forkVideo=await beginVolumeScreencast(socket,call,out,'fork-map-off');
+   await tap('Q');await until(async()=>{const p=await state();if(p.depth<25)throw Error('died while inspecting fork');await defend(p);return get('v.orbit.yaw===v.orbit.target&&v.renderer.metrics.sectionConnectivity?.walkable>0');},'fork camera rotation');await shot('04a-fork-map-off-orbit');await tap('E');await until(async()=>{const p=await state();if(p.depth<25)throw Error('died while inspecting fork');await defend(p);return get('v.orbit.yaw===v.orbit.target&&v.renderer.metrics.sectionConnectivity?.walkable>0');},'restore fork camera');
+   console.log('VOLUME_FORK_MAP_OFF_PASS',JSON.stringify(await get('v.renderer.metrics.sectionConnectivity')));if(forkVideo){await forkVideo();forkVideo=null;}
+  }
+  if(loopBranch&&i===forkIndex+loopBranch.path.length-1){await shot('04a-loop-exit-map-off');if(forkVideo){await forkVideo();forkVideo=null;}await press('M');await wait(100);await press('M',false);await until(()=>evaluate('!document.querySelector("#volume-cave-map canvas").hidden'),'reopen notebook after loop');console.log('VOLUME_PHYSICAL_LOOP_PASS',s.depth);}
  }
- const deep=await until(async()=>{const p=await state();return p.depth>120&&p;},'natural descent into same physical volume',400);
+ const routeBranch=process.env.VOLUME_BRANCH_QA==='1'?mouth.branches.find(b=>b.id==='deep'):null;
+ if(routeBranch){
+  for(const [i,target] of routeBranch.path.slice(1).entries()){const from=routeBranch.path[i],steps=Math.ceil(vlength(vsub(target,from))/44),last=i===routeBranch.path.length-2;for(let j=1;j<steps;j++)await walk(vadd(from,vscale(vsub(target,from),j/steps)),last&&j===steps-1?30:20);await walk(target,last?46:18);await keys('');await wait(400);const s=await state();samples.push(s);console.log('branch deep',i,s.position,s.depth);await shot('04b-deep-branch-'+i);}
+  assert.ok((await state()).depth>405,'actual extended starter descent');
+ }
+ const deep=await until(async()=>{const p=await state();return p.depth>(routeBranch?405:120)&&p;},'natural descent into same physical volume',400);
  if(process.env.VOLUME_MINING_OUTLINE_QA==='1'){const map=await until(()=>get('v.caveMapMetrics?.known&&v.caveMapMetrics.points>0&&v.caveMapMetrics.trail>3&&v.caveMapMetrics'),'actual connected cave map and walked breadcrumb route',400);console.log('VOLUME_CAVE_MAP_PASS',JSON.stringify(map));const toggleMap=async()=>{await press('M');await wait(100);await press('M',false);await wait(180);};const mapStatus=()=>get('({depth:v.world.radius-Math.hypot(...v.actor.position),health:v.actor.health,hidden:document.querySelector("#volume-cave-map").hidden,mapHidden:document.querySelector("#volume-cave-map canvas").hidden,time:s.snapshot.time,enemyCount:Object.keys(s.snapshot.volumeEnemies??{}).length})');try{await toggleMap();await until(()=>evaluate('document.querySelector("#volume-cave-map canvas").hidden'),'map toggle off',70);console.log('MAP_TOGGLE_OFF',JSON.stringify(await mapStatus()));await toggleMap();await until(()=>evaluate('!document.querySelector("#volume-cave-map canvas").hidden'),'map toggle on',70);console.log('MAP_TOGGLE_ON',JSON.stringify(await mapStatus()));}catch(e){console.log('MAP_TOGGLE_DIAGNOSTIC',JSON.stringify(await mapStatus()));await shot('05-map-toggle-diagnostic');throw e;}}await shot('05-underground');assert.ok(deep.depth>120);
  if(process.env.VOLUME_CAVE_ECOLOGY_QA==='1'){const decor=await until(()=>get('v.caveDecorMetrics?.types?.fan>0&&v.caveDecorMetrics.maximumAlpha>.2&&v.caveDecorMetrics'),'visible natural vein fan colony',160);console.log('VOLUME_CAVE_ECOLOGY_PASS',JSON.stringify(decor));await shot('05e-native-cave-colony');}
  if(process.env.VOLUME_DEPTH_BILLBOARD_QA==='1'){const m=await until(()=>get('v.renderer.metrics.depthBillboards?.drawn>0&&v.renderer.metrics'),'real cave depth-tested art',160);assert.equal(m.gl,0);assert.ok(m.depthBillboards.textures<=160);console.log('VOLUME_CAVE_DEPTH_BILLBOARD_PASS',JSON.stringify(m.depthBillboards));await shot('05f-depth-tested-flora');}
@@ -104,9 +143,13 @@ try{
  if(process.env.VOLUME_PROGRAMME_QA==='1'){const evidence=await until(()=>get('s.snapshot.research?.volume?.handMined>0&&s.snapshot.research.volume'),'real mining evidence');assert.equal(evidence.returnedSurveys,0);assert.ok(evidence.depth>=120);}
  let restored=mined;if(!mode){await get('(s.saveProgress(),true)');await call('Page.reload');restored=await until(async()=>{const p=await state();return p?.metrics?.chunks>=8&&await get('!!v.session&&!!s.snapshot')&&p;},'actual saved position underground');}
  assert.equal(restored.edits,mined.edits);assert.ok(restored.depth>120,'save restored player underground');assert.ok(vlength(vsub(restored.position,mined.position))<25);if(!mode&&process.env.VOLUME_MINING_OUTLINE_QA==='1'){await until(()=>get('v.caveMapMetrics?.known&&v.caveMapMetrics.points>0&&v.caveMapMetrics.trail>3'),'actual route map preserved across reload');console.log('VOLUME_CAVE_MAP_RESTORE_PASS');}await shot('07-restored-cave');
- for(const target of [...mouth.tunnel].reverse().slice(1))await walk(target,24);
+ if(routeBranch){
+  const reverse=routeBranch.path.slice().reverse();
+  for(let i=1;i<reverse.length;i++){const from=reverse[i-1],target=reverse[i],steps=Math.ceil(vlength(vsub(target,from))/48);for(let j=1;j<steps;j++)await walk(vadd(from,vscale(vsub(target,from),j/steps)),23);await walk(target,25);}
+ }
+ for(const [i,target] of [...mouth.tunnel].reverse().slice(1).entries()){if(i>=mouth.tunnel.length-3)returning=true;await walk(target,24);}
  await walk(mouth.approach,24);await wait(400);const end=await state();assert.ok(end.depth<45,'returned to actual surface');await shot('08-return-surface');
  if(process.env.VOLUME_PROGRAMME_QA==='1'){const evidence=await until(()=>get('s.snapshot.research?.volume?.returnedSurveys===1&&s.snapshot.research.volume'),'actual physical survey with saved mining and return',200);assert.ok(evidence.handMined>=4&&evidence.depth>=120);console.log('VOLUME_PROGRAMME_SURVEY_PASS',JSON.stringify(evidence));}assert.deepEqual(errors,[]);
- console.log('VOLUME_CAVE_PASS',JSON.stringify({approach:{position:approach.position,depth:approach.depth},deep:{position:deep.position,depth:deep.depth},mined:{edits:mined.edits},restored:{position:restored.position,depth:restored.depth},end:{position:end.position,depth:end.depth},errors}));
+ console.log('VOLUME_CAVE_PASS',JSON.stringify({approach:{position:approach.position,depth:approach.depth},deep:{position:deep.position,depth:deep.depth},mined:{edits:mined.edits},restored:{position:restored.position,depth:restored.depth},end:{position:end.position,depth:end.depth,health:end.health,core:end.core,phase:end.phase},defenseShots,errors}));
 
 }finally{socket?.close();browser.kill();server.close();await wait(200);await rm(profile,{recursive:true,force:true}).catch(()=>{});}

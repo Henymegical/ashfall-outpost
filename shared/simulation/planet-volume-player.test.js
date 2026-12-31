@@ -74,3 +74,23 @@ test('aim can stay fixed independently of locomotion for a short attack animatio
  assert.ok(vlength(vsub(p.position,start))>15);assert.ok(vdot(p.facingWorld,aim)>.98);
  stepVolumePlayer(w,p,{x:1,y:0},50);assert.ok(Math.abs(vdot(p.facingWorld,aim))<.2);
 });
+
+test('three new starter cave branches physically walk, loop, descend and return on three seeds',()=>{
+ for(const seed of [7,54,10000]){
+  const w=createPlanetVolume(seed),p=createVolumePlayer(w),m=w.mouth;
+  assert.deepEqual(m.branches.map(b=>b.id),['loop','side','deep']);
+  const walk=(goal,tol=15)=>{for(let i=0;i<850;i++){const d=vsub(goal,p.position),h=vsub(d,vscale(p.frame.up,vdot(d,p.frame.up))),l=vlength(h);if(l<tol)return;stepVolumePlayer(w,p,{x:vdot(h,p.frame.right)/l,y:vdot(h,p.frame.forward)/l},32);}assert.fail('stuck '+seed+' '+JSON.stringify([p.position,goal]));};
+  for(const target of [m.approach,...m.tunnel.slice(1,4)])walk(target);
+  let maxDepth=0;
+  for(const b of m.branches){const toIndex=m.tunnel.findIndex(v=>v===b.path[0]);assert.ok(toIndex>=3);
+   for(const target of m.tunnel.slice(3,toIndex+1))walk(target);
+   for(const target of b.path.slice(1))walk(target);
+   const endDepth=volumeDepth(w,p.position);maxDepth=Math.max(maxDepth,endDepth);
+   if(b.id==='deep')assert.ok(endDepth>425,'actual lower chamber, not a shallow side cut');
+   for(const target of b.path.slice(0,-1).reverse())walk(target);
+   for(const target of m.tunnel.slice(3,toIndex).reverse())walk(target);
+  }
+  for(const target of [...m.tunnel.slice(0,3).reverse(),m.approach])walk(target);
+  assert.ok(volumeDepth(w,p.position)<28&&maxDepth>425&&p.health===100,'same continuous walkable world');
+ }
+});

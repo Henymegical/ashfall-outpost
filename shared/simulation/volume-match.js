@@ -3,7 +3,7 @@ import {retireVolumeMovement} from './volume-input.js';
 import {restoredVolumeIdentity} from './volume-save-state.js';
 import {upgradeVolumeFieldGear} from './volume-field-gear.js';
 import {initializeVolumeCombat,serializeVolumeCombat,fireVolumePlayer,startVolumeRaid} from './volume-combat.js';
-import {createPlanetVolume,serializePlanetVolume,volumeDepth,volumeTemperature,excavateVolume,vadd,vsub,vscale,vnorm,vlength,VOLUME_DIG_REACH,VOLUME_RADIUS} from './planet-volume.js';
+import {createPlanetVolume,serializePlanetVolume,volumeDepth,volumeTemperature,excavateVolume,manualVolumeDigPlan,vadd,vsub,vscale,vnorm,vlength,VOLUME_DIG_REACH,VOLUME_RADIUS} from './planet-volume.js';
 import {createVolumePlayer,stepVolumePlayer,serializeVolumePlayer} from './planet-volume-player.js';
 import {radialToVolumeGrid,canonicalVolumeCell,physicalVolumeGridGround,volumeUnitCenter,volumeFootprintLevel,volumePlacementLevel,validVolumeFootprint,volumeDistanceToFootprint,createVolumeCollisionIndex,createVolumeFootprintIndex,VOLUME_GRID_SPAWN} from './volume-grid.js';
 import {volumeSurfaceProps,startVolumeUnits,createVolumeStarterDeposits} from './volume-surface.js';
@@ -201,7 +201,7 @@ export function stepVolumeMatchActor(match,player,dt){
     }player.volumeMine=null;return;
    }
    const hit=aimVolume(match.volumeWorld,actor,mining.direction);
-   if(hit){const r=excavateVolume(match.volumeWorld,vsub(hit.point,vscale(hit.normal,12)),26,{player:actor.position});
+   if(hit){const plan=manualVolumeDigPlan(match.volumeWorld,hit),r=excavateVolume(match.volumeWorld,plan.center,plan.radius,{player:actor.position});
     if(!r.error){for(const [k,n] of Object.entries(r.reward))player.bag[k]=(player.bag[k]??0)+n;recordVolumeEvidence(match.research.volume,'handMined',Object.values(r.reward).reduce((a,b)=>a+b,0));surveyMining(player.volumeSurvey,depth,r.reward);recordVolumeCatalogue(match.research.volume,match.volumeWorld,r.samples,'manual');for(const id of r.dirty)match.volumeUpdates.add(id);match.volumeRevision++;if(volumeDepth(match.volumeWorld,hit.point)<54)match.volumeNatureDirty=true;}
     player.volumeMineResult={...r,at:match.time};
    }

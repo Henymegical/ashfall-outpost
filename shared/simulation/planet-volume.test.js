@@ -28,3 +28,12 @@ test('actual mining can join two independent empty areas through negative densit
  assert.ok(award>0);for(let i=0;i<=n;i++){const p=start.map((v,k)=>v+(end[k]-v)*i/n);assert.ok(sampleVolumeDensity(w,p)<0);}
  assert.equal(excavateVolume(w,end,32,{player:[0,0,VOLUME_RADIUS]}).error,'out-of-range');
 });
+
+test('hand cutter has one physical plan, a wider connected underground patch without changing the surface cutter',async()=>{
+ const {manualVolumeDigPlan}=await import('./planet-volume.js'),{raycastVolume}=await import('./planet-volume-mesh.js');
+ const w=createPlanetVolume(7),m=w.mouth,center=m.branches.find(b=>b.id==='deep').path.at(-1),up=vnorm(center),hit=raycastVolume(w,center,vscale(up,-1),140);
+ assert.ok(hit);const plan=manualVolumeDigPlan(w,hit);assert.equal(plan.radius,34);assert.ok(plan.faceRadius>30);
+ const surface=raycastVolume(w,[0,0,w.radius+40],[0,0,-1],100);assert.equal(manualVolumeDigPlan(w,surface).radius,26);
+ const limited=excavateVolume(w,plan.center,plan.radius,{player:[0,0,w.radius]});assert.equal(limited.error,'out-of-range');
+ const r=excavateVolume(w,plan.center,plan.radius);assert.equal(r.error,null);assert.ok(r.changed>25&&sampleVolumeDensity(w,plan.center)<0);
+});

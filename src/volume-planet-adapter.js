@@ -29,7 +29,7 @@ import {propArtAngle,warmEquipmentArt} from './primitives.js';
 import {withYaw,Orbit} from './projection.js';
 import {attachVolumeCombatVisual} from './volume-combat-visual.js';
 import {attachVolumeSession,volumeSessionRequested} from './volume-session.js';
-import {createPlanetVolume,serializePlanetVolume,planetSurfaceRadius,volumeDepth,volumeTemperature,excavateVolume,naturalMouth,volumeGeology,vlength,vsub,vnorm,vscale,vadd,vdot,sampleVolumeDensity} from '../shared/simulation/planet-volume.js';
+import {manualVolumeDigPlan,createPlanetVolume,serializePlanetVolume,planetSurfaceRadius,volumeDepth,volumeTemperature,excavateVolume,naturalMouth,volumeGeology,vlength,vsub,vnorm,vscale,vadd,vdot,sampleVolumeDensity} from '../shared/simulation/planet-volume.js';
 import {createVolumePlayer,stepVolumePlayer,serializeVolumePlayer,orientVolumePlayer} from '../shared/simulation/planet-volume-player.js';
 import {makePlanetCamera,projectPlanetPoint,planetScreenRay,constrainPlanetCamera,projectPlanetFacing,planetTangentBasis} from '../shared/simulation/planet-camera.js';
 import {radialToVolumeGrid,canonicalVolumeCell,gridFaceAt,volumeUnitCenter,volumeFootprintLevel,volumePlacementLevel,validVolumeFootprint,volumeDistanceToFootprint,createVolumeCollisionIndex,createVolumeFootprintIndex} from '../shared/simulation/volume-grid.js';
@@ -318,7 +318,7 @@ export function attachVolumePlanet(scene,saved){
   hit=raycastVolume(world,origin,direction,68);return hit&&vlength(vsub(hit.point,actor.position))<75?hit:null;
  }
  scene.mine=()=>{if(scene.inBag||scene.building||state.mining||state.levelMode)return;
-  const pointer=scene.input.activePointer,target=[...state.natural.values()].filter(p=>p.kind!=='deposit'&&p.view?.visible&&pointer.x>p.view.x-p.halfWidth&&pointer.x<p.view.x+p.halfWidth&&pointer.y>p.top&&pointer.y<p.front&&scene.near(p,65)).sort((a,b)=>b.front-a.front)[0];
+  const pointer=scene.input.activePointer,target=(state.cutaway<.25?[...state.natural.values()]:[]).filter(p=>p.kind!=='deposit'&&p.view?.visible&&pointer.x>p.view.x-p.halfWidth&&pointer.x<p.view.x+p.halfWidth&&pointer.y>p.top&&pointer.y<p.front&&scene.near(p,65)).sort((a,b)=>b.front-a.front)[0];
   if(target&&state.dispatch){state.dispatch('volume-mine',{targetId:propId(target),direction:vnorm(vsub(anchor(target),actor.position))});return;}
   const hit=miningTarget();if(!hit||hit.reachable===false){scene.message('Наведи на видимую породу в пределах досягаемости');return;}if(state.dispatch){state.dispatch('volume-mine',{direction:hit.direction??vnorm(vsub(hit.point,vadd(actor.position,vscale(actor.frame.up,16))))});return;}state.mining={hit,elapsed:0};};
  scene.firePlayer=pointer=>{
@@ -373,7 +373,8 @@ export function attachVolumePlanet(scene,saved){
     // A cave is a true volume: the mining cursor outlines a short patch on
     // the actual struck rock face, not an imaginary surface atlas cell.
     const n=vnorm(hit.normal),axis=Math.abs(n[2])>.94?[1,0,0]:[0,0,1],right=vnorm(vsub(axis,vscale(n,vdot(axis,n)))),up=vnorm([n[1]*right[2]-n[2]*right[1],n[2]*right[0]-n[0]*right[2],n[0]*right[1]-n[1]*right[0]]);
-    const corners=[[-1,-1],[1,-1],[1,1],[-1,1]].map(([x,y])=>projectPlanetPoint(state.camera,vadd(vadd(hit.point,vscale(n,1.3)),vadd(vscale(right,8*x),vscale(up,8*y)))));
+    const dig=manualVolumeDigPlan(world,hit),half=dig.faceRadius/Math.SQRT2;
+    const corners=[[-1,-1],[1,-1],[1,1],[-1,1]].map(([x,y])=>projectPlanetPoint(state.camera,vadd(vadd(hit.point,vscale(n,1.3)),vadd(vscale(right,half*x),vscale(up,half*y)))));
     if(corners.every(Boolean)){scene.cellPreview.lineStyle(2,hit.reachable===false?0xc8756d:0xf0d49b,.95).strokePoints(corners,true,true);state.previewFootprint=corners;}
    }
   }
@@ -387,7 +388,7 @@ export function attachVolumePlanet(scene,saved){
   else if(state.mining){
    state.mining.elapsed+=dt;
    if(state.mining.elapsed>=gearMiningTime(scene.gear,1100)){
-    const h=state.mining.hit,center=vsub(h.point,vscale(h.normal,12)),r=excavateVolume(world,center,26,{player:actor.position});state.mining=null;
+    const h=state.mining.hit,plan=manualVolumeDigPlan(world,h),r=excavateVolume(world,plan.center,plan.radius,{player:actor.position});state.mining=null;
     if(!r.error){for(const [k,n] of Object.entries(r.reward))gameState[k]=(gameState[k]??0)+n;state.worldEditRevision=(state.worldEditRevision??0)+1;renderer.excavated(r.dirty);if(volumeDepth(world,h.point)<76)state.invalidateNatureGeometry(r.dirty);state.anchors.invalidate(r.dirty);scene.message(Object.entries(r.reward).map(([k,n])=>'+'+n+' '+MATERIALS[k].short).join(' · ')||'Порода снята');scene.saveProgress?.();}
     else scene.message(r.error==='core-heat'?'Горячая зона ядра — порода недоступна':r.error==='out-of-range'?'Подойди ближе':'Здесь уже пусто');
     if(keys.F.isDown)scene.mine();

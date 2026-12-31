@@ -153,6 +153,13 @@ void main(){
   // A brighter upper wall edge and darker floor junction make slopes
   // legible without flattening the cavern or adding an artificial grid.
   color+=lantern*wall*(.22+.78*max(0.,dot(n,normalize(vec3(-.3,-.5,.9)))))*vec3(.077,.058,.040);
+  // A connected route reads as a warm mineral floor, bounded by much
+  // steeper cooler walls. These cues are attached to true triangle normals
+  // and radial height, not arrows, screen-space decals or a false floor.
+  float tilt=clamp(dot(n,radial),0.,1.);float floorLight=smoothstep(.57,.91,tilt);
+  float lowerEdge=1.-smoothstep(-10.,55.,length(vWorld)-length(uPlayer));
+  color+=lantern*floorLight*vec3(.034,.025,.013);
+  color-=lantern*(1.-floorLight)*lowerEdge*vec3(.022,.018,.012);
   color-=lantern*wall*max(0.,-rise)*vec3(.018,.012,.008);
   color=mix(vec3(.054,.049,.075),color,smoothstep(.02,.85,walkCoverage));
  }
@@ -179,10 +186,10 @@ void main(){
    // physical floor connectivity, not a circle near the player. Keep only
    // a restrained secondary layer of the genuine cut rock.
    shoulder=smoothstep(.04,.77,walkCoverage)*(1.-smoothstep(.10,.85,walkOpening));
-   lip=max(lip,shoulder*.45);
+   lip=max(lip,shoulder*.73);
   }
   vec3 dark=vec3(.054,.049,.075);
-  vec3 shale=mix(vec3(.255,.229,.233),rock,.32)+grain*.55;
+  vec3 shale=mix(vec3(.225,.216,.239),rock,.37)+grain*.68;
   shale*=mix(1.0,.76,front*.65);
   shale+=shoulder*strata*vec3(.024,.017,.010);
   color=mix(dark,shale,lip*.94);

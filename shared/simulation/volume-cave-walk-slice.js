@@ -44,7 +44,20 @@ export function caveWalkSlice(world,center,{base,side,n,step,radial,right,forwar
  if(end<3)return null;
  // Dilation puts adjoining cap walls at compatible elevation. Unrelated
  // distant rock keeps its ordinary cap radius, hidden behind the section.
- const ext=new Float32Array(floor),next=new Float32Array(count); next.fill(NaN);
+ // The cut follows natural clearance instead of shaving every passage at
+ // one fixed head-height. Keep the near player's working area open, retain
+ // taller textured walls farther away, but cut below real low ceilings.
+ // The result depends on physical distance, not camera yaw, so an orbit does
+ // not repeatedly rebuild a different cave or rotate its terrain.
+ const cutHeights=new Float32Array(count);cutHeights.fill(NaN);
+ const smooth=t=>{t=Math.max(0,Math.min(1,t));return t*t*(3-2*t);};
+ for(let k=0;k<end;k++){
+  const i=queue[k],r=floor[i],ground=p(i,r),d=vlength(vsub(ground,center)),desired=26+26*smooth((d-38)/150);
+  let h=desired;
+  for(let above=28;above<=desired+8;above+=4)if(density(i,r+above)>=0){h=Math.min(h,above-5);break;}
+  cutHeights[i]=Math.max(r+20,r+h);
+ }
+ const ext=new Float32Array(cutHeights),next=new Float32Array(count); next.fill(NaN);
  for(let round=0;round<3;round++){
   for(let i=0;i<count;i++){
    if(Number.isFinite(ext[i])){next[i]=ext[i];continue;}
@@ -54,7 +67,7 @@ export function caveWalkSlice(world,center,{base,side,n,step,radial,right,forwar
   ext.set(next);
  }
  // 2-unit quantisation is identical in CPU and GPU interpolation.
- for(let i=0;i<count;i++)if(Number.isFinite(ext[i]))roof[i]=Math.max(0,Math.min(255,Math.round((ext[i]+26-base)/2+127)));
+ for(let i=0;i<count;i++)if(Number.isFinite(ext[i]))roof[i]=Math.max(0,Math.min(255,Math.round((ext[i]-base)/2+127)));
  return {mask,floor,roof,count:end,min:Math.min(...queue.subarray(0,end).map(i=>Math.round(floor[i]))),max:Math.max(...queue.subarray(0,end).map(i=>Math.round(floor[i])))};
 }
 export function caveSectionCoordinates(section,p){

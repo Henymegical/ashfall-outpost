@@ -1,7 +1,7 @@
 import {caveSectionRoof} from '../shared/simulation/volume-cave-walk-slice.js';
 import {planetScreenRay,projectPlanetPoint} from '../shared/simulation/planet-camera.js';
 import {raycastVolume} from '../shared/simulation/planet-volume-mesh.js';
-import {VOLUME_DIG_REACH,sampleVolumeDensity,vadd,vsub,vscale,vnorm,vlength,vdot} from '../shared/simulation/planet-volume.js';
+import {VOLUME_DIG_REACH,manualVolumeDigPlan,sampleVolumeDensity,vadd,vsub,vscale,vnorm,vlength,vdot} from '../shared/simulation/planet-volume.js';
 
 // The active cut plane is the exact one used by the GPU and the section mesh.
 // This is presentation-only: actual mining uses the same authoritative
@@ -20,7 +20,7 @@ export function roofRayEntry(ray,section,maxDistance=1400){
  let lo=hi-24;for(let i=0;i<16;i++){const m=(lo+hi)/2;if(roofSignedHeight(vadd(ray.origin,vscale(ray.direction,m)),section)>0)lo=m;else hi=m;}
  return {point:vadd(ray.origin,vscale(ray.direction,hi)),distance:hi};
 }
-export function pickCaveRock(world,actor,camera,pointer,section,{reach=68,isVisible=()=>true}={}){
+export function pickCaveRock(world,actor,camera,pointer,section,{reach=VOLUME_DIG_REACH,isVisible=()=>true}={}){
  if(!camera||!section||!pointer)return null;
  const ray=planetScreenRay(camera,pointer.x,pointer.y),entry=roofRayEntry(ray,section,1400+(ray.distanceOffset??0));if(!entry)return null;
  const head=vadd(actor.position,vscale(actor.frame.up,16));
@@ -40,7 +40,7 @@ export function pickCaveRock(world,actor,camera,pointer,section,{reach=68,isVisi
  const exact=screenHit&&vlength(vsub(screenHit.point,actual.point))<=10;
  // A cap click is valid only when the physical wall is visibly close to the
  // pointer. Never let far/occluded targets turn into a hidden excavation.
- if((exact||pixelGap<Math.max(18,18*(point?.scale??1)))&&isVisible(actual.point)){const center=vsub(actual.point,vscale(actual.normal,12));return {...actual,direction,fromPointer:true,reachable:vlength(vsub(center,actor.position))<=VOLUME_DIG_REACH};}
+ if((exact||pixelGap<Math.max(18,18*(point?.scale??1)))&&isVisible(actual.point)){const {center}=manualVolumeDigPlan(world,actual);return {...actual,direction,fromPointer:true,reachable:vlength(vsub(center,actor.position))<=reach&&vlength(vsub(actual.point,actor.position))<=reach};}
  if(screenHit&&isVisible(screenHit.point))return {...screenHit,fromPointer:true,reachable:false};
  return null;
 }

@@ -39,13 +39,24 @@ export function naturalMouth(world,radial=null,index=0){
  const base=tangentAt(n,Math.abs(n[0])>.90?[0,1,0]:[1,0,0]),normal=vnorm(cross(n,base)),angle=index?random(world.seed^0x9b21,index,1,0)*Math.PI*2:0;
  const tangent=vnorm(vadd(vscale(base,Math.cos(angle)),vscale(normal,Math.sin(angle))));
  const lengthScale=index?.85+random(world.seed,index,7,9)*.35:1,depthScale=index?.75+random(world.seed,index,9,7)*.30:1;
- const point=(arc,depth)=>{const a=arc*lengthScale/world.radius,direction=vadd(vscale(n,Math.cos(a)),vscale(tangent,Math.sin(a)));return vscale(direction,planetSurfaceRadius(world,direction)-depth*depthScale);};
+ const lateralAxis=vnorm(cross(n,tangent));
+ const point=(arc,depth,lateral=0)=>{const distance=lateral===0?arc:Math.hypot(arc,lateral),a=distance*lengthScale/world.radius,heading=lateral===0?tangent:vnorm(vadd(vscale(tangent,arc),vscale(lateralAxis,lateral))),direction=vadd(vscale(n,Math.cos(a)),vscale(heading,Math.sin(a)));return vscale(direction,planetSurfaceRadius(world,direction)-depth*depthScale);};
  // The entrance is an ordinary sloped passage in the same rock, not a
  // vertical shaft: every section is deliberately traversable both ways.
  const tunnel=[point(0,-28),point(72,0),point(175,42),point(290,85),point(410,132),point(535,181),point(660,225)];
  const last=tunnel.at(-1),up=vnorm(last),side=vnorm(cross(tangent,up)),chamber=vadd(last,vscale(up,45));
  const lobes=[{center:vadd(vadd(last,vscale(side,82)),vscale(up,21)),r:64,rh:83},{center:vadd(vadd(last,vscale(side,-76)),vscale(up,17)),r:60,rh:73}];
- return {id:'mouth:'+index,index,radial:n,surface,approach:point(-75,0),tunnel,chamber,lobes};
+ // The outpost's nearby entrance is a stable teaching/exploration network:
+ // retain its familiar approach, then open a real loop, a side chamber and
+ // a winding descent. Coordinates are physical cave centerlines, not scene
+ // changes or a navigational overlay. Remote mouths keep their own geometry.
+ const branch=(id,path,at,vertical,width)=>({id,path,chamber:{center:vadd(at,vscale(vnorm(at),vertical-24)),r:vertical,rh:width}});
+ const branches=index===0?[
+  branch('loop',[tunnel[3],point(318,108,100),point(420,148,220),point(535,174,155),tunnel[5]],point(420,148,220),70,91),
+  branch('side',[tunnel[4],point(460,157,-110),point(470,193,-240),point(550,225,-345)],point(550,225,-345),74,105),
+  branch('deep',[last,point(785,271,-68),point(910,321,-154),point(1020,368,-48),point(1150,415,65)],point(1150,415,65),88,122)
+ ]:[];
+ return {id:'mouth:'+index,index,radial:n,surface,approach:point(-75,0),tunnel,chamber,lobes,branches};
 }
 export function generateVolumeEntrances(world){
  const result=[naturalMouth(world)],golden=2.399963229728653,offset=random(world.seed,5,7,3)*Math.PI*2;
@@ -88,6 +99,10 @@ function featureList(world,chunk){
   }
   const last=mouth.chamber,r=88,rh=112;if(relevant(last,last,rh))features.push({a:last,b:last,r,rh,mouth:mouth.id});
   for(const lobe of mouth.lobes)if(relevant(lobe.center,lobe.center,lobe.rh))features.push({a:lobe.center,b:lobe.center,r:lobe.r,rh:lobe.rh,mouth:mouth.id});
+  for(const branch of mouth.branches??[]){
+   for(let i=1;i<branch.path.length;i++){const a=branch.path[i-1],b=branch.path[i],r=43,rh=[62,70,65,68][i-1]??68;if(relevant(a,b,rh))features.push({a,b,r,rh,mouth:mouth.id});}
+   const room=branch.chamber;if(relevant(room.center,room.center,room.rh))features.push({a:room.center,b:room.center,r:room.r,rh:room.rh,mouth:mouth.id});
+  }
  }
  features.protectedMouths=world.entrances.filter(m=>features.some(f=>f.mouth===m.id));world.features.set(chunk,features);if(world.features.size>MAX_FEATURE_CACHE)world.features.delete(world.features.keys().next().value);return features;
 }
@@ -110,6 +125,8 @@ export function baseVolumeDensity(world,p,features=null){
    for(let i=1;i<path.length;i++)d=Math.min(d,segmentDistanceSquared(p,path[i-1],path[i]));
    d=Math.min(d,segmentDistanceSquared(p,mouth.chamber,mouth.chamber));
    for(const lobe of mouth.lobes)d=Math.min(d,segmentDistanceSquared(p,lobe.center,lobe.center));
+   for(const branch of mouth.branches??[]){for(let i=1;i<branch.path.length;i++)d=Math.min(d,segmentDistanceSquared(p,branch.path[i-1],branch.path[i]));const room=branch.chamber;d=Math.min(d,segmentDistanceSquared(p,room.center,room.center));}
+
   }
   protection=1-smooth((Math.sqrt(d)-125)/55);
  }
@@ -203,6 +220,13 @@ export function canExcavateVolume(world,center,radius=16){
   if(d<=0&&vlength(p)>=world.coreRadius+32&&(world.edits.size<MAX_EDIT_NODES||world.edits.has(id))&&densityNode(world,x,y,z)>quantize(d))return true;
  }
  return false;
+}
+// Shared hand-excavation plan: a wider cutter underground clears a real
+// connected patch instead of a tiny sliver. Surface extraction stays as it
+// was. Preview and both authorities use the same center, reach and radius.
+export function manualVolumeDigPlan(world,hit){
+ const radius=volumeDepth(world,hit.point)>30?34:26,offset=12;
+ return {center:vsub(hit.point,vscale(hit.normal,offset)),radius,faceRadius:Math.sqrt(radius*radius-offset*offset)};
 }
 export function excavateVolume(world,center,radius=26,{player=null,reach=VOLUME_DIG_REACH}={}){
  if(!Array.isArray(center)||center.length!==3||!center.every(Number.isFinite)||!Number.isFinite(radius)||radius<16||radius>42)return {error:'invalid',reward:{},dirty:[]};
@@ -325,8 +349,9 @@ export function volumeHabitats(world,position,range=620){
  for(let z=a[2]-n;z<=a[2]+n;z++)for(let y=a[1]-n;y<=a[1]+n;y++)for(let x=a[0]-n;x<=a[0]+n;x++){
   const h=featureNode(world,x,y,z);if(!h||vlength(vsub(h.center,position))>range||sampleVolumeDensity(world,h.center)>-16)continue;
   // Do not seed an inaccessible animal inside the protected starter passage.
-  if(world.entrances.some(m=>m.tunnel.some(p=>vlength(vsub(p,h.center))<105)))continue;
+  if(world.entrances.some(m=>m.tunnel.some(p=>vlength(vsub(p,h.center))<105)||(m.branches??[]).some(b=>b.path.some(p=>vlength(vsub(p,h.center))<105))))continue;
   out.push({id:'cave:'+key(x,y,z),center:h.center,radius:h.radius,hash:h.h,depth:volumeDepth(world,h.center)});
  }
+ for(const m of world.entrances)for(const branch of m.branches??[]){const c=branch.chamber;if(vlength(vsub(c.center,position))<=range&&sampleVolumeDensity(world,c.center)<-16)out.push({id:m.id+':branch:'+branch.id,center:c.center,radius:c.rh*.78,branch:branch.id,hash:hash(world.seed^0x7d11,Math.floor(c.center[0]),Math.floor(c.center[1]),Math.floor(c.center[2])),depth:volumeDepth(world,c.center)});}
  return out;
 }
