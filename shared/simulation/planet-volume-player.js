@@ -28,11 +28,16 @@ function groundProbe(world,p,range=18){
  const up=vnorm(p),res=sweep(world,p,vadd(p,vscale(up,-range)));
  return res.blocked?{position:res.position,grounded:true}:null;
 }
+export function orientVolumePlayer(player,direction){
+ const up=player.frame.up;if(!Array.isArray(direction)||direction.length!==3||!direction.every(Number.isFinite))return player.facingWorld;
+ const tangent=vsub(direction,vscale(up,vdot(direction,up)));if(vlength(tangent)>.001)player.facingWorld=vnorm(tangent);return player.facingWorld;
+}
 export function createVolumePlayer(world,raw={}){
  const safe=[0,0,planetSurfaceRadius(world,[0,0,1])+3],position=Array.isArray(raw?.position)&&raw.position.length===3&&raw.position.every(Number.isFinite)&&vlength(raw.position)>world.coreRadius+32&&volumeCanOccupy(world,raw.position)?[...raw.position]:safe;
  let frame=planetTangentBasis(position,Array.isArray(raw.forward)&&raw.forward.length===3&&raw.forward.every(Number.isFinite)?raw.forward:null);
  const contact=groundProbe(world,position,25);
- return {position:contact?.position??position,frame,grounded:Boolean(contact),vertical:0,health:clamp(Number(raw.health)||100,1,100),heat:volumeTemperature(world,position),travel:Math.max(0,Number(raw.travel)||0)};
+ const actor={position:contact?.position??position,frame,facingWorld:[...frame.forward],grounded:Boolean(contact),vertical:0,health:clamp(Number(raw.health)||100,1,100),heat:volumeTemperature(world,position),travel:Math.max(0,Number(raw.travel)||0)};
+ orientVolumePlayer(actor,raw.facingWorld);return actor;
 }
 export function stepVolumePlayer(world,p,input,ms){
  const dt=clamp(Number(ms)||0,0,50)/1000;if(!dt)return 0;
@@ -41,7 +46,7 @@ export function stepVolumePlayer(world,p,input,ms){
  let position=p.position;
  if(len){
   const maxSpeed=(p.moveSpeed??VOLUME_WALK_SPEED)*(p.heat>120?clamp(1-(p.heat-120)/720,.3,1):1),distance=maxSpeed*dt;
-  const move=vadd(vscale(right,x/len*distance),vscale(forward,y/len*distance)),target=vadd(position,move),attempt=sweep(world,position,target);
+  const move=vadd(vscale(right,x/len*distance),vscale(forward,y/len*distance));orientVolumePlayer(p,move);const target=vadd(position,move),attempt=sweep(world,position,target);
   if(!attempt.blocked)position=attempt.position;
   else if(p.grounded){
    // Walk up true low ledges, never through an obstacle. Gravity settles the
@@ -63,8 +68,8 @@ export function stepVolumePlayer(world,p,input,ms){
  position=fall.position;p.grounded=fall.blocked&&p.vertical<=0;
  if(p.grounded||fall.blocked&&p.vertical>0)p.vertical=0;
  else if(p.vertical<0){const support=groundProbe(world,position,3);if(support){position=support.position;p.vertical=0;p.grounded=true;}}
- p.position=position;p.frame=carryPlanetHeading(frame,position);p.heat=volumeTemperature(world,position);
+ const facingFrame=planetTangentBasis(frame.up,p.facingWorld??frame.forward);p.position=position;p.frame=carryPlanetHeading(frame,position);p.facingWorld=carryPlanetHeading(facingFrame,position).forward;p.heat=volumeTemperature(world,position);
  if(p.heat>170)p.health=Math.max(0,p.health-(p.heat-170)*dt*.022);
  const travel=vlength(vsub(position,old));p.travel+=travel;return travel;
 }
-export const serializeVolumePlayer=p=>({position:[...p.position],forward:[...p.frame.forward],health:p.health,travel:p.travel});
+export const serializeVolumePlayer=p=>({position:[...p.position],forward:[...p.frame.forward],facingWorld:[...(p.facingWorld??p.frame.forward)],health:p.health,travel:p.travel});

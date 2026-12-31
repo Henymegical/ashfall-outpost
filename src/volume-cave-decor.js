@@ -65,7 +65,7 @@ export function attachVolumeCaveDecor(scene,state){
    const now=performance.now();if(now-(p.visibleAt??-Infinity)>180){p.visibleAt=now;p.visible=lineClearVolume(state.world,vadd(player,vscale(state.actor.frame.up,16)),vadd(p.point,vscale(vnorm(p.point),10)));}
    if(!p.visible){p.view.setVisible(false);continue;}
    p.view.setVisible(true).setPosition(q.x,q.y).setScale(q.scale).setDepth(volumeRenderDepth(state.camera,q));
-   if(p.type==='fungi'&&d<180)lights.push({position:vadd(p.point,vscale(vnorm(p.point),10)),strength:.14,d});
+   if(p.type==='fungi'&&d<180)lights.push({position:vadd(p.point,vscale(vnorm(p.point),10)),strength:.20,color:[.07,.15,.13],radius:45,d});
   }
   return lights.sort((a,b)=>a.d-b.d).slice(0,5);
  };

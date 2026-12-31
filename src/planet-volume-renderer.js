@@ -17,7 +17,7 @@ void main(){
 }`;
 const fragment=`
 precision highp float;varying vec3 vWorld;varying vec3 vNormal;varying vec3 vColor;varying float vDistance;
-uniform vec3 uPlayer;uniform float uCut;uniform float uMode;uniform float uDepth;uniform float uCutaway;uniform vec3 uView;uniform vec3 uCutSlope;uniform vec3 uSectionCenter;uniform float uRoof;uniform vec3 uLights[8];uniform float uLightStrength[8];uniform int uLightCount;uniform float uFog;uniform float uTime;uniform sampler2D uMaterial;uniform float uMeshFade;
+uniform vec3 uPlayer;uniform float uCut;uniform float uMode;uniform float uDepth;uniform float uCutaway;uniform vec3 uView;uniform vec3 uCutSlope;uniform vec3 uSectionCenter;uniform float uRoof;uniform vec3 uLights[8];uniform float uLightStrength[8];uniform vec3 uLightColor[8];uniform float uLightRadius[8];uniform int uLightCount;uniform float uFog;uniform float uTime;uniform float uGrade;uniform float uGrain;uniform sampler2D uMaterial;uniform float uMeshFade;
 float h(vec3 p){p=fract(p*0.1031);p+=dot(p,p.yzx+33.33);return fract((p.x+p.y)*p.z);}
 void main(){
  if(uMode>0.5&&uMode<1.5&&distance(vWorld,uPlayer)<uCut)discard;
@@ -68,7 +68,7 @@ void main(){
  float lowerShade=clamp((3072.0-length(vWorld))/54.0,-.8,1.0);
  color+=vec3(.016,.022,.028)*max(0.0,-lowerShade)*(1.0-underground);
  color+=underground*lantern*vec3(.075,.049,.024);
- for(int i=0;i<8;i++){if(i>=uLightCount)break;float light=exp(-distance(vWorld,uLights[i])/100.0)*uLightStrength[i];color+=light*vec3(.12,.078,.038);}
+ for(int i=0;i<8;i++){if(i>=uLightCount)break;float d=distance(vWorld,uLights[i])/max(1.0,uLightRadius[i]);float light=exp(-d*d*1.7)*uLightStrength[i];color+=light*uLightColor[i];}
  if(uMode>1.5){
   float edge=smoothstep(330.0,500.0,distance(vWorld,uPlayer));
   color=mix(vec3(.118,.105,.139),vec3(.18,.161,.201),h(floor(vWorld/34.0))*.33)+grain*.7;
@@ -80,9 +80,11 @@ void main(){
  // player-centered overlay. Broad broken banks preserve ground detail.
  float mist=sin(dot(vWorld,vec3(.012,.005,.008))+uTime*.08+sin(dot(vWorld,vec3(.004,-.012,.003)))*1.9);
  mist=.5+.5*mist*cos(dot(vWorld,vec3(.005,-.009,.014))-uTime*.045);
- float bank=smoothstep(.52,.92,mist)*(.11+.13*damp)*(1.0-underground)*uFog;
+ float bank=smoothstep(.52,.92,mist)*(.07+.08*damp)*(1.0-underground)*uFog;
  color=mix(color,vec3(.185,.235,.284),bank);
  color=mix(color,vec3(0.115,0.125,0.16),atmosphere);
+ if(uGrade>.5){float l=dot(color,vec3(.2126,.7152,.0722));color=mix(color,mix(vec3(l),color,1.08)+vec3(-.012,.013,.024)*(1.-smoothstep(.12,.52,l))+vec3(.026,.010,-.014)*smoothstep(.32,.75,l),.85);}
+ if(uGrain>.5)color+=(h(vec3(floor(gl_FragCoord.xy*.5),0.))-.5)*.021;
  gl_FragColor=vec4(floor(clamp(color,0.0,1.0)*96.0)/96.0,1.0);
 }`;
 const skyVertex=`attribute vec2 a;varying vec2 v;void main(){v=a;gl_Position=vec4(a,0.9999,1.0);}`;
@@ -108,8 +110,8 @@ export function createVolumeTerrainRenderer(canvas,world){
  const program=gl.createProgram(),v=shader(gl,gl.VERTEX_SHADER,vertex),f=shader(gl,gl.FRAGMENT_SHADER,fragment);gl.attachShader(program,v);gl.attachShader(program,f);gl.linkProgram(program);
  if(!gl.getProgramParameter(program,gl.LINK_STATUS))throw Error(gl.getProgramInfoLog(program));gl.deleteShader(v);gl.deleteShader(f);gl.useProgram(program);
  const sky=gl.createProgram(),sv=shader(gl,gl.VERTEX_SHADER,skyVertex),sf=shader(gl,gl.FRAGMENT_SHADER,skyFragment);gl.attachShader(sky,sv);gl.attachShader(sky,sf);gl.linkProgram(sky);gl.deleteShader(sv);gl.deleteShader(sf);const skyLoc=gl.getAttribLocation(sky,'a'),skyDepth=gl.getUniformLocation(sky,'underground'),skyBuffer=gl.createBuffer();gl.bindBuffer(gl.ARRAY_BUFFER,skyBuffer);gl.bufferData(gl.ARRAY_BUFFER,new Float32Array([-1,-1,3,-1,-1,3]),gl.STATIC_DRAW);
- const names=['Eye','View','Right','Up','Size','Scale','FarClip','Perspective','CameraDistance','Player','Cut','Mode','Depth','Cutaway','CutSlope','SectionCenter','Roof','Material','MeshFade','LightCount','Fog','Time'],u=Object.fromEntries(names.map(k=>[k,gl.getUniformLocation(program,'u'+k)]));
- const lightLocation=gl.getUniformLocation(program,'uLights[0]'),strengthLocation=gl.getUniformLocation(program,'uLightStrength[0]'),lightPositions=new Float32Array(24),strengths=new Float32Array(8);
+ const names=['Eye','View','Right','Up','Size','Scale','FarClip','Perspective','CameraDistance','Player','Cut','Mode','Depth','Cutaway','CutSlope','SectionCenter','Roof','Material','MeshFade','LightCount','Fog','Time','Grade','Grain'],u=Object.fromEntries(names.map(k=>[k,gl.getUniformLocation(program,'u'+k)]));
+ const lightLocation=gl.getUniformLocation(program,'uLights[0]'),strengthLocation=gl.getUniformLocation(program,'uLightStrength[0]'),lightPositions=new Float32Array(24),strengths=new Float32Array(8),lightColors=new Float32Array(24),lightRanges=new Float32Array(8),colorLocation=gl.getUniformLocation(program,'uLightColor[0]'),radiusLocation=gl.getUniformLocation(program,'uLightRadius[0]');
  const materialTexture=gl.createTexture();gl.activeTexture(gl.TEXTURE0);gl.bindTexture(gl.TEXTURE_2D,materialTexture);gl.texImage2D(gl.TEXTURE_2D,0,gl.RGBA,256,256,0,gl.RGBA,gl.UNSIGNED_BYTE,createVolumeMaterialPixels(256,world.seed));gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MIN_FILTER,gl.NEAREST);gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MAG_FILTER,gl.NEAREST);gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_WRAP_S,gl.REPEAT);gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_WRAP_T,gl.REPEAT);
  const attrs=['Position','Normal','Color'].map(k=>gl.getAttribLocation(program,'a'+k));
  const buffer=(data)=>{const b=gl.createBuffer();gl.bindBuffer(gl.ARRAY_BUFFER,b);gl.bufferData(gl.ARRAY_BUFFER,data,gl.STATIC_DRAW);return b;};
@@ -166,9 +168,9 @@ export function createVolumeTerrainRenderer(canvas,world){
    if(closed)return;gl.viewport(0,0,canvas.width,canvas.height);const depth=volumeDepth(world,position);
    gl.clearColor(depth>80?.055:.115,depth>80?.052:.125,depth>80?.078:.16,1);gl.clear(gl.COLOR_BUFFER_BIT|gl.DEPTH_BUFFER_BIT);gl.disable(gl.DEPTH_TEST);gl.useProgram(sky);gl.bindBuffer(gl.ARRAY_BUFFER,skyBuffer);gl.enableVertexAttribArray(skyLoc);gl.vertexAttribPointer(skyLoc,2,gl.FLOAT,false,0,0);gl.uniform1f(skyDepth,Math.max(0,Math.min(1,depth/100)));gl.drawArrays(gl.TRIANGLES,0,3);gl.enable(gl.DEPTH_TEST);gl.useProgram(program);
    gl.uniform3fv(u.Eye,camera.eye);gl.uniform3fv(u.View,camera.view);gl.uniform3fv(u.Right,camera.right);gl.uniform3fv(u.Up,camera.up);gl.uniform2f(u.Size,camera.width,camera.height);gl.uniform1f(u.Scale,camera.scale);gl.uniform1f(u.FarClip,camera.far);gl.uniform1f(u.Perspective,camera.perspective??1);gl.uniform1f(u.CameraDistance,camera.distance);gl.uniform3fv(u.Player,position);gl.uniform1f(u.Depth,depth);gl.uniform1f(u.Cutaway,camera.cutaway??0);gl.uniform3fv(u.CutSlope,camera.cutSlope??[0,0,0]);
-   lightPositions.fill(0);strengths.fill(0);
-   for(let i=0;i<Math.min(8,lights.length);i++){lightPositions.set(lights[i].position,i*3);strengths[i]=lights[i].strength;}
-   gl.uniform3fv(lightLocation,lightPositions);gl.uniform1fv(strengthLocation,strengths);gl.uniform1i(u.LightCount,Math.min(8,lights.length));gl.uniform1f(u.Fog,camera.fog===false?0:1);gl.uniform1f(u.Time,performance.now()/1000);gl.activeTexture(gl.TEXTURE0);gl.bindTexture(gl.TEXTURE_2D,materialTexture);gl.uniform1i(u.Material,0);gl.uniform1f(u.MeshFade,1);
+   lightPositions.fill(0);strengths.fill(0);lightColors.fill(0);lightRanges.fill(1);
+   for(let i=0;i<Math.min(8,lights.length);i++){lightPositions.set(lights[i].position,i*3);strengths[i]=lights[i].strength;lightColors.set(lights[i].color??[.12,.078,.038],i*3);lightRanges[i]=lights[i].radius??75;}
+   gl.uniform3fv(lightLocation,lightPositions);gl.uniform1fv(strengthLocation,strengths);gl.uniform3fv(colorLocation,lightColors);gl.uniform1fv(radiusLocation,lightRanges);gl.uniform1f(u.Grade,camera.grade?1:0);gl.uniform1f(u.Grain,camera.grain?1:0);gl.uniform1i(u.LightCount,Math.min(8,lights.length));gl.uniform1f(u.Fog,camera.fog===false?0:1);gl.uniform1f(u.Time,performance.now()/1000);gl.activeTexture(gl.TEXTURE0);gl.bindTexture(gl.TEXTURE_2D,materialTexture);gl.uniform1i(u.Material,0);gl.uniform1f(u.MeshFade,1);
    const cut=camera.cutaway??0,desiredHeight=430+(49-430)*cut;
    if(cut>.70){
     if(sectionReady){const data=sectionReady;sectionReady=null;if(data.epoch===epoch){release(section);section=upload(data.mesh);sectionPosition=data.position;sectionHeight=data.height;sectionEpoch=data.epoch;sectionSlope=data.slope;}}

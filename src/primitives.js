@@ -1,3 +1,4 @@
+import {volumePropStyle} from './volume-prop-style.js';
 import {DOCK_CHARGE_MS} from '../shared/simulation/surface-transport.js';
 import {surfaceOreKey,surfaceOrePalette} from '../shared/simulation/surface-geology.js';
 import {totalCargo} from '../shared/simulation/inventory.js';
@@ -695,13 +696,13 @@ function lantern(g,w,h){
   box(g,-6,-6,12,12,40,3,[0x988075,0x594a50,0x453944]);
 }
 function rock(g,w,h,r,crystal=false,style='standard') {
-  const n=crystal?5:3;
+  const n=crystal?(style==='talus-crystal'?4:style==='needle-crystal'?3:5):3;
   const variant=Math.floor(r()*3);
   const facets=style==='glass'?[0x879db3,0x535e80,0xe3f0f8]:style==='amethyst'?[0x9176be,0x574164,0xf2c5ff]:[[0x789fc3,0x494871,0xc8e1ff],[0x70b0a7,0x3f777b,0xc0ebe1],[0x8c98c5,0x575886,0xded6fb]][variant];
   const fragments=[];
   for(let i=0;i<n;i++){
     const p=point((r()-.5)*w*.6,(r()-.5)*h*.65);
-    const s=w*(.16+r()*.16),z=crystal?(style==='glass'?18+r()*18:12+r()*21):(style==='basalt'?10+r()*15:6+r()*10);
+    const s=w*(style==='talus-crystal'?.24+r()*.16:style==='needle-crystal'?.11+r()*.10:.16+r()*.16),z=crystal?(style==='glass'?18+r()*18:style==='talus-crystal'?5+r()*13:style==='needle-crystal'?21+r()*19:12+r()*21):(style==='basalt'?10+r()*15:6+r()*10);
     fragments.push({p,s,z});
   }
   // The fragment positions vary within each cell. Shade their real contact
@@ -846,7 +847,7 @@ export function createProp(scene,prop,forceSprite=false,reuse=null,textureOnly=f
   const seed=Math.round(x*193+y*513);
   const variation=['tree','rock','crystal','deposit'].includes(kind)?Math.abs(seed+Math.floor(x/32)*7+Math.floor(y/32)*13)%17:0;
   const margin=Math.max(...base.map(p=>p.x))+18,dy=Math.max(...base.map(p=>p.y));
-  const style=scene.surfaceRelief&&isSurfaceBillboard(kind)?frontierArtStyle(activeTerrain,prop,variation):'standard';
+  const style=scene.surfaceRelief&&isSurfaceBillboard(kind)?(prop.volumeGrid?volumePropStyle(prop,variation):frontierArtStyle(activeTerrain,prop,variation)):'standard';
   const yaw=snapped,artHeight=landmarkArtHeight(style,w)??heights[kind];
   const view=mesh?createBuildingMeshView(scene,kind,w,h,center.x,center.y,heights[kind]):pixelImage(scene,[kind==='relay'?'relay-v3':isSurfaceBillboard(kind)?kind+'-contact-v2-'+style:kind==='deposit'&&surfaceOreKey(prop)!=='ore'?'deposit-'+surfaceOreKey(prop):kind,w,h,variation,(yaw%360+360)%360].join('-'),center.x,center.y,
     -margin,-dy-artHeight-18,margin,dy+18,g=>{
@@ -860,7 +861,7 @@ export function createProp(scene,prop,forceSprite=false,reuse=null,textureOnly=f
   if(textureOnly)return view;
   prop.view=view;
   if(scene.surfaceRelief&&isSurfaceDecal(kind))groundDecal(view,yaw);
-  if(scene.surfaceRelief&&kind==='crystal'){
+  if(scene.surfaceRelief&&!scene.volumePlanet&&kind==='crystal'){
     const landmark=landmarkStyle(style),extent=(landmark?1.75:2.6)*w;
     const halo=lightPool(scene,center.x,center.y,extent,(landmark?1.08:1.8)*w,style==='glass'||landmark?0x9bbce2:style==='amethyst'?0xb48de0:0x78c6c2,landmark?.18:.32,-1.85,'field');
     halo.lightRefresh=()=>{const p=projectSurface(x+w/2,y+h/2);halo.setPosition(p.x,p.y);fitGroundLight(halo,x+w/2,y+h/2,extent,terrainHeight);};
@@ -885,7 +886,7 @@ export function createProp(scene,prop,forceSprite=false,reuse=null,textureOnly=f
 export function warmEquipmentArt(scene){
   const warm=scene.surfaceArtWarm??={known:new Set(),queue:[],cursor:0};
   for(const p of scene.units??[]){
-    if(!p.view?.scene||p.view.gpuMesh||p.w*p.h>4*32*32||!nearCamera(scene,p.view.x,p.view.y,180))continue;
+    if(!p.view?.scene||p.view.gpuMesh||p.w*p.h>4*32*32||(scene.volumePlanet?!p.view.visible:!nearCamera(scene,p.view.x,p.view.y,180)))continue;
     const id=`${p.kind}:${p.w}:${p.h}`;if(warm.known.has(id))continue;warm.known.add(id);
     const base=propArtAngle(p,true),prop={kind:p.kind,w:p.w,h:p.h,x:p.x,y:p.y};
     for(let i=1;i<=18;i++)for(const sign of i===18?[1]:[1,-1]){
@@ -948,9 +949,9 @@ export function paintEquipment(prop,angle=prop.aimAngle||0) {
     const time=prop.animTime??scene.time.now,active=!ghost&&prop.powered&&totalCargo(prop)<8&&prop.deposit?.reserve>0;
     prop.drillVisual=advanceDrillMotion(prop.drillVisual,time,active);
     // Derive from the immutable world anchor, never from last frame's offset.
-    if(!ghost){const p=(scene.surfaceRelief?projectSurface:project)(prop.x+prop.w/2,prop.y+prop.h/2),j=drillShake(prop.drillVisual,time);view.setPosition(p.x+j.x,p.y+j.y);}
+    if(!ghost&&!scene.volumePlanet){const p=(scene.surfaceRelief?projectSurface:project)(prop.x+prop.w/2,prop.y+prop.h/2),j=drillShake(prop.drillVisual,time);view.setPosition(p.x+j.x,p.y+j.y);}
   }
-  paintEquipmentLights(prop);
+  if(!scene.volumePlanet)paintEquipmentLights(prop);
   const marker=prop.marker??=view.scene.add.graphics().setPosition(view.x,view.y-(kind==='turret'?18:0)).setDepth(view.depth+.1);
   if(kind==='drill')marker.setPosition(view.x,view.y);
   if(!ghost)marker.setVisible(view.visible);

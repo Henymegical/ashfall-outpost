@@ -98,7 +98,7 @@ function fogTexture(scene,variant){
 }
 // Cache three soft, irregular ribbons per environment. No shaders, no
 // texture rebuilding, no flat rectangles when a local bank approaches.
-function fogBankTexture(scene,underground,variant){
+export function fogBankTexture(scene,underground,variant){
   const key='ashfall-wisp-v5-'+(underground?'cave':'surface')+'-'+variant;
   if(scene.textures.exists(key))return key;
   const w=192,h=96,texture=scene.textures.createCanvas(key,w,h),ctx=texture.context,pixels=ctx.createImageData(w,h);

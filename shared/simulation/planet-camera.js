@@ -37,3 +37,6 @@ export function constrainPlanetCamera(world,camera,sample){
  if(fraction>=1)return camera;
  const eye=vadd(camera.target,vscale(d,fraction)),view=vnorm(vsub(camera.target,eye)),up=vnorm(cross(camera.right,view));return {...camera,eye,view,up,distance:camera.distance*fraction};
 }
+
+// Project a persistent tangent heading from the actual body position.
+export function projectPlanetFacing(camera,position,heading){const a=projectPlanetPoint(camera,position),b=projectPlanetPoint(camera,vadd(position,vscale(heading,24)));if(!a||!b)return {x:0,y:1};const dx=b.x-a.x,dy=b.y-a.y,n=Math.hypot(dx,dy)||1;return {x:dx/n,y:dy/n};}

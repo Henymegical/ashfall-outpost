@@ -34,8 +34,9 @@ export function createVolumeMaterialPixels(size=256,seed=7){
   const cx=Math.floor(hash(k,61,seed)*size),cy=Math.floor(hash(k,62,seed)*size),green=hash(k,63,seed)>.48;
   for(let j=0;j<7;j++){
    const x=cx+Math.round((hash(k,j+70,seed)-.5)*22),y=cy+Math.round((hash(k,j+90,seed)-.5)*15),w=1+Math.floor(hash(k,j+110,seed)*2);
-   for(let i=0;i<w;i++){mark(x+i,y,8);mineral(x+i,y,...(green?[-13,26,13]:[23,-10,2]));}
-   mark(x,y+1,-28);mark(x,y-1,15);mineral(x,y-1,...(green?[-12,38,21]:[34,-4,4]));
+   for(let i=0;i<w;i++){mark(x+i,y,15);mineral(x+i,y,...(green?[-8,45,24]:[39,-8,8]));}
+   mark(x,y+1,-33);mark(x,y-1,22);mineral(x,y-1,...(green?[-7,51,32]:[44,-4,8]));
+   if(j%3===0){mark(x+1,y-2,21);mineral(x+1,y-2,...(green?[-8,39,23]:[29,-4,6]));}
   }
  }
  for(let i=0;i<value.length;i++){const n=value[i];for(let c=0;c<3;c++)out[i*4+c]=Math.round(Math.max(40,Math.min(228,n+tint[i*3+c])));out[i*4+3]=255;}

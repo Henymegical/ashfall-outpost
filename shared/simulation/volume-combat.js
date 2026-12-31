@@ -1,3 +1,4 @@
+import {orientVolumePlayer} from './planet-volume-player.js';
 import {createVolumePlayer,stepVolumePlayer,volumeCanOccupy} from './planet-volume-player.js';
 import {planetTangentBasis} from './planet-camera.js';
 import {planetSurfaceRadius,volumeDepth,volumeHabitats,sampleVolumeDensity,vnorm,vlength,vsub,vadd,vscale,vdot,volumeChunkKey} from './planet-volume.js';
@@ -139,7 +140,7 @@ function shot(match,origin,direction,source,{ownerId=null,damage=1,speed=740,ran
 export function fireVolumePlayer(match,p,direction){
  if(!p.equipped)return {error:'unavailable'};
  if(match.time<(p.volumeFireAt??0))return {error:'cooldown'};
- p.volumeFireAt=match.time+COOLDOWN;p.volumeMine=null;match.volumeCombat.noise=Math.min(25,match.volumeCombat.noise+.45);
+ orientVolumePlayer(p.volumeActor,direction);p.volumeFireAt=match.time+COOLDOWN;p.volumeMine=null;match.volumeCombat.noise=Math.min(25,match.volumeCombat.noise+.45);
  shot(match,raised(p.volumeActor.position),direction,'player',{ownerId:p.id});p.volumeAimUntil=match.time+180;
  return {error:null};
 }

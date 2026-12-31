@@ -1,7 +1,7 @@
 import {volumeRenderDepth} from './volume-occlusion.js';
 import {createVolumeMotion,volumeMotionRebase,volumeMotionTick,renderVolumeMotion} from './volume-motion.js';
 import {createVolumePlayer,stepVolumePlayer} from '../shared/simulation/planet-volume-player.js';
-import {planetTangentBasis} from '../shared/simulation/planet-camera.js';
+import {planetTangentBasis,projectPlanetFacing} from '../shared/simulation/planet-camera.js';
 import {applyVolumeEdits,vlength,vsub,vscale,vadd} from '../shared/simulation/planet-volume.js';
 import {STEP_MS} from '../shared/simulation/match.js';
 import {gameState,propId} from './world.js';
@@ -34,7 +34,7 @@ export function attachVolumeSession(scene,state){
   const raw=s.volumeActors[session.playerId],prior=[...actor.position],first=!initialized;
   if(first){pending=[];sequence=raw.ack;initialized=true;}
   pending=pending.filter(p=>p.seq>raw.ack);
-  Object.assign(actor,{position:[...raw.position],frame:planetTangentBasis(raw.position,raw.forward),health:raw.health,grounded:raw.grounded,vertical:raw.vertical,heat:raw.heat,jumpCooldown:raw.jumpCooldown,travel:raw.travel});
+  Object.assign(actor,{position:[...raw.position],frame:planetTangentBasis(raw.position,raw.forward),health:raw.health,facingWorld:raw.facingWorld&&((scene.time.now-(state.shotAt??-Infinity))>180||first)?[...raw.facingWorld]:actor.facingWorld,grounded:raw.grounded,vertical:raw.vertical,heat:raw.heat,jumpCooldown:raw.jumpCooldown,travel:raw.travel});
   for(const input of pending)stepVolumePlayer(world,actor,input,STEP_MS);
   const delta=vsub(prior,actor.position);if(first||vlength(delta)>1.5)volumeMotionRebase(motion,actor.position,first);
   scene.snapshot=s;scene.health=raw.health;scene.phase=s.phase;scene.wave=s.wave;scene.online=s.online;scene.powerOverride=s.powerOverride;scene.threatLevel=s.threatLevel;
@@ -78,7 +78,7 @@ export function attachVolumeSession(scene,state){
   for(const view of peerViews.values()){
    const p=view.volumePeer;view.volumeRender=vadd(view.volumeRender,vscale(vsub(p.position,view.volumeRender),1-Math.exp(-Math.max(1,Math.min(60,time-(view.volumeTime??time-16)))/65)));view.volumeTime=time;const q=projectPlanetPoint(state.camera,view.volumeRender),visible=q&&vlength(vsub(p.position,actor.position))<850;
    view.setVisible(Boolean(visible));if(!visible)continue;
-   const facing={x:p.facing[0],y:p.facing[1]};placeActor(view,{x:q.x,y:q.y},facing,false,{equipment:p.mining?'drill':'carbine',moving:p.moving,moveFacing:facing,mining:p.mining/1100,time});view.setScale(q.scale).setDepth(volumeRenderDepth(state.camera,q,.02));
+   const facing=p.facingWorld?projectPlanetFacing(state.camera,view.volumeRender,p.facingWorld):{x:p.facing[0],y:p.facing[1]};placeActor(view,{x:q.x,y:q.y},facing,false,{equipment:p.mining?'drill':'carbine',moving:p.moving,moveFacing:facing,mining:p.mining/1100,time});view.setScale(q.scale).setDepth(volumeRenderDepth(state.camera,q,.02));
   }
  };
  scene.startWave=()=>state.dispatch('start-wave');scene.repair=()=>state.dispatch('repair');scene.useFieldMedgel=()=>state.dispatch('medgel-use');scene.upgradeScanner=()=>state.dispatch('scanner');

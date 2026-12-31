@@ -38,3 +38,10 @@ test('optical zoom scales all projected terrain points and authored objects unif
   }
  }
 });
+test('a standing physical heading shows face, sides and back as the camera orbits, without rotating the body',async()=>{
+ const {projectPlanetFacing}=await import('./planet-camera.js'),{createVolumePlayer,orientVolumePlayer}=await import('./planet-volume-player.js');
+ const w=createPlanetVolume(7),actor=createVolumePlayer(w),heading=[1,0,0];orientVolumePlayer(actor,heading);
+ const points=[];for(let i=0;i<4;i++){const c=makePlanetCamera(actor.position,actor.frame,{yaw:i*Math.PI/2, pitch:Math.PI/4,distance:580,perspective:.16});points.push(projectPlanetFacing(c,actor.position,actor.facingWorld));}
+ assert.ok(points[0].y<-.95&&points[2].y>.95);assert.ok(Math.abs(points[1].x)>.95&&Math.abs(points[3].x)>.95);assert.ok(points[1].x*points[3].x<0);
+ assert.deepEqual(actor.facingWorld,heading);
+});

@@ -24,7 +24,7 @@ export async function connectVolumeLocalWorker({seed,raw,onSnapshot,onResult,onV
    const player=latest.volumeActors?.local,personal=latest.players?.local;
    if(!player)return cache;
    const old=cache.players?.local??{};
-   return {...cache,players:{...cache.players,local:{...old,actor:{position:player.position,forward:player.forward,health:player.health,travel:player.travel},bag:latest.bag??old.bag,stock:latest.stock??old.stock,gear:{suit:personal?.suitLevel??0,cutter:personal?.cutterLevel??0},equipped:personal?.equipped!==false}}};
+   return {...cache,players:{...cache.players,local:{...old,actor:{position:player.position,forward:player.forward,facingWorld:player.facingWorld,health:player.health,travel:player.travel},bag:latest.bag??old.bag,stock:latest.stock??old.stock,gear:{suit:personal?.suitLevel??0,cutter:personal?.cutterLevel??0},equipped:personal?.equipped!==false}}};
   },
   close(){if(closed)return;closed=true;worker.postMessage({kind:'close'});setTimeout(()=>worker.terminate(),150);}
  };
