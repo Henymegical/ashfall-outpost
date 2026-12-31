@@ -125,3 +125,5 @@ body.volume-world.volume-touch-mode #render-controls{bottom:8px}body.volume-worl
 
 /* Explicit desktop developer-only camera, without changing ordinary controls. */
 #volume-dev-camera{color:#d7ac76!important;border-color:#785d42!important}#volume-dev-camera[aria-pressed=true]{color:#ffdc9b!important;background:#493725!important;outline:1px solid #d6a467}canvas.ashfall-dev-drag{cursor:grabbing!important}body.volume-touch-mode #volume-dev-camera{display:none!important}@media(max-width:650px){#volume-dev-camera{display:none!important}}
+
+#volume-camera-reset{color:#c3d6c9!important;border-color:#637a78!important}.volume-touch-orbit{touch-action:none;cursor:grab} .volume-touch-orbit:active{cursor:grabbing}

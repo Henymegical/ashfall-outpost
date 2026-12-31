@@ -22,3 +22,14 @@ test('low DEV camera extends the hybrid near plane without changing the ordinary
  assert.equal(projectPlanetPoint(normal,foreground),null);const q=projectPlanetPoint(camera,foreground);assert.ok(q);const ray=planetScreenRay(camera,q.x,q.y);assert.ok(vdot(vnorm(vsub(foreground,ray.origin)),ray.direction)>.999999);assert.ok(ray.distanceOffset>1500);
  const normalPoint=vadd(camera.target,vscale(camera.right,40));assert.deepEqual(projectPlanetPoint(camera,normalPoint),projectPlanetPoint(normal,normalPoint));
 });
+
+import {advanceVolumeFreeCamera,resetVolumeFreeCamera} from './volume-dev-camera.js';
+test('normal free camera starts usable at the established angle, smooth orbit and movement share the visible yaw, reset eases to ordinary',()=>{
+ const d=createVolumeDevCamera({normal:true}),yaw=.2,pitch=Math.PI/4;assert.equal(d.enabled,true);assert.deepEqual(devCameraPose(d,yaw,pitch),{yaw,pitch});
+ d.dragging=true;dragVolumeDevCamera(d,180,-180,pitch);assert.notEqual(d.targetYaw,0);assert.equal(d.yawOffset,0);
+ advanceVolumeFreeCamera(d,16);assert.ok(Math.abs(d.yawOffset)>0&&Math.abs(d.yawOffset)<Math.abs(d.targetYaw));assert.equal(devCameraMovementYaw(d,yaw),devCameraPose(d,yaw,pitch).yaw);
+ for(let i=0;i<80;i++)advanceVolumeFreeCamera(d,16);assert.ok(devCameraPose(d,yaw,pitch).pitch<.3);
+ resetVolumeFreeCamera(d);assert.equal(d.enabled,true);for(let i=0;i<80;i++)advanceVolumeFreeCamera(d,16);assert.deepEqual(devCameraPose(d,yaw,pitch),{yaw,pitch});
+});
+
+ test('normal cave camera raises its usable minimum continuously and restores the requested surface angle',()=>{const d=createVolumeDevCamera({normal:true});d.yawOffset=.3;d.pitchOffset=-1;const a=devCameraPose(d,0,Math.PI/4,0),b=devCameraPose(d,0,Math.PI/4+.12,.5),c=devCameraPose(d,0,Math.PI/3,1);assert.ok(a.pitch<b.pitch&&b.pitch<c.pitch);assert.ok(Math.abs(c.pitch-2*Math.PI/9)<1e-8);assert.equal(c.yaw,.3);assert.equal(devCameraPose(d,0,Math.PI/4,0).pitch,a.pitch);});

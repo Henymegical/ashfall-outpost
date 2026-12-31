@@ -1,13 +1,18 @@
-// Local, opt-in developer camera. The temporary yaw is also used for
-// camera-relative movement while enabled. No save or preference changes.
+// Free orbit is the normal visual camera. Keep the old opt-in mode only
+// as an explicit developer comparison, not a required gameplay switch.
 const clamp=(v,lo,hi)=>Math.max(lo,Math.min(hi,v));
-export function createVolumeDevCamera(){return {enabled:false,dragging:false,yawOffset:0,pitchOffset:0,x:0,y:0};}
+export function createVolumeDevCamera({normal=false}={}){return {normal,enabled:normal,dragging:false,yawOffset:0,pitchOffset:0,targetYaw:0,targetPitch:0,x:0,y:0};}
 export function setVolumeDevCamera(camera,enabled){
- camera.enabled=Boolean(enabled);camera.dragging=false;camera.yawOffset=0;camera.pitchOffset=0;return camera.enabled;
+ camera.enabled=Boolean(enabled);camera.dragging=false;camera.yawOffset=0;camera.pitchOffset=0;camera.targetYaw=0;camera.targetPitch=0;return camera.enabled;
 }
-export function devCameraPose(camera,yaw,pitch){
+export function devCameraPose(camera,yaw,pitch,cutaway=0){
  if(!camera.enabled)return {yaw,pitch};
- return {yaw:yaw+camera.yawOffset,pitch:clamp(pitch+camera.pitchOffset,Math.PI/36,Math.PI*17/36)};
+ // The open surface permits grazing views. Under a solid cave roof the
+ // useful optical range follows the opening smoothly, rather than letting
+ // a horizontal camera look through a dark section cap and hide the floor.
+ const t=clamp((cutaway-.12)/.76,0,1),cave=t*t*(3-2*t);
+ const minimum=camera.normal?Math.PI/36+(2*Math.PI/9-Math.PI/36)*cave:Math.PI/36;
+ return {yaw:yaw+camera.yawOffset,pitch:clamp(pitch+camera.pitchOffset,minimum,Math.PI*17/36)};
 }
 // Extend only the test camera clipping volume toward the hybrid projection's
 // virtual eye. Do not change the ordinary view, game camera target, or zoom.
@@ -17,22 +22,37 @@ export function devCameraNear(camera,pitch,cutaway=0,distance=580){
  return 3-distance*3.1*low*(1-clamp(cutaway*2,0,1));
 }
 export function devCameraMovementYaw(camera,normalYaw){return camera?.enabled?normalYaw+camera.yawOffset:normalYaw;}
+const wrap=a=>Math.atan2(Math.sin(a),Math.cos(a));
 export function dragVolumeDevCamera(camera,dx,dy,pitch){
  if(!camera.enabled||!camera.dragging||!Number.isFinite(dx)||!Number.isFinite(dy))return;
+ if(camera.normal){camera.targetYaw=wrap(camera.targetYaw-dx*.006);camera.targetPitch=clamp(pitch+camera.targetPitch+dy*.004,Math.PI/36,Math.PI*17/36)-pitch;return;}
  camera.yawOffset=(camera.yawOffset-dx*.006)%(2*Math.PI);
  camera.pitchOffset=clamp(pitch+camera.pitchOffset+dy*.004,Math.PI/36,Math.PI*17/36)-pitch;
 }
+export function advanceVolumeFreeCamera(camera,dt){
+ if(!camera?.normal||!camera.enabled)return;
+ const t=1-Math.exp(-Math.max(1,Math.min(100,dt||16))/54),yaw=wrap(camera.targetYaw-camera.yawOffset),pitch=camera.targetPitch-camera.pitchOffset;
+ camera.yawOffset=Math.abs(yaw)<.0008?camera.targetYaw:wrap(camera.yawOffset+yaw*t);
+ camera.pitchOffset=Math.abs(pitch)<.0008?camera.targetPitch:camera.pitchOffset+pitch*t;
+}
+export function resetVolumeFreeCamera(camera){
+ if(!camera)return;camera.dragging=false;camera.targetYaw=0;camera.targetPitch=0;
+ if(!camera.normal){camera.yawOffset=0;camera.pitchOffset=0;}
+}
 export function attachVolumeDevCamera(scene,state,dock){
- const dev=createVolumeDevCamera(),canvas=scene.game.canvas;state.devCamera=dev;
- const button=document.createElement('button');button.type='button';button.id='volume-dev-camera';button.className='panel';button.textContent='Камера DEV';button.title='Тест: зажми колёсико и веди мышь. Выключи для обычной камеры.';button.setAttribute('aria-pressed','false');dock.prepend(button);
+ const legacy=new URLSearchParams(location.search).get('cameraLegacy')==='1',dev=createVolumeDevCamera({normal:!legacy}),canvas=scene.game.canvas;state.devCamera=dev;
+ const button=document.createElement('button');button.type='button';button.id=legacy?'volume-dev-camera':'volume-camera-reset';button.className='panel';button.textContent=legacy?'Камера DEV':'Сброс ракурса';button.title=legacy?'Тест: зажми колёсико и веди мышь. Выключи для обычной камеры.':'Средняя кнопка мыши — свободный ракурс. В пещере камера мягко приподнимается над срезом стен. Нажми для сброса.';if(legacy)button.setAttribute('aria-pressed','false');dock.prepend(button);
  const stop=()=>{dev.dragging=false;canvas.classList.remove('ashfall-dev-drag');};
- const toggle=()=>{stop();setVolumeDevCamera(dev,!dev.enabled);button.setAttribute('aria-pressed',String(dev.enabled));scene.message(dev.enabled?'DEV: зажми колёсико мыши и вращай камеру':'Обычная камера восстановлена');button.blur();};
+ const toggle=()=>{stop();if(legacy){setVolumeDevCamera(dev,!dev.enabled);button.setAttribute('aria-pressed',String(dev.enabled));scene.message(dev.enabled?'DEV: зажми колёсико мыши и вращай камеру':'Обычная камера восстановлена');}else {resetVolumeFreeCamera(dev);scene.message('Стандартный ракурс камеры');}button.blur();};
+ state.beginTouchOrbit=()=>{if(dev.normal&&!scene.inBag&&!state.menuOpen){dev.dragging=true;return true;}return false;};
+ state.dragTouchOrbit=(dx,dy)=>dragVolumeDevCamera(dev,dx,dy,Math.PI/4+state.cutaway*Math.PI/12);
+ state.endTouchOrbit=()=>{dev.dragging=false;};
  const down=e=>{
   if(e.button!==1||!dev.enabled||scene.inBag||state.menuOpen||state.touchEnabled)return;
   e.preventDefault();e.stopPropagation();dev.dragging=true;dev.x=e.clientX;dev.y=e.clientY;canvas.classList.add('ashfall-dev-drag');
  };
  const move=e=>{
-  if(!dev.dragging)return;if(!(e.buttons&4)||!dev.enabled||scene.inBag||state.menuOpen){stop();return;}
+  if(!dev.dragging||state.touchEnabled)return;if(!(e.buttons&4)||!dev.enabled||scene.inBag||state.menuOpen){stop();return;}
   e.preventDefault();dragVolumeDevCamera(dev,e.clientX-dev.x,e.clientY-dev.y,Math.PI/4+state.cutaway*Math.PI/12);dev.x=e.clientX;dev.y=e.clientY;
  };
  const up=e=>{if(e.button===1)stop();};

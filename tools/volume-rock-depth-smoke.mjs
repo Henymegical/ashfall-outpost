@@ -32,7 +32,7 @@ try{
  const shot=async label=>{const r=await call('Page.captureScreenshot',{format:'png'});await writeFile(join(out,label+'.png'),Buffer.from(r.data,'base64'));return r.data;};
  const match=createMatch(0,7,{volume:true}),player=addPlayer(match,'local'),world=match.volumeWorld;
  const raw=serializeVolumeMatch(match);
- await call('Page.enable');await call('Runtime.enable');await call('Emulation.setDeviceMetricsOverride',{width:1280,height:800,deviceScaleFactor:1,mobile:false});await call('Page.addScriptToEvaluateOnNewDocument',{source:`if(!sessionStorage.getItem('fogFixture')){localStorage.setItem('ashfall.volume.v2.7',${JSON.stringify(JSON.stringify(raw))});sessionStorage.setItem('fogFixture','1');}`});await call('Page.navigate',{url:base+'/?world=volume&seed=7&fog=on'});
+ await call('Page.enable');await call('Runtime.enable');await call('Emulation.setDeviceMetricsOverride',{width:1280,height:800,deviceScaleFactor:1,mobile:false});await call('Page.addScriptToEvaluateOnNewDocument',{source:`if(!sessionStorage.getItem('fogFixture')){localStorage.setItem('ashfall.volume.v2.7',${JSON.stringify(JSON.stringify(raw))});sessionStorage.setItem('fogFixture','1');}`});await call('Page.navigate',{url:base+'/?world=volume&cameraLegacy=1&seed=7&fog=on'});
  await until(async()=>{const p=await state();return p?.nature?.views>60&&p?.mist?.continuous&&p?.ore?.rendered>=10&&p?.camera?.fog&&p;},'surface initialized',500);
 for(let i=0;i<5;i++)await call('Input.dispatchMouseEvent',{type:'mouseWheel',x:640,y:400,deltaX:0,deltaY:-240});
  await until(async()=>{const p=await state();return p?.distance===300&&p.ore.rendered>=10&&p.gpuOre.drawCalls===1&&p;},'close view',500);

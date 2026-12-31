@@ -42,7 +42,7 @@ try{
  const fixture={version:2,seed:7,units:units.map(p=>({...p,volumeGrid:true})),powerOverride:true};
  await call('Page.enable');await call('Runtime.enable');await call('Emulation.setDeviceMetricsOverride',{width:1280,height:800,deviceScaleFactor:1,mobile:false});
  await call('Page.addScriptToEvaluateOnNewDocument',{source:`if(!sessionStorage.getItem('basicFactoryFixture')){localStorage.setItem('ashfall.volume.v2.7',${JSON.stringify(JSON.stringify(fixture))});sessionStorage.setItem('basicFactoryFixture','1');}`});
- await call('Page.navigate',{url:base+'/?world=volume&seed=7'+(process.env.BELT_BATCH==='1'?'&beltBatch=1':'')});
+ await call('Page.navigate',{url:base+'/?world=volume&cameraLegacy=1&seed=7'+(process.env.BELT_BATCH==='1'?'&beltBatch=1':'')});
  await until(()=>get("s.units.length==="+units.length+"&&s.units.every(p=>p.view?.gpuMesh)"),'every basic structure really uses a GPU mesh');
  if(process.env.BELT_BATCH==='1')await until(()=>get('v.beltBatch?.metrics?.instances>=3&&s.units.filter(p=>p.kind==="belt").every(p=>p.view?.volumeDirectBelt?.model)'),'real geometry instanced');
  const meshInfo=await get("s.units.map(p=>({kind:p.kind,mesh:!!p.view.gpuMesh,powered:p.powered,animated:p.view.volumeDirectBelt?.animated??p.view.gpuMesh.animated,shape:p.volumeBeltSignature}))");console.log('WORLD_MESHES',JSON.stringify(meshInfo));

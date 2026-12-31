@@ -14,7 +14,7 @@ import {relayBeaconOn} from './relay-visual.js';
 import {smeltingJob} from '../shared/simulation/materials.js';
 import {totalCargo} from '../shared/simulation/inventory.js';
 import {VOLUME_POWER_RADIUS} from '../shared/simulation/volume-power.js';
-import {attachVolumeDevCamera,devCameraPose,devCameraNear,devCameraMovementYaw} from './volume-dev-camera.js';
+import {attachVolumeDevCamera,devCameraPose,devCameraNear,devCameraMovementYaw,advanceVolumeFreeCamera} from './volume-dev-camera.js';
 import {attachVolumePauseMenu} from './volume-pause-menu.js';
 import {attachVolumeCaveNavigation} from './volume-cave-navigation.js';
 import {pickCaveRock} from './volume-cave-picking.js';
@@ -169,7 +169,7 @@ export function attachVolumePlanet(scene,saved){
   // Continuous camera framing; opening the visible roof never alters the
   // actual solid density or the player's collision and mining authority.
   state.cutaway+=(cut-state.cutaway)*(1-Math.exp(-dt/180));
-  const pitch=Math.PI/4+state.cutaway*Math.PI/12,dist=580,viewPose=devCameraPose(state.devCamera,state.yaw,pitch);
+  advanceVolumeFreeCamera(state.devCamera,dt);const pitch=Math.PI/4+state.cutaway*Math.PI/12,dist=580,viewPose=devCameraPose(state.devCamera,state.yaw,pitch,state.cutaway);
   state.visualZoom+=(580/state.distance-state.visualZoom)*(1-Math.exp(-dt/105));
   const focus=updateVolumeCameraFollow(state.cameraFollow,state.renderPosition??actor.position,actor.frame.up,dt,scene.walking,graphicsSettings.enabled('cameraLock'));
   state.camera=makePlanetCamera(focus,actor.frame,{yaw:viewPose.yaw,distance:dist,pitch:viewPose.pitch,perspective:.16,near:devCameraNear(state.devCamera,viewPose.pitch,state.cutaway,dist),zoom:state.visualZoom*(1-.05*state.cutaway),width:state.logicalWidth,height:state.logicalHeight});

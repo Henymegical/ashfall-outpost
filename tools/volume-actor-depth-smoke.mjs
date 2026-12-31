@@ -41,7 +41,7 @@ try{
  const raw=serializeVolumeMatch(match),profile=surfaceProfile('roottrap'),qaId='qa-saved-roottrap';
  raw.combat.enemies.push({awake:true,id:qaId,kind:'roottrap',cave:false,raid:false,position:point,home:point,health:profile.health,maxHp:profile.health,direction:[1,0,0],walkPhase:0});
  await call('Page.enable');await call('Runtime.enable');await call('Emulation.setDeviceMetricsOverride',{width:1280,height:800,deviceScaleFactor:1,mobile:false});
- await call('Page.addScriptToEvaluateOnNewDocument',{source:`if(!sessionStorage.getItem('actorDepthFixture')){localStorage.setItem('ashfall.volume.v2.7',${JSON.stringify(JSON.stringify(raw))});sessionStorage.setItem('actorDepthFixture','1');}`});await call('Page.navigate',{url:base+'/?world=volume&seed=7&fog=off'});
+ await call('Page.addScriptToEvaluateOnNewDocument',{source:`if(!sessionStorage.getItem('actorDepthFixture')){localStorage.setItem('ashfall.volume.v2.7',${JSON.stringify(JSON.stringify(raw))});sessionStorage.setItem('actorDepthFixture','1');}`});await call('Page.navigate',{url:base+'/?world=volume&cameraLegacy=1&seed=7&fog=off'});
  const ready=()=>evaluate(`(()=>{const s=window.__ashTestGame?.scene.getScenes(true)[0],v=s?.volumePlanet,o=s?.children.list.find(x=>x.volumeLast?.id==='${qaId}');return v?.surfaceDepthReady&&o?.visible&&o.alpha>.7&&o.volumeDepthGraphicsBound&&v.renderer.metrics.chunks>=4})()`);
  await until(ready,'real rooted fauna ready',500);
  if(process.env.VOLUME_BLOOM_QA==='1'){assert.ok(await evaluate(`(()=>{const b=document.querySelector('[data-effect="bloom"]');if(!b)throw Error('missing bloom toggle');if(b.getAttribute('aria-pressed')!=='true')b.click();return b.getAttribute('aria-pressed')==='true';})()`));await wait(300);}

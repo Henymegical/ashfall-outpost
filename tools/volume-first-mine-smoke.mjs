@@ -107,8 +107,19 @@ try{
  for(const target of mouth.tunnel.slice(1,4)){await route(current,target);current=target;}
  await route(current,graphite.air);current=graphite.air;console.log('FIRST_MINE_GRAPHITE_POSITION',JSON.stringify((await state()).position));await mine(graphite,1);undergroundCheckpoint=true;
  for(const target of mouth.tunnel.slice(4,6)){await route(current,target);current=target;}
- await route(current,iron.air);current=iron.air;console.log('FIRST_MINE_IRON_POSITION',JSON.stringify((await state()).position));await mine(iron,2);
+ await route(current,iron.air);current=iron.air;console.log('FIRST_MINE_IRON_POSITION',JSON.stringify((await state()).position));
+ if(process.env.VOLUME_CAMERA_QA==='1'){
+  const initial=await state();assert.ok(await get('v.devCamera.normal&&v.devCamera.enabled')&&initial.camera.cutaway>.8);
+  const a={x:640,y:390};
+  for(let i=0;i<4;i++){const b={x:900,y:i===0?135:390};await pointer(a,'mousePressed',{button:'middle',buttons:4,clickCount:1});await pointer(b,'mouseMoved',{buttons:4});await pointer(b,'mouseReleased',{button:'middle',buttons:0,clickCount:1});const pose=await until(async()=>{const p=await state();return p.camera.pitch<.78&&p.camera.pitch>=2*Math.PI/9-.02&&await get('Math.abs(v.devCamera.yawOffset-v.devCamera.targetYaw)<.02')&&p;},'normal cave orbit settles',500);assert.ok(pose.camera.cutaway>.8&&pose.metrics.gl===0);assert.ok(vlength(vsub(pose.position,initial.position))<8);await shot('03-camera-mine-angle-'+i);console.log('FIRST_MINE_CAMERA_ANGLE',i,JSON.stringify({pitch:pose.camera.pitch,yaw:pose.camera.yaw,depth:pose.depth}));}
+  await evaluate("document.querySelector('#volume-camera-reset').click()");await until(()=>get('v.devCamera.enabled&&Math.abs(v.devCamera.yawOffset)<.001&&Math.abs(v.devCamera.pitchOffset)<.001&&v.camera.pitch>.9'),'normal camera reset inside first mine');console.log('FIRST_MINE_CAMERA_ORBIT_PASS');
+ }
+ await mine(iron,2);
  const underground=await state(),carried=await bag();console.log('FIRST_MINE_CARRIED',JSON.stringify({depth:underground.depth,carried}));assert.ok(underground.depth>180&&carried.hematite>=2&&carried.resonite>=1);
+ if(process.env.VOLUME_CAMERA_QA==='1'){
+  await get('(s.saveProgress(),true)');await call('Page.reload');const loaded=await until(async()=>{const p=await state();return p?.metrics?.chunks>=8&&await get('!!v.session&&!!s.snapshot&&v.devCamera.normal&&v.devCamera.enabled')&&p;},'real save reload inside first mine',500);
+  assert.ok(vlength(vsub(loaded.position,underground.position))<25);assert.equal(loaded.edits,underground.edits);assert.deepEqual(await bag(),carried);await shot('04-actual-camera-reload');console.log('FIRST_MINE_CAMERA_RELOAD_PASS');
+ }
  returning=true;const back=[...mouth.tunnel.slice(1,6).reverse(),mouth.approach];for(const target of back){await walk(target,24);await keys('');await wait(180);current=target;console.log('FIRST_MINE_RETURN_WAYPOINT',JSON.stringify({target,position:(await state()).position,depth:(await state()).depth}));}
  const returned=await until(()=>get('s.snapshot.research.volume.deepHematiteReturned>=2&&s.snapshot.research.volume.deepGraphiteReturned>=1&&s.snapshot.research.volume'),'continuous return of mined deep minerals',400);console.log('FIRST_MINE_RETURN',JSON.stringify(returned));
  await shot('05-returned-minerals');

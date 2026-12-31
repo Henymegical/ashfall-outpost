@@ -39,7 +39,7 @@ try{
  const hit=raycastVolume(world,ray.origin,ray.direction,1800);assert.ok(hit&&vlength(vsub(hit.point,point))>35);
  const raw=serializeVolumeMatch(match);
  await call('Page.enable');await call('Runtime.enable');await call('Emulation.setDeviceMetricsOverride',{width:1280,height:800,deviceScaleFactor:1,mobile:false});
- await call('Page.addScriptToEvaluateOnNewDocument',{source:`if(!sessionStorage.getItem('actorDepthFixture')){localStorage.setItem('ashfall.volume.v2.7',${JSON.stringify(JSON.stringify(raw))});sessionStorage.setItem('actorDepthFixture','1');}`});await call('Page.navigate',{url:base+'/?world=volume&seed=7&fog=off'});
+ await call('Page.addScriptToEvaluateOnNewDocument',{source:`if(!sessionStorage.getItem('actorDepthFixture')){localStorage.setItem('ashfall.volume.v2.7',${JSON.stringify(JSON.stringify(raw))});sessionStorage.setItem('actorDepthFixture','1');}`});await call('Page.navigate',{url:base+'/?world=volume&cameraLegacy=1&seed=7&fog=off'});
  const ready=()=>evaluate(`(()=>{const s=window.__ashTestGame?.scene.getScenes(true)[0],v=s?.volumePlanet,o=s?.children.list.find(x=>x.name==='volume-emitter-glow'&&x.volumeEmitterId==='${qaId}:bulb');return v?.surfaceDepthReady&&o?.visible&&o.alpha>.08&&o.volumeSurfaceDepthInput&&v.renderer.metrics.chunks>=4})()`);
  await until(ready,'real powered lamp glow depth bound',500);
  if(process.env.VOLUME_BLOOM_QA==='1'){assert.ok(await evaluate(`(()=>{const b=document.querySelector('[data-effect="bloom"]');if(!b)throw Error('missing bloom toggle');if(b.getAttribute('aria-pressed')!=='true')b.click();return b.getAttribute('aria-pressed')==='true';})()`));await wait(300);}

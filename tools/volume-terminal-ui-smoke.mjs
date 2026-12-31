@@ -45,7 +45,7 @@ try{
   // is exercised by the ordinary cave route, mining and save/return tests.
   const raw=serializeVolumeMatch(m);await call('Page.addScriptToEvaluateOnNewDocument',{source:`if(!sessionStorage.getItem('gearFixture')){localStorage.setItem('ashfall.volume.v2.7',${JSON.stringify(JSON.stringify(raw))});sessionStorage.setItem('gearFixture','1');}`});
  }
- await call('Page.navigate',{url:base+'/?world=volume&seed=7'});
+ await call('Page.navigate',{url:base+'/?world=volume&cameraLegacy=1&seed=7'});
  await until(async()=>{const p=await state();return p?.metrics?.chunks>=8&&await get('v.session&&s.snapshot&&v.natureMetrics?.views>100')&&p;},'game and HUD ready',700);await wait(700);
  assert.equal(await evaluate('document.querySelectorAll("#slots .slot").length'),8);assert.ok(await evaluate('document.fonts.check("16px AshfallDisplay")'));await shot('01-terminal-hud');
  if(process.env.VOLUME_DEV_CAMERA_QA==='1'){
@@ -117,7 +117,7 @@ try{
  await evaluate('document.querySelector("#ashfall-menu-toggle").click()');await until(()=>get('v.menuOpen'),'mobile pause');await shot('09-terminal-mobile-pause');await evaluate('document.querySelector("[data-menu-page=graphics]").click()');await shot('10-terminal-mobile-settings');await evaluate('document.querySelector("#pause-close").click()');
  await call('Emulation.setDeviceMetricsOverride',{width:390,height:844,deviceScaleFactor:1,mobile:true});await wait(600);await shot('11-terminal-portrait-hud');assert.ok(await evaluate('(()=>{const a=document.querySelector("#vitals").getBoundingClientRect(),b=document.querySelector("#right").getBoundingClientRect();return a.right<=b.left+1;})()'),'portrait HUD and controls do not overlap');
  await evaluate('document.querySelector("#bag").click()');await until(()=>evaluate('!document.querySelector("#shade").hidden'),'portrait inventory');await shot('12-terminal-portrait-inventory');await evaluate('document.querySelector("#close").click()');
- const resumed=await get('s.snapshot.time');await call('Emulation.setDeviceMetricsOverride',{width:1280,height:800,deviceScaleFactor:1,mobile:false});await call('Emulation.setTouchEmulationEnabled',{enabled:false});await call('Page.navigate',{url:base+'/?world=volume&seed=7&coop=local'});
+ const resumed=await get('s.snapshot.time');await call('Emulation.setDeviceMetricsOverride',{width:1280,height:800,deviceScaleFactor:1,mobile:false});await call('Emulation.setTouchEmulationEnabled',{enabled:false});await call('Page.navigate',{url:base+'/?world=volume&cameraLegacy=1&seed=7&coop=local'});
  await until(async()=>{const p=await state();return p?.metrics?.chunks>=8&&await get('v.session&&s.snapshot')&&await evaluate('document.querySelector("#terminal-save").hidden')&&p;},'shared session UI ready');await evaluate('document.querySelector("#ashfall-menu-toggle").click()');const live=await get('s.snapshot.time');await until(()=>get('v.menuOpen&&s.snapshot.time>'+live),'cooperative menu does not pause world');assert.ok(await evaluate('document.querySelector("#pause-status").textContent.includes("продолжает жить")'));await shot('13-terminal-coop-menu');
  assert.deepEqual(errors,[]);console.log('VOLUME_TERMINAL_UI_PASS',JSON.stringify({frozen,resumed,coopContinues:true,errors}));
 }finally{socket?.close();browser.kill();server.close();await wait(200);await rm(profile,{recursive:true,force:true}).catch(()=>{});}
