@@ -95,7 +95,16 @@ void main(){
  vec3 climate=biomeClimate(radial);float damp=climate.r,mineral=climate.g;
  float garden=smoothstep(.57,.67,damp),crystal=(1.-garden)*smoothstep(.57,.67,mineral),basalt=(1.-garden-crystal)*smoothstep(.50,.60,climate.b),salts=1.-garden-crystal-basalt;
  vec3 surface=garden*vec3(.19,.255,.24)+crystal*vec3(.245,.224,.30)+basalt*vec3(.285,.219,.213)+salts*vec3(.28,.275,.257);
- vec3 rock=vec3(.255,.239,.278);
+ // Rock hues follow the measured surface climate, actual depth and
+ // geology already attached to the physical triangles. Preserve a
+ // muted rock palette; warmer root walls, cool deeper mineral stone.
+ float roots=(1.-smoothstep(130.,330.,depth))*smoothstep(.48,.73,damp);
+ float deepQuartz=smoothstep(530.,920.,depth);
+ vec3 rock=mix(vec3(.253,.239,.271),vec3(.275,.265,.255),roots*.80);
+ rock=mix(rock,vec3(.211,.236,.297),deepQuartz*.85);
+ // vColor is real material from volumeGeology, not a random decoration.
+ if(uMode<.5)rock=mix(rock,vColor*.37+vec3(.055),.20);
+
  float veins=sin(depth*.09+sin(dot(vWorld,vec3(.024,.014,.017)))*1.6);
  float strata=smoothstep(.72,.95,veins);
  vec3 base=mix(surface,rock,underground)+vec3(.028,.019,.027)*broad;
@@ -135,7 +144,10 @@ void main(){
  if(uWalkSection>.5&&uMode<.5){
   float rise=clamp((length(vWorld)-length(uPlayer))/105.,-1.,1.);
   color+=lantern*(max(0.,rise)*vec3(.032,.014,.002)+max(0.,-rise)*vec3(.001,.013,.029));
-  color+=lantern*wall*vec3(.036,.028,.021);
+  // A brighter upper wall edge and darker floor junction make slopes
+  // legible without flattening the cavern or adding an artificial grid.
+  color+=lantern*wall*(.22+.78*max(0.,dot(n,normalize(vec3(-.3,-.5,.9)))))*vec3(.077,.058,.040);
+  color-=lantern*wall*max(0.,-rise)*vec3(.018,.012,.008);
   color=mix(vec3(.054,.049,.075),color,smoothstep(.02,.85,walkCoverage));
  }
 
@@ -156,7 +168,7 @@ void main(){
   float lip=smoothstep(.02,.85,rim);
   if(uWalkSection>.5)lip*=smoothstep(.10,.65,walkCoverage);
   vec3 dark=vec3(.054,.049,.075);
-  color=mix(dark,vec3(.235,.207,.214)+grain*.55,lip*.92);
+  color=mix(dark,mix(vec3(.255,.229,.233),rock,.32)+grain*.55,lip*.94);
   color+=lip*strata*vec3(.025,.018,.012);
   color=mix(color,dark,edge);
   if(h(floor(vWorld/3.2))>smoothstep(.28,.90,uCutaway))discard;
