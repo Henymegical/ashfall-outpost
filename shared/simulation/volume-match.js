@@ -8,7 +8,7 @@ import {createGroundResearch} from './ground-research.js';
 import {createGear} from './expedition-gear.js';
 import {createSurfaceTransport} from './surface-transport.js';
 import {resourceKeys} from './inventory.js';
-import {slots,supply} from './factory.js';
+import {slots,supply,volumeBuildAvailable} from './factory.js';
 import {raycastVolume} from './planet-volume-mesh.js';
 import {gearMiningTime} from './expedition-gear.js';
 import {canStand,propId} from './world.js';
@@ -120,11 +120,12 @@ export function volumeCommand(match,player,command){
  // Existing commands remain the actual game's commands; only actions whose
  // physical counterpart has been migrated can reach the old district logic.
  if(command.type==='start-wave')return {error:startVolumeRaid(match,true)?null:'wave-unavailable'};
+ if(command.type==='craft'&&!volumeBuildAvailable(command.kind))return {error:'unavailable'};
  if(INSTANCE_ACTIONS.has(command.type))return null;
  if(player.zone!=='surface'||!DISTRICT_ACTIONS.has(command.type))return {error:'wrong-zone'};
  if(command.type==='build'){
   const p=unit(command.kind,command.x,command.y,command.dir,command.portLane);
-  p.volumeGrid=true;if(['freight','caveprobe','dock'].includes(p.kind)||!validVolumeFootprint(p))return {error:'unavailable'};
+  p.volumeGrid=true;if(!volumeBuildAvailable(p.kind)||!validVolumeFootprint(p))return {error:'unavailable'};
   if(!volumeFootprintLevel(match.volumeWorld,p,7))return {error:'uneven-ground'};
   if(vlength(vsub(volumeUnitCenter(match.volumeWorld,p,{accurate:true}),player.volumeActor.position))>160)return {error:'too-far'};
  }

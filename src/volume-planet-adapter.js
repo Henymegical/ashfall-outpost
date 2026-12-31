@@ -1,10 +1,12 @@
+import {createVolumeCameraFollow,updateVolumeCameraFollow} from './volume-camera-follow.js';
 import {attachVolumeLighting} from './volume-lighting.js';
 import {attachVolumeAtmosphere} from './volume-atmosphere.js';
 import {attachVolumeFinish} from './volume-finish.js';
 import {graphicsSettings} from './graphics-settings.js';
 import {fogPreference} from './fog-settings.js';
 import {attachVolumeCaveDecor} from './volume-cave-decor.js';
-import {updateBuildingMeshView} from './building-mesh-renderer.js';
+import {updateBuildingMeshView,createBuildingMeshView} from './building-mesh-renderer.js';
+import {updateSharedBeltCargo} from './shared-belt-renderer.js';
 import {volumePropOpacity,volumeRenderDepth} from './volume-occlusion.js';
 import {propArtAngle,warmEquipmentArt} from './primitives.js';
 import {withYaw,Orbit} from './projection.js';
@@ -25,7 +27,7 @@ import {createProp,placeActor,paintEquipment} from './primitives.js';
 import {gameState,canStand,CELL} from './world.js';
 import {gearMiningTime} from '../shared/simulation/expedition-gear.js';
 import {MATERIALS} from '../shared/simulation/materials.js';
-import {outputs,slots,items,drillOre} from './factory.js';
+import {outputs,slots,items,drillOre,volumeBuildAvailable} from './factory.js';
 import {BUILD_RANGE} from '../shared/simulation/actions.js';
 
 export function volumeWorldRequested(search=globalThis.location?.search??''){
@@ -42,7 +44,7 @@ export function attachVolumePlanet(scene,saved){
  scene.surfaceGroundStream?.dispose?.();scene.farPropStream?.dispose?.();disableHeightLens(camera);scene.heightLens=null;
  camera.stopFollow();camera.removeBounds();camera.setZoom(1);camera.setScroll(0,0);camera.setBackgroundColor('rgba(0,0,0,0)');
  scene.grid?.setVisible(false);scene.caveLabel?.setVisible(false);
- const state={world,actor,renderer,canvas,camera:null,orbit:new Orbit(-30),yaw:-Math.PI/6,targetYaw:-Math.PI/6,distance:580,visualZoom:1,cutaway:0,cutSlope:[0,0,0],lastUI:-Infinity,lastStep:0,mining:null,aim:null,anchors:new Map(),lastDepth:0};
+ const state={world,actor,renderer,canvas,camera:null,cameraFollow:createVolumeCameraFollow(),orbit:new Orbit(-30),yaw:-Math.PI/6,targetYaw:-Math.PI/6,distance:580,visualZoom:1,cutaway:0,cutSlope:[0,0,0],lastUI:-Infinity,lastStep:0,mining:null,aim:null,anchors:new Map(),lastDepth:0};
  scene.volumePlanet=state;
  // Actual independent terrain buffer resolution, not a cosmetic sharpness
  // slider. The full-resolution pixel sprites and HUD are unchanged.
@@ -52,10 +54,12 @@ export function attachVolumePlanet(scene,saved){
  const summary=document.createElement('summary');summary.textContent='Графика';details.append(summary);
  const grid=document.createElement('div');grid.className='graphics-grid';details.append(grid);
  const scaleButton=document.createElement('button');scaleButton.type='button';scaleButton.title='Реальное разрешение 3D-рельефа; спрайты и интерфейс остаются чёткими';
- const labelScale=()=>scaleButton.textContent='Рельеф '+Math.round((state.terrainScale??.8)*100)+'%';
- scaleButton.onclick=()=>{const values=[1,.8,.65],i=values.indexOf(state.terrainScale??.8);state.terrainScale=values[(i+1)%values.length];labelScale();try{localStorage.setItem('ashfall-volume-terrain-scale',String(state.terrainScale));}catch{}scaleButton.blur();};
+ const labelScale=()=>scaleButton.textContent='Рельеф '+Math.round((state.terrainScale??1)*100)+'%';
+ scaleButton.onclick=()=>{const values=[1,.8,.65],i=values.indexOf(state.terrainScale??1);state.terrainScale=values[(i+1)%values.length];labelScale();try{localStorage.setItem('ashfall-volume-terrain-scale',String(state.terrainScale));}catch{}scaleButton.blur();};
  labelScale();grid.append(scaleButton);attachVolumeFinish(scene,grid);const fogButton=document.querySelector('#fog-toggle');if(fogButton)grid.append(fogButton);
- dock.append(details);document.body.append(dock);
+ const lock=document.createElement('button');lock.type='button';lock.id='camera-lock-toggle';lock.className='panel';lock.dataset.effect='cameraLock';lock.textContent='Фиксация камеры';lock.title='Строго держать героя в центре вместо мягкого следования';
+ lock.onclick=()=>{graphicsSettings.set('cameraLock',!graphicsSettings.enabled('cameraLock'));lock.blur();};const unsubscribeLock=graphicsSettings.subscribe(s=>lock.setAttribute('aria-pressed',String(s.cameraLock)));scene.events.once('shutdown',unsubscribeLock);
+ dock.append(lock,details);document.body.append(dock);
  scene.events.once('shutdown',()=>{if(fogButton)document.body.append(fogButton);dock.remove();});
  const coopLink=document.querySelector('.coop-entry');if(coopLink){coopLink.href='?world=volume&coop=online&seed='+scene.seed;coopLink.textContent='Кооп';}scene.journey={view:null,trackSurface:o=>o,save:()=>null};
  state.starterDeposits=createVolumeStarterDeposits(world);state.natural=new Map();state.naturalOverrides=new Map();state.natureRegion='';state.natureAnchor=null;state.pendingNature=[];state.natureWorker=null;state.natureToken=0;state.naturePrepareMs=0;state.natureRetiring=[];
@@ -99,7 +103,7 @@ export function attachVolumePlanet(scene,saved){
  function size(){const w=scene.scale.width,h=scene.scale.height;state.logicalWidth=w;state.logicalHeight=h;
   // The terrain itself is pixel art. Render it at 80% with nearest sampling,
   // while all artwork, UI and cursor projection remain at the full resolution.
-  const scale=state.terrainScale??.8,tw=Math.ceil(w*scale),th=Math.ceil(h*scale);
+  const scale=state.terrainScale??1,tw=Math.ceil(w*scale),th=Math.ceil(h*scale);
   if(canvas.width!==tw||canvas.height!==th){canvas.width=tw;canvas.height=th;}
  }
  const resize=()=>size();scene.scale.on('resize',resize);
@@ -114,7 +118,8 @@ export function attachVolumePlanet(scene,saved){
   state.cutaway+=(cut-state.cutaway)*(1-Math.exp(-dt/180));
   const pitch=Math.PI/4,dist=580;
   state.visualZoom+=(580/state.distance-state.visualZoom)*(1-Math.exp(-dt/105));
-  state.camera=makePlanetCamera(state.renderPosition??actor.position,actor.frame,{yaw:state.yaw,distance:dist,pitch,perspective:.16,zoom:state.visualZoom,width:state.logicalWidth,height:state.logicalHeight});
+  const focus=updateVolumeCameraFollow(state.cameraFollow,state.renderPosition??actor.position,actor.frame.up,dt,scene.walking,graphicsSettings.enabled('cameraLock'));
+  state.camera=makePlanetCamera(focus,actor.frame,{yaw:state.yaw,distance:dist,pitch,perspective:.16,zoom:state.visualZoom,width:state.logicalWidth,height:state.logicalHeight});
   state.camera.cutaway=state.cutaway;state.camera.fog=fogPreference.enabled;state.camera.grade=graphicsSettings.enabled('grade');state.camera.grain=graphicsSettings.enabled('grain');
   if(state.cutaway>.06){
    const feet=actor.position,epsilon=5,normal=vnorm([0,1,2].map(i=>{const a=[...feet],b=[...feet];a[i]-=epsilon;b[i]+=epsilon;return sampleVolumeDensity(world,a)-sampleVolumeDensity(world,b);}));
@@ -135,25 +140,31 @@ export function attachVolumePlanet(scene,saved){
  }
  function positionProp(p,dt=16,time=scene.time.now){
   const v=p.view;if(!v?.scene)return;const depth=state.frameDepth??volumeDepth(world,actor.position),approx=p.volumeApprox??=volumeUnitCenter(world,p);
-  if(!approx||depth>=45||vlength(vsub(approx,actor.position))>1600||vdot(vnorm(approx),vsub(state.camera.eye,approx))< -20){v.setVisible(false);p.marker?.setVisible(false);p.portMarker?.setVisible(false);p.crystalLight?.setVisible(false);return;}
+  if(!approx||depth>=45||vlength(vsub(approx,actor.position))>1600||vdot(vnorm(approx),vsub(state.camera.eye,approx))< -20){v.setVisible(false);p.marker?.setVisible(false);p.portMarker?.setVisible(false);p.crystalLight?.setVisible(false);p.cargoView?.setVisible(false);return;}
   const point=anchor(p),proj=projectPlanetPoint(state.camera,point);
   const margin=290*(proj?.scale??1)+30;
   const visible=depth<45&&p.volumeGrid&&p.kind!=='cave'&&p.hp!==0&&Boolean(proj)&&proj.x>=-margin&&proj.y>=-margin&&proj.x<=state.camera.width+margin&&proj.y<=state.camera.height+margin&&vlength(vsub(point,actor.position))<1800;
-  v.setVisible(visible);if(!visible){p.marker?.setVisible(false);p.portMarker?.setVisible(false);p.crystalLight?.setVisible(false);return;}
+  v.setVisible(visible);if(!visible){p.marker?.setVisible(false);p.portMarker?.setVisible(false);p.crystalLight?.setVisible(false);p.cargoView?.setVisible(false);return;}
   // Respect the original hybrid art rule: rigid large structures use the
   // existing real GPU model; smaller machines use their directional pixel art;
   // flora and rocks retain coherent natural billboards.
   const oldYaw=p.viewYaw;
-  if(v.gpuMesh){const yaw=cameraSettings.yaw;if(p.viewYaw!==yaw){updateBuildingMeshView(v,yaw);p.viewYaw=yaw;}}
+  if(v.gpuMesh){const yaw=cameraSettings.yaw;
+   if(p.kind==='belt'){const dir=p.dir??0,inDir=p.inDir??dir,animated=Boolean(p.powered),signature=dir+':'+inDir+':'+animated;
+    if(p.volumeBeltSignature!==signature){createBuildingMeshView(scene,'belt',p.w,p.h,v.x,v.y,p.artHeight??5,{dir,inDir,animated,bodyOnly:animated},v);p.volumeBeltSignature=signature;}
+   }
+   if(v.gpuMesh.animated||p.viewYaw!==yaw||p.kind==='belt'){updateBuildingMeshView(v,yaw,time);p.viewYaw=yaw;}
+  }
   else if(p.viewYaw!==propArtAngle(p,true)&&p.kind!=='deposit'){withYaw(propArtAngle(p,true),()=>createProp(scene,p,false,v));}
   p.crystalLight?.setVisible(false);
   p.volumeScale??={x:v.scaleX,y:v.scaleY};const factor=proj.scale;
-  v.setPosition(proj.x,proj.y).setScale(p.volumeScale.x*factor,p.volumeScale.y*factor).setDepth(volumeRenderDepth(state.camera,proj,p.kind==='deposit'?-6000:0));
+  v.setPosition(proj.x,proj.y).setScale(p.volumeScale.x*factor,p.volumeScale.y*factor).setDepth(volumeRenderDepth(state.camera,proj,p.kind==='deposit'?-6000:p.kind==='belt'?-1:0));
   const born=p.volumeNatural&&p.volumeBorn!==undefined&&vlength(vsub(approx,actor.position))>=160?Math.min(1,(performance.now()-p.volumeBorn)/180):1;
   p.volumeOpacity=volumePropOpacity(p,scene.player,proj,factor,state.avatarProjection,dt);
   v.setAlpha(born*p.volumeOpacity);
-  if(scene.units.includes(p)&&(p.viewYaw!==oldYaw||time-(p.volumePaintAt??-Infinity)>33)){p.animTime=time;p.volumePaintAt=time;withYaw(p.viewYaw??cameraSettings.yaw,()=>paintEquipment(p));}
-  if(p.marker){p.marker.setVisible(true).setPosition(proj.x,proj.y-(p.kind==='turret'?18*factor:0)).setScale(factor).setDepth(v.depth+.15).setAlpha(v.alpha);}
+  if(p.kind==='belt'&&v.gpuMesh){const elapsed=Math.min(900,(p.elapsed??0)+(p.powered?Math.max(0,Math.min(80,performance.now()-(p.volumeCargoUpdatedAt??performance.now()))):0));updateSharedBeltCargo(scene,p,cameraSettings.yaw,factor,elapsed,v);}
+  if(scene.units.includes(p)&&(p.viewYaw!==oldYaw||time-(p.volumePaintAt??-Infinity)>33)&&!(p.kind==='belt'&&v.gpuMesh)){p.animTime=time;p.volumePaintAt=time;withYaw(p.viewYaw??cameraSettings.yaw,()=>paintEquipment(p));}
+  if(p.marker){p.marker.setVisible(!(p.kind==='belt'&&v.gpuMesh)).setPosition(proj.x,proj.y-(p.kind==='turret'?18*factor:0)).setScale(factor).setDepth(v.depth+.15).setAlpha(v.alpha);}
   if(p.portMarker){p.portMarker.setVisible(p.kind!=='dock'||!p.routeTo).setPosition(proj.x,proj.y).setScale(factor).setDepth(v.depth+.2).setAlpha(v.alpha);}
   p.front=proj.y+v.displayHeight*.2;p.top=proj.y-v.displayHeight*.75;p.halfWidth=v.displayWidth*.5;
  }
@@ -170,7 +181,7 @@ export function attachVolumePlanet(scene,saved){
   if(!cell)return 'Выбери участок на поверхности';
   if(volumeDepth(world,actor.position)>24)return 'Наземная постройка требует поверхности';
   const p=scene.ghost;if(!p)return 'Выбери постройку';const {x,y}=cell,{w,h,kind}=p,placed={...p,x,y,volumeGrid:true};
-  if(['freight','caveprobe','dock'].includes(kind))return 'Эта система ещё переносится в объёмный мир';
+  if(!volumeBuildAvailable(kind))return 'Отложено до следующего этапа разработки';
   if(vlength(vsub(volumeUnitCenter(world,placed),actor.position))>160)return 'Слишком далеко';
   if(!volumeFootprintLevel(world,placed,7))return 'Нужна ровная площадка';
 
@@ -180,7 +191,7 @@ export function attachVolumePlanet(scene,saved){
  };
  scene.drawProp=p=>{if(p.kind==='cave')return;createProp(scene,p,false);positionProp(p);};
  scene.updateStatus=()=>{oldStatus();const depth=Math.round(volumeDepth(world,actor.position)),heat=Math.round(volumeTemperature(world,actor.position));document.getElementById('game-status').textContent=(depth>12?'Недра · глубина '+depth:'Сферическая поверхность · высота '+Math.round(-depth))+' · '+heat+'°C · R '+world.radius;};
- scene.select=(kind,force=false)=>{oldSelect(kind,force);scene.grid.setVisible(false);};
+ scene.select=(kind,force=false)=>{if(kind&&!volumeBuildAvailable(kind)){scene.message('Эта постройка пока недоступна');return;}oldSelect(kind,force);scene.grid.setVisible(false);};
  function miningTarget(){
   if(!state.camera)return null;const pointer=scene.input.activePointer;let hit;
   if(scene.pointerInGame){

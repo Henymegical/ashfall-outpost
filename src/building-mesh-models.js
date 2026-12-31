@@ -1,12 +1,13 @@
 import {beltTrackPoint} from './belt-track-geometry.js';
 // Rigid low-poly visual bodies. Coordinates are in the same world units as
 // the existing sprite artists; no simulation or placement fields are changed.
-export const MESH_KINDS=Object.freeze(['relay','drill','furnace','machine','turret','dock','belt']);
+export const MESH_KINDS=Object.freeze(['relay','drill','furnace','machine','turret','dock','belt','crate','lamp']);
 export const isMeshKind=kind=>MESH_KINDS.includes(kind);
 // Design rule, not a list of arbitrary exceptions: a rigid modeled object
 // must occupy strictly more than four construction-grid cells.
 export const meshFootprintEligible=(w,h,cell=32)=>Number.isFinite(w*h)&&w>0&&h>0&&w*h>4*cell*cell;
 export const buildingMeshEligible=(kind,w,h,cell=32)=>isMeshKind(kind)&&meshFootprintEligible(w,h,cell);
+export const volumeBuildingMeshEligible=(kind,w,h)=>isMeshKind(kind)&&kind!=='dock'&&w>0&&h>0;
 const C={ink:0x151926,dark:0x303541,side:0x56515c,metal:0xa37866,light:0xdbab88,edge:0xffd69f,steel:0x829394};
 class Model {
   constructor(){this.vertices=[];this.shadow=[];this.lines=[];}
@@ -155,6 +156,21 @@ class Model {
     }
     if(!bodyOnly)for(let i=0;i<7;i++){const u=i/7;this.line(sample(u,-8.5,5),sample(u,8.5,5),0x5f5960);if(i%2===0)this.line(sample(u,-7,5.4),sample(u,7,5.4),0x827575);}
     for(const a of [0,1])this.quad(sample(a,-12,0),sample(a,12,0),sample(a,12,4),sample(a,-12,4),0x453944);
+  }
+  crate(w,h){
+    this.chassis(w,h);const a=w*.39,b=h*.39;
+    this.box(-a,-b,a*2,b*2,5,21,[0x80908c,0x506365,0x33404d]);
+    this.box(-a-1,-b-1,a*2+2,b*2+2,26,4,[0x9ca49a,0x657578,0x525569]);
+    for(const x of [-a*.65,a*.4]){this.box(x,-b-1,4,b*2+2,30,2,[0x544658,C.dark,C.ink]);this.panels(x,b+1,4,6,23,C.dark);this.panels(x,b+2,4,18,6,0xc89068);}
+    this.panels(-5,b+2,10,12,8,C.ink);this.line([-6,0,32.2],[6,0,32.2],0x536064);
+  }
+  lamp(w,h){
+    this.shade(25,15);this.box(-9,-9,18,18,0,4,[0x71646e,0x443746,0x332935]);
+    this.box(-4,-4,8,8,4,5,[0x91817b,0x574b55,C.dark]);
+    this.cylinder(0,0,9,2.4,20,0x84737a,0x60515b,8);
+    this.box(-5,-5,10,10,29,11,[0x63535b,0x3e3341,0x302a37]);
+    for(const x of [-5,3])this.box(x,-5,2,10,31,8,[0x9a8072,0x584650,0x3f3340]);
+    this.box(-6,-6,12,12,40,3,[0x988075,0x594a50,0x453944]);
   }
   turret(w,h){
     this.chassis(w,h);

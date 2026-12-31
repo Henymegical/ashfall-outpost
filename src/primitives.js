@@ -848,7 +848,7 @@ export function createProp(scene,prop,forceSprite=false,reuse=null,textureOnly=f
   const margin=Math.max(...base.map(p=>p.x))+18,dy=Math.max(...base.map(p=>p.y));
   const style=scene.surfaceRelief&&isSurfaceBillboard(kind)?(prop.volumeGrid?volumePropStyle(prop,variation):frontierArtStyle(activeTerrain,prop,variation)):'standard';
   const yaw=snapped,artHeight=landmarkArtHeight(style,w)??heights[kind];
-  const view=mesh?createBuildingMeshView(scene,kind,w,h,center.x,center.y,heights[kind]):pixelImage(scene,[kind==='relay'?'relay-v3':isSurfaceBillboard(kind)?kind+'-contact-v2-'+style:kind==='deposit'&&surfaceOreKey(prop)!=='ore'?'deposit-'+surfaceOreKey(prop):kind,w,h,variation,(yaw%360+360)%360].join('-'),center.x,center.y,
+  const view=mesh?createBuildingMeshView(scene,kind,w,h,center.x,center.y,heights[kind],kind==='belt'?{dir:prop.dir,inDir:prop.inDir??prop.dir,animated:Boolean(prop.powered)&&prop.volumeGrid,bodyOnly:Boolean(prop.powered)&&prop.volumeGrid}:{},reuse):pixelImage(scene,[kind==='relay'?'relay-v3':isSurfaceBillboard(kind)?kind+'-contact-v2-'+style:kind==='deposit'&&surfaceOreKey(prop)!=='ore'?'deposit-'+surfaceOreKey(prop):kind,w,h,variation,(yaw%360+360)%360].join('-'),center.x,center.y,
     -margin,-dy-artHeight-18,margin,dy+18,g=>{
       const r=rnd(w*431+variation*7919);
       if(landmarkStyle(style))paintRemoteLandmark(g,w,h,r,style);
@@ -995,7 +995,7 @@ export function equipmentIcon(scene,p){
 function drawMechanism(g,prop,angle){
   const {kind,w,h}=prop;
   const t=prop.frame||0, on=prop.powered;
-  if(outputs.includes(kind)&&!(kind==='dock'&&prop.routeTo)) transport(g,prop,t);
+  if(outputs.includes(kind)&&!(kind==='dock'&&prop.routeTo)&&!(kind==='belt'&&prop.volumeGrid&&prop.view?.gpuMesh)) transport(g,prop,t);
   if(kind==='lamp'){
     const p=point(0,0,35);
     ellipse(g,p.x,p.y,15,12,on?0xffbe75:0x493b48,false,on?.23:.3);

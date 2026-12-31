@@ -1,6 +1,6 @@
 import {fillBeltSlatVertices,BELT_SLAT_VERTEX_FLOATS} from './belt-track-geometry.js';
 import {sampledActorCoverage} from './surface-occlusion.js';
-import {buildingMeshModel,buildingMeshEligible} from './building-mesh-models.js';
+import {buildingMeshModel,buildingMeshEligible,volumeBuildingMeshEligible} from './building-mesh-models.js';
 import {basis,cameraSettings} from './projection.js';
 import {PIXEL_SIZE} from './pixel-brush.js';
 import {CELL} from '../shared/simulation/world.js';
@@ -10,7 +10,7 @@ import {CELL} from '../shared/simulation/world.js';
 // scene depth; no raster atlas, readback, additional canvas or per-prop rebuild.
 const cache=new WeakMap();
 export function meshEnabled(scene,kind,w,h){
-  return scene.surfaceRelief&&buildingMeshEligible(kind,w,h,CELL)&&!!scene.game.renderer?.gl&&
+  return scene.surfaceRelief&&(scene.volumeMode?volumeBuildingMeshEligible(kind,w,h):buildingMeshEligible(kind,w,h,CELL))&&!!scene.game.renderer?.gl&&
     new URLSearchParams(location.search).get('render')!=='2d';
 }
 const V=`precision highp float;
@@ -95,7 +95,7 @@ function draw(c,m,yaw,phase=0){
   renderer.pipelines.rebind();gl.viewport(0,0,vw,vh);renderer.resetScissor();
  }
 }
-export function createBuildingMeshView(scene,kind,w,h,x,y,artHeight,options={}){
+export function createBuildingMeshView(scene,kind,w,h,x,y,artHeight,options={},reuse=null){
  const c=context(scene),{gl,renderer}=c,key='gpu-building-inked-'+kind+'-'+w+'-'+h+(kind==='belt'?'-'+(options.dir??0)+'-'+(options.inDir??options.dir??0)+(options.bodyOnly?'-body':'')+(options.animated?'-animated':''):'');
  let m=c.models.get(key);
  if(!m){
@@ -106,7 +106,7 @@ export function createBuildingMeshView(scene,kind,w,h,x,y,artHeight,options={}){
    m={model:buildingMeshModel(kind,w,h,{...options,bodyOnly:options.bodyOnly||options.animated}),tex,width,height,ox,oy,yaw:NaN,draws:0,animated:kind==='belt'&&Boolean(options.animated),dir:options.dir??0,inDir:options.inDir??options.dir??0,phase:-1};c.models.set(key,m);
  }
  draw(c,m,cameraSettings.yaw);
- const view=scene.add.image(x,y,key).setScale(PIXEL_SIZE).setOrigin(m.ox/m.width,m.oy/m.height);
+ const view=reuse??scene.add.image(x,y,key);if(view.texture?.key!==key)view.setTexture(key);if(!reuse)view.setScale(PIXEL_SIZE);view.setOrigin(m.ox/m.width,m.oy/m.height);
  view.gpuMesh=m;return view;
 }
 export function updateBuildingMeshView(view,yaw,time=0){const m=view.gpuMesh;draw(context(view.scene),m,yaw,m.animated?(Math.floor(Math.max(0,time)/33)*33/900)%1:0);}

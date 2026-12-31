@@ -7,7 +7,7 @@ import {journalState} from './expedition-journal.js';
 import {researchRequirements} from '../shared/simulation/ground-research.js';
 import {GEAR_UPGRADES,gearRecipe,createGear,MAX_GEAR_LEVEL} from '../shared/simulation/expedition-gear.js';
 import {outputArrow} from './projection.js';
-import {items,slots,unit,createStock,outputs,rotateOutput,outputLanes} from './factory.js';
+import {items,slots,unit,createStock,outputs,rotateOutput,outputLanes,volumeBuildAvailable} from './factory.js';
 import {CELL,gameState as soloBag} from './world.js';
 import {equipmentIcon} from './primitives.js';
 import {resources,resourceKeys,recipes,craftLimit,craft,machineResources,capacity,freeCapacity,acceptsDeposit,
@@ -107,7 +107,7 @@ function resourceIcon(key){
 export function setupUI(scene,{bag=soloBag,dispatch}={}){
   scene.stock ??= createStock();
   scene.selected=slots.includes('drill')?'drill':slots[0];
-  const recipeKinds=slots.filter(k=>recipes[k]);
+  const recipeKinds=slots.filter(k=>recipes[k]),available=k=>!scene.volumeMode||volumeBuildAvailable(k);
   let tab='bag',recipeKind=recipeKinds.includes('belt')?'belt':recipeKinds[0],batch=1,transferAmount=1;
   let filter='all',category='all',returnFocus=null;
   const icons=Object.fromEntries(slots.map(k=>[k,equipmentIcon(scene,unit(k,0,0))]));
@@ -150,7 +150,7 @@ export function setupUI(scene,{bag=soloBag,dispatch}={}){
   for(const [i,kind] of slots.entries()){
     for(const id of ['slots','cards']){
       const button=document.createElement('button');
-      button.type='button';button.className='slot';button.dataset.item=kind;button.title=items[kind][0]+' — '+buildingProfile(kind).description;
+      button.type='button';button.className='slot';button.dataset.item=kind;button.title=items[kind][0]+' — '+(available(kind)?buildingProfile(kind).description:'Пока недоступно · будущий этап');button.disabled=id==='slots'&&!available(kind);button.classList.toggle('deferred',!available(kind));
       button.innerHTML=(i<10?'<kbd>'+((i+1)%10)+'</kbd>':'')+image(icons[kind])+'<small>'+items[kind][0]+'</small><b></b>';
       button.onclick=()=>{
         scene.selected=kind;
@@ -178,8 +178,8 @@ export function setupUI(scene,{bag=soloBag,dispatch}={}){
     if(!el('place'))return;
     setText(el('detail-stock'),'В рюкзаке: '+count);
     setText(el('detail-craftable'),recipes[kind]?(max?'Можно изготовить: '+max*recipes[kind].yield:'Не хватает материалов'):'Уникальная постройка');
-    el('place').disabled=count<=0;
-    setText(el('place'),count?'Установить':'Нет в рюкзаке');
+    el('place').disabled=count<=0||!available(kind);
+    setText(el('place'),!available(kind)?'Пока недоступно':count?'Установить':'Нет в рюкзаке');
   }
 
   const categorySelect=el('recipe-category');if(categorySelect){const all=[...new Set(recipeKinds.map(k=>buildingProfile(k).category))];categorySelect.innerHTML='<option value="all">Все категории</option>'+all.map(v=>'<option value="'+v+'">'+v+'</option>').join('');categorySelect.onchange=()=>{category=categorySelect.value;refreshCraft();};}
@@ -188,7 +188,7 @@ export function setupUI(scene,{bag=soloBag,dispatch}={}){
   const recipeButtons=new Map();
   for(const kind of recipeKinds){
     const recipe=recipes[kind],profile=buildingProfile(kind),button=document.createElement('button');
-    button.type='button';button.className='recipe-entry';button.dataset.recipe=kind;
+    button.type='button';button.className='recipe-entry';button.dataset.recipe=kind;button.classList.toggle('deferred',!available(kind));
     button.innerHTML=image(icons[kind])+'<div class="recipe-main"><small class="recipe-category">'+profile.category+'</small>'
       +'<strong>'+profile.name+' <span>×'+recipe.yield+'</span></strong></div><span class="recipe-ready"></span>';
     button.onclick=()=>{recipeKind=kind;batch=1;renderRecipe();refreshCraft();feedback('')};
@@ -246,10 +246,10 @@ export function setupUI(scene,{bag=soloBag,dispatch}={}){
     }
     el('batch-minus').disabled=batch<=1;el('batch-plus').disabled=batch>=999;
     el('batch-max').disabled=!state.max;
-    el('craft').disabled=!state.canCraft;
-    setText(el('craft'),'Изготовить ×'+state.count);
+    el('craft').disabled=!state.canCraft||!available(recipeKind);
+    setText(el('craft'),available(recipeKind)?'Изготовить ×'+state.count:'Пока недоступно');
     const missing=state.missing.filter(x=>x.missing).map(x=>resources[x.key]+' −'+x.missing);
-    setText(el('craft-hint'),missing.length?'Не хватает: '+missing.join(' · '):'Доступно партий: '+state.max);
+    setText(el('craft-hint'),!available(recipeKind)?'Отложено до следующего этапа':missing.length?'Не хватает: '+missing.join(' · '):'Доступно партий: '+state.max);
     el('craft-hint').classList.toggle('missing',missing.length>0);
   }
   for(const button of el('recipe-filters').querySelectorAll('button'))button.onclick=()=>{

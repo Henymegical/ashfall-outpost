@@ -503,3 +503,6 @@ button.primary kbd{color:#fff3d4}
 @media(max-height:700px){.research-checklist{margin-top:9px;padding-top:7px}.research-requirement{padding:5px 7px;font-size:11px;gap:3px 6px}}
 
 body.volume-world{overflow:hidden}body.volume-world #game{position:relative;overflow:hidden}
+/* Deferred planetary technology stays visible as a future catalog item. */
+.slot.deferred, .recipe-entry.deferred {filter:grayscale(1);opacity:.48;}
+.slot.deferred:disabled {cursor:not-allowed;}
