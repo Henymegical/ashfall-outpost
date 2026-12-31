@@ -49,7 +49,27 @@ export function createSurfaceEcology(terrain,saved){
 }
 export function saveSurfaceEcology(ecology){return ecology?{activated:[...ecology.activated],rest:{...ecology.rest},sleeping:[...(ecology.sleeping?.values()??[])],raidClock:ecology.raidClock,noise:ecology.noise,raidSignal:ecology.raidSignal,lastRaidKind:ecology.lastRaidKind}:null;}
 export function surfaceNoise(ecology,amount){if(ecology)ecology.noise=clamp(ecology.noise+amount,0,25);}
-export function baseThreat(units,noise=0,{volume=false}={}){
+// On the spherical planet raids are a response to actual industrial exposure,
+// not a tax on the count of defensive buildings. Idle generators remain local
+// environmental noise, but a quiet camp cannot build an endless raid timer.
+export function volumeIndustrialPressure(units,{haulActive=false}={}){
+ const live=units.filter(u=>u.hp>0&&u.enabled!==false&&u.powered);let active=haulActive?1.15:0,belts=0;
+ for(const u of live){
+  if(u.kind==='drill'&&u.process&&totalCargo(u)===0)active+=1.2;
+  else if(u.kind==='furnace'&&smeltingJob(u))active+=1.1;
+  else if(u.kind==='synth'&&u.crystal>0&&u.metal>=2&&u.alloy<8)active+=1.15;
+  else if(u.kind==='fabricator'&&u.resonite>0&&u.membrane>=2&&u.alloy>0)active+=1.1;
+  else if(u.kind==='assembler'&&assemblyState(u).ready)active+=1.0;
+  else if(u.kind==='feeder'&&totalCargo(u)>0)active+=.12;
+  else if(u.kind==='belt'&&totalCargo(u)>0)belts++;
+ }
+ active+=Math.min(.8,belts*.035);
+ const presence=Math.min(.7,live.filter(u=>u.kind==='machine').length*.2);
+ return {active,presence};
+}
+export function baseThreat(units,noise=0,{volume=false,haulActive=false}={}){
+  if(volume){const {active,presence}=volumeIndustrialPressure(units,{haulActive}),pressure=active+presence+Math.min(noise,15)*.15;return {pressure,activity:active,level:Math.min(5,Math.floor(pressure/2)),interval:Math.max(95000,210000-pressure*12000)};}
+
   const infrastructure=units.filter(u=>u.kind!=='belt'&&u.kind!=='crate'&&u.kind!=='relay');
   const powered=infrastructure.filter(u=>u.powered);
   // Early defenses still contribute a little presence, but mining/smelting

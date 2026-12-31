@@ -27,7 +27,7 @@ const cross=(a,b)=>[a[1]*b[2]-a[2]*b[1],a[2]*b[0]-a[0]*b[2],a[0]*b[1]-a[1]*b[0]]
 const raised=(p,h=14)=>vadd(p,vscale(vnorm(p),h));
 export function initializeVolumeCombat(match,raw={}){
  raw??={};
- match.volumeCombat={enemies:new Map(),sleeping:new Map(),pendingRaids:new Map(),raidRestoreAt:0,raidRetryAt:0,killed:new Set(raw.killed??[]),shots:new Map(),serial:0,raidClock:Math.max(0,Math.min(185000,Number(raw.raidClock)||0)),noise:0,regions:'',nextFaunaScan:0,restorePending:true,sourceCache:new Map(),seen:new Set()};
+ match.volumeCombat={enemies:new Map(),sleeping:new Map(),pendingRaids:new Map(),raidRestoreAt:0,raidRetryAt:0,killed:new Set(raw.killed??[]),shots:new Map(),serial:0,raidClock:Math.max(0,Math.min(210000,Number(raw.raidClock)||0)),noise:0,regions:'',nextFaunaScan:0,restorePending:true,sourceCache:new Map(),seen:new Set()};
  // Persist living and cleared habitats in the new physical coordinate format.
  for(const e of Array.isArray(raw.enemies)?raw.enemies:[]){if(!e?.id||match.volumeCombat.killed.has(e.id)||!Array.isArray(e.position)||e.position.length!==3||!e.position.every(Number.isFinite)||!(e.health>0)||e.cave&&!CAVE_CREATURES[e.kind])continue;
   if(e.raid&&!e.cave&&match.phase==='wave')match.volumeCombat.pendingRaids.set(e.id,e);
@@ -268,7 +268,7 @@ function shot(match,origin,direction,source,{ownerId=null,damage=1,speed=740,ran
 export function fireVolumePlayer(match,p,direction){
  if(!p.equipped)return {error:'unavailable'};
  if(match.time<(p.volumeFireAt??0))return {error:'cooldown'};
- orientVolumePlayer(p.volumeActor,direction);p.volumeFireAt=match.time+VOLUME_PLAYER_SHOT_INTERVAL;p.volumeMine=null;match.volumeCombat.noise=Math.min(25,match.volumeCombat.noise+.45);
+ orientVolumePlayer(p.volumeActor,direction);p.volumeFireAt=match.time+VOLUME_PLAYER_SHOT_INTERVAL;p.volumeMine=null;if(volumeDepth(match.volumeWorld,p.volumeActor.position)<35)match.volumeCombat.noise=Math.min(25,match.volumeCombat.noise+.45);
  shot(match,raised(p.volumeActor.position),direction,'player',{ownerId:p.id,surface:volumeDepth(match.volumeWorld,p.volumeActor.position)<30});p.volumeAimUntil=match.time+VOLUME_PLAYER_AIM_HOLD;
  return {error:null};
 }
@@ -300,10 +300,14 @@ function stepShots(match,dt){
   if(impact||wallHit||s.remaining<=.001)c.shots.delete(id);
  }
 }
+export function volumeHaulIndustrialActive(match){
+ const h=match.volumeHaul,station=h?.stationId&&match.unitsById.get(h.stationId);if(!station?.powered||h?.trace||h?.capsule?.blocked)return false;
+ return Boolean(h.head?.enabled&&h.head.process&&!h.head.reason||h.capsule?.mode==='down'||h.capsule?.mode==='up');
+}
 export function startVolumeRaid(match,manual=false){
  const c=match.volumeCombat;if(match.time<c.raidRetryAt||match.phase==='wave'||c.pendingRaids.size||[...c.enemies.values()].some(e=>e.raid)||!match.hasCore)return false;
  const core=match.units.find(p=>p.kind==='relay');if(!core)return false;
- const p=volumeUnitCenter(match.volumeWorld,core),threat=baseThreat(match.units,c.noise,{volume:true}),count=Math.min(MAX_RAID,2+Math.floor(threat.pressure/3)+Math.min(3,match.wave)),heading=(match.volumeWorld.seed+match.wave*9.21)%(Math.PI*2);
+ const p=volumeUnitCenter(match.volumeWorld,core),threat=baseThreat(match.units,c.noise,{volume:true,haulActive:volumeHaulIndustrialActive(match)}),count=Math.min(MAX_RAID,2+Math.floor(threat.pressure/2.5)+Math.min(1,Math.floor((match.research?.volume?.defendedWaves??0)/2))),heading=(match.volumeWorld.seed+match.wave*9.21)%(Math.PI*2);
  let spawned=0;for(let i=0;i<count;i++){const kind=['raider','skitter','shellback','glider'][Math.floor((i+match.wave)%4)];if(spawnAround(match,p,kind,'raid:'+(match.wave+1)+':'+i,heading+i*.55,420+i*22,false,true))spawned++;}
  if(!spawned){c.raidRetryAt=match.time+1000;return false;}match.wave++;match.phase='wave';c.raidClock=0;return true;
 }
@@ -344,15 +348,14 @@ function stepCaveScavenger(match,e,profile,dt,players){
 }
 export function stepVolumeCombat(match,dt,destroy){
  const c=match.volumeCombat,w=match.volumeWorld;if(match.phase==='lost')return;
- reconcileVolumeFauna(match);c.noise=Math.max(0,c.noise-dt*.000075);const threat=baseThreat(match.units,c.noise,{volume:true}),sites=volumeActivitySites(match),playerPositions=[...match.players.values()].filter(p=>p.connected&&p.volumeActor).map(p=>p.volumeActor.position);match.threatLevel=threat.level;
+ reconcileVolumeFauna(match);c.noise=Math.max(0,c.noise-dt*.000075);const threat=baseThreat(match.units,c.noise,{volume:true,haulActive:volumeHaulIndustrialActive(match)}),sites=volumeActivitySites(match),playerPositions=[...match.players.values()].filter(p=>p.connected&&p.volumeActor).map(p=>p.volumeActor.position);match.threatLevel=threat.level;
  if(match.hasCore&&match.phase!=='wave'&&!c.pendingRaids.size&&!([...c.enemies.values()].some(e=>e.raid))){
-  // A dormant starter camp does not emit a periodic attractor while its
-  // explorer surveys the enlarged cave. Working machinery, a substantial
-  // installation or accumulated noise starts real ecological pressure.
-  // Already arrived raids are not cancelled by switching off equipment.
-  const attracting=sites.length>0||threat.pressure>=2||c.noise>=8;
-  c.raidClock=attracting?c.raidClock+dt:0;
-  match.nextWaveAt=match.time+Math.max(0,threat.interval-c.raidClock);
+  // Exposure grows only while equipment actually works or a loud surface
+  // disturbance lasts. A quiet base slowly cools; arrived animals remain.
+  // The honest observation countdown is scaled by current exposure rate.
+  const attracting=threat.activity>=.6||c.noise>=8,rate=attracting?clamp((threat.activity+Math.min(c.noise,15)*.12)/1.5,.4,2):0;
+  c.raidClock=attracting?Math.min(210000,c.raidClock+dt*rate):Math.max(0,c.raidClock-dt*.3);
+  match.nextWaveAt=match.time+(attracting?Math.max(0,(threat.interval-c.raidClock)/rate):210000);
   if(attracting&&c.raidClock>=threat.interval&&match.time>=c.raidRetryAt){if(!startVolumeRaid(match))c.raidRetryAt=match.time+1000;}
  }
  for(const e of [...c.enemies.values()]){

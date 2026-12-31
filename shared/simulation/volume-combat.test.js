@@ -153,15 +153,21 @@ test('starter survey gallery stays quiet; side and deep habitats stage threats b
  assert.ok(all().some(e=>e.id.includes('branch:loop:')&&e.kind==='lamellid'),'living survey gallery without hostile creatures');
 });
 
-test('a quiet starter camp supports a long expedition, industrial activity still starts a real raid',()=>{
+test('quiet infrastructure cools instead of summoning raids; working industry still starts a real attack',()=>{
  const m=createMatch(0,7,{volume:true}),a=addPlayer(m,'a'),w=m.volumeWorld,c=m.volumeCombat;
  a.volumeActor=createVolumePlayer(w,{position:w.mouth.branches.find(b=>b.id==='deep').path.at(-1)});
  c.raidClock=185000;m.time=185000;stepVolumeCombat(m,50,()=>{});
- assert.equal(m.wave,0);assert.equal(c.raidClock,0);assert.ok(m.nextWaveAt>m.time+180000);
+ assert.equal(m.wave,0);assert.ok(c.raidClock<185000);assert.ok(m.nextWaveAt>m.time+180000);
  const generator={...unit('machine',VOLUME_GRID_SPAWN.x+128,VOLUME_GRID_SPAWN.y),volumeGrid:true,powered:true};
  m.units.push(generator);m.unitsById.set('active-exploration-base',generator);
- m.time+=50;stepVolumeCombat(m,50,()=>{});assert.equal(c.raidClock,50,'active working base attracts wildlife');
- c.raidClock=185000;m.time+=50;stepVolumeCombat(m,50,()=>{});assert.ok(m.wave>=1&&m.phase==='wave');
+ const quiet=baseThreat(m.units,0,{volume:true});assert.equal(quiet.activity,0);
+ const idleDefenses=Array.from({length:16},(_,i)=>({...unit('turret',VOLUME_GRID_SPAWN.x+i*32,VOLUME_GRID_SPAWN.y+128),volumeGrid:true,powered:true}));
+ assert.equal(baseThreat([...m.units,...idleDefenses],0,{volume:true}).pressure,quiet.pressure,'defenses do not amplify aggression by their count');
+ const before=c.raidClock;m.time+=50;stepVolumeCombat(m,50,()=>{});assert.ok(c.raidClock<before);assert.equal(m.wave,0);
+ const drill={...unit('drill',VOLUME_GRID_SPAWN.x+192,VOLUME_GRID_SPAWN.y),volumeGrid:true,powered:true,process:'hematite',elapsed:100};m.units.push(drill);m.unitsById.set('working-drill',drill);
+ c.raidClock=0;m.time+=50;stepVolumeCombat(m,50,()=>{});assert.ok(c.raidClock>0,'actual cutting accumulates disturbance');
+ c.raidClock=baseThreat(m.units,0,{volume:true}).interval-1;m.time+=50;stepVolumeCombat(m,50,()=>{});assert.ok(m.wave>=1&&m.phase==='wave');
+ drill.powered=false;m.time+=50;stepVolumeCombat(m,50,()=>{});assert.equal(m.phase,'wave','arrived animals are not erased when the source stops');
 });
 
 
