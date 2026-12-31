@@ -38,7 +38,7 @@ try{
  let checks=0;const start=await until(async()=>{const p=await state();if(++checks%12===0)console.log('startup waiting',JSON.stringify({p:p?.metrics,session:await get('!!v.session'),body:(await evaluate('document.body.innerText')).slice(0,200)}));return p?.metrics?.chunks>=8&&await get("!!v.session&&s.snapshot?.worldMode==='volume'")&&p;},'actual Planet scene and 3D terrain');
  console.log('startup',JSON.stringify(await get("({worker:v.session?.worker,relay:s.units.find(p=>p.kind==='relay')?.view?.gpuMesh?true:false,units:s.units.length,metrics:v.renderer.metrics})")));assert.equal(start.mode,true);assert.ok(start.metrics.triangles>0);if(process.env.VOLUME_VISUAL_QA==='1'){await until(()=>get("v.session?.worker&&s.units.some(p=>p.kind==='relay'&&!!p.view?.gpuMesh)"),'actual background simulation and GPU large building');}await shot('01-ashfall-volume');console.log('start',JSON.stringify(start));
  if(process.env.VOLUME_POLISH_QA==='1'){
-  await until(()=>get('v.mistMetrics?.visible>0'),'physical atmosphere');
+  await until(()=>get('v.mistMetrics?.visible>0&&s.children.list.some(o=>o.name==="volume-world-mist"&&o.visible&&o.mistQuad?.length===4)'),'physical world-oriented atmosphere');
   const before=await get("({world:v.actor.facingWorld,facing:s.player.lastFacing,yaw:v.camera.yaw,relay:s.units.find(p=>p.kind==='relay').view.gpuMesh.draws,visible:v.mistMetrics.visible})");
   await tap('Q');await until(()=>get('v.orbit.yaw===v.orbit.target'),'completed camera orbit');const rotated=await get("({world:v.actor.facingWorld,facing:s.player.lastFacing,yaw:v.camera.yaw,relay:s.units.find(p=>p.kind==='relay').view.gpuMesh.draws})");
   assert.ok(vlength(vsub(before.world,rotated.world))<.001,'body preserves world facing');assert.ok(before.facing.x*rotated.facing.x+before.facing.y*rotated.facing.y<.5,'orbit really shows different body angle');assert.ok(rotated.relay>before.relay+1,'real GPU model updates throughout rotation');
@@ -66,7 +66,13 @@ try{
    if(cell){candidate=q;break;}
   }
   assert.ok(candidate,'legal real volume foundation');await pointer(candidate);await pointer(candidate,'mousePressed',{button:'left',clickCount:1});await pointer(candidate,'mouseReleased',{button:'left',clickCount:1});
-  await until(()=>get("s.units.some(p=>p.kind==='machine'&&p.powered)"),'existing powered generator built');await shot('03-existing-build');
+  await until(()=>get("s.units.some(p=>p.kind==='machine'&&p.powered)"),'existing powered generator built');
+  if(process.env.VOLUME_POLISH_QA==='1'){
+   await until(()=>get("v.lightMetrics?.emitters>0&&s.children.list.some(o=>o.name==='volume-emitter-glow'&&o.visible)"),'world-anchored equipment glow');
+   await evaluate("document.querySelector('[data-effect=lights]').click()");await until(()=>get("!s.children.list.some(o=>o.name==='volume-emitter-glow'&&o.visible)"),'real local light toggle');await evaluate("document.querySelector('[data-effect=lights]').click()");await until(()=>get("s.children.list.some(o=>o.name==='volume-emitter-glow'&&o.visible)"),'local lights restored');
+   console.log('VOLUME_LOCAL_LIGHT_PASS',JSON.stringify(await get('v.lightMetrics')));
+  }
+  await shot('03-existing-build');
   // Dig material directly into the original Ashfall inventory.
   const before=await state(),ground=projectPlanetPoint(before.camera,vadd(before.position,vscale(before.frame.forward,45)));
   assert.ok(ground);await pointer(ground);await tap('F');await until(()=>get('v.world.edits.size>0'),'actual volume excavation',500);await shot('04-real-excavation');

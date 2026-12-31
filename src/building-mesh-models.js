@@ -1,6 +1,7 @@
+import {beltTrackPoint} from './belt-track-geometry.js';
 // Rigid low-poly visual bodies. Coordinates are in the same world units as
 // the existing sprite artists; no simulation or placement fields are changed.
-export const MESH_KINDS=Object.freeze(['relay','drill','furnace','machine','turret','dock']);
+export const MESH_KINDS=Object.freeze(['relay','drill','furnace','machine','turret','dock','belt']);
 export const isMeshKind=kind=>MESH_KINDS.includes(kind);
 // Design rule, not a list of arbitrary exceptions: a rigid modeled object
 // must occupy strictly more than four construction-grid cells.
@@ -135,6 +136,26 @@ class Model {
     this.beam([bx-7,by+2,34],[bx-7,by+2,47],1.6,C.steel);
     this.cylinder(bx-7,by+2,47,3,2,0xb7d2c3,0x6d8784,8);
   }
+  belt(w,h,{dir=0,inDir=dir}={}){
+    const sample=(u,v,z)=>beltTrackPoint(dir,inDir,u,v,z),segments=dir===inDir?1:12;
+    // Segmented low-profile steel carrier bed, continuous inner belt and
+    // real raised rails. Geometry follows the original 2.5D curve.
+    for(let i=0;i<segments;i++){
+      const a=i/segments,b=(i+1)/segments;
+      const strip=(lo,hi,z,color)=>this.quad(sample(a,lo,z),sample(b,lo,z),sample(b,hi,z),sample(a,hi,z),color);
+      strip(-12.8,12.8,0,0x211c29);
+      strip(-12,12,4,0x86736e);
+      strip(-9,9,4.5,0x34313b);
+      for(const v of [-12,12])this.quad(sample(a,v,0),sample(b,v,0),sample(b,v,4),sample(a,v,4),0x453944);
+      for(const sign of [-1,1]){
+        strip(sign*9.8,sign*12,6,sign<0?0xbaa098:0x81706e);
+        for(const v of [sign*9.8,sign*12])this.quad(sample(a,v,4),sample(b,v,4),sample(b,v,6),sample(a,v,6),0x302a35);
+        this.line(sample(a,sign*12,6.1),sample(b,sign*12,6.1),C.ink);
+      }
+    }
+    for(let i=0;i<7;i++){const u=i/7;this.line(sample(u,-8.5,5),sample(u,8.5,5),0x5f5960);if(i%2===0)this.line(sample(u,-7,5.4),sample(u,7,5.4),0x827575);}
+    for(const a of [0,1])this.quad(sample(a,-12,0),sample(a,12,0),sample(a,12,4),sample(a,-12,4),0x453944);
+  }
   turret(w,h){
     this.chassis(w,h);
     for(const [x,y] of [[-w*.28,h*.24],[w*.28,h*.24],[0,-h*.32]]){this.beam([x,y,6],[0,0,18],3,C.steel);this.box(x-5,y-5,10,10,4,4);}
@@ -142,4 +163,4 @@ class Model {
     // Keep the existing animated head art and effects above the base.
   }
 }
-export function buildingMeshModel(kind,w,h){if(!isMeshKind(kind))return null;const m=new Model();m[kind](w,h);return {vertices:new Float32Array(m.vertices),shadow:new Float32Array(m.shadow),lines:new Float32Array(m.lines)};}
+export function buildingMeshModel(kind,w,h,options={}){if(!isMeshKind(kind))return null;const m=new Model();m[kind](w,h,options);return {vertices:new Float32Array(m.vertices),shadow:new Float32Array(m.shadow),lines:new Float32Array(m.lines)};}

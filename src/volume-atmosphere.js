@@ -1,9 +1,9 @@
-import {fogBankTexture} from './atmosphere.js';
+import {fogBankTexture,worldMistView} from './atmosphere.js';
 import {fogPreference} from './fog-settings.js';
 import {localPlanetCells,chartRadial,stablePlanetHash} from '../shared/simulation/planet-sphere.js';
 import {VOLUME_GRID_SIZE} from '../shared/simulation/volume-grid.js';
 import {planetTangentBasis,projectPlanetPoint} from '../shared/simulation/planet-camera.js';
-import {planetSurfaceRadius,volumeHabitats,volumeDepth,vnorm,vsub,vlength,vadd,vscale,sampleVolumeDensity} from '../shared/simulation/planet-volume.js';
+import {planetSurfaceRadius,volumeHabitats,volumeDepth,vnorm,vsub,vlength,vadd,vscale,vdot,sampleVolumeDensity} from '../shared/simulation/planet-volume.js';
 import {lineClearVolume} from '../shared/simulation/volume-combat.js';
 import {volumeRenderDepth} from './volume-occlusion.js';
 const smooth=x=>{x=Math.max(0,Math.min(1,x));return x*x*(3-2*x);};
@@ -33,37 +33,55 @@ function interiorMistBanks(world,position){
  return out.sort((a,b)=>a.dist-b.dist).slice(0,12);
 }
 export function mistCenter(bank,time,layer=0){
- const t=time*.0001+bank.seed*13,drift=vadd(vscale(bank.frame.right,Math.sin(t)*25+layer*11),vscale(bank.frame.forward,Math.cos(t*.71)*17-layer*7));
- return vadd(vadd(bank.point,drift),vscale(bank.frame.up,bank.altitude+layer*14));
+ const t=time*(.00036+bank.seed*.00016)+bank.seed*13+layer*2.63,drift=vadd(vscale(bank.frame.right,Math.sin(t)*29+layer*11),vscale(bank.frame.forward,Math.cos(t*.74)*18-layer*7));
+ return vadd(vadd(bank.point,drift),vscale(bank.frame.up,bank.altitude+layer*24+Math.sin(t*.63)*(layer?6:2.5)));
+}
+// The old pseudo-3D weather was a projected three-axis ellipsoid rather
+// than a camera-facing image. Use the same covariance on the actual planet.
+export function volumeMistQuad(camera,bank,center,layer,time){
+ const q=projectPlanetPoint(camera,center);if(!q)return null;
+ const heading=.28+(bank.seed-.5)*.8+(layer?.17:-.17),a=Math.cos(heading),b=Math.sin(heading),f=bank.frame;
+ const t=time*(.00036+bank.seed*.00016)+bank.seed*13+layer*2.63,breath=1+.09*Math.sin(t*.67+bank.seed*6);
+ const major=vscale(vadd(vscale(f.right,a),vscale(f.forward,b)),bank.width*.5*breath*(layer?.86:1));
+ const minor=vscale(vadd(vscale(f.right,-b),vscale(f.forward,a)),Math.max(bank.height*.68,bank.width*.235)*(2-breath));
+ const vertical=vscale(f.up,Math.max(bank.height*.48,bank.width*(layer?.24:.13)));
+ const projected=[major,minor,vertical].map(axis=>{const p=projectPlanetPoint(camera,vadd(center,axis));return p?[p.x-q.x,p.y-q.y]:[vdot(axis,camera.right)*q.scale,-vdot(axis,camera.up)*q.scale];});
+ const [[ax,ay],[bx,by],[cx,cy]]=projected,xx=ax*ax+bx*bx+cx*cx,xy=ax*ay+bx*by+cx*cy,yy=ay*ay+by*by+cy*cy;
+ const d=Math.hypot(xx-yy,2*xy),length=Math.sqrt(Math.max(1,(xx+yy+d)/2)),breadth=Math.max(length*(layer?.50:.44),Math.sqrt(Math.max(1,(xx+yy-d)/2)));
+ const angle=.5*Math.atan2(2*xy,xx-yy);let u=Math.cos(angle),v=Math.sin(angle);if(u*ax+v*ay<0){u=-u;v=-v;}
+ return {q,quad:[[0,0],[1,0],[0,1],[1,1]].map(([i,j])=>{const x=(i-.5)*2*length,y=(j-.5)*2*breadth;return {x:x*u-y*v,y:x*v+y*u,u:i,v:j};}),length,breadth};
 }
 export function attachVolumeAtmosphere(scene,state){
- const pool=new Map(),world=state.world;let anchor=null,lastRefresh=-Infinity,depthBefore=-1000;
+ const pool=new Map(),world=state.world;let anchor=null,depthBefore=-1000,revision=-1,visibleBanks=[];
  for(const cave of [false,true])for(let variant=0;variant<3;variant++)fogBankTexture(scene,cave,variant);
  function install(time){
-  const pos=state.actor.position,depth=volumeDepth(world,pos);if(anchor&&vlength(vsub(pos,anchor))<135&&time-lastRefresh<2100&&Math.abs(depth-depthBefore)<45)return;
-  anchor=[...pos];depthBefore=depth;lastRefresh=time;
+  const pos=state.actor.position,depth=volumeDepth(world,pos);if(anchor&&vlength(vsub(pos,anchor))<135&&Math.abs(depth-depthBefore)<45&&revision===(state.worldEditRevision??0))return;
+  anchor=[...pos];depthBefore=depth;revision=state.worldEditRevision??0;
   const descriptors=[...(depth<55?exteriorMistBanks(world,pos):[]),...(depth>12?interiorMistBanks(world,pos):[])],ids=new Set(descriptors.map(p=>p.id));
   for(const p of descriptors){
    if(pool.has(p.id)){const existing=pool.get(p.id);existing.bank=p;existing.retire=false;continue;}
-   const views=[0,1].map(layer=>scene.add.image(0,0,fogBankTexture(scene,Boolean(p.cave),(p.variant+layer)%3)).setVisible(false).setName('volume-world-mist'));
-   pool.set(p.id,{bank:p,views,born:time,retire:false,los:true,losAt:-Infinity});
+   const views=[0,1].map(layer=>{const v=scene.add.image(0,0,fogBankTexture(scene,Boolean(p.cave),(p.variant+layer)%3)).setVisible(false).setName('volume-world-mist');worldMistView(v);return v;});
+   pool.set(p.id,{bank:p,views,born:time,retire:false,los:!p.cave,losAt:-Infinity});
   }
   for(const [id,p] of pool)if(!ids.has(id)&&!p.retire)p.retire=time;
  }
+ state.mistAt=position=>visibleBanks.reduce((best,b)=>Math.max(best,(1-smooth(vlength(vsub(b.center,position))/b.radius))*b.opacity),0);
  state.drawAtmosphere=(time)=>{
+  visibleBanks=[];let losBudget=2;
   if(!fogPreference.enabled){for(const p of pool.values())for(const v of p.views)v.setVisible(false);state.mistMetrics={banks:pool.size,visible:0};return;}
   install(time);const depth=volumeDepth(world,state.actor.position),camera=state.camera;
   for(const [id,p] of pool){
    const b=p.bank,transition=b.cave?smooth((depth-10)/40):1-smooth((depth-16)/55),retire=p.retire?1-smooth((time-p.retire)/300):1,fade=smooth((time-p.born)/330)*retire;
    if(p.retire&&retire<=0){p.views.forEach(v=>v.destroy());pool.delete(id);continue;}
-   if(b.cave&&time-p.losAt>230){p.losAt=time;p.los=lineClearVolume(world,vadd(state.actor.position,vscale(state.actor.frame.up,17)),mistCenter(b,time));}
+   if(b.cave&&time-p.losAt>230&&losBudget>0){losBudget--;p.losAt=time;p.los=lineClearVolume(world,vadd(state.actor.position,vscale(state.actor.frame.up,17)),mistCenter(b,time));}
    for(let layer=0;layer<p.views.length;layer++){
-    const v=p.views[layer],center=mistCenter(b,time,layer),q=projectPlanetPoint(camera,center);
+    const v=p.views[layer],center=mistCenter(b,time,layer),ellipsoid=volumeMistQuad(camera,b,center,layer,time),q=ellipsoid?.q;
     if(!q||transition*fade<.015||b.cave&&!p.los||q.x< -300||q.y< -180||q.x>camera.width+300||q.y>camera.height+180){v.setVisible(false);continue;}
     const rangeFade=1-smooth((vlength(vsub(center,state.actor.position))-(b.cave?300:930))/(b.cave?230:450));
     // Two soft ellipsoid layers at different physical heights: rotation
     // and motion create actual parallax, never a camera-attached ground slab.
-    v.setVisible(true).setPosition(q.x,q.y).setDisplaySize(b.width*q.scale*(1-layer*.14),b.height*q.scale*(1+layer*.13)).setAlpha((b.cave?.38:.31)*transition*fade*rangeFade*(layer?.55:1)).setDepth(volumeRenderDepth(camera,q));
+    const phase=time*(.00036+b.seed*.00016)+b.seed*13+layer*2.63,opacity=(b.cave?.37:.34)*transition*fade*rangeFade*(layer?.55:1)*(.78+.22*Math.sin(phase*.83+b.seed*6));
+    v.mistQuad=ellipsoid.quad;v.setVisible(true).setPosition(q.x,q.y).setAlpha(opacity).setDepth(volumeRenderDepth(camera,q));visibleBanks.push({center,radius:b.width*.7,opacity});
    }
   }
   state.mistMetrics={banks:pool.size,visible:[...pool.values()].reduce((n,p)=>n+p.views.filter(v=>v.visible).length,0)};

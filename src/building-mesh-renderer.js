@@ -92,15 +92,15 @@ function draw(c,m,yaw){
   renderer.pipelines.rebind();gl.viewport(0,0,vw,vh);renderer.resetScissor();
  }
 }
-export function createBuildingMeshView(scene,kind,w,h,x,y,artHeight){
- const c=context(scene),{gl,renderer}=c,key='gpu-building-inked-'+kind+'-'+w+'-'+h;
+export function createBuildingMeshView(scene,kind,w,h,x,y,artHeight,options={}){
+ const c=context(scene),{gl,renderer}=c,key='gpu-building-inked-'+kind+'-'+w+'-'+h+(kind==='belt'?'-'+(options.dir??0)+'-'+(options.inDir??options.dir??0):'');
  let m=c.models.get(key);
  if(!m){
    const radius=Math.hypot(w,h)/2+18,dy=radius*Math.SQRT1_2+9;
    const ox=Math.ceil(radius/PIXEL_SIZE),oy=Math.ceil((dy+artHeight+18)/PIXEL_SIZE),width=2*ox,height=oy+Math.ceil((dy+18)/PIXEL_SIZE);
    const tex=renderer.createTexture2D(0,gl.NEAREST,gl.NEAREST,gl.CLAMP_TO_EDGE,gl.CLAMP_TO_EDGE,gl.RGBA,null,width,height,true,true,false);
    scene.textures.addGLTexture(key,tex);
-   m={model:buildingMeshModel(kind,w,h),tex,width,height,ox,oy,yaw:NaN,draws:0};c.models.set(key,m);
+   m={model:buildingMeshModel(kind,w,h,options),tex,width,height,ox,oy,yaw:NaN,draws:0};c.models.set(key,m);
  }
  draw(c,m,cameraSettings.yaw);
  const view=scene.add.image(x,y,key).setScale(PIXEL_SIZE).setOrigin(m.ox/m.width,m.oy/m.height);

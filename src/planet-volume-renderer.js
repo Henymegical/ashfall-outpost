@@ -50,7 +50,7 @@ void main(){
  float broad=sin(dot(vWorld,vec3(.006,.004,.007)))*cos(dot(vWorld,vec3(.003,-.008,.005)));
  float damp=.5+.5*sin(dot(vWorld,vec3(.0038,-.0052,.0041))+sin(dot(vWorld,vec3(.009,.004,-.006)))*1.6);
  float mineral=.5+.5*sin(dot(vWorld,vec3(.012,.006,-.003))+sin(dot(vWorld,vec3(.0034,-.007,.006)))*1.8);
- vec3 surface=mix(vec3(.286,.229,.278),vec3(.152,.223,.275),smoothstep(.15,.83,damp));
+ vec3 surface=mix(vec3(.298,.254,.285),vec3(.192,.231,.267),smoothstep(.15,.83,damp));
  surface=mix(surface,vec3(.278,.252,.252),mineral*.35);
  vec3 rock=vec3(.255,.239,.278);
  float veins=sin(depth*.09+sin(dot(vWorld,vec3(.024,.014,.017)))*1.6);
@@ -64,7 +64,7 @@ void main(){
  float lantern=underground>.01?exp(-distance(vWorld,uPlayer)/155.0):0.0;
  vec3 color=base*shade*radialLight*mix(1.0,.62+.38*lantern,underground)+grain;
  // Coloured micro-art remains crisp, but gentle in underground stone.
- color+=(detail-vec3(detail.r))*(.62-.31*underground);
+ color+=(detail-vec3(detail.r))*(.51-.25*underground);
  float lowerShade=clamp((3072.0-length(vWorld))/54.0,-.8,1.0);
  color+=vec3(.016,.022,.028)*max(0.0,-lowerShade)*(1.0-underground);
  color+=underground*lantern*vec3(.075,.049,.024);
@@ -80,7 +80,7 @@ void main(){
  // player-centered overlay. Broad broken banks preserve ground detail.
  float mist=sin(dot(vWorld,vec3(.012,.005,.008))+uTime*.08+sin(dot(vWorld,vec3(.004,-.012,.003)))*1.9);
  mist=.5+.5*mist*cos(dot(vWorld,vec3(.005,-.009,.014))-uTime*.045);
- float bank=smoothstep(.52,.92,mist)*(.07+.08*damp)*(1.0-underground)*uFog;
+ float bank=smoothstep(.52,.92,mist)*(.045+.055*damp)*(1.0-underground)*uFog;
  color=mix(color,vec3(.185,.235,.284),bank);
  color=mix(color,vec3(0.115,0.125,0.16),atmosphere);
  if(uGrade>.5){float l=dot(color,vec3(.2126,.7152,.0722));color=mix(color,mix(vec3(l),color,1.08)+vec3(-.012,.013,.024)*(1.-smoothstep(.12,.52,l))+vec3(.026,.010,-.014)*smoothstep(.32,.75,l),.85);}

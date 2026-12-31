@@ -128,7 +128,7 @@ export function fogBankTexture(scene,underground,variant){
 
 // Render the analytic ellipsoid footprint as two batched triangles. It
 // retains vertical and lateral thickness even at grazing camera angles.
-function worldMistView(view){
+export function worldMistView(view){
   const vertices=[[0,1,3],[0,3,2]];
   const screen=(src,camera,quad)=>{
     const m=camera.matrix,x=src.x-camera.scrollX,y=src.y-camera.scrollY;

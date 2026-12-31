@@ -22,3 +22,10 @@ test('large freight dock has bounded solid cradle, guidance posts, true depth an
  const heights=m.vertices.filter((_,i)=>i%7===2);assert.ok(Math.max(...heights)>=45&&Math.max(...heights)<60);
  assert.equal(buildingMeshEligible('dock',96,64,CELL),true);
 });
+test('conveyor is a true depth-tested model with straight and elbow paths, while production eligibility stays unchanged',()=>{
+ const straight=buildingMeshModel('belt',32,32,{dir:0,inDir:0}),elbow=buildingMeshModel('belt',32,32,{dir:1,inDir:0});
+ assert.ok(straight.vertices.length>0&&straight.lines.length>0);
+ assert.ok(elbow.vertices.length>straight.vertices.length);
+ for(const m of [straight,elbow]){const z=m.vertices.filter((_,i)=>i%7===2);assert.ok(Math.min(...z)===0&&Math.max(...z)>=6);assert.ok(z.every(Number.isFinite));}
+ assert.equal(buildingMeshEligible('belt',CELL,CELL,CELL),false);
+});

@@ -1,0 +1,74 @@
+import {equipmentLightSpecs,equipmentLightState,lightIntensity,emitterFacing} from './lighting-profiles.js';
+import {lightPool} from './atmosphere.js';
+import {graphicsSettings} from './graphics-settings.js';
+import {volumeUnitCenter,gridFaceAt,volumeGridToRadial} from '../shared/simulation/volume-grid.js';
+import {planetSurfaceRadius,vadd,vscale,vnorm,vlength,vsub,volumeDepth} from '../shared/simulation/planet-volume.js';
+import {projectPlanetPoint} from '../shared/simulation/planet-camera.js';
+import {withYaw,project,cameraSettings} from './projection.js';
+import {volumeRenderDepth} from './volume-occlusion.js';
+const rgb=c=>[c>>16&255,c>>8&255,c&255].map(n=>n/255);
+const clamp=(x,a,b)=>Math.max(a,Math.min(b,x));
+const raise=(p,z)=>vadd(p,vscale(vnorm(p),z));
+const objectKey=p=>p.id??p.kind+':'+p.x+':'+p.y;
+function crystalColor(p){
+ const v=Math.abs(Math.round(p.x*193+p.y*513)+Math.floor(p.x/32)*7+Math.floor(p.y/32)*13)%17;
+ return [0xa7cfe9,0x82d2c4,0xb7d8f4,0xbc99e0,0x92d0c0,0xa6cbea][v%6];
+}
+function emitterWorld(w,p,s,ground){
+ const face=gridFaceAt(p.x,p.y)?.face,n=face&&volumeGridToRadial(p.x+p.w/2+s.x*p.w,p.y+p.h/2+s.y*p.h,face);
+ return n?vscale(n,planetSurfaceRadius(w,n)+(vlength(ground)-planetSurfaceRadius(w,ground))+(s.z??0)):raise(ground,s.z??0);
+}
+export function attachVolumeLighting(scene,state,anchor){
+ const pool=new Map(),w=state.world;let last=-Infinity,emitters=[],terrain=[],revision=-1;
+ function refresh(time){
+  if(time-last<125&&revision===(state.worldEditRevision??0))return;last=time;revision=state.worldEditRevision??0;
+  const position=state.actor.position,depth=volumeDepth(w,position),candidates=[],groundLights=[];
+  const add=(p,s,ground,intensity,id,crystal=false)=>{
+   const point=emitterWorld(w,p,s,ground),d=vlength(vsub(point,position));if(d>390)return;
+   const descriptor={id,p,s,point,intensity,d,crystal};
+   if(s.layer==='source')candidates.push(descriptor);
+   if(s.layer==='ground'||crystal||s.id==='beacon'||s.id==='bulb'){
+    const color=rgb(s.color).map(n=>n*.19),radius=s.layer==='ground'?s.width*.43:crystal?38:52;
+    groundLights.push({position:point,strength:crystal?Math.max(.22,intensity*1.35):intensity*.78,color,radius,d:d+(crystal?70:0)});
+   }
+  };
+  if(depth<40){
+   for(const p of scene.units){if(!p.view?.scene||!p.powered||p.enabled===false)continue;const ground=anchor(p);if(!ground||vlength(vsub(ground,position))>420)continue;const status=equipmentLightState(p);
+    for(const s of equipmentLightSpecs(p.kind)){
+     const intensity=lightIntensity(s,status,time,p.x*.016+p.y*.011);if(intensity>.01)add(p,s,ground,intensity,objectKey(p)+':'+s.id);
+    }
+   }
+   for(const p of state.natural.values()){if(p.kind!=='crystal'||!p.view?.scene||p.hp===0)continue;const ground=p.volumeApprox??anchor(p);if(!ground||vlength(vsub(ground,position))>260)continue;
+    const s={id:'crystal',color:crystalColor(p),width:38,height:31,x:0,y:0,z:13,layer:'source'};add(p,s,ground,.28,objectKey(p)+':crystal',true);
+   }
+  }
+  emitters=candidates.sort((a,b)=>a.d-b.d).slice(0,35);
+  terrain=groundLights.sort((a,b)=>a.d-b.d).slice(0,8);
+ }
+ state.collectVolumeLights=(time,cave=[])=>{
+  if(!graphicsSettings.enabled('lights'))return [];refresh(time);return [...cave,...terrain].slice(0,8);
+ };
+ state.drawVolumeLights=(time)=>{
+  if(!graphicsSettings.enabled('lights')){for(const r of pool.values()){r.source.setVisible(false);r.scatter.setVisible(false);}return;}
+  refresh(time);const active=new Set(),camera=state.camera;
+  for(const a of emitters){
+   const {p,s,id,point}=a,v=p.view;if(!v?.scene||!v.visible||p.hp===0)continue;
+   const facing=emitterFacing(s,p.viewYaw??cameraSettings.yaw),off=p.kind==='relay'&&s.id.startsWith('beacon')&&Math.floor(time/160)%14>=5?.28:1,alpha=a.intensity*facing*off*v.alpha;
+   if(alpha<.012)continue;const q=projectPlanetPoint(camera,point);if(!q)continue;
+   active.add(id);let r=pool.get(id);if(!r){
+    const source=lightPool(scene,0,0,s.width,s.height,s.color,0,0,'source').setName('volume-emitter-glow');
+    const scatter=lightPool(scene,0,0,s.width,s.height,s.color,0,0,'field').setName('volume-fog-scatter');r={source,scatter};pool.set(id,r);
+   }
+   // Source follows the same authored mesh/sprite local frame. The light
+   // centre in the atmosphere/terrain remains its real global XYZ emitter.
+   const local=withYaw(p.viewYaw??cameraSettings.yaw,()=>project(s.x*p.w,s.y*p.h)),factor=p.volumeScale?v.scaleX/p.volumeScale.x:q.scale;
+   const sx=v.x+local.x*factor,sy=v.y+(local.y-(s.z??0))*factor;
+   r.source.setVisible(true).setPosition(sx,sy).setDisplaySize(s.width*factor,s.height*factor).setDepth(v.depth+.22).setAlpha(alpha);
+   const fog=state.mistAt?.(point)??0,scattering=clamp(fog*alpha*1.15,0,.15);
+   r.scatter.setVisible(scattering>.008).setPosition(q.x,q.y).setDisplaySize(s.width*q.scale*1.75,s.height*q.scale*1.48).setDepth(volumeRenderDepth(camera,q,.3)).setAlpha(scattering);
+  }
+  for(const [id,r] of pool)if(!active.has(id)){r.source.destroy();r.scatter.destroy();pool.delete(id);}
+  state.lightMetrics={emitters:pool.size,scattering:[...pool.values()].filter(r=>r.scatter.visible).length,terrain:terrain.length};
+ };
+ scene.events.once('shutdown',()=>{for(const r of pool.values()){r.source.destroy();r.scatter.destroy();}});
+}

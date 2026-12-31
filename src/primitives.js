@@ -1,3 +1,4 @@
+import {beltTrackPoint} from './belt-track-geometry.js';
 import {volumePropStyle} from './volume-prop-style.js';
 import {DOCK_CHARGE_MS} from '../shared/simulation/surface-transport.js';
 import {surfaceOreKey,surfaceOrePalette} from '../shared/simulation/surface-geology.js';
@@ -281,7 +282,7 @@ function chassis(g,w,h) {
     panel(g,x,h*.43+.4,w*.045,2,2,i%2?0x584b48:0xcb9b65,false);
   }
 }
-function relay(g,w,h) {
+export function relay(g,w,h) {
   chassis(g,w,h);
   const x=-w*.35,y=-h*.27,a=w*.7,b=h*.55;
   // The pods are attached to opposite X faces, outside the main housing.
@@ -531,17 +532,8 @@ function beacon(g,w,h){
 function belt(g){
   // The actual strip is drawn dynamically, including its curved chassis.
 }
-function beltTrack(g,p,t){
-  const [dx,dy]=directions[p.dir], [ix,iy]=directions[p.inDir??p.dir];
-  const curved=dx!==ix||dy!==iy;
-  const sample=(u,offset=0,z=4)=>{
-    const angle=u*Math.PI/2,c=Math.cos(angle),s=Math.sin(angle);
-    const x=curved?16*(-ix+dx-dx*c+ix*s):-16*ix+32*dx*u;
-    const y=curved?16*(-iy+dy-dy*c+iy*s):-16*iy+32*dy*u;
-    const vx=curved?ix*c+dx*s:dx,vy=curved?iy*c+dy*s:dy;
-    const len=Math.hypot(vx,vy)||1;
-    return point(x-vy/len*offset,y+vx/len*offset,z);
-  };
+export function beltTrack(g,p,t){
+  const sample=(u,offset=0,z=4)=>point(...beltTrackPoint(p.dir,p.inDir??p.dir,u,offset,z));
   const edge=(offset,z)=>Array.from({length:17},(_,i)=>sample(i/16,offset,z));
   const ribbon=(width,z)=>[...edge(-width,z),...edge(width,z).reverse()];
   poly(g,0x211c29,ribbon(12.8,0));
