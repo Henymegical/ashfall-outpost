@@ -1,3 +1,4 @@
+import {restoredVolumeIdentity} from './volume-save-state.js';
 import {initializeVolumeCombat,serializeVolumeCombat,fireVolumePlayer,startVolumeRaid} from './volume-combat.js';
 import {createPlanetVolume,serializePlanetVolume,volumeDepth,volumeTemperature,excavateVolume,vadd,vsub,vscale,vnorm,vlength,VOLUME_DIG_REACH,VOLUME_RADIUS} from './planet-volume.js';
 import {createVolumePlayer,stepVolumePlayer,serializeVolumePlayer} from './planet-volume-player.js';
@@ -28,15 +29,14 @@ export function initializeVolumeMatch(match,raw={}){
  const world=match.volumeWorld=createPlanetVolume(match.terrain.seed??7,raw.volumeWorld??{});
  match.volumeNaturalOverrides=new Map(Array.isArray(raw.natural)?raw.natural:[]);
  const restored=Array.isArray(raw.units)?raw.units.filter(p=>slots.includes(p.kind)&&validVolumeFootprint(p)).map(p=>Object.assign(unit(p.kind,p.x,p.y,p.dir,p.portLane),p,{volumeGrid:true})):null;
- match.units=restored?.length?restored:startVolumeUnits(unit);match.unitsById=new Map(match.units.map(p=>[p.id??propId(p),p]));
+ match.units=restored??startVolumeUnits(unit);match.unitsById=new Map(match.units.map(p=>[p.id??propId(p),p]));Object.assign(match,restoredVolumeIdentity(raw,match.unitsById));
  match.volumeStarterDeposits=createVolumeStarterDeposits(world);
  match.props=registerPropIndex([...match.units,...match.volumeStarterDeposits]);match.oreCells=[...match.volumeStarterDeposits];match.natureById=new Map();
  match.surfaceFinds=[];match.surfaceHazards=[];match.baseSurfaceHazards=[];match.remoteWorld=null;match.ecology=null;
  match.volumeUpdates=new Set();match.volumeRevision=0;match.volumeRegionKey='';match.volumeNatureDirty=false;match.volumeRaw=raw;
  match.research={...createGroundResearch(raw.research),volume:createVolumeProgramme(raw.research?.volume)};match.rocketModules=Math.max(0,Math.min(9,Number(raw.rocketModules)||0));
- match.coreHealth=Number.isFinite(raw.coreHealth)?Math.max(1,Math.min(150,raw.coreHealth)):150;
  match.powerOverride=Boolean(raw.powerOverride);match.online=supply(match.units,match.powerOverride);
- initializeVolumeCombat(match,raw.combat);reconcileVolumeSurface(match,true);
+ initializeVolumeCombat(match,raw.combat);if(match.phase==='wave'&&!match.volumeCombat.pendingRaids.size)match.phase='prepare';reconcileVolumeSurface(match,true);
  return match;
 }
 export function reconcileVolumeSurface(match,force=false){
@@ -207,7 +207,7 @@ export function stepVolumeMatchActor(match,player,dt){
  }
 }
 export const projectVolumeActor=player=>({...serializeVolumePlayer(player.volumeActor),grounded:player.volumeActor.grounded,vertical:player.volumeActor.vertical,heat:player.volumeActor.heat,jumpCooldown:player.volumeActor.jumpCooldown??0,ack:player.volumeAck,moving:player.moving,connected:player.connected,facing:[player.facingX,player.facingY],mining:player.volumeMine?.elapsed??0});
-export const serializeVolumeMatch=match=>({version:2,seed:match.volumeWorld.seed,volumeWorld:serializePlanetVolume(match.volumeWorld),volumeActors:Object.fromEntries([...match.players].map(([id,p])=>[id,serializeVolumePlayer(p.volumeActor)])),units:[...match.unitsById].map(([id,p])=>({...p,id,deposit:undefined})),natural:[...match.volumeNaturalOverrides],research:match.research,rocketModules:match.rocketModules,coreHealth:match.coreHealth,powerOverride:match.powerOverride,combat:serializeVolumeCombat(match),players:Object.fromEntries([...match.players].map(([id,p])=>[id,{actor:serializeVolumePlayer(p.volumeActor),bag:p.bag,stock:p.stock,gear:p.gear,savedHp:p.savedHp,equipped:p.equipped,survey:p.volumeSurvey}]))});
+export const serializeVolumeMatch=match=>({version:2,seed:match.volumeWorld.seed,nextId:match.nextId,wave:match.wave,phase:match.phase,volumeWorld:serializePlanetVolume(match.volumeWorld),volumeActors:Object.fromEntries([...match.players].map(([id,p])=>[id,serializeVolumePlayer(p.volumeActor)])),units:[...match.unitsById].map(([id,p])=>({...p,id,deposit:undefined})),natural:[...match.volumeNaturalOverrides],research:match.research,rocketModules:match.rocketModules,coreHealth:match.coreHealth,powerOverride:match.powerOverride,combat:serializeVolumeCombat(match),players:Object.fromEntries([...match.players].map(([id,p])=>[id,{actor:serializeVolumePlayer(p.volumeActor),bag:p.bag,stock:p.stock,gear:p.gear,savedHp:p.savedHp,equipped:p.equipped,survey:p.volumeSurvey}]))});
 export function reconcileVolumeHealth(match,player){
  if(!player.volumeActor)return;player.volumeActor.health=player.health;syncVolumeCoordinates(match,player);
 }

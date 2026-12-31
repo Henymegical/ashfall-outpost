@@ -1,6 +1,6 @@
 import {volumeBrowserGpu} from './volume-browser-gpu.mjs';
 import {beginVolumeScreencast} from './volume-screencast.mjs';
-import {createMatch,addPlayer} from '../shared/simulation/match.js';
+import {createMatch,addPlayer,applyCommand} from '../shared/simulation/match.js';
 import {serializeVolumeMatch,reconcileVolumeSurface} from '../shared/simulation/volume-match.js';
 import {createVolumePlayer} from '../shared/simulation/planet-volume-player.js';
 import {volumeLevelPlan,volumeLevelGuard,volumeTerraformGuard,volumeTerraformMask} from '../shared/simulation/volume-leveling.js';
@@ -44,7 +44,13 @@ try{
  const tap=async(code)=>{await press(code);await press(code,false);await wait(130);};
  const pointer=async(p,type='mouseMoved',extra={})=>call('Input.dispatchMouseEvent',{type,x:p.x,y:p.y,...extra});
  await call('Page.enable');await call('Runtime.enable');await call('Emulation.setDeviceMetricsOverride',{width:1280,height:800,deviceScaleFactor:1,mobile:false});
- let levelFixture=null,natureFixture=null;
+ let levelFixture=null,natureFixture=null,saveFixture=null;
+ if(process.env.VOLUME_SAVE_QA==='1'){
+  const m=createMatch(0,7,{volume:true}),a=addPlayer(m,'local'),w=m.volumeWorld,at=volumeGridGround(w,3152,3104,{accurate:true});
+  a.volumeActor=createVolumePlayer(w,{position:vadd(at,vscale(vnorm(at),3))});a.zone='surface';
+  assert.equal(applyCommand(m,a,{type:'build',kind:'machine',x:3072,y:3040,dir:0,portLane:0}).error,null);m.volumeCombat.raidClock=185000;saveFixture={raw:serializeVolumeMatch(m),ids:[...m.unitsById.keys()]};
+  await call('Page.addScriptToEvaluateOnNewDocument',{source:`if(!sessionStorage.getItem('saveFixture')){localStorage.setItem('ashfall.volume.v2.7',${JSON.stringify(JSON.stringify(saveFixture.raw))});sessionStorage.setItem('saveFixture','1');}`});
+ }
  if(process.env.VOLUME_NATURE_EDIT_QA==='1'){
   const m=createMatch(0,7,{volume:true}),a=addPlayer(m,'local'),w=m.volumeWorld,player=[1127.6017699171757,897.7449802539446,2664.4129350384146],point=[1119.4073334190036,836.0130717939396,2720.5849116006166],ref=[1046.4615563881466,904.800906515416,2686.9279527157];
   a.volumeActor=createVolumePlayer(w,{position:player});a.zone='surface';a.bag.stone=80;reconcileVolumeSurface(m,true);const target=m.natureById.get('tree:4000,1792');assert.ok(target);
@@ -65,7 +71,23 @@ try{
  await call('Page.navigate',{url:base+'/?world=volume&seed=7'});console.log('navigated');
  let checks=0;const start=await until(async()=>{const p=await state();if(++checks%12===0)console.log('startup waiting',JSON.stringify({p:p?.metrics,session:await get('!!v.session'),body:(await evaluate('document.body.innerText')).slice(0,200)}));return p?.metrics?.chunks>=8&&await get("!!v.session&&s.snapshot?.worldMode==='volume'")&&p;},'actual Planet scene and 3D terrain');
  console.log('startup',JSON.stringify(await get("({worker:v.session?.worker,relay:s.units.find(p=>p.kind==='relay')?.view?.gpuMesh?true:false,units:s.units.length,metrics:v.renderer.metrics})")));assert.equal(start.mode,true);assert.ok(start.metrics.triangles>0);if(process.env.VOLUME_VISUAL_QA==='1'){await until(()=>get("v.session?.worker&&s.units.some(p=>p.kind==='relay'&&!!p.view?.gpuMesh)"),'actual background simulation and GPU large building');}await shot('01-ashfall-volume');console.log('start',JSON.stringify(start));
- if(natureFixture){
+ if(saveFixture){
+  await until(()=>get('s.snapshot.phase==="wave"&&Object.values(s.snapshot.volumeEnemies).some(e=>e.raid)'),'actual incoming raid after authoritative clock');
+  await until(()=>evaluate('!document.querySelector("#volume-raid-status").hidden&&document.querySelector("#volume-raid-status").textContent.includes("Атака")'),'real attack notice in HUD');
+  await evaluate('document.querySelector("#ashfall-menu-toggle").click()');await until(()=>get('v.menuOpen'),'actual pause menu');await wait(250);
+  const readRaid='({wave:s.snapshot.wave,attackers:Object.values(s.snapshot.volumeEnemies).filter(e=>e.raid).map(e=>({id:e.id,health:e.health,position:e.position})),ids:s.units.map(p=>p.id),defence:s.snapshot.research.volume.defendedWaves})';
+  const before=await get(readRaid);assert.ok(before.attackers.length>0&&before.wave===1);assert.ok(saveFixture.ids.every(id=>before.ids.includes(id)));
+  await evaluate('document.querySelector("#terminal-save").click()');await until(()=>evaluate('document.querySelector("#pause-notice").textContent==="Сохранено локально"'),'actual confirmed save during raid');
+  await call('Page.reload');await until(()=>get('v.session&&s.snapshot?.phase==="wave"&&Object.values(s.snapshot.volumeEnemies).filter(e=>e.raid).length==='+before.attackers.length),'active raid after real reload');
+  const after=await get(readRaid);assert.equal(after.wave,before.wave);assert.equal(after.defence,before.defence);for(const r of before.attackers){const next=after.attackers.find(e=>e.id===r.id);assert.ok(next);assert.equal(next.health,r.health);assert.ok(vlength(vsub(next.position,r.position))<100);}
+  await shot('01a-restored-active-raid');
+  const w=createPlanetVolume(7);await call('Input.dispatchKeyEvent',{type:'keyDown',key:'2',code:'Digit2',windowsVirtualKeyCode:50});await wait(80);await call('Input.dispatchKeyEvent',{type:'keyUp',key:'2',code:'Digit2',windowsVirtualKeyCode:50});await until(()=>get('s.building==="belt"'),'select existing belt');
+  const placement=await state(),cell0=canonicalVolumeCell(placement.position);let q=null;
+  for(let y=cell0.y-96;y<=cell0.y+96&&!q;y+=32)for(let x=cell0.x-96;x<=cell0.x+96&&!q;x+=32){const p=projectPlanetPoint(placement.camera,volumeGridGround(w,x+16,y+16,{accurate:true}));if(!p||p.x<40||p.x>1240||p.y<40||p.y>760)continue;if(await get('(()=>{const c=s.getCell('+JSON.stringify(p)+');return !!c&&!s.placementError(c)})()'))q=p;}
+  assert.ok(q,'actual valid new construction after reload');await pointer(q);await pointer(q,'mousePressed',{button:'left',clickCount:1});await pointer(q,'mouseReleased',{button:'left',clickCount:1});const ids=await until(()=>get('s.units.length>'+before.ids.length+'&&s.units.map(p=>p.id)'),'actual new building after reload');
+  assert.equal(new Set(ids).size,ids.length);assert.ok(before.ids.every(id=>ids.includes(id)));await tap('Escape');await shot('01b-new-building-after-reload');
+  console.log('VOLUME_SAVE_RAID_PASS',JSON.stringify({before,after,ids}));
+ }else if(natureFixture){
   const id=JSON.stringify(natureFixture.id);
   await until(()=>get('v.natural.get('+id+')?.view?.visible&&v.natural.get('+id+').view.alpha>.2'),'real living prop on untouched hill');
   const before=await get('({revision:v.natureGeometryRevision,anchor:v.natural.get('+id+').volumeLastPoint,position:v.actor.position,installed:v.natureInstalledRevision})');
@@ -120,7 +142,7 @@ try{
   for(let i=0;i<15;i++)await pointer({x:640,y:400},'mouseWheel',{deltaX:0,deltaY:-240});await until(()=>get('v.distance===300&&Math.abs(v.visualZoom-580/300)<.035'),'zoom controls still respond and settle');
  }
  await tap('I');await until(()=>evaluate("!document.querySelector('#shade').hidden&&document.querySelector('#cards')?.children.length>0"),'actual existing inventory');await shot('02-existing-inventory');await tap('Escape');
- if(process.env.VOLUME_INITIAL_ONLY==='1'||levelFixture||natureFixture){assert.deepEqual(errors,[]);console.log('VOLUME_INITIAL_PASS');}
+ if(process.env.VOLUME_INITIAL_ONLY==='1'||levelFixture||natureFixture||saveFixture){assert.deepEqual(errors,[]);console.log('VOLUME_INITIAL_PASS');}
  else{
   // Existing build system and hotkeys, real pointer mapped to the physical terrain.
   await call('Input.dispatchKeyEvent',{type:'keyDown',key:'5',code:'Digit5',windowsVirtualKeyCode:53});await call('Input.dispatchKeyEvent',{type:'keyUp',key:'5',code:'Digit5',windowsVirtualKeyCode:53});

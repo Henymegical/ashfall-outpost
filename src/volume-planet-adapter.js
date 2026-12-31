@@ -63,6 +63,11 @@ export function attachVolumePlanet(scene,saved){
  scene.grid?.setVisible(false);scene.caveLabel?.setVisible(false);
  const state={world,actor,renderer,canvas,camera:null,cameraFollow:createVolumeCameraFollow(),orbit:new Orbit(-30),yaw:-Math.PI/6,targetYaw:-Math.PI/6,distance:580,visualZoom:1,cutaway:0,cutSlope:[0,0,0],lastUI:-Infinity,lastStep:0,mining:null,aim:null,anchors:createVolumeGroundCache(),lastDepth:0};
  scene.volumePlanet=state;state.unitSet=new Set(scene.units);
+ const raidNotice=document.createElement('div');raidNotice.id='volume-raid-status';raidNotice.hidden=true;raidNotice.setAttribute('role','status');document.getElementById('game-status').after(raidNotice);scene.events.once('shutdown',()=>raidNotice.remove());
+ const updateRaidNotice=()=>{const snap=scene.snapshot;if(!snap||snap.phase==='lost'||!snap.hasCore){raidNotice.hidden=true;return;}const active=snap.phase==='wave',remaining=Math.max(0,Math.ceil((snap.nextWaveAt-snap.time)/1000));
+  raidNotice.hidden=!active&&remaining>12;if(!raidNotice.hidden){raidNotice.dataset.phase=active?'wave':'warning';const text=active?'Атака '+snap.wave+' · угроз '+Object.values(snap.volumeEnemies??{}).filter(e=>e.raid).length:'Фауна приближается · '+remaining+' с';if(raidNotice.textContent!==text)raidNotice.textContent=text;}
+ };
+
  // Fixed 65% terrain-only resolution by the owner's explicit choice. UI and sprites remain full resolution.
  state.terrainScale=.65;
  const dock=document.createElement('div');dock.id='render-controls';
@@ -268,7 +273,7 @@ export function attachVolumePlanet(scene,saved){
   return '';
  };
  scene.drawProp=p=>{if(p.kind==='cave')return;createProp(scene,p,false);positionProp(p);};
- scene.updateStatus=()=>{oldStatus();const depth=Math.round(volumeDepth(world,actor.position)),heat=Math.round(volumeTemperature(world,actor.position));document.getElementById('game-status').textContent=(depth>12?VOLUME_CAVE_BIOMES[caveBiomeAt(world,actor.position)].name+' · глубина '+depth:VOLUME_SURFACE_BIOMES[surfaceBiomeAt(world,actor.position)].name+' · высота '+Math.round(-depth))+' · '+heat+'°C · R '+world.radius;};
+ scene.updateStatus=()=>{oldStatus();const depth=Math.round(volumeDepth(world,actor.position)),heat=Math.round(volumeTemperature(world,actor.position));document.getElementById('game-status').textContent=(depth>12?VOLUME_CAVE_BIOMES[caveBiomeAt(world,actor.position)].name+' · глубина '+depth:VOLUME_SURFACE_BIOMES[surfaceBiomeAt(world,actor.position)].name+' · высота '+Math.round(-depth))+' · '+heat+'°C · R '+world.radius;updateRaidNotice();};
  scene.select=(kind,force=false)=>{if(kind&&!volumeBuildAvailable(kind)){scene.message('Эта постройка пока недоступна');return;}state.levelMode=false;state.levelHeld=false;state.levelReference=null;oldSelect(kind,force);scene.grid.setVisible(false);};
  state.toggleLevel=(on=!state.levelMode)=>{
   if(scene.inBag)return;if(on&&volumeDepth(world,actor.position)>=30){scene.message('Выравнивание доступно на поверхности');return;}

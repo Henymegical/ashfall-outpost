@@ -25,9 +25,12 @@ const cross=(a,b)=>[a[1]*b[2]-a[2]*b[1],a[2]*b[0]-a[0]*b[2],a[0]*b[1]-a[1]*b[0]]
 const raised=(p,h=14)=>vadd(p,vscale(vnorm(p),h));
 export function initializeVolumeCombat(match,raw={}){
  raw??={};
- match.volumeCombat={enemies:new Map(),sleeping:new Map(),killed:new Set(raw.killed??[]),shots:new Map(),serial:0,raidClock:raw.raidClock??0,noise:0,regions:'',nextFaunaScan:0,restorePending:true,sourceCache:new Map(),seen:new Set()};
+ match.volumeCombat={enemies:new Map(),sleeping:new Map(),pendingRaids:new Map(),raidRestoreAt:0,raidRetryAt:0,killed:new Set(raw.killed??[]),shots:new Map(),serial:0,raidClock:Math.max(0,Math.min(185000,Number(raw.raidClock)||0)),noise:0,regions:'',nextFaunaScan:0,restorePending:true,sourceCache:new Map(),seen:new Set()};
  // Persist living and cleared habitats in the new physical coordinate format.
- for(const e of raw.enemies??[]){if(!e.id||match.volumeCombat.killed.has(e.id)||!Array.isArray(e.position))continue;match.volumeCombat.sleeping.set(e.id,e);}
+ for(const e of Array.isArray(raw.enemies)?raw.enemies:[]){if(!e?.id||match.volumeCombat.killed.has(e.id)||!Array.isArray(e.position)||e.position.length!==3||!e.position.every(Number.isFinite)||!(e.health>0)||e.cave&&!CAVE_CREATURES[e.kind])continue;
+  if(e.raid&&!e.cave&&match.phase==='wave')match.volumeCombat.pendingRaids.set(e.id,e);
+  else if(!e.raid)match.volumeCombat.sleeping.set(e.id,e);
+ }
  return match.volumeCombat;
 }
 export function lineClearVolume(world,a,b){
@@ -55,7 +58,7 @@ function spawnAround(match,center,kind,id,angle,reach,cave=false,raid=false){
  for(let i=0;i<12;i++){
   const a=angle+i*2.399963,offset=vadd(vscale(frame.right,Math.cos(a)*reach),vscale(frame.forward,Math.sin(a)*reach)),p=vadd(center,offset),point=floorPoint(match.volumeWorld,p,cave);
   if(!point||distance(point,center)>reach+100)continue;
-  if(!raid&&[...match.players.values()].some(p=>p.connected&&p.volumeActor&&distance(point,p.volumeActor.position)<(cave?80:280)))continue;
+  if([...match.players.values()].some(p=>p.connected&&p.volumeActor&&distance(point,p.volumeActor.position)<(raid?320:cave?80:280)))continue;
   if([...match.volumeCombat.enemies.values()].some(e=>distance(e.actor.position,point)<32))continue;
   const e=createEnemy(match,id,kind,point,cave,raid);if(e){match.volumeCombat.enemies.set(id,e);return e;}
  }
@@ -77,8 +80,17 @@ function habitatSources(world,position){
  }
  return out.sort((a,b)=>distance(a.center,position)-distance(b.center,position));
 }
+function restoreVolumeRaids(match,players){
+ const c=match.volumeCombat,w=match.volumeWorld;if(!players.length||!c.pendingRaids.size||match.time<c.raidRestoreAt)return;c.raidRestoreAt=match.time+1000;
+ for(const [id,s] of c.pendingRaids){
+  let e=createEnemy(match,id,s.kind,s.position,false,true,s);
+  if(!e){const floor=floorPoint(w,s.position,false);if(floor)e=createEnemy(match,id,s.kind,floor,false,true,s);}
+  if(!e){const frame=planetTangentBasis(s.position);for(let i=0;i<12&&!e;i++){const a=i*2.399963,reach=18+i*5,q=vadd(s.position,vadd(vscale(frame.right,Math.cos(a)*reach),vscale(frame.forward,Math.sin(a)*reach))),floor=floorPoint(w,q,false);if(floor&&players.every(p=>distance(floor,p.volumeActor.position)>=80))e=createEnemy(match,id,s.kind,floor,false,true,s);}}
+  if(e){c.enemies.set(id,e);c.pendingRaids.delete(id);}
+ }
+}
 export function reconcileVolumeFauna(match){
- const w=match.volumeWorld,c=match.volumeCombat,players=[...match.players.values()].filter(p=>p.connected&&p.volumeActor),anchors=players.map(p=>p.volumeActor.position);
+ const w=match.volumeWorld,c=match.volumeCombat,players=[...match.players.values()].filter(p=>p.connected&&p.volumeActor),anchors=players.map(p=>p.volumeActor.position);restoreVolumeRaids(match,players);
  // Sleep only outside every relevant viewing band. A visible living animal
  // is never evicted to satisfy a quota, and native identities/HP persist.
  const typedAnchors=anchors.flatMap(position=>{const d=volumeDepth(w,position);return [...(d<160?[{position,cave:false,depth:d}]:[]),...(d>-20?[{position,cave:true,depth:d}]:[])];});
@@ -126,7 +138,7 @@ export function reconcileVolumeFauna(match){
  }
 }
 function persistEnemy(e,awake=false){return {awake,id:e.id,kind:e.kind,cave:e.cave,raid:e.raid,position:[...e.actor.position],home:e.home,health:e.health,maxHp:e.maxHp,direction:[...e.direction],walkPhase:e.walkPhase};}
-export function serializeVolumeCombat(match){const c=match.volumeCombat;return {killed:[...c.killed],raidClock:c.raidClock,enemies:[...c.sleeping.values(),...[...c.enemies.values()].filter(e=>!e.raid).map(e=>persistEnemy(e,true))]};}
+export function serializeVolumeCombat(match){const c=match.volumeCombat;return {killed:[...c.killed],raidClock:c.raidClock,enemies:[...c.sleeping.values(),...c.pendingRaids.values(),...[...c.enemies.values()].map(e=>persistEnemy(e,true))]};}
 function tangentDirection(actor,target){const d=vsub(target,actor.position);return vnorm(vsub(d,vscale(actor.frame.up,vdot(d,actor.frame.up))));}
 function steer(match,e,target,dt,speed){
  const actor=e.actor,desired=tangentDirection(actor,target),old=[...actor.position],side=vnorm(cross(desired,actor.frame.up));
@@ -260,16 +272,16 @@ function stepShots(match,dt){
  }
 }
 export function startVolumeRaid(match,manual=false){
- const c=match.volumeCombat;if([...c.enemies.values()].some(e=>e.raid)||!match.hasCore)return false;
+ const c=match.volumeCombat;if(match.time<c.raidRetryAt||match.phase==='wave'||c.pendingRaids.size||[...c.enemies.values()].some(e=>e.raid)||!match.hasCore)return false;
  const core=match.units.find(p=>p.kind==='relay');if(!core)return false;
  const p=volumeUnitCenter(match.volumeWorld,core),threat=baseThreat(match.units,c.noise,{volume:true}),count=Math.min(MAX_RAID,2+Math.floor(threat.pressure/3)+Math.min(3,match.wave)),heading=(match.volumeWorld.seed+match.wave*9.21)%(Math.PI*2);
  let spawned=0;for(let i=0;i<count;i++){const kind=['raider','skitter','shellback','glider'][Math.floor((i+match.wave)%4)];if(spawnAround(match,p,kind,'raid:'+(match.wave+1)+':'+i,heading+i*.55,420+i*22,false,true))spawned++;}
- if(!spawned)return false;match.wave++;match.phase='wave';c.raidClock=0;return true;
+ if(!spawned){c.raidRetryAt=match.time+1000;return false;}match.wave++;match.phase='wave';c.raidClock=0;return true;
 }
 export function stepVolumeCombat(match,dt,destroy){
  const c=match.volumeCombat,w=match.volumeWorld;if(match.phase==='lost')return;
  reconcileVolumeFauna(match);c.noise=Math.max(0,c.noise-dt*.000075);const threat=baseThreat(match.units,c.noise,{volume:true}),sites=volumeActivitySites(match),playerPositions=[...match.players.values()].filter(p=>p.connected&&p.volumeActor).map(p=>p.volumeActor.position);match.threatLevel=threat.level;
- if(match.hasCore&&!([...c.enemies.values()].some(e=>e.raid))){c.raidClock+=dt;match.nextWaveAt=match.time+Math.max(0,threat.interval-c.raidClock);if(c.raidClock>=threat.interval)startVolumeRaid(match);}
+ if(match.hasCore&&match.phase!=='wave'&&!c.pendingRaids.size&&!([...c.enemies.values()].some(e=>e.raid))){c.raidClock+=dt;match.nextWaveAt=match.time+Math.max(0,threat.interval-c.raidClock);if(c.raidClock>=threat.interval&&match.time>=c.raidRetryAt){if(!startVolumeRaid(match))c.raidRetryAt=match.time+1000;}}
  for(const e of [...c.enemies.values()]){
   if(match.phase==='lost')return;
   const profile=e.cave?CAVE_CREATURES[e.kind]:surfaceProfile(e.kind),origin=e.actor.position;
@@ -321,7 +333,7 @@ export function stepVolumeCombat(match,dt,destroy){
   if(enemy){p.volumeShotAt=match.time+550;shot(match,origin,vsub(raised(enemy.actor.position,9),origin),'turret',{ownerId:unitId,range:310,speed:780});}
  }
  stepShots(match,dt);
- if(match.phase==='wave'&&![...c.enemies.values()].some(e=>e.raid)){match.phase='prepare';if(!match.powerOverride&&match.coreHealth>0)recordVolumeEvidence(match.research?.volume,'defendedWaves');}
+ if(match.phase==='wave'&&!c.pendingRaids.size&&![...c.enemies.values()].some(e=>e.raid)){match.phase='prepare';if(!match.powerOverride&&match.coreHealth>0)recordVolumeEvidence(match.research?.volume,'defendedWaves');}
 }
 // Realtime visual coordinates need sub-pixel precision, not 17-digit
 // floats. Authoritative actor positions and the saved habitat are untouched.
