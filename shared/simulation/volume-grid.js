@@ -128,8 +128,20 @@ export function createVolumeCollisionIndex(world,props){
   const margin=Math.hypot(p.w,p.h)/2+18,lo=center.map(v=>Math.floor((v-margin)/COLLISION_BUCKET)),hi=center.map(v=>Math.floor((v+margin)/COLLISION_BUCKET));
   for(let z=lo[2];z<=hi[2];z++)for(let y=lo[1];y<=hi[1];y++)for(let x=lo[0];x<=hi[0];x++){const id=key(x,y,z);if(!buckets.has(id))buckets.set(id,[]);buckets.get(id).push(p);}
  }
- return position=>{const radius=planetSurfaceRadius(world,position);if(vlength(position)<radius-28)return false;
-  const candidates=buckets.get(key(...position.map(v=>Math.floor(v/COLLISION_BUCKET))))??[];
-  return candidates.some(p=>p.hp!==0&&volumeDistanceToFootprint(position,p,world.radius)<9);
+ const nearby=position=>buckets.get(key(...position.map(v=>Math.floor(v/COLLISION_BUCKET))))??[];
+ const collide=position=>{const radius=planetSurfaceRadius(world,position);if(vlength(position)<radius-28)return false;
+  return nearby(position).some(p=>p.hp!==0&&volumeDistanceToFootprint(position,p,world.radius)<9);
  };
+ // Queried only after a blocked sweep, at the last legal contact point.
+ // Project to this footprint's own spherical chart, even across a seam.
+ collide.contact=(position,reach=9.4)=>{
+  if(vlength(position)<planetSurfaceRadius(world,position)-28)return null;
+  let nearest=null,distance=reach;
+  for(const p of nearby(position)){if(p.hp===0)continue;const d=volumeDistanceToFootprint(position,p,world.radius);if(d<=distance){nearest=p;distance=d;}}
+  if(!nearest)return null;
+  const p=nearest,face=gridFaceAt(p.x,p.y),n=vnorm(position),f=PLANET_FACES.find(a=>a.id===face.face),den=vdot(n,f.normal);if(den<=0)return null;
+  const x=face.ox+(vdot(n,f.u)/den+1)*VOLUME_GRID_SIZE/2,y=face.oy+(vdot(n,f.v)/den+1)*VOLUME_GRID_SIZE/2,cx=Math.max(p.x,Math.min(x,p.x+p.w)),cy=Math.max(p.y,Math.min(y,p.y+p.h)),closest=volumeGridToRadial(cx,cy,face.face);
+  const normal=vnorm(vsub(vscale(n,vdot(n,closest)),closest));return vlength(normal)>.5?{normal,distance,prop:p}:null;
+ };
+ return collide;
 }

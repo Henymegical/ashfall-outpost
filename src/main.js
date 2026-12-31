@@ -63,6 +63,9 @@ import { carbine, drawRounds } from './projectiles.js';
 import { PixelBrush } from './pixel-brush.js';
 import './style.css';
 import './ashfall-terminal.css';
+const gameVersionLabel=document.getElementById('game-version');
+if(gameVersionLabel)gameVersionLabel.textContent=__ASHFALL_VERSION__+' · '+__ASHFALL_COMMIT__;
+
 
 const surfaceReturn = { x: 1728, y: 785 };
 const BUILD_RANGE = 280;

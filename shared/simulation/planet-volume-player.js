@@ -55,7 +55,24 @@ export function stepVolumePlayer(world,p,input,ms){
    if(!raised.blocked){const upper=sweep(world,raised.position,vadd(raised.position,move));if(!upper.blocked){position=groundProbe(world,upper.position,STEP+7)?.position??upper.position;}else position=attempt.position;}
    else position=attempt.position;
   }else position=attempt.position;
-  if(attempt.blocked&&vlength(vsub(position,old))<distance*.2){
+  // A camera axis is not the normal of a spherical building footprint.
+  // At a legal swept contact, spend only the unconsumed part of the movement
+  // along its real tangent. A slight outward tolerance avoids numerical
+  // adhesion on a curved boundary; never turn a head-on hit into free motion.
+  let slid=false;
+  if(attempt.blocked&&position===attempt.position&&world.collideActor?.contact){
+   let remaining=vsub(move,vsub(position,old));
+   for(let i=0;i<2;i++){
+    const contact=world.collideActor.contact(position)??(world.collideActor(vadd(position,remaining))?world.collideActor.contact(position,9.4+vlength(remaining)):null),inward=contact?vdot(remaining,contact.normal):0;if(!contact||inward>=-.0001)break;slid=true;
+    const up=vnorm(position),along=vsub(remaining,vscale(contact.normal,inward)),tangent=vsub(along,vscale(up,vdot(along,up))),length=vlength(tangent);if(length<.025)break;
+    const displacement=vadd(tangent,vscale(contact.normal,Math.min(.12,length*.04))),before=position,next=sweep(world,position,vadd(position,displacement));
+    // The tangential route may itself climb a small real terrain ledge.
+    // Use the ordinary bounded step-up, still swept against the building.
+    if(next.blocked&&p.grounded){const raised=sweep(world,before,vadd(before,vscale(up,STEP)));if(!raised.blocked){const upper=sweep(world,raised.position,vadd(raised.position,displacement));if(!upper.blocked){position=groundProbe(world,upper.position,STEP+7)?.position??upper.position;break;}}}
+    position=next.position;if(!next.blocked)break;remaining=vsub(tangent,vsub(position,before));
+   }
+  }
+  if(!slid&&attempt.blocked&&vlength(vsub(position,old))<distance*.2){
    const a=sweep(world,position,vadd(position,vscale(right,x/len*distance))),b=sweep(world,a.position,vadd(a.position,vscale(forward,y/len*distance)));position=b.position;
   }
  }

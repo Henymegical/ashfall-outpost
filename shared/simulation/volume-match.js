@@ -65,7 +65,7 @@ export function reconcileVolumeSurface(match,force=false){
  match.props=registerPropIndex([...match.units,...match.volumeStarterDeposits,...nature.values()]);
  match.volumeFootprintIndex=createVolumeFootprintIndex(match.props);
  match.oreCells=match.props.filter(p=>p.kind==='deposit');
- match.volumeCollision=createVolumeCollisionIndex(w,match.props);w.collideActor=p=>match.volumeCollision(p);
+ match.volumeCollision=createVolumeCollisionIndex(w,match.props);w.collideActor=match.volumeCollision;
 }
 export function attachVolumeActor(match,player,raw={}){
  const restored=match.volumeRaw?.players?.[player.id]??(player.id==='local'?match.volumeRaw?.localPlayer:null);

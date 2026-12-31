@@ -94,3 +94,26 @@ test('three new starter cave branches physically walk, loop, descend and return 
   assert.ok(volumeDepth(w,p.position)<28&&maxDepth>425&&p.health===100,'same continuous walkable world');
  }
 });
+
+import {createVolumeCollisionIndex,physicalVolumeGridGround,radialToVolumeGrid,volumeDistanceToFootprint,VOLUME_GRID_SIZE} from './volume-grid.js';
+import {startVolumeUnits} from './volume-surface.js';
+import {unit} from './factory.js';
+// Physical start and screen-right heading aimed diagonally into a real
+// building footprint. Only D is held; camera-axis splitting cannot solve it.
+function collisionActor(w,core,x,y,dx,dy,faceHint='pz'){
+ w.collideActor=createVolumeCollisionIndex(w,[core]);const ground=physicalVolumeGridGround(w,x,y,{accurate:true,faceHint}),p=createVolumePlayer(w,{position:vadd(ground,vscale(vnorm(ground),3))}),target=physicalVolumeGridGround(w,x+dx,y+dy,{accurate:true,faceHint}),delta=vsub(target,p.position),heading=vnorm(vsub(delta,vscale(p.frame.up,vdot(delta,p.frame.up)))),yaw=Math.atan2(vdot(heading,p.frame.forward),vdot(heading,p.frame.right));
+ assert.ok(vlength(vsub(p.position,ground))<6,'fixture starts at actual ground beside object');return {p,yaw};
+}
+function advanceRight(w,p,yaw,steps){for(let i=0;i<steps;i++){const old=[...p.position];stepVolumePlayer(w,p,{x:1,y:0,yaw},50);assert.ok(volumeCanOccupy(w,p.position),'no penetration on swept slide');const delta=vsub(p.position,old),up=vnorm(old);assert.ok(vlength(vsub(delta,vscale(up,vdot(delta,up))))<12.5&&Math.abs(vdot(delta,up))<15,'bounded horizontal rate and normal step height');}}
+test('single right key slides along each actual core edge at oblique camera yaws on a sphere',()=>{
+ for(const [side,xOffset,yOffset,dx,dy,axis,sign] of [['north',32,-11,80,60,'x',1],['south',96,139,-80,-60,'x',-1],['west',-11,32,60,80,'y',1],['east',139,96,-60,-80,'y',-1]]){
+  const w=createPlanetVolume(7),core=startVolumeUnits(unit).find(p=>p.kind==='relay'),{p,yaw}=collisionActor(w,core,core.x+xOffset,core.y+yOffset,dx,dy),start=radialToVolumeGrid(p.position);advanceRight(w,p,yaw,10);const end=radialToVolumeGrid(p.position);
+  assert.ok((end[axis]-start[axis])*sign>60,side+' real tangent advance');assert.ok(volumeDistanceToFootprint(p.position,core,w.radius)>=8.999,side+' actual closest footprint separation');
+ }
+});
+test('head-on collision does not invent sideways movement and corner cannot tunnel into core',()=>{
+ for(const corner of [false,true]){const w=createPlanetVolume(7),core=startVolumeUnits(unit).find(p=>p.kind==='relay'),{p,yaw}=collisionActor(w,core,core.x+(corner?-11:64),core.y-11,corner?60:0,60),old=[...p.position];advanceRight(w,p,yaw,12);assert.ok(vlength(vsub(p.position,old))<12,'head-on/corner direct push stays blocked');assert.ok(volumeDistanceToFootprint(p.position,core,w.radius)>=8.999);}
+});
+test('the same tangential footprint contact works from the neighbouring canonical chart',()=>{
+ const w=createPlanetVolume(7),core={...unit('relay',VOLUME_GRID_SIZE-128,VOLUME_GRID_SIZE/2-64),volumeGrid:true},x=VOLUME_GRID_SIZE+22,y=core.y+32,{p,yaw}=collisionActor(w,core,x,y,-80,80),start=[...p.position];assert.notEqual(radialToVolumeGrid(start).face,'pz');advanceRight(w,p,yaw,8);assert.ok(vlength(vsub(p.position,start))>25);assert.ok(volumeDistanceToFootprint(p.position,core,w.radius)>=8.999);
+});
