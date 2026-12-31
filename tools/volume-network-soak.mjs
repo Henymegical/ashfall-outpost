@@ -27,8 +27,12 @@ function fixture(match){
  }
  const last=belts.at(-1),dir=last.dir,crate={...unit('crate',last.x+(dir===0?32:-64),last.y,dir),volumeGrid:true};
  const generator={...unit('machine',x+96,y-128),volumeGrid:true};
- match.units=[...match.units,generator,...belts,crate];match.unitsById=new Map(match.units.map(p=>[p.id??propId(p),p]));match.powerOverride=true;supply(match.units,true);reconcileVolumeSurface(match,true);
- return {belts,crate};
+ // A thousand operating belts attract a full raid. Test networking with
+ // a genuinely defended outpost: the ordinary attack and damage rules
+ // continue to apply instead of freezing the match at core destruction.
+ const defenses=[[2720,2880],[2880,2880],[3040,2880],[2720,3040],[2720,3200],[2880,3200],[3040,3200],[3200,3104]].map(([x,y])=>({...unit('turret',x,y),volumeGrid:true}));
+ match.units=[...match.units,generator,...belts,crate,...defenses];match.unitsById=new Map(match.units.map(p=>[p.id??propId(p),p]));match.powerOverride=true;supply(match.units,true);reconcileVolumeSurface(match,true);
+ return {belts,crate,defenses};
 }
 test('four real spherical SDK peers with a long continuously loaded conveyor', {timeout:(duration+90)*1000},async t=>{
  const {server,transport}=createServer({gracefullyShutdown:false});await server.listen(0,'127.0.0.1');
@@ -36,8 +40,8 @@ test('four real spherical SDK peers with a long continuously loaded conveyor', {
  t.after(async()=>{await Promise.allSettled(peers.map(p=>p.leave()));await server.gracefullyShutdown(false);});
  const a=await new Client(endpoint).create(ROOM_NAME,opts);peers.push(a);
  const room=matchMaker.getLocalRoomById(a.roomId),match=room.match;
- const startFixture=performance.now(),{belts,crate}=fixture(match);const fixtureMs=performance.now()-startFixture;
- console.log('VOLUME_STRESS_FIXTURE',JSON.stringify({belts:belts.length,nature:match.natureById.size,fixtureMs}));
+ const startFixture=performance.now(),{belts,crate,defenses}=fixture(match);const fixtureMs=performance.now()-startFixture;
+ console.log('VOLUME_STRESS_FIXTURE',JSON.stringify({belts:belts.length,defenses:defenses.length,nature:match.natureById.size,fixtureMs}));
  for(let i=1;i<4;i++)peers.push(await new Client(endpoint).joinById(a.roomId,opts));
  const replicas=peers.map(()=>createPlanetVolume(7)),seq=peers.map(()=>0),acks=peers.map(()=>0),sent=peers.map(()=>new Map()),latency=peers.map(()=>[]),patches=peers.map(()=>[]),wrapped=new WeakSet(),queue=peers.map(()=>0),travel=peers.map(()=>0),jsErrors=[];
  for(let i=0;i<peers.length;i++){const c=peers[i];c.onMessage('volume-reset',()=>{});c.onMessage('volume-chunk',msg=>applyVolumeEdits(replicas[i],msg.edits));c.onMessage(RESULT_MESSAGE,()=>{});c.onError((code,message)=>jsErrors.push({i,code,message}));c.send('volume-ready',{});}
@@ -64,12 +68,14 @@ test('four real spherical SDK peers with a long continuously loaded conveyor', {
    acks[i]=Math.max(acks[i],current.ack);
    assert.ok(current.position.every(Number.isFinite));
   }
-  if(elapsed-lastPrint>15000){lastPrint=elapsed;console.log('VOLUME_STRESS_PROGRESS',JSON.stringify({elapsed:Math.round(elapsed/1000),seq,acks,queue,crate:crate.ore,simulationMs:match.time-baseline}));}
+  if(elapsed-lastPrint>15000){lastPrint=elapsed;console.log('VOLUME_STRESS_PROGRESS',JSON.stringify({elapsed:Math.round(elapsed/1000),seq,acks,queue,crate:crate.ore,simulationMs:match.time-baseline,phase:match.phase,core:match.coreHealth}));}
  }
  for(let i=0;i<4;i++){const p=peers[i];const n=++seq[i];p.send(COMMAND_MESSAGE,{type:'volume-move',seq:n,x:0,y:0,yaw:0});}
- await until(()=>peers.every(p=>peers.every((q,i)=>actor(p,q.sessionId)?.ack>=seq[i])),'all four clients see final acknowledgements',30000);
+ const finalState=()=>({seq,acks,clients:peers.map(p=>({session:p.sessionId,actorAcks:peers.map(q=>actor(p,q.sessionId)?.ack)})),server:peers.map(p=>{const a=match.players.get(p.sessionId);return {id:p.sessionId,connected:a?.connected,ack:a?.volumeAck,received:a?.volumeMove?.seq,queue:a?.volumeQueue?.length,health:a?.health}}),time:match.time,phase:match.phase,core:match.coreHealth,errors:jsErrors});
+ assert.notEqual(match.phase,'lost','actual outpost was destroyed, not a network acknowledgement failure: '+JSON.stringify(finalState()));
+ try{ await until(()=>peers.every(p=>peers.every((q,i)=>actor(p,q.sessionId)?.ack>=seq[i])),'all four clients see final acknowledgements',30000);}catch(e){console.log('FINAL_ACK_DIAGNOSTIC',JSON.stringify(finalState()));throw e;}
  monitor.disable();
- assert.ok(reconnect,'fourth peer really reconnected');assert.ok(travel.every(n=>n>10),'all peers moved');assert.ok(crate.ore>0,'physical cargo reached storage');assert.ok(queue.every(n=>n<=6));assert.deepEqual(jsErrors,[]);
- const result={duration,belts:belts.length,seq,acks:seq,travel:travel.map(Math.round),queue,crateOre:crate.ore,simulationMs:match.time-baseline,latencyP95:latency.map(a=>percentile(a,.95)),patchP95:patches.map(a=>percentile(a,.95)),patchMax:patches.map(a=>a.reduce((m,v)=>Math.max(m,v),0)),eventLoopP95:Math.round(monitor.percentile(95)/1e6),eventLoopMax:Math.round(monitor.max/1e6),reconnect,errors:jsErrors};
+ assert.ok(reconnect,'fourth peer really reconnected');assert.ok(match.coreHealth>0,'defended core survives real raid');assert.ok(travel.every(n=>n>10),'all peers moved');assert.ok(crate.ore>0,'physical cargo reached storage');assert.ok(queue.every(n=>n<=6));assert.deepEqual(jsErrors,[]);
+ const result={duration,belts:belts.length,defenses:defenses.length,coreHealth:match.coreHealth,wave:match.wave,phase:match.phase,seq,acks:seq,travel:travel.map(Math.round),queue,crateOre:crate.ore,simulationMs:match.time-baseline,latencyP95:latency.map(a=>percentile(a,.95)),patchP95:patches.map(a=>percentile(a,.95)),patchMax:patches.map(a=>a.reduce((m,v)=>Math.max(m,v),0)),eventLoopP95:Math.round(monitor.percentile(95)/1e6),eventLoopMax:Math.round(monitor.max/1e6),reconnect,errors:jsErrors};
  console.log('VOLUME_LARGE_BASE_NETWORK_PASS',JSON.stringify(result));
 });

@@ -8,9 +8,9 @@ export const volumeRenderDepth=(camera,projection,offset=0)=>10000+camera.far-pr
 export function volumePropCoverage(prop,actor,projection,factor,avatar){
  const v=prop.view;
  if(!actor||!avatar||!v?.texture||prop.kind==='deposit'||prop.kind==='belt'||projection.z>=avatar.z||!(factor>0))return 0;
- const spans=(actor.occlusionSpans??[[-8,-31,8,0]]).map(s=>s.map(n=>n*avatar.scale));
  const dx=actor.x-v.x,dy=actor.y-v.y;
  if(Math.abs(dx)>v.displayWidth*.65+16*avatar.scale||dy>v.displayHeight*.4+31*avatar.scale||dy< -v.displayHeight-4*avatar.scale)return 0;
+ const spans=(actor.occlusionSpans??[[-8,-31,8,0]]).map(s=>s.map(n=>n*avatar.scale));
  if(v.gpuMesh){
   return meshActorCoverage(v,{x:v.x+dx/factor,y:v.y+dy/factor,occlusionSpans:spans.map(s=>s.map(n=>n/factor))});
  }

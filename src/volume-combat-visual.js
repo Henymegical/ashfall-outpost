@@ -40,12 +40,12 @@ export function attachVolumeCombatVisual(scene,state){
   }
  }
  state.drawCombat=(time,dt)=>{
-  fx.clear();const clock=serverClock+Math.min(90,performance.now()-lastAt);let surfaceVisible=0,farVisible=0,transitioning=0;
+  fx.clear();const clock=serverClock+Math.min(90,performance.now()-lastAt),actorDepth=state.frameDepth??volumeDepth(world,actor.position);let surfaceVisible=0,farVisible=0,transitioning=0;
   for(const [id,v] of enemyViews){
    const e=latest[id]??v.volumeLast;if(!e)continue;const retired=v.retiredAt!==undefined;if(retired&&(v.volumeVisibilityAlpha<.01||time-v.retiredAt>1600)){v.destroy();enemyViews.delete(id);continue;}
    const response=1-Math.exp(-dt/65);v.volumePosition=vadd(v.volumePosition,vscale(vsub(e.position,v.volumePosition),response));v.volumeWalkPhase=(v.volumeWalkPhase??e.walkPhase??0)+((e.walkPhase??0)-(v.volumeWalkPhase??e.walkPhase??0))*response;
    const position=v.volumePosition,distance=vlength(vsub(position,actor.position)),q=project(position);
-   const far=e.cave?760:Math.min(2600,state.natureRange?.fadeEnd??2100),start=far-(e.cave?130:380),within=Boolean(q)&&distance<far+120&&q.x>=-160&&q.y>=-160&&q.x<=state.camera.width+160&&q.y<=state.camera.height+160&&Math.abs(volumeDepth(world,position)-volumeDepth(world,actor.position))<=125;
+   const far=e.cave?760:Math.min(2600,state.natureRange?.fadeEnd??2100),start=far-(e.cave?130:380),within=Boolean(q)&&distance<far+120&&q.x>=-160&&q.y>=-160&&q.x<=state.camera.width+160&&q.y<=state.camera.height+160&&Math.abs(volumeDepth(world,position)-actorDepth)<=125;
    // The top-down surface camera sees wildlife beyond the actor's ground-level
    // line of sight. Keep physical LOS in caves only; the server still owns
    // all interaction and collision decisions. This removes curvature pop-in.

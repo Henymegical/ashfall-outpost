@@ -37,6 +37,7 @@ try{
  const tap=async(code)=>{await press(code);await press(code,false);await wait(130);};
  const pointer=async(p,type='mouseMoved',extra={})=>call('Input.dispatchMouseEvent',{type,x:p.x,y:p.y,...extra});
  const units=[unit('relay',2880,3040),unit('crate',3136,3072),unit('machine',3008,2944),unit('drill',3200,3136,0),unit('furnace',3200,3008),unit('turret',3040,3168),unit('lamp',3008,3040),unit('belt',3104,3008,0),unit('belt',3136,3008,1),unit('belt',3136,3040,1)];
+ if(process.env.VOLUME_UNIT_MATCHER_QA==='1')for(let i=0;i<256;i++)units.push(unit('belt',4000+(i%16)*32,4000+Math.floor(i/16)*32,0));
  units[7].ore=1;units[7].elapsed=0;if(process.env.VOLUME_ROTATION_QA==='1')units.push(unit('belt',3040,3008,0));
  const fixture={version:2,seed:7,units:units.map(p=>({...p,volumeGrid:true})),powerOverride:true};
  await call('Page.enable');await call('Runtime.enable');await call('Emulation.setDeviceMetricsOverride',{width:1280,height:800,deviceScaleFactor:1,mobile:false});
@@ -73,6 +74,23 @@ try{
  const factory=await get("s.units.map(p=>({kind:p.kind,ore:p.ore,mesh:!!p.view.gpuMesh,powered:p.powered}))");assert.ok(factory.every(p=>p.mesh));
  const unauthorized=await get("(v.dispatch('build',{kind:'synth',x:3072,y:3008,dir:0,portLane:0}),true)");assert.ok(unauthorized);await wait(500);assert.ok(!await get("s.units.some(p=>p.kind==='synth')"));
  assert.equal(await evaluate("!document.querySelector('[data-item=synth]')||document.querySelector('[data-item=synth]').disabled"),true);
+ if(process.env.VOLUME_UNIT_MATCHER_QA==='1'){
+  const initial=await get("(()=>{window.__ashRealUnitViews=new Map(s.units.map(p=>[p.id,p.view]));return {count:s.units.length,time:s.snapshot.time}})()");
+  assert.ok(initial.count>=266);
+  await until(()=>get('s.snapshot.time>'+ (initial.time+1000)),'more authoritative factory snapshots');
+  assert.ok(await get("s.units.every(p=>window.__ashRealUnitViews.get(p.id)===p.view)"));
+  const old=await get("(()=>{const p=s.units.find(p=>p.kind==='lamp');return {id:p.id,x:p.x,y:p.y,px:p.view.x,py:p.view.y}})()");
+  let selected=false;for(const [dx,dy] of [[0,0],[0,-12],[0,-20],[-7,-8],[7,-8]]){await pointer({x:old.px+dx,y:old.py+dy});await wait(150);if(await get('v.hoverUnit?.id==='+JSON.stringify(old.id))){selected=true;break;}}
+  assert.ok(selected,'actual lamp under pointer');await tap('X');await until(()=>get('!s.units.some(p=>p.id==='+JSON.stringify(old.id)+')'),'actual demolition');
+  assert.ok(await get('!s.props.some(p=>p.id==='+JSON.stringify(old.id)+')&&s.units.every(p=>window.__ashRealUnitViews.get(p.id)===p.view)'));
+  await get("s.select('lamp',true)");const cam=await get('v.camera'),w=createPlanetVolume(7),q=projectPlanetPoint(cam,volumeGridGround(w,old.x+16,old.y+16,{accurate:true}));await pointer(q);
+  await until(()=>get("s.building==='lamp'&&s.getCell(s.input.activePointer)&&!s.placementError(s.getCell(s.input.activePointer))"),'legal replacement ground');
+  await pointer(q,'mousePressed',{button:'left',clickCount:1});await pointer(q,'mouseReleased',{button:'left',clickCount:1});
+  await until(()=>get('s.units.some(p=>p.kind==="lamp"&&p.id!=='+JSON.stringify(old.id)+')'),'new authoritative lamp');
+  const final=await get("({units:s.units.length,props:s.props.filter(p=>p.kind==='lamp').length,stable:s.units.filter(p=>p.kind!=='lamp').every(p=>window.__ashRealUnitViews.get(p.id)===p.view),newView:s.units.find(p=>p.kind==='lamp').view!==window.__ashRealUnitViews.get("+JSON.stringify(old.id)+")})");
+  assert.equal(final.units,initial.count);assert.equal(final.props,1);assert.ok(final.stable&&final.newView);await shot('03a-unit-matcher-rebuild');console.log('VOLUME_UNIT_MATCHER_PASS',JSON.stringify(final));
+ }
+
  await evaluate("document.querySelector('#camera-lock-toggle').click()");await until(()=>evaluate("document.querySelector('#camera-lock-toggle').getAttribute('aria-pressed')==='true'"),'fixed camera toggle');
  if(process.env.VOLUME_INPUT_QA==='1'){
   assert.equal(await get('v.terrainScale'),.65);assert.ok(!await evaluate("[...document.querySelectorAll('#graphics-controls button')].some(b=>b.textContent.includes('Рельеф'))"));

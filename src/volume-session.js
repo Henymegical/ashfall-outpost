@@ -1,3 +1,4 @@
+import {createVolumeUnitMatcher,removeVolumeUnitProps} from './volume-unit-matcher.js';
 import {volumeProgrammeStages} from '../shared/simulation/volume-programme.js';
 import {outpostEndpoint} from '../shared/protocol/endpoint.js';
 import {invalidateVolumeSurfaceCache} from '../shared/simulation/volume-surface.js';
@@ -9,7 +10,7 @@ import {createVolumePlayer,stepVolumePlayer} from '../shared/simulation/planet-v
 import {planetTangentBasis,projectPlanetFacing} from '../shared/simulation/planet-camera.js';
 import {applyVolumeEdits,volumeDepth,vlength,vsub,vscale,vadd} from '../shared/simulation/planet-volume.js';
 import {STEP_MS} from '../shared/simulation/match.js';
-import {gameState,propId} from './world.js';
+import {gameState} from './world.js';
 import {unit,rotateBody} from './factory.js';
 import {paintEquipment,placeActor} from './primitives.js';
 import {projectPlanetPoint} from '../shared/simulation/planet-camera.js';
@@ -55,14 +56,14 @@ export function attachVolumeSession(scene,state){
   if(s.phase==='lost'){document.getElementById('game-result').hidden=false;document.getElementById('result-text').textContent='Ядро уничтожено. Создай новую экспедицию.';}
   // Authoritative construction: preserve existing art instances and update
   // their ordinary machine fields, never manufacture client-side inventory.
-  const previous=new Map(scene.units.map(p=>[p.id??propId(p),p])),next=[];let changed=false;
+  const previous=createVolumeUnitMatcher(scene.units),next=[];let changed=false;
   for(const [id,data] of Object.entries(s.units)){
-   let p=previous.get(id)??[...previous.values()].find(q=>q.kind===data.kind&&q.x===data.x&&q.y===data.y);
-   if(p){for(const [k,q] of previous)if(q===p)previous.delete(k);if(p.w!==data.w||p.h!==data.h||p.x!==data.x||p.y!==data.y){changed=true;delete p.volumeApprox;delete p.volumeChartScale;}Object.assign(p,data,{id});}
+   let p=previous.take(id,data);
+   if(p){if(p.w!==data.w||p.h!==data.h||p.x!==data.x||p.y!==data.y){changed=true;delete p.volumeApprox;delete p.volumeChartScale;}Object.assign(p,data,{id});}
    else{changed=true;p=Object.assign(unit(data.kind,data.x,data.y,data.dir,data.portLane),data,{id});scene.props.push(p);scene.drawProp(p);}
    p.volumeCargoUpdatedAt=performance.now();next.push(p);if(!p.marker&&p.view?.scene&&!(p.kind==='belt'&&p.view.gpuMesh))paintEquipment(p);
   }
-  for(const p of previous.values()){changed=true;if(scene.openUnit===p)scene.toggleBag(false);p.view?.destroy();p.marker?.destroy();p.portMarker?.destroy();p.cargoView?.destroy();const i=scene.props.indexOf(p);if(i>=0)scene.props.splice(i,1);}
+  const removed=new Set(previous.remaining());for(const p of removed){changed=true;if(scene.openUnit===p)scene.toggleBag(false);p.view?.destroy();p.marker?.destroy();p.portMarker?.destroy();p.cargoView?.destroy();}removeVolumeUnitProps(scene.props,removed);
   const sameOrder=scene.units.length===next.length&&scene.units.every((p,i)=>p===next[i]);
   if(!sameOrder){scene.units=next;state.unitSet=new Set(next);}if(changed){invalidatePropIndex(scene.props);state.natureDirty=true;state.rebuildCollision?.();}
   // Check the small field programme on the authoritative snapshot, not
