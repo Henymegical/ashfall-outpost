@@ -1,0 +1,72 @@
+import {createServer} from 'node:http';
+import {readFile,mkdtemp,writeFile,mkdir,rm} from 'node:fs/promises';
+import {tmpdir} from 'node:os';
+import {join,resolve,extname,sep} from 'node:path';
+import {spawn} from 'node:child_process';
+import assert from 'node:assert/strict';
+import {projectPlanetPoint} from '../shared/simulation/planet-camera.js';
+import {createPlanetVolume,naturalMouth,vdot,vsub,vnorm,vlength,vadd,vscale} from '../shared/simulation/planet-volume.js';
+import {volumeGridGround} from '../shared/simulation/volume-chart.js';
+import {unit} from '../shared/simulation/factory.js';
+const root=resolve(process.argv[2]||'dist'),label=process.argv[3]||'current',out=resolve('.dot-reports/volume-main-'+label),chrome=process.env.CHROME_PATH;
+if(!chrome||!/^[-\w]+$/.test(label))throw Error('CHROME_PATH and safe label required');
+await mkdir(out,{recursive:true});const profile=await mkdtemp(join(tmpdir(),'ashfall-volume-'));
+const mime={'.html':'text/html; charset=utf-8','.js':'text/javascript; charset=utf-8','.css':'text/css; charset=utf-8','.png':'image/png'};
+const server=createServer(async(req,res)=>{try{
+ const path=new URL(req.url,'http://localhost').pathname,f=resolve(root,'.'+decodeURIComponent(path==='/'?'/index.html':path));if(!f.startsWith(root+sep)){res.writeHead(403);res.end();return;}let data=await readFile(f);
+ if(/[/\\]assets[/\\]index-[^/\\]+\.js$/.test(f))data=Buffer.from(data.toString('utf8').replace(/new ([\w$]+)\.Game\(\{type:\1\.AUTO,parent:"game"/,'window.__ashTestGame=new $1.Game({type:$1.AUTO,parent:"game"'));
+ res.setHeader('content-type',mime[extname(f)]||'application/octet-stream');res.end(data);
+}catch{res.writeHead(404);res.end();}});
+await new Promise(r=>server.listen(0,'127.0.0.1',r));const base='http://127.0.0.1:'+server.address().port;
+const browser=spawn(chrome,['--headless=new','--remote-debugging-port=0','--remote-debugging-address=127.0.0.1','--no-first-run','--disable-extensions','--disable-background-networking','--user-data-dir='+profile,'--window-size=1280,800','about:blank'],{stdio:'ignore',windowsHide:true});
+const wait=ms=>new Promise(r=>setTimeout(r,ms));let socket;
+try{
+ let port;for(let i=0;i<80;i++){try{port=(await readFile(join(profile,'DevToolsActivePort'),'utf8')).split('\n')[0];if(port)break;}catch{}await wait(250);}
+ assert.ok(port);const pages=await(await fetch('http://127.0.0.1:'+port+'/json/list')).json();socket=new WebSocket(pages.find(x=>x.type==='page').webSocketDebuggerUrl);
+ await new Promise((r,j)=>{socket.addEventListener('open',r,{once:true});socket.addEventListener('error',j,{once:true});});let id=0;const pending=new Map(),errors=[];
+ socket.addEventListener('message',e=>{const m=JSON.parse(e.data);if(m.id){const p=pending.get(m.id);pending.delete(m.id);m.error?p?.reject(m.error):p?.resolve(m.result);}else if(m.method==='Runtime.exceptionThrown'){errors.push(m.params.exceptionDetails.exception?.description??m.params.exceptionDetails.text);console.log('JSERROR',errors.at(-1));}});
+ const call=(method,params={})=>new Promise((resolve,reject)=>{const i=++id;pending.set(i,{resolve,reject});socket.send(JSON.stringify({id:i,method,params}));setTimeout(()=>{if(pending.delete(i))reject(Error('CDP timeout '+method));},60000).unref();});
+ const evaluate=async(expression)=>{const r=await call('Runtime.evaluate',{expression,returnByValue:true});if(r.exceptionDetails)throw Error(r.exceptionDetails.exception?.description??r.exceptionDetails.text);return r.result.value;};
+ const get=expression=>evaluate("(()=>{const s=window.__ashTestGame?.scene.getScenes(true)[0],v=s?.volumePlanet;if(!v)return null;return "+expression+"})()");
+ const shot=async label=>{const r=await call('Page.captureScreenshot',{format:'png'});await writeFile(join(out,label+'.png'),Buffer.from(r.data,'base64'));};
+ const state=()=>get("({position:v.actor.position,frame:v.actor.frame,depth:v.world.radius-Math.hypot(...v.actor.position),yaw:v.yaw,camera:v.camera,travel:v.actor.travel,edits:v.world.edits.size,units:s.units.map(p=>({kind:p.kind,x:p.x,y:p.y,powered:p.powered})),metrics:v.renderer.metrics,mode:s.volumeMode,status:document.querySelector('#game-status').textContent})");
+ const until=async(fn,label,max=400)=>{for(let i=0;i<max;i++){if(errors.length)throw Error(errors[0]);const a=await fn();if(a)return a;await wait(120);}throw Error('Timeout '+label);};
+ const press=async(code,down=true)=>call('Input.dispatchKeyEvent',{type:down?'keyDown':'keyUp',code:code.length===1?'Key'+code:code,key:code.length===1?code.toLowerCase():code,windowsVirtualKeyCode:code.length===1?code.charCodeAt(0):code==='Escape'?27:0});
+ const tap=async(code)=>{await press(code);await press(code,false);await wait(130);};
+ const pointer=async(p,type='mouseMoved',extra={})=>call('Input.dispatchMouseEvent',{type,x:p.x,y:p.y,...extra});
+ await call('Page.enable');await call('Runtime.enable');await call('Emulation.setDeviceMetricsOverride',{width:1280,height:800,deviceScaleFactor:1,mobile:false});await call('Page.navigate',{url:base+'/?world=volume&seed=7'});
+ const start=await until(async()=>{const p=await state();return p?.metrics?.chunks>=8&&p;},'actual Planet scene and 3D terrain');
+ assert.equal(start.mode,true);assert.ok(start.metrics.triangles>0);await shot('01-ashfall-volume');console.log('start',JSON.stringify(start));
+ await tap('I');await until(()=>evaluate("!document.querySelector('#shade').hidden&&document.querySelector('#cards')?.children.length>0"),'actual existing inventory');await shot('02-existing-inventory');await tap('Escape');
+ const world=createPlanetVolume(7),mouth=naturalMouth(world),held=new Set(),samples=[start];
+ async function keys(target){for(const k of [...held])if(!target.includes(k)){await press(k,false);held.delete(k);}for(const k of target)if(!held.has(k)){await press(k,true);held.add(k);}}
+ async function walk(goal,tol=16,max=600){
+  for(let i=0;i<max;i++){
+   const p=await state(),d=vsub(goal,p.position),h=vsub(d,vscale(p.frame.up,vdot(d,p.frame.up))),distance=vlength(h);
+   if(distance<tol){await keys('');return p;}
+   const c=Math.cos(p.yaw),s=Math.sin(p.yaw),right=vadd(vscale(p.frame.right,c),vscale(p.frame.forward,s)),forward=vadd(vscale(p.frame.forward,c),vscale(p.frame.right,-s)),x=vdot(h,right),y=vdot(h,forward);
+   const target=(Math.abs(x)>.42*Math.abs(y)?(x<0?'A':'D'):'')+(Math.abs(y)>.42*Math.abs(x)?(y<0?'S':'W'):'');await keys(target);await wait(80);
+  }
+  await keys('');throw Error('Stuck on physical route '+JSON.stringify([goal,await state()]));
+ }
+ await walk(mouth.approach,17);await shot('03-natural-mouth');const approach=await state();samples.push(approach);console.log('approach',approach.position,approach.depth);
+ for(const [i,target] of mouth.tunnel.slice(1).entries()){
+  const p=await walk(target,18);await keys('');await wait(400);const s=await state();samples.push(s);console.log('tunnel',i,s.position,s.depth);await shot('04-tunnel-'+i);
+ }
+ const deep=await until(async()=>{const p=await state();return p.depth>120&&p;},'natural descent into same physical volume',400);await shot('05-underground');assert.ok(deep.depth>120);
+ // The player can mine freely along a naturally reachable cave wall using F.
+ const before=await state();let picked=null;
+ for(let dy=-100;dy<=100&&!picked;dy+=16)for(let dx=-100;dx<=100;dx+=16){
+  const q={x:before.camera.width/2+dx,y:before.camera.height/2+dy};
+  const candidate=await get("(()=>{const v=s.volumePlanet,p="+JSON.stringify(q)+";return v.camera&&p})()");if(candidate){await pointer(q);await wait(50);if(await get("!!v.aim")){picked=q;break;}}
+ }
+ if(picked){await pointer(picked);await tap('F');await until(()=>get('v.world.edits.size>0'),'real cave excavation');}
+ else{await tap('F');await until(()=>get('v.world.edits.size>0'),'real cave excavation fallback');}
+ const mined=await state();assert.ok(mined.edits>0);await shot('06-excavation');
+ await get('(s.saveProgress(),true)');await call('Page.reload');const restored=await until(async()=>{const p=await state();return p?.metrics?.chunks>=8&&p;},'actual saved position underground');
+ assert.equal(restored.edits,mined.edits);assert.ok(vlength(vsub(restored.position,mined.position))<25);await shot('07-restored-cave');
+ for(const target of [...mouth.tunnel].reverse().slice(1))await walk(target,24);
+ await walk(mouth.approach,24);await wait(400);const end=await state();assert.ok(end.depth<45,'returned to actual surface');await shot('08-return-surface');assert.deepEqual(errors,[]);
+ console.log('VOLUME_CAVE_PASS',JSON.stringify({approach:{position:approach.position,depth:approach.depth},deep:{position:deep.position,depth:deep.depth},mined:{edits:mined.edits},restored:{position:restored.position,depth:restored.depth},end:{position:end.position,depth:end.depth},errors}));
+
+}finally{socket?.close();browser.kill();server.close();await wait(200);await rm(profile,{recursive:true,force:true}).catch(()=>{});}

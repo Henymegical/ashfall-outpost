@@ -1,0 +1,38 @@
+import {vdot,vadd,vsub,vscale,vnorm} from './planet-volume.js';
+const cross=(a,b)=>[a[1]*b[2]-a[2]*b[1],a[2]*b[0]-a[0]*b[2],a[0]*b[1]-a[1]*b[0]];
+export function planetTangentBasis(radial,heading=null){
+ const up=vnorm(radial),north=heading??(Math.abs(up[2])>.93?[1,0,0]:[0,0,1]);let tangent=vsub(north,vscale(up,vdot(north,up)));
+ if(Math.hypot(...tangent)<1e-6){const f=Math.abs(up[0])>.9?[0,1,0]:[1,0,0];tangent=vsub(f,vscale(up,vdot(f,up)));}
+ const forward=vnorm(tangent),right=vnorm(cross(forward,up));return {up,forward,right};
+}
+export function carryPlanetHeading(previous,up){
+ const a=vnorm(previous.up),b=vnorm(up),c=vdot(a,b);
+ if(c<-.99999)return planetTangentBasis(b,previous.forward);
+ return planetTangentBasis(b,vsub(previous.forward,vscale(vadd(a,b),vdot(previous.forward,b)/(1+c))));
+}
+// Perspective camera follows local radial up and a transported tangent basis.
+// Far terrain actually bends away, never merely draws a flat circle overlay.
+export function makePlanetCamera(position,frame,{yaw=0,pitch=.60,distance=420,fov=55,width=1280,height=800,far=4300}={}){
+ const c=Math.cos(yaw),s=Math.sin(yaw),right=vadd(vscale(frame.right,c),vscale(frame.forward,s)),forward=vadd(vscale(frame.forward,c),vscale(frame.right,-s));
+ const target=vadd(position,vscale(frame.up,15)),eye=vadd(target,vadd(vscale(frame.up,distance*Math.sin(pitch)),vscale(forward,-distance*Math.cos(pitch))));
+ const view=vnorm(vsub(target,eye)),cameraUp=vnorm(cross(right,view)),scale=height/(2*Math.tan(fov*Math.PI/360));
+ return {eye,view,right,up:cameraUp,target,width,height,scale,near:3,far,yaw,pitch,distance};
+}
+export function projectPlanetPoint(camera,p){
+ const d=vsub(p,camera.eye),z=vdot(d,camera.view);if(z<=camera.near||z>camera.far)return null;
+ const s=camera.scale/z;return {x:camera.width/2+vdot(d,camera.right)*s,y:camera.height/2-vdot(d,camera.up)*s,z,scale:s};
+}
+export function planetScreenRay(camera,x,y){
+ return {origin:[...camera.eye],direction:vnorm(vadd(camera.view,vadd(vscale(camera.right,(x-camera.width/2)/camera.scale),vscale(camera.up,(camera.height/2-y)/camera.scale))))};
+}
+
+// Keep the actual eye in traversable volume. The camera approaches the actor
+// smoothly in a tight tunnel instead of jumping to a new scene or looking
+// through the solid shell.
+export function constrainPlanetCamera(world,camera,sample){
+ const d=vsub(camera.eye,camera.target),length=Math.hypot(...d);
+ let fraction=1;
+ for(let traveled=8;traveled<=length;traveled+=8){const t=traveled/length,p=vadd(camera.target,vscale(d,t));if(sample(world,p)>-3){fraction=Math.max(.035,(traveled-10)/length);break;}}
+ if(fraction>=1)return camera;
+ const eye=vadd(camera.target,vscale(d,fraction)),view=vnorm(vsub(camera.target,eye)),up=vnorm(cross(camera.right,view));return {...camera,eye,view,up,distance:camera.distance*fraction};
+}

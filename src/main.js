@@ -1,3 +1,5 @@
+import {attachVolumePlanet,volumeWorldRequested} from './volume-planet-adapter.js';
+import {LEGACY_ORIGIN} from '../shared/simulation/volume-chart.js';
 import {legacyPassageEnabled} from './navigation-mode.js';
 import {DOCK_STAGE,createSurfaceTransport,stepSurfaceTransport,nearbyRecoverableCargo,recoverSurfaceCargo} from '../shared/simulation/surface-transport.js';
 import {updateSurfaceCargoVisual,surfaceCargoHint} from './surface-transport-visual.js';
@@ -75,15 +77,16 @@ class Planet extends Phaser.Scene {
     this.viewAngle=cameraSettings.yaw;
     this.surfaceRelief=true;
     const {seed,save}=selectWorld();
-    this.seed=seed;
-    useTerrain(createTerrain(seed));
+    this.seed=seed;this.volumeMode=volumeWorldRequested();
+    useTerrain(createTerrain(seed,this.volumeMode?{extended:false,remote:false}:{}));
     this.props = createProps();
-    this.props.push({ ...caveMouth });registerPropIndex(this.props);
-    this.surfaceFinds=fieldFinds(activeTerrain,this.props,save?.surfaceFinds);this.surfaceHazards=surfaceHazardSites(activeTerrain,this.props,this.surfaceFinds);this.baseSurfaceHazards=this.surfaceHazards;this.hazardHits=new Map();
+    if(this.volumeMode)this.props=this.props.filter(p=>Math.hypot(p.x-LEGACY_ORIGIN.x,p.y-LEGACY_ORIGIN.y)<950);
+    else this.props.push({ ...caveMouth });registerPropIndex(this.props);
+    this.surfaceFinds=this.volumeMode?[]:fieldFinds(activeTerrain,this.props,save?.surfaceFinds);this.surfaceHazards=surfaceHazardSites(activeTerrain,this.props,this.surfaceFinds);this.baseSurfaceHazards=this.surfaceHazards;this.hazardHits=new Map();
     this.depletedCaveVeins = new Set();
     this.gear=createGear();this.research=createGroundResearch();this.surfaceTransport=createSurfaceTransport();this.expedition = {sector:1, scanner:0, kills:new Set(), visited:new Set(), sample:makeExploration(),rocketModules:0};
     this.caveEnteredAt = null;this.portalCooldownUntil=0;
-    const cavePreview=!returning&&new URLSearchParams(location.search).get("spawn")==="cave";
+    const cavePreview=!this.volumeMode&&!returning&&new URLSearchParams(location.search).get("spawn")==="cave";
     this.position = { ...(position || (cavePreview?caveEntry:returning ? surfaceReturn : SPAWN)) };
     this.facing = { x: 1, y: 0 };
     this.weapon = carbine;
@@ -97,21 +100,19 @@ class Planet extends Phaser.Scene {
     this.units=[unit('relay',1088,832),unit('crate',1024,1088)];
     if(save)restoreWorld(this,save,cavePreview);
     this.props.push(...this.units);registerPropIndex(this.props);
-    this.oreCells=this.props.filter(p=>p.kind==='deposit');initSoloRemoteSurface(this,save);
+    this.oreCells=this.props.filter(p=>p.kind==='deposit');if(!this.volumeMode)initSoloRemoteSurface(this,save);
     this.debris=[];
-    ground(this, WIDTH, HEIGHT);
-    this.dust=driftingDust(this,false);
-    surveyCamp(this);
+    if(!this.volumeMode){ground(this, WIDTH, HEIGHT);this.dust=driftingDust(this,false);surveyCamp(this);}else this.dust=()=>{};
     this.grid = this.add.graphics().setDepth(-1).setVisible(false);
     this.grid.setVisible(Boolean(gridVisible));
     this.gridPreference = Boolean(gridVisible);
-    refreshSurfaceGrid(this,this.grid,true);
+    if(!this.volumeMode)refreshSurfaceGrid(this,this.grid,true);
     this.cellPreview = this.add.graphics().setDepth(20000);
     this.pointerInGame = false;
     this.input.on('pointermove', () => { this.pointerInGame = true; });
     this.input.on('gameout', () => { this.pointerInGame = false; });
-    this.props.forEach(prop=>{if(!isFarNatural(prop))this.drawProp(prop);});
-    initFarPropStream(this,()=>this.props,p=>this.drawProp(p));
+    this.props.forEach(prop=>{if(this.volumeMode||!isFarNatural(prop))this.drawProp(prop);});
+    if(!this.volumeMode)initFarPropStream(this,()=>this.props,p=>this.drawProp(p));
     const power=document.getElementById('power');
     this.input.mouse.disableContextMenu();
     this.refreshPower=()=>{
@@ -160,7 +161,7 @@ class Planet extends Phaser.Scene {
 
     this.keys = this.input.keyboard.addKeys('W,A,S,D,UP,LEFT,DOWN,RIGHT,G,R,T,F,B,N,ESC,SPACE,I,X,Z,C,V,H,K,ONE,TWO,THREE,FOUR,FIVE,SIX,SEVEN,EIGHT,NINE,ZERO');
     this.input.keyboard.addCapture(['UP', 'LEFT', 'DOWN', 'RIGHT']);
-    bindOrbit(this);
+    if(!this.volumeMode)bindOrbit(this);
     this.keys.G.on('down', (_, event) => {
       if(this.journey?.view)return;
       if (!event.repeat&&!this.inBag) {
@@ -178,7 +179,7 @@ class Planet extends Phaser.Scene {
     const framing=this.surfaceCamera.reset(this.position);
     this.cameraAnchor=this.add.zone(framing.x,framing.y,1,1);
     camera.setZoom(cameraRenderZoom(camera,this.zoom)).centerOn(framing.x,framing.y).startFollow(this.cameraAnchor,false,1,1);
-    setupUI(this);initSurfaceSurvey(this);
+    setupUI(this);if(!this.volumeMode)initSurfaceSurvey(this);
     if(save)Object.assign(this.stock,restoreStock(save.stock,save.starterStockVersion));
     autosave(this);
     const bind=(key,fn)=>this.keys[key].on('down',(_,event)=>{
@@ -204,7 +205,7 @@ class Planet extends Phaser.Scene {
     bind('R',()=>this.repair());
     bind('T',()=>{
       if(this.openUnit){this.toggleBag(false);return}
-      if(canEnterSurfaceCave(this.position,caveMouth)){
+      if(!this.volumeMode&&canEnterSurfaceCave(this.position,caveMouth)){
         if(!legacyPassageEnabled()){this.message('Подойди к открытому склону и иди вниз');return;}
         this.select(false);
         this.mining=null;
@@ -263,6 +264,7 @@ class Planet extends Phaser.Scene {
     });
     this.updateStatus();
     this.events.once('shutdown', () => { status.textContent = ''; });
+    if(this.volumeMode){attachVolumePlanet(this,save);return;}
     this.journey=new WorldJourney(this);
     if(cavePreview)this.journey.shortcut(1);
     else if(!returning)this.journey.restore(save?.journey);
@@ -270,7 +272,7 @@ class Planet extends Phaser.Scene {
 
   drawProp(p){
     if(p.kind==='cave')drawCaveMouth(this,p);
-    else createProp(this,p);
+    else createProp(this,p,Boolean(this.volumeMode));
   }
 
   hasCore(){ return this.units.some(p=>p.kind==='relay') }
@@ -339,7 +341,7 @@ class Planet extends Phaser.Scene {
     if(this.building){
       const p=this.ghost=unit(kind,0,0,this.dir,this.portLane);
       this.portLane=p.portLane;
-      createProp(this,p).disableInteractive().setDepth(19998).setVisible(false);
+      createProp(this,p,Boolean(this.volumeMode)).disableInteractive().setDepth(19998).setVisible(false);
       p.powered=true;
       paintEquipment(p);
       p.marker.setVisible(false);
@@ -487,6 +489,7 @@ class Planet extends Phaser.Scene {
     applyCameraFrame(this.surfaceCamera,this.cameras.main,this.cameraAnchor,frame);
   }
   update(time, delta) {
+    if(this.volumePlanet)return this.volumePlanet.update(time,delta);
     if(this.journey.view)return this.journey.view.update(time,delta);
     updateOrbit(this,delta);
     surfaceExpeditionHUD(this,this.expedition.sample,'solo',caveMouth);updateSurfaceSurvey(this,time);paintFieldFinds(this,this.surfaceFinds);
@@ -818,11 +821,12 @@ setupFogToggle();
 const game=new Phaser.Game({
   type: Phaser.AUTO,
   parent: 'game',
+  transparent:volumeWorldRequested(),
   pixelArt: true,
   scale: { mode: Phaser.Scale.RESIZE, width: '100%', height: '100%' },
   scene: new URLSearchParams(location.search).has('coop') ? [Coop] : [Planet, Facility],
 });
-setupGraphicsFinish(game);
+if(!volumeWorldRequested())setupGraphicsFinish(game);
 
 if(new URLSearchParams(location.search).get('perf')!=='off'){
   const meter=document.createElement('output');

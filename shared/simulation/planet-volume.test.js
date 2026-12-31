@@ -1,0 +1,30 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {VOLUME_RADIUS,VOLUME_CORE_RADIUS,VOLUME_VOXEL,VOLUME_CHUNK_CELLS,createPlanetVolume,planetSurfaceRadius,baseVolumeDensity,sampleVolumeDensity,volumeChunk,volumeTemperature,volumeGravity,excavateVolume,serializePlanetVolume,naturalMouth,volumeDepth,vnorm,vscale,vadd,vdot} from './planet-volume.js';
+
+test('compact planet has a genuinely curved outside, a naturally connected physical mouth, and protected hot core',()=>{
+ const w=createPlanetVolume(7),r=planetSurfaceRadius(w,[0,0,1]);assert.equal(r,VOLUME_RADIUS);assert.ok(baseVolumeDensity(w,[0,0,r+32])<0);assert.ok(baseVolumeDensity(w,[0,0,0])>0);
+ const m=naturalMouth(w);
+ for(let i=1;i<m.tunnel.length;i++)for(let j=0;j<=10;j++){const a=m.tunnel[i-1],b=m.tunnel[i],p=a.map((v,k)=>v+(b[k]-v)*j/10);assert.ok(baseVolumeDensity(w,p)<0,'continuous actual air along mouth');}
+ const mid=m.tunnel.at(-1);assert.ok(volumeDepth(w,mid)>180);assert.ok(volumeTemperature(w,[VOLUME_CORE_RADIUS+40,0,0])>660);assert.equal(excavateVolume(w,[VOLUME_CORE_RADIUS+40,0,0],26).error,'core-heat');
+ assert.ok(Math.abs(vdot(volumeGravity(mid),vnorm(mid))+9.81)<1e-8);
+});
+test('neighboring volume chunks share every global boundary sample before and after a cross-seam dig',()=>{
+ const w=createPlanetVolume(10000),a=volumeChunk(w,'0:0:8'),b=volumeChunk(w,'1:0:8'),s=VOLUME_CHUNK_CELLS+1,at=(c,x,y,z)=>c.values[(z*s+y)*s+x];
+ for(let z=0;z<s;z++)for(let y=0;y<s;y++)assert.equal(at(a,s-1,y,z),at(b,0,y,z));
+ let p;for(let y=48;y<220&&!p;y+=16)for(let z=2048;z<2270;z+=16){const q=[256,y,z];if(sampleVolumeDensity(w,q)>12){p=q;break;}}
+ assert.ok(p,'actual host rock near a chunk boundary');const old=sampleVolumeDensity(w,p),dug=excavateVolume(w,p,34);assert.equal(dug.error,null);assert.ok(dug.dirty.includes('0:0:8')&&dug.dirty.includes('1:0:8'));assert.ok(sampleVolumeDensity(w,p)<0&&old>0);
+ const a2=volumeChunk(w,'0:0:8'),b2=volumeChunk(w,'1:0:8');assert.notEqual(a2.revision,a.revision);for(let z=0;z<s;z++)for(let y=0;y<s;y++)assert.equal(at(a2,s-1,y,z),at(b2,0,y,z));
+ const repeated=excavateVolume(w,p,34);assert.deepEqual(repeated.reward,{});assert.equal(repeated.changed,0);
+ const copy=createPlanetVolume(w.seed,JSON.parse(JSON.stringify(serializePlanetVolume(w))));assert.equal(sampleVolumeDensity(copy,p),sampleVolumeDensity(w,p));assert.deepEqual(excavateVolume(copy,p,34).reward,{});
+});
+test('actual mining can join two independent empty areas through negative density without level portals',()=>{
+ const w=createPlanetVolume(54),m=naturalMouth(w);let start=m.tunnel.at(-1),end=null;
+ // Find actual solid immediately adjacent to the first natural chamber.
+ for(const d of [[1,0,0],[0,1,0],[-1,0,0],[0,-1,0]])for(let i=100;i<240&&!end;i+=16){const p=vadd(start,vscale(d,i));if(sampleVolumeDensity(w,p)>10){end=p;break;}}
+ assert.ok(end);assert.ok(sampleVolumeDensity(w,start)<0&&sampleVolumeDensity(w,end)>0);
+ const distance=Math.hypot(...end.map((v,i)=>v-start[i])),n=Math.ceil(distance/12);
+ let award=0;for(let i=0;i<=n;i++){const p=start.map((v,k)=>v+(end[k]-v)*i/n),r=excavateVolume(w,p,32);award+=Object.values(r.reward).reduce((a,b)=>a+b,0);}
+ assert.ok(award>0);for(let i=0;i<=n;i++){const p=start.map((v,k)=>v+(end[k]-v)*i/n);assert.ok(sampleVolumeDensity(w,p)<0);}
+ assert.equal(excavateVolume(w,end,32,{player:[0,0,VOLUME_RADIUS]}).error,'out-of-range');
+});

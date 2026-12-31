@@ -1,0 +1,68 @@
+import {VOLUME_RADIUS,VOLUME_VOXEL,planetSurfaceRadius,sampleVolumeDensity,volumeTemperature,vdot,vsub,vadd,vscale,vnorm,vlength} from './planet-volume.js';
+import {planetTangentBasis,carryPlanetHeading} from './planet-camera.js';
+export const VOLUME_PLAYER_RADIUS=9,VOLUME_PLAYER_HEIGHT=30,VOLUME_WALK_SPEED=245;
+const GRAVITY=360,MAX_FALL=330,STEP=12,clamp=(n,a,b)=>Math.max(a,Math.min(b,n));
+const cross=(a,b)=>[a[1]*b[2]-a[2]*b[1],a[2]*b[0]-a[0]*b[2],a[0]*b[1]-a[1]*b[0]];
+export function volumeCanOccupy(world,feet,up=vnorm(feet),radius=VOLUME_PLAYER_RADIUS,height=VOLUME_PLAYER_HEIGHT){
+ if(world.collideActor?.(feet))return false;
+ const frame=planetTangentBasis(up),r=radius*.89;
+ for(const z of [radius,height-radius]){
+  const center=vadd(feet,vscale(up,z));
+  if(sampleVolumeDensity(world,center)>0)return false;
+  for(const axis of [frame.right,frame.forward,up])for(const sign of [-1,1])if(sampleVolumeDensity(world,vadd(center,vscale(axis,r*sign)))>0)return false;
+ }
+ return true;
+}
+function sweep(world,from,to){
+ const d=vsub(to,from),steps=Math.max(1,Math.ceil(vlength(d)/4));let last=from;
+ for(let i=1;i<=steps;i++){
+  const p=vadd(from,vscale(d,i/steps));if(!volumeCanOccupy(world,p)){
+   let lo=(i-1)/steps,hi=i/steps;
+   for(let j=0;j<10;j++){const f=(lo+hi)/2;if(volumeCanOccupy(world,vadd(from,vscale(d,f))))lo=f;else hi=f;}
+   return {position:vadd(from,vscale(d,lo)),blocked:true};
+  }last=p;
+ }
+ return {position:last,blocked:false};
+}
+function groundProbe(world,p,range=18){
+ const up=vnorm(p),res=sweep(world,p,vadd(p,vscale(up,-range)));
+ return res.blocked?{position:res.position,grounded:true}:null;
+}
+export function createVolumePlayer(world,raw={}){
+ const safe=[0,0,planetSurfaceRadius(world,[0,0,1])+3],position=Array.isArray(raw?.position)&&raw.position.length===3&&raw.position.every(Number.isFinite)&&vlength(raw.position)>world.coreRadius+32&&volumeCanOccupy(world,raw.position)?[...raw.position]:safe;
+ let frame=planetTangentBasis(position,Array.isArray(raw.forward)&&raw.forward.length===3&&raw.forward.every(Number.isFinite)?raw.forward:null);
+ const contact=groundProbe(world,position,25);
+ return {position:contact?.position??position,frame,grounded:Boolean(contact),vertical:0,health:clamp(Number(raw.health)||100,1,100),heat:volumeTemperature(world,position),travel:Math.max(0,Number(raw.travel)||0)};
+}
+export function stepVolumePlayer(world,p,input,ms){
+ const dt=clamp(Number(ms)||0,0,50)/1000;if(!dt)return 0;
+ const x=clamp(Number(input?.x)||0,-1,1),y=clamp(Number(input?.y)||0,-1,1),len=Math.hypot(x,y),yaw=Number.isFinite(input?.yaw)?input.yaw:0,old=[...p.position],frame=p.frame;
+ const c=Math.cos(yaw),s=Math.sin(yaw),right=vadd(vscale(frame.right,c),vscale(frame.forward,s)),forward=vadd(vscale(frame.forward,c),vscale(frame.right,-s));
+ let position=p.position;
+ if(len){
+  const maxSpeed=VOLUME_WALK_SPEED*(p.heat>120?clamp(1-(p.heat-120)/720,.3,1):1),distance=maxSpeed*dt;
+  const move=vadd(vscale(right,x/len*distance),vscale(forward,y/len*distance)),target=vadd(position,move),attempt=sweep(world,position,target);
+  if(!attempt.blocked)position=attempt.position;
+  else if(p.grounded){
+   // Walk up true low ledges, never through an obstacle. Gravity settles the
+   // feet again on the same density surface used for rendering.
+   const raised=sweep(world,position,vadd(position,vscale(frame.up,STEP)));
+   if(!raised.blocked){const upper=sweep(world,raised.position,vadd(raised.position,move));if(!upper.blocked){position=groundProbe(world,upper.position,STEP+7)?.position??upper.position;}else position=attempt.position;}
+   else position=attempt.position;
+  }else position=attempt.position;
+  if(attempt.blocked&&vlength(vsub(position,old))<distance*.2){
+   const a=sweep(world,position,vadd(position,vscale(right,x/len*distance))),b=sweep(world,a.position,vadd(a.position,vscale(forward,y/len*distance)));position=b.position;
+  }
+ }
+ // The local down vector is always radial: movement stays continuous when
+ // walking around a sphere, on cave ceilings only if the geometry supports it.
+ p.vertical=Math.max(-MAX_FALL,p.vertical-GRAVITY*dt);
+ const up=vnorm(position),fall=sweep(world,position,vadd(position,vscale(up,p.vertical*dt)));
+ position=fall.position;p.grounded=fall.blocked&&p.vertical<=0;
+ if(p.grounded)p.vertical=0;
+ else if(p.vertical<0){const support=groundProbe(world,position,3);if(support){position=support.position;p.vertical=0;p.grounded=true;}}
+ p.position=position;p.frame=carryPlanetHeading(frame,position);p.heat=volumeTemperature(world,position);
+ if(p.heat>170)p.health=Math.max(0,p.health-(p.heat-170)*dt*.022);
+ const travel=vlength(vsub(position,old));p.travel+=travel;return travel;
+}
+export const serializeVolumePlayer=p=>({position:[...p.position],forward:[...p.frame.forward],health:p.health,travel:p.travel});

@@ -1,0 +1,51 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {createPlanetVolume,naturalMouth,planetSurfaceRadius,volumeDepth,vnorm,vadd,vscale,vdot,vlength,vsub} from './planet-volume.js';
+import {createVolumePlayer,stepVolumePlayer,volumeCanOccupy,serializeVolumePlayer} from './planet-volume-player.js';
+import {planetTangentBasis} from './planet-camera.js';
+
+test('radial walking stays in contact with actual curved terrain, positions and transported camera survive a save',()=>{
+ const w=createPlanetVolume(7),p=createVolumePlayer(w);const start=[...p.position];assert.ok(p.grounded);
+ for(let i=0;i<120;i++){const old=[...p.position],d=stepVolumePlayer(w,p,{x:0,y:1,yaw:0},50);assert.ok(d<24);assert.ok(volumeCanOccupy(w,p.position));assert.ok(vlength(vsub(p.position,old))<24);assert.ok(Math.abs(vdot(p.frame.up,p.frame.forward))<1e-8);}
+ assert.ok(vlength(vsub(p.position,start))>600);assert.ok(p.position[2]<start[2]-40,'actual curved surface');assert.ok(volumeDepth(w,p.position)<16);assert.ok(p.health>95);
+ const restored=createVolumePlayer(w,serializeVolumePlayer(p));assert.ok(vlength(vsub(restored.position,p.position))<5);
+});
+test('radial gravity settles a player on a natural cave floor and does not permit entry into solid rock',()=>{
+ const w=createPlanetVolume(7),m=naturalMouth(w),c=m.tunnel.at(-1),up=vnorm(c),p=createVolumePlayer(w,{position:c,forward:[1,0,0]});
+ assert.ok(volumeDepth(w,p.position)>150);for(let i=0;i<120;i++)stepVolumePlayer(w,p,{x:0,y:0,yaw:0},50);
+ assert.ok(p.grounded);assert.ok(volumeCanOccupy(w,p.position));assert.ok(volumeDepth(w,p.position)>180);
+ for(let i=0;i<90;i++)stepVolumePlayer(w,p,{x:0,y:1,yaw:0},50);
+ assert.ok(volumeCanOccupy(w,p.position));assert.ok(p.position.every(Number.isFinite));
+});
+test('starter cave has an actual walkable slope in both directions across seeds',()=>{
+ for(const seed of [7,54,10000]){
+  const w=createPlanetVolume(seed),p=createVolumePlayer(w),m=w.mouth;
+  const walk=(goal,tolerance=15)=>{
+   for(let i=0;i<600;i++){
+    const d=vsub(goal,p.position),h=vsub(d,vscale(p.frame.up,vdot(d,p.frame.up)));
+    if(vlength(h)<tolerance)return;
+    const length=vlength(h);
+    stepVolumePlayer(w,p,{x:vdot(h,p.frame.right)/length,y:vdot(h,p.frame.forward)/length},32);
+   }
+   assert.fail('stuck seed '+seed+' depth '+volumeDepth(w,p.position)+' pos '+p.position+' target '+goal);
+  };
+  walk(m.approach);
+  for(const target of m.tunnel.slice(1))walk(target);
+  for(let i=0;i<30;i++)stepVolumePlayer(w,p,{},32);
+  assert.ok(volumeDepth(w,p.position)>160);
+  for(const target of m.tunnel.slice(0,-1).reverse())walk(target);
+  walk(m.approach);
+  assert.ok(volumeDepth(w,p.position)<28,'exit to same actual surface');
+ }
+});
+test('a player can actually circumnavigate the compact globe on foot without a coordinate wrap or teleport',()=>{
+ for(const seed of [7,54,10000]){
+  const w=createPlanetVolume(seed),p=createVolumePlayer(w),start=[...p.position];let closest=Infinity,south=false,maxStep=0;
+  for(let i=0;i<1650;i++){
+   const distance=stepVolumePlayer(w,p,{y:1,x:0},50);maxStep=Math.max(maxStep,distance);
+   if(p.position[2]<-w.radius*.95)south=true;
+   if(south&&p.travel>18000)closest=Math.min(closest,vlength(vsub(start,p.position)));
+  }
+  assert.ok(south);assert.ok(closest<12,'return to actual outpost on seed '+seed);assert.ok(maxStep<25,'no teleport');assert.ok(p.health>95);
+ }
+});

@@ -1,0 +1,77 @@
+import {VOLUME_VOXEL,VOLUME_CHUNK_CELLS,volumeChunk,densityNode,volumeGeology,vdot,vsub,vnorm,vadd,vscale,sampleVolumeDensity} from './planet-volume.js';
+import {MATERIALS} from './materials.js';
+const C=VOLUME_CHUNK_CELLS,S=C+1;
+const cube=[[0,0,0],[1,0,0],[1,1,0],[0,1,0],[0,0,1],[1,0,1],[1,1,1],[0,1,1]];
+const tetra=[[0,5,1,6],[0,1,2,6],[0,2,3,6],[0,3,7,6],[0,7,4,6],[0,4,5,6]];
+const edges=[[0,1],[0,2],[0,3],[1,2],[1,3],[2,3]];
+const cross=(a,b)=>[a[1]*b[2]-a[2]*b[1],a[2]*b[0]-a[0]*b[2],a[0]*b[1]-a[1]*b[0]];
+export function meshVolumeChunk(world,id){
+ const chunk=volumeChunk(world,id),{origin,values}=chunk,positions=[],normals=[],colors=[],materials=[],gradient=new Map();
+ const at=(x,y,z)=>values[(z*S+y)*S+x];
+ const grad=(x,y,z)=>{const k=x+':'+y+':'+z;if(gradient.has(k))return gradient.get(k);
+  const a=origin[0]+x,b=origin[1]+y,c=origin[2]+z,n=vnorm([densityNode(world,a-1,b,c)-densityNode(world,a+1,b,c),densityNode(world,a,b-1,c)-densityNode(world,a,b+1,c),densityNode(world,a,b,c-1)-densityNode(world,a,b,c+1)]);
+  gradient.set(k,n);return n;
+ };
+ const physical=p=>p.map((v,i)=>(origin[i]+v)*VOLUME_VOXEL);
+ if(!chunk.solid||!chunk.air)return {id,revision:chunk.revision,positions:new Float32Array(),normals:new Float32Array(),colors:new Uint8Array(),materials,triangles:0};
+ for(let z=0;z<C;z++)for(let y=0;y<C;y++)for(let x=0;x<C;x++){
+  const p=cube.map(v=>[x+v[0],y+v[1],z+v[2]]),d=p.map(v=>at(...v));
+  if(d.every(v=>v>=0)||d.every(v=>v<0))continue;
+  for(const t of tetra){
+   const points=[];
+   for(const [a,b] of edges){const i=t[a],j=t[b],di=d[i],dj=d[j];if((di>=0)===(dj>=0))continue;
+    const k=di/(di-dj),q=p[i].map((v,n)=>v+(p[j][n]-v)*k),g=grad(...p[i]),h=grad(...p[j]),normal=vnorm(g.map((v,n)=>v+(h[n]-v)*k));
+    // Exact global edge interpolation, including shared chunk boundary nodes.
+    const real=physical(q);if(!points.some(v=>Math.hypot(...vsub(v.p,real))<1e-6))points.push({p:real,n:normal});
+   }
+   if(points.length<3)continue;
+   const center=vscale(points.reduce((a,b)=>vadd(a,b.p),[0,0,0]),1/points.length),normal=vnorm(points.reduce((a,b)=>vadd(a,b.n),[0,0,0]));
+   const u=vnorm(vsub(points[0].p,center)),v=vnorm(cross(normal,u));
+   points.sort((a,b)=>Math.atan2(vdot(vsub(a.p,center),v),vdot(vsub(a.p,center),u))-Math.atan2(vdot(vsub(b.p,center),v),vdot(vsub(b.p,center),u)));
+   const material=volumeGeology(world,vsub(center,vscale(normal,2))),c=MATERIALS[material]?.color??0x938a99,shade=[c>>16&255,c>>8&255,c&255];
+   for(let j=1;j<points.length-1;j++){
+    let tri=[points[0],points[j],points[j+1]];
+    const n=cross(vsub(tri[1].p,tri[0].p),vsub(tri[2].p,tri[0].p));if(vdot(n,n)<1e-10)continue;if(vdot(n,normal)<0)tri=[tri[0],tri[2],tri[1]];
+    for(const q of tri){positions.push(...q.p);normals.push(...q.n);colors.push(...shade);}
+    materials.push(material);
+   }
+  }
+ }
+ return {id,revision:chunk.revision,positions:Float32Array.from(positions),normals:Float32Array.from(normals),colors:Uint8Array.from(colors),materials,triangles:positions.length/9};
+}
+export function raycastVolume(world,origin,direction,maxDistance=2200){
+ const d=vnorm(direction),step=VOLUME_VOXEL/4;let previous=sampleVolumeDensity(world,origin);
+ // A ray starting inside rock is not allowed to magically select a far face.
+ if(previous>0)return null;
+ for(let distance=step;distance<=maxDistance;distance+=step){
+  const p=vadd(origin,vscale(d,distance)),density=sampleVolumeDensity(world,p);if(density>=0&&previous<0){
+   let a=distance-step,b=distance;for(let i=0;i<14;i++){const m=(a+b)/2;if(sampleVolumeDensity(world,vadd(origin,vscale(d,m)))>=0)b=m;else a=m;}
+   const at=vadd(origin,vscale(d,(a+b)/2)),e=VOLUME_VOXEL*.18,normal=vnorm([0,1,2].map(i=>{const lo=[...at],hi=[...at];lo[i]-=e;hi[i]+=e;return sampleVolumeDensity(world,lo)-sampleVolumeDensity(world,hi);}));
+   return {point:at,normal,distance:(a+b)/2,material:volumeGeology(world,vsub(at,vscale(normal,2)))};
+  }
+  previous=density;
+ }
+ return null;
+}
+
+// A real cross-section of the solid rock used only by the camera. It is
+// generated from the same world density, never inserted into collision or edits.
+// The curved section lies at a constant radius, matching the shader's roof cut.
+export function meshVolumeSection(world,center,height,{radius=480,step=16,slope=[0,0,0]}={}){
+ const radial=vnorm(center),base=Math.hypot(...center)+height,axis=Math.abs(radial[2])>.94?[1,0,0]:[0,0,1],right=vnorm(cross(axis,radial)),forward=vnorm(cross(radial,right));
+ const onSection=direction=>{const d=vnorm(direction);return vscale(d,base/(1-vdot(d,slope)));};
+ const n=Math.ceil(radius/step),side=2*n+1,points=new Array(side*side),positions=[],normals=[],colors=[];
+ for(let y=-n;y<=n;y++)for(let x=-n;x<=n;x++){
+  const p=onSection(vadd(vscale(radial,base),vadd(vscale(right,x*step),vscale(forward,y*step))));
+  points[(y+n)*side+x+n]={p,d:sampleVolumeDensity(world,p)};
+ }
+ const clip=triangle=>{
+  const polygon=[];for(let i=0;i<3;i++){const a=triangle[i],b=triangle[(i+1)%3];if(a.d>=0)polygon.push(a.p);if((a.d>=0)!==(b.d>=0)){const t=a.d/(a.d-b.d);polygon.push(onSection(vadd(a.p,vscale(vsub(b.p,a.p),t))));}}
+  for(let i=1;i<polygon.length-1;i++)for(const p of [polygon[0],polygon[i],polygon[i+1]]){positions.push(...p);normals.push(...vnorm(p));colors.push(60,54,67);}
+ };
+ for(let y=0;y<side-1;y++)for(let x=0;x<side-1;x++){
+  const a=points[y*side+x],b=points[y*side+x+1],c=points[(y+1)*side+x+1],d=points[(y+1)*side+x];
+  clip([a,b,c]);clip([a,c,d]);
+ }
+ return {positions:Float32Array.from(positions),normals:Float32Array.from(normals),colors:Uint8Array.from(colors),triangles:positions.length/9};
+}
