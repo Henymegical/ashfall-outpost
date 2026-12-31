@@ -76,6 +76,19 @@ function featureNode(world,x,y,z){
  if(r>world.radius-100||r<world.coreRadius+120)return null;
  return {center,radius:42+(h%57),h};
 }
+function mouthProtectionSegments(mouth){
+ const out=[],add=(a,b)=>{const axis=vsub(b,a);out.push({a,b,axis,length2:vdot(axis,axis)});};
+ for(let i=1;i<mouth.tunnel.length;i++)add(mouth.tunnel[i-1],mouth.tunnel[i]);
+ add(mouth.chamber,mouth.chamber);for(const lobe of mouth.lobes)add(lobe.center,lobe.center);
+ for(const branch of mouth.branches??[]){for(let i=1;i<branch.path.length;i++)add(branch.path[i-1],branch.path[i]);add(branch.chamber.center,branch.chamber.center);}
+ return out;
+}
+function protectedSegmentDistance(p,s){
+ const x=p[0]-s.a[0],y=p[1]-s.a[1],z=p[2]-s.a[2],d=s.axis;
+ const t=s.length2?clamp((x*d[0]+y*d[1]+z*d[2])/s.length2,0,1):0;
+ const a=x-d[0]*t,b=y-d[1]*t,c=z-d[2]*t;
+ return a*a+b*b+c*c;
+}
 function featureList(world,chunk){
  if(world.features.has(chunk)){const f=world.features.get(chunk);world.features.delete(chunk);world.features.set(chunk,f);return f;}
  const c=vec(chunk).map(v=>v*VOLUME_CHUNK+VOLUME_CHUNK/2),index=c.map(v=>Math.floor(v/REGION)),features=[],margin=VOLUME_CHUNK/2+125;
@@ -104,7 +117,14 @@ function featureList(world,chunk){
    const room=branch.chamber;if(relevant(room.center,room.center,room.rh))features.push({a:room.center,b:room.center,r:room.r,rh:room.rh,mouth:mouth.id});
   }
  }
- features.protectedMouths=world.entrances.filter(m=>features.some(f=>f.mouth===m.id));world.features.set(chunk,features);if(world.features.size>MAX_FEATURE_CACHE)world.features.delete(world.features.keys().next().value);return features;
+ features.protectedMouths=world.entrances.filter(m=>features.some(f=>f.mouth===m.id));
+ // Protection is exactly zero 180 units from a centerline. The chunk's
+ // half-size plus its existing 125-unit margin +55 covers every segment
+ // that can contribute to ANY density node in the chunk, incl. boundaries.
+ // Cache the local bounds and axis once instead of allocating vectors for
+ // every segment of an entire long branched cave at every lattice node.
+ features.protectedSegments=features.protectedMouths.flatMap(mouthProtectionSegments).filter(s=>relevant(s.a,s.b,55));
+ world.features.set(chunk,features);if(world.features.size>MAX_FEATURE_CACHE)world.features.delete(world.features.keys().next().value);return features;
 }
 export function baseVolumeDensity(world,p,features=null){
  const r=vlength(p);if(r<world.coreRadius)return 64;
@@ -117,17 +137,8 @@ export function baseVolumeDensity(world,p,features=null){
  // cavities. The chamber itself joins the network at a normal floor level.
  // Excavation edits still apply afterwards and can open new connections.
  let protection=0;
- const activeMouths=list.protectedMouths??world.entrances.filter(m=>list.some(f=>f.mouth===m.id));
- if(activeMouths.length){
-  let d=Infinity;
-  for(const mouth of activeMouths){
-   const path=mouth.tunnel;
-   for(let i=1;i<path.length;i++)d=Math.min(d,segmentDistanceSquared(p,path[i-1],path[i]));
-   d=Math.min(d,segmentDistanceSquared(p,mouth.chamber,mouth.chamber));
-   for(const lobe of mouth.lobes)d=Math.min(d,segmentDistanceSquared(p,lobe.center,lobe.center));
-   for(const branch of mouth.branches??[]){for(let i=1;i<branch.path.length;i++)d=Math.min(d,segmentDistanceSquared(p,branch.path[i-1],branch.path[i]));const room=branch.chamber;d=Math.min(d,segmentDistanceSquared(p,room.center,room.center));}
-
-  }
+ const segments=list.protectedSegments??(list.protectedMouths??world.entrances.filter(m=>list.some(f=>f.mouth===m.id))).flatMap(mouthProtectionSegments);
+ if(segments.length){let d=Infinity;for(const s of segments)d=Math.min(d,protectedSegmentDistance(p,s));
   protection=1-smooth((Math.sqrt(d)-125)/55);
  }
  for(const f of list){

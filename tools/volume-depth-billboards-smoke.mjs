@@ -21,7 +21,12 @@ try{
  const layer=createVolumeDepthBillboards(gl);const metrics=layer.render(cam,[{point:p,raster:art,artKey:'test',opacity:1}]);let masked=0,visible=0,leak=0,transparent=0;
  const pixels=new Uint8Array(240*180*4);gl.readPixels(0,0,240,180,gl.RGBA,gl.UNSIGNED_BYTE,pixels);
  for(let y=minY+5;y<maxY-5;y++)for(let x=minX+5;x<maxX-5;x++){const i=((179-y)*240+x)*4,r=pixels[i],g=pixels[i+1];if(x<q.x-4){if(r>150&&g<80)masked++;if(g>120&&r<100)leak++;}else if(x>q.x+4){if(g>120&&r<100)visible++;if(r<30&&g<30)transparent++;}}
- window.__result={masked,visible,leak,transparent,metrics,gl:gl.getError()};}catch(e){window.__result={error:String(e),stack:e.stack};}
+ // Real atlas batch, not a theoretical number: preserve the initial
+ // depth fixture, then submit 32 distinct cached tile identities in one
+ // draw and re-submit them without re-uploading art.
+ const list=Array.from({length:32},(_,i)=>({point:[p[0]+(i%8-3.5)*9,p[1]+(Math.floor(i/8)-1.5)*10,p[2]],raster:art,artKey:i===0?'test':'batch:'+i,opacity:.35+((i%3)*.2)}));
+ const batch=layer.render(cam,list),cached=layer.render(cam,list);
+ window.__result={masked,visible,leak,transparent,metrics,batch,cached,gl:gl.getError()};}catch(e){window.__result={error:String(e),stack:e.stack};}
 </script>`;
 const server=createServer(async(req,res)=>{try{if(req.url==='/'){res.setHeader('content-type','text/html');res.end(page);return;}const f=resolve(root,'.'+new URL(req.url,'http://local').pathname);if(!f.startsWith(root+sep)||!f.endsWith('.js')){res.writeHead(404);res.end();return;}res.setHeader('content-type','text/javascript');res.end(await readFile(f));}catch{res.writeHead(404);res.end();}});
 await new Promise(r=>server.listen(0,'127.0.0.1',r));const profile=await mkdtemp(join(tmpdir(),'ashfall-depth-')),proc=spawn(chrome,['--headless=new','--remote-debugging-port=0','--remote-debugging-address=127.0.0.1','--no-first-run','--disable-extensions','--user-data-dir='+profile,'about:blank'],{stdio:'ignore'});let ws;
@@ -35,5 +40,5 @@ try{
  for(let i=0;i<100;i++){const r=await call('Runtime.evaluate',{expression:'window.__result',returnByValue:true});result=r.result.value;if(result)break;await wait(150);}
  assert.ok(result);assert.equal(result.error,undefined,result.error);assert.equal(result.gl,0);assert.equal(result.metrics.drawn,1);
  assert.ok(result.masked>100&&result.visible>100,'same billboard partially occluded');assert.equal(result.leak,0,'no visible vegetation pixels behind nearer rock');
- assert.ok(result.transparent>5,'alpha cutouts are not painted as rectangles');console.log('VOLUME_DEPTH_BILLBOARD_GPU_PASS',JSON.stringify(result));
+ assert.ok(result.transparent>5,'alpha cutouts are not painted as rectangles');assert.equal(result.batch.drawn,32);assert.equal(result.batch.drawCalls,1);assert.equal(result.batch.uploads,31);assert.equal(result.cached.drawCalls,1);assert.equal(result.cached.uploads,0);console.log('VOLUME_DEPTH_BILLBOARD_GPU_PASS',JSON.stringify(result));
 }finally{ws?.close();proc.kill();server.close();await wait(200);await rm(profile,{recursive:true,force:true});}

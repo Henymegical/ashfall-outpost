@@ -22,43 +22,77 @@ export function rasterCaveBillboard(p,paint,bounds=CAVE_ART_BOUNDS){
  paint(target,p);return canvas;
 }
 const vertex=`
-attribute vec3 aPosition;attribute vec2 aUV;
+attribute vec3 aPosition;attribute vec2 aUV;attribute float aOpacity;
 uniform vec3 uEye,uView,uRight,uUp;
 uniform vec2 uSize;uniform float uScale,uNear,uFar,uDistance,uPerspective;
-varying vec2 vUV;
+varying vec2 vUV;varying float vOpacity;
 void main(){
  vec3 r=aPosition-uEye;float z=dot(r,uView),w=mix(uDistance,z,uPerspective);
  float depth=(2.*(z-uNear)/(uFar-uNear)-1.)*w;
- gl_Position=vec4(dot(r,uRight)*2.*uScale/uSize.x,dot(r,uUp)*2.*uScale/uSize.y,depth,w);vUV=aUV;
+ gl_Position=vec4(dot(r,uRight)*2.*uScale/uSize.x,dot(r,uUp)*2.*uScale/uSize.y,depth,w);vUV=aUV;vOpacity=aOpacity;
 }`;
 const fragment=`
-precision mediump float;uniform sampler2D uTexture;uniform float uAlpha;varying vec2 vUV;
-void main(){vec4 c=texture2D(uTexture,vUV);if(c.a<.025)discard;gl_FragColor=vec4(c.rgb,c.a*uAlpha);}
+precision mediump float;uniform sampler2D uTexture;varying vec2 vUV;varying float vOpacity;
+void main(){vec4 c=texture2D(uTexture,vUV);if(c.a<.025)discard;gl_FragColor=vec4(c.rgb,c.a*vOpacity);}
 `;
 function compile(gl,type,source){const sh=gl.createShader(type);gl.shaderSource(sh,source);gl.compileShader(sh);if(!gl.getShaderParameter(sh,gl.COMPILE_STATUS))throw Error(gl.getShaderInfoLog(sh));return sh;}
+// The maximum live decor pool is below this fixed atlas. Each authored image
+// is smaller than one tile, with a transparent guard pixel. A single batch
+// is sorted by the same world depth as the previous individual submissions.
+const TILE=64,ATLAS_SIZE=1024,ATLAS_COLS=ATLAS_SIZE/TILE,ATLAS_SLOTS=ATLAS_COLS**2;
 export function createVolumeDepthBillboards(gl){
  const program=gl.createProgram(),vs=compile(gl,gl.VERTEX_SHADER,vertex),fs=compile(gl,gl.FRAGMENT_SHADER,fragment);gl.attachShader(program,vs);gl.attachShader(program,fs);gl.linkProgram(program);gl.deleteShader(vs);gl.deleteShader(fs);if(!gl.getProgramParameter(program,gl.LINK_STATUS))throw Error(gl.getProgramInfoLog(program));
- const pos=gl.getAttribLocation(program,'aPosition'),uv=gl.getAttribLocation(program,'aUV'),uniform=Object.fromEntries(['Eye','View','Right','Up','Size','Scale','Near','Far','Distance','Perspective','Texture','Alpha'].map(s=>[s,gl.getUniformLocation(program,'u'+s)])),buffer=gl.createBuffer(),textures=new Map();
- let frame=0,metrics={drawn:0,textures:0,uploads:0};
+ const pos=gl.getAttribLocation(program,'aPosition'),uv=gl.getAttribLocation(program,'aUV'),opacity=gl.getAttribLocation(program,'aOpacity'),uniform=Object.fromEntries(['Eye','View','Right','Up','Size','Scale','Near','Far','Distance','Perspective','Texture'].map(s=>[s,gl.getUniformLocation(program,'u'+s)])),buffer=gl.createBuffer(),textures=new Map();
+ const vertices=new Float32Array(ATLAS_SLOTS*6*6),free=Array.from({length:ATLAS_SLOTS},(_,i)=>ATLAS_SLOTS-1-i);
+ // Zero the atlas on creation and whenever a reused slot is filled, so
+ // transparent and padded texels cannot bleed from a former occupant.
+ const blankTile=new Uint8Array(TILE*TILE*4);let atlas=null,frame=0,metrics={drawn:0,textures:0,uploads:0,drawCalls:0};
+ function initAtlas(){
+  if(atlas)return;
+  atlas=gl.createTexture();gl.activeTexture(gl.TEXTURE0);gl.bindTexture(gl.TEXTURE_2D,atlas);
+  gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL,false);gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL,false);
+  gl.texImage2D(gl.TEXTURE_2D,0,gl.RGBA,ATLAS_SIZE,ATLAS_SIZE,0,gl.RGBA,gl.UNSIGNED_BYTE,null);
+  for(const param of [gl.TEXTURE_MIN_FILTER,gl.TEXTURE_MAG_FILTER])gl.texParameteri(gl.TEXTURE_2D,param,gl.NEAREST);
+  for(const param of [gl.TEXTURE_WRAP_S,gl.TEXTURE_WRAP_T])gl.texParameteri(gl.TEXTURE_2D,param,gl.CLAMP_TO_EDGE);
+ }
+ function evict(key,record){textures.delete(key);free.push(record.slot);}
+ function tileFor(p,keys){
+  let record=textures.get(p.artKey);if(record)return {record,uploaded:false};
+  if(!free.length){for(const [key,r] of textures)if(!keys.has(key)){evict(key,r);break;}}
+  if(!free.length)return {record:null,uploaded:false};
+  const width=p.raster.width,height=p.raster.height;
+  if(width<1||height<1||width>TILE-2||height>TILE-2)throw Error('Cave billboard exceeds bounded atlas tile');
+  const slot=free.pop(),x=slot%ATLAS_COLS*TILE,y=Math.floor(slot/ATLAS_COLS)*TILE;
+  gl.texSubImage2D(gl.TEXTURE_2D,0,x,y,TILE,TILE,gl.RGBA,gl.UNSIGNED_BYTE,blankTile);
+  gl.texSubImage2D(gl.TEXTURE_2D,0,x+1,y+1,gl.RGBA,gl.UNSIGNED_BYTE,p.raster);
+  record={slot,last:frame,x:x+1,y:y+1,width,height};textures.set(p.artKey,record);return {record,uploaded:true};
+ }
  return {
   render(camera,billboards=[]){
-   frame++;let drawn=0,uploads=0;
-   if(billboards.length){
-    const visible=billboards.map(p=>({p,q:projectPlanetPoint(camera,p.point)})).filter(({p,q})=>q&&p.opacity>.012).sort((a,b)=>b.q.z-a.q.z);
-    gl.useProgram(program);gl.uniform3fv(uniform.Eye,camera.eye);gl.uniform3fv(uniform.View,camera.view);gl.uniform3fv(uniform.Right,camera.right);gl.uniform3fv(uniform.Up,camera.up);gl.uniform2f(uniform.Size,camera.width,camera.height);gl.uniform1f(uniform.Scale,camera.scale);gl.uniform1f(uniform.Near,camera.near);gl.uniform1f(uniform.Far,camera.far);gl.uniform1f(uniform.Distance,camera.distance);gl.uniform1f(uniform.Perspective,camera.perspective??1);
-    gl.enable(gl.DEPTH_TEST);gl.depthFunc(gl.LEQUAL);gl.depthMask(false);gl.disable(gl.CULL_FACE);gl.enable(gl.BLEND);gl.blendFunc(gl.SRC_ALPHA,gl.ONE_MINUS_SRC_ALPHA);
-    gl.activeTexture(gl.TEXTURE0);gl.uniform1i(uniform.Texture,0);gl.bindBuffer(gl.ARRAY_BUFFER,buffer);gl.enableVertexAttribArray(pos);gl.vertexAttribPointer(pos,3,gl.FLOAT,false,20,0);gl.enableVertexAttribArray(uv);gl.vertexAttribPointer(uv,2,gl.FLOAT,false,20,12);
+   frame++;let drawn=0,uploads=0,drawCalls=0;
+   const visible=billboards.map(p=>({p,q:projectPlanetPoint(camera,p.point)})).filter(({p,q})=>q&&p.opacity>.012).sort((a,b)=>b.q.z-a.q.z).slice(0,ATLAS_SLOTS),keys=new Set(visible.map(v=>v.p.artKey));
+   for(const [key,r] of textures)if(!keys.has(key)&&(frame-r.last>180||textures.size>160&&frame-r.last>1))evict(key,r);
+   if(visible.length){
+    initAtlas();gl.activeTexture(gl.TEXTURE0);gl.bindTexture(gl.TEXTURE_2D,atlas);
     for(const {p} of visible){
-     const key=p.artKey;let rec=textures.get(key);
-     if(!rec){const tex=gl.createTexture();gl.bindTexture(gl.TEXTURE_2D,tex);gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL,false);gl.texImage2D(gl.TEXTURE_2D,0,gl.RGBA,gl.RGBA,gl.UNSIGNED_BYTE,p.raster);for(const param of [gl.TEXTURE_MIN_FILTER,gl.TEXTURE_MAG_FILTER])gl.texParameteri(gl.TEXTURE_2D,param,gl.NEAREST);for(const param of [gl.TEXTURE_WRAP_S,gl.TEXTURE_WRAP_T])gl.texParameteri(gl.TEXTURE_2D,param,gl.CLAMP_TO_EDGE);rec={tex,last:frame};textures.set(key,rec);uploads++;}
-     rec.last=frame;gl.bindTexture(gl.TEXTURE_2D,rec.tex);gl.uniform1f(uniform.Alpha,p.opacity);gl.bufferData(gl.ARRAY_BUFFER,volumeBillboardQuad(camera,p.point,p.bounds),gl.DYNAMIC_DRAW);gl.drawArrays(gl.TRIANGLES,0,6);drawn++;
+     const {record,uploaded}=tileFor(p,keys);if(!record)continue;record.last=frame;if(uploaded)uploads++;
+     const quad=volumeBillboardQuad(camera,p.point,p.bounds),offset=drawn*36;
+     for(let i=0;i<6;i++){const j=i*5,k=offset+i*6;vertices[k]=quad[j];vertices[k+1]=quad[j+1];vertices[k+2]=quad[j+2];
+      vertices[k+3]=(record.x+quad[j+3]*record.width)/ATLAS_SIZE;vertices[k+4]=(record.y+quad[j+4]*record.height)/ATLAS_SIZE;vertices[k+5]=p.opacity;}
+     drawn++;
     }
-    gl.disableVertexAttribArray(pos);gl.disableVertexAttribArray(uv);gl.disable(gl.BLEND);gl.depthMask(true);
+    if(drawn){
+     gl.useProgram(program);gl.uniform3fv(uniform.Eye,camera.eye);gl.uniform3fv(uniform.View,camera.view);gl.uniform3fv(uniform.Right,camera.right);gl.uniform3fv(uniform.Up,camera.up);gl.uniform2f(uniform.Size,camera.width,camera.height);gl.uniform1f(uniform.Scale,camera.scale);gl.uniform1f(uniform.Near,camera.near);gl.uniform1f(uniform.Far,camera.far);gl.uniform1f(uniform.Distance,camera.distance);gl.uniform1f(uniform.Perspective,camera.perspective??1);
+     gl.enable(gl.DEPTH_TEST);gl.depthFunc(gl.LEQUAL);gl.depthMask(false);gl.disable(gl.CULL_FACE);gl.enable(gl.BLEND);gl.blendFunc(gl.SRC_ALPHA,gl.ONE_MINUS_SRC_ALPHA);
+     gl.uniform1i(uniform.Texture,0);gl.bindBuffer(gl.ARRAY_BUFFER,buffer);gl.bufferData(gl.ARRAY_BUFFER,vertices.subarray(0,drawn*36),gl.DYNAMIC_DRAW);
+     gl.enableVertexAttribArray(pos);gl.vertexAttribPointer(pos,3,gl.FLOAT,false,24,0);gl.enableVertexAttribArray(uv);gl.vertexAttribPointer(uv,2,gl.FLOAT,false,24,12);gl.enableVertexAttribArray(opacity);gl.vertexAttribPointer(opacity,1,gl.FLOAT,false,24,20);
+     gl.drawArrays(gl.TRIANGLES,0,drawn*6);drawCalls=1;
+     gl.disableVertexAttribArray(pos);gl.disableVertexAttribArray(uv);gl.disableVertexAttribArray(opacity);gl.disable(gl.BLEND);gl.depthMask(true);
+    }
    }
-   for(const [key,rec] of textures)if(frame-rec.last>180||textures.size>160&&frame-rec.last>1){gl.deleteTexture(rec.tex);textures.delete(key);}
-   metrics={drawn,textures:textures.size,uploads};return metrics;
+   metrics={drawn,textures:textures.size,uploads,drawCalls};return metrics;
   },
   get metrics(){return metrics;},
-  destroy(){for(const r of textures.values())gl.deleteTexture(r.tex);textures.clear();gl.deleteBuffer(buffer);gl.deleteProgram(program);}
+  destroy(){if(atlas)gl.deleteTexture(atlas);textures.clear();gl.deleteBuffer(buffer);gl.deleteProgram(program);}
  };
 }

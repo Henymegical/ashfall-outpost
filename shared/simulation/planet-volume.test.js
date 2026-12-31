@@ -37,3 +37,15 @@ test('hand cutter has one physical plan, a wider connected underground patch wit
  const limited=excavateVolume(w,plan.center,plan.radius,{player:[0,0,w.radius]});assert.equal(limited.error,'out-of-range');
  const r=excavateVolume(w,plan.center,plan.radius);assert.equal(r.error,null);assert.ok(r.changed>25&&sampleVolumeDensity(w,plan.center)<0);
 });
+
+test('chunk-local mouth protection retains exact pre-optimization density across 72 chunks and three seeds',async()=>{
+ const {createHash}=await import('node:crypto'),{volumeChunkKey}=await import('./planet-volume.js');
+ const expected={7:'828a734cf2fae0db1810a7b56433588b1b810901bd26d45f65bf7278a21682bc',54:'289646a5b53869880d003e42dfcd7de93710ed5d151ebddc47ec86d5acd86ed4',10000:'6620d7e28c4e5f46be17e213d5dd6998b1c1fc154d913400e00f7400b4dd0f86'};
+ // The checksums were calculated from the published c98c6b0 geometry,
+ // including starter branches, remote entrances and neighbouring chunks.
+ for(const seed of [7,54,10000]){
+  const w=createPlanetVolume(seed),points=[...w.mouth.tunnel,...w.mouth.branches.flatMap(b=>b.path),...w.entrances.slice(1,3).flatMap(m=>m.tunnel)];
+  const keys=[...new Set(points.map(volumeChunkKey))];for(const k of keys.slice(0,5)){const [x,y,z]=k.split(':').map(Number);keys.push([x,y+1,z].join(':'));}
+  const h=createHash('sha256');for(const id of keys)h.update(Buffer.from(volumeChunk(w,id).values.buffer));assert.equal(h.digest('hex'),expected[seed]);
+ }
+});
