@@ -38,3 +38,20 @@ test('R body rotation is an authoritative command even for a non-output structur
  const m=createMatch(0,7,{volume:true}),a=addPlayer(m,'a'),[id,p]=[...m.unitsById].find(([,u])=>u.kind==='relay'),old=p.dir;
  const cmd=parseCommand({type:'rotate',unitId:id,id:1,body:true});assert.equal(cmd.body,true);assert.equal(applyCommand(m,a,cmd).error,null);assert.equal(p.dir,(old+1)%4);assert.equal(serializeVolumeMatch(m).units.find(u=>u.kind==='relay').dir,p.dir);
 });
+import {canonicalVolumeCell,volumeFootprintLevel,volumePlacementLevel,physicalVolumeGridGround} from './volume-grid.js';
+import {unit} from './factory.js';
+import {reconcileVolumeSurface} from './volume-match.js';
+import {vadd} from './planet-volume.js';
+test('the authoritative build command places a conveyor on a real moderately tilted surface',()=>{
+ const m=createMatch(0,7,{volume:true}),a=addPlayer(m,'a'),w=m.volumeWorld,c=canonicalVolumeCell(vnorm([.5,.4,1]));let placed=null;
+ for(let r=0;r<=7&&!placed;r++)for(let y=-r;y<=r&&!placed;y++)for(let x=-r;x<=r&&!placed;x++){
+  const p={...unit('belt',c.x+x*32,c.y+y*32,0),volumeGrid:true};
+  if(volumeFootprintLevel(w,p,7)||!volumePlacementLevel(w,p))continue;
+  const point=physicalVolumeGridGround(w,p.x+16,p.y+16,{accurate:true});
+  a.volumeActor=createVolumePlayer(w,{position:vadd(point,vscale(vnorm(point),4))});a.zone='surface';
+  reconcileVolumeSurface(m,true);if(m.volumeFootprintIndex.some(p,q=>q.kind!=='deposit'&&q.hp!==0))continue;
+  const result=applyCommand(m,a,parseCommand({type:'build',kind:'belt',x:p.x,y:p.y,dir:0,portLane:0,id:1}));
+  assert.equal(result.error,null);placed=p;
+ }
+ assert.ok(placed,'actual slope fixture found');assert.ok(m.units.some(p=>p.kind==='belt'&&p.x===placed.x&&p.y===placed.y));
+});

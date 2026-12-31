@@ -1,7 +1,7 @@
 import {initializeVolumeCombat,serializeVolumeCombat,fireVolumePlayer,startVolumeRaid} from './volume-combat.js';
 import {createPlanetVolume,serializePlanetVolume,volumeDepth,volumeTemperature,excavateVolume,vadd,vsub,vscale,vnorm,vlength,VOLUME_DIG_REACH,VOLUME_RADIUS} from './planet-volume.js';
 import {createVolumePlayer,stepVolumePlayer,serializeVolumePlayer} from './planet-volume-player.js';
-import {radialToVolumeGrid,physicalVolumeGridGround,volumeUnitCenter,volumeFootprintLevel,validVolumeFootprint,volumeDistanceToFootprint,createVolumeCollisionIndex,createVolumeFootprintIndex,VOLUME_GRID_SPAWN} from './volume-grid.js';
+import {radialToVolumeGrid,physicalVolumeGridGround,volumeUnitCenter,volumeFootprintLevel,volumePlacementLevel,validVolumeFootprint,volumeDistanceToFootprint,createVolumeCollisionIndex,createVolumeFootprintIndex,VOLUME_GRID_SPAWN} from './volume-grid.js';
 import {volumeSurfaceProps,startVolumeUnits,createVolumeStarterDeposits} from './volume-surface.js';
 import {volumeChunkKey} from './planet-volume.js';
 import {createGroundResearch} from './ground-research.js';
@@ -132,7 +132,7 @@ export function volumeCommand(match,player,command){
  if(command.type==='build'){
   const p=unit(command.kind,command.x,command.y,command.dir,command.portLane);
   p.volumeGrid=true;if(!volumeBuildAvailable(p.kind)||!validVolumeFootprint(p))return {error:'unavailable'};
-  if(!volumeFootprintLevel(match.volumeWorld,p,7))return {error:'uneven-ground'};
+  if(!volumePlacementLevel(match.volumeWorld,p))return {error:'uneven-ground'};
   if(vlength(vsub(volumeUnitCenter(match.volumeWorld,p,{accurate:true}),player.volumeActor.position))>160)return {error:'too-far'};
  }
  if(command.unitId){const p=match.unitsById.get(command.unitId);if(!p)return {error:'no-target'};

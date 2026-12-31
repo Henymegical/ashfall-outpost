@@ -1,7 +1,7 @@
 import {beltTrack,beltCargoKey,paintBeltCargoArt} from './primitives.js';
 import {PixelBrush,pixelImage,PIXEL_SIZE} from './pixel-brush.js';
 import {beltTrackPoint} from './belt-track-geometry.js';
-import {withYaw,project} from './projection.js';
+import {withYaw,project,basis} from './projection.js';
 
 const caches=new WeakMap(),STEP=PIXEL_SIZE,OX=Math.ceil(38/STEP),OY=Math.ceil(34/STEP),WIDTH=OX*2,HEIGHT=OY*2;
 const shape=p=>p.dir+':'+(p.inDir??p.dir);
@@ -29,14 +29,16 @@ export function createSharedBeltView(scene,p,yaw,time,reuse=null,layer='full'){
  return view;
 }
 export function beltRenderMetrics(scene){const c=cacheFor(scene);return {textures:c.entries.size,paints:c.paints,uploads:c.uploads,pixels:c.entries.size*WIDTH*HEIGHT};}
-export function beltCargoOffset(p,yaw,elapsed=p.elapsed){
+export function beltCargoOffset(p,yaw,elapsed=p.elapsed,pitch=null,roll=0){
  const [x,y,z]=beltTrackPoint(p.dir,p.inDir??p.dir,Math.max(0,Math.min(1,elapsed/900)),0,8);
- const q=withYaw(yaw,()=>project(x,y));return {x:q.x,y:q.y-z};
+ if(pitch===null){const q=withYaw(yaw,()=>project(x,y));return {x:q.x,y:q.y-z};}
+ const {c,s}=basis(yaw),t=pitch*Math.PI/180,dx=x*c-y*s,dy=(x*s+y*c)*Math.sin(t)-z*Math.cos(t)/Math.SQRT1_2;
+ return {x:dx*Math.cos(roll)-dy*Math.sin(roll),y:dx*Math.sin(roll)+dy*Math.cos(roll)};
 }
 export function updateSharedBeltCargo(scene,p,yaw,factor=1,elapsed=p.elapsed,base=p.view){
  const cargo=beltCargoKey(p);if(!cargo){p.cargoView?.setVisible(false);return null;}
  let v=p.cargoView,key='belt-cargo-'+cargo;
  if(!v||v.texture.key!==key){v=p.cargoView=pixelImage(scene,key,0,0,-12,-12,12,12,g=>paintBeltCargoArt(g,cargo,{x:0,y:0}),v??null);}
- const offset=beltCargoOffset(p,yaw,elapsed);
- v.setVisible(Boolean(base?.visible)).setPosition(base.x+offset.x*factor,base.y+offset.y*factor).setScale(STEP*factor).setDepth((base.depth??0)+.2).setAlpha(base.alpha??1);return v;
+ const offset=beltCargoOffset(p,yaw,elapsed,base?.gpuMesh?.pitch??null,base?.rotation??0);
+ v.setVisible(Boolean(base?.visible)).setRotation(base?.rotation??0).setPosition(base.x+offset.x*factor,base.y+offset.y*factor).setScale(STEP*factor).setDepth((base.depth??0)+.2).setAlpha(base.alpha??1);return v;
 }

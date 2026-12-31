@@ -1,5 +1,5 @@
 import {test} from 'node:test';import assert from 'node:assert/strict';
-import {volumeNatureRadius,volumeNatureRange,volumeNatureOpacity,volumeDistanceFade,volumeEaseVisibility,volumeHorizonFade} from './volume-nature-stream.js';
+import {volumeNatureRadius,volumeNatureRange,volumeNatureOpacity,volumeDistanceFade,volumeEaseVisibility,volumeHorizonFade,volumeSurfaceFade} from './volume-nature-stream.js';
 test('preload covers normal and ultrawide view at maximum zoom plus motion/fade guard',()=>{
  for(const [w,h] of [[1280,720],[1920,1080],[2560,1080],[3440,1440],[2560,720]]){const half=1150*Math.tan(55*Math.PI/360),visible=Math.hypot(half*w/h,half/Math.sin(Math.PI/4)),r=volumeNatureRange(w,h);assert.ok(r.preload>=visible+400);assert.ok(r.fadeEnd<r.prepare&&r.prepare<r.preload);assert.ok(r.fadeStart<r.fadeEnd);}
  assert.equal(volumeNatureRadius(400,800),2450);assert.equal(volumeNatureRadius(8000,400),3400);
@@ -10,3 +10,5 @@ test('new distant nature fades smoothly in both directions without hiding nearby
 });
 
 test('nature fades before the physical horizon cull',()=>{assert.equal(volumeHorizonFade(-20),0);assert.equal(volumeHorizonFade(30),.5);assert.equal(volumeHorizonFade(80),1);});
+
+test('surface layers disappear continuously before the underground data is retired',()=>{assert.equal(volumeSurfaceFade(0),1);assert.equal(volumeSurfaceFade(1),0);let last=1;for(let i=1;i<=100;i++){const a=volumeSurfaceFade(i/100);assert.ok(a<=last&&last-a<.025);last=a;}});

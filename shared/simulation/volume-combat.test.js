@@ -2,9 +2,9 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {createMatch,addPlayer,applyCommand,stepMatch} from './match.js';
 import {createVolumePlayer,volumeCanOccupy} from './planet-volume-player.js';
-import {lineClearVolume,fireVolumePlayer,startVolumeRaid,stepVolumeCombat} from './volume-combat.js';
+import {lineClearVolume,fireVolumePlayer,startVolumeRaid,stepVolumeCombat,surfaceRoundPath,surfaceRoundGround} from './volume-combat.js';
 import {volumeUnitCenter,VOLUME_GRID_SPAWN} from './volume-grid.js';
-import {vlength,vsub,vadd,vscale,vnorm,volumeDepth} from './planet-volume.js';
+import {vlength,vsub,vadd,vscale,vnorm,volumeDepth,createPlanetVolume,vdot} from './planet-volume.js';
 import {unit,supply} from './factory.js';
 test('unified planet has real physically spawned surface raids and underground habitat actors',()=>{
  const match=createMatch(0,7,{volume:true}),p=addPlayer(match,'p');stepMatch(match);
@@ -35,4 +35,31 @@ test('a powered turret physically intercepts native pressure on the existing rel
  const before=match.volumeCombat.enemies.size;let shot=false;
  for(let i=0;i<400;i++){stepMatch(match);if([...match.volumeCombat.shots.values()].some(s=>s.source==='turret'))shot=true;if(match.phase==='lost')break;}
  assert.ok(shot,'turret fired actual projectile');assert.ok(match.coreHealth>0);assert.ok(match.volumeCombat.enemies.size<before+12);
+});
+
+test('surface game projectile stays at fixed clearance over real uphill and downhill terrain without extending range',()=>{
+ const w=createPlanetVolume(7);let uphill=false,downhill=false;
+ for(const axis of [[1,0,0],[0,1,0],[-1,0,0],[0,-1,0]]){
+  const start=surfaceRoundGround(w,vnorm([.5,.4,1])),a=vadd(start,vscale(vnorm(start),14));
+  const path=surfaceRoundPath(w,a,axis,370);assert.equal(path.points.length,38);
+  for(const p of path.points){const ground=surfaceRoundGround(w,p);assert.ok(Math.abs(vlength(p)-vlength(ground)-14)<.02);}
+  const diff=vlength(path.points.at(-1))-vlength(a);uphill||=diff>2;downhill||=diff< -2;
+  assert.ok(Math.abs(vdot(vnorm(path.points.at(-1)),path.direction))<1e-8);
+ }
+ assert.ok(uphill&&downhill);
+});
+test('authoritative surface shot hits a real creature both higher and lower on a deterministic slope',()=>{
+ for(const heading of [[1,0,0],[-1,0,0]]){
+  const m=createMatch(0,7,{volume:true}),p=addPlayer(m,'p');stepMatch(m);assert.ok(startVolumeRaid(m,true));
+  const e=[...m.volumeCombat.enemies.values()].find(e=>e.raid),w=m.volumeWorld,ground=surfaceRoundGround(w,vnorm([.5,.4,1]));
+  const start=vadd(ground,vscale(vnorm(ground),14)),path=surfaceRoundPath(w,start,heading,120),end=path.points.at(-1),targetGround=surfaceRoundGround(w,end);
+  p.volumeActor=createVolumePlayer(w,{position:vadd(ground,vscale(vnorm(ground),1.5))});p.health=100;
+  e.actor=createVolumePlayer(w,{position:vadd(targetGround,vscale(vnorm(targetGround),1.5))});e.home=e.actor.position;e.phase='recover';e.attackAt=1e9;
+  for(const other of [...m.volumeCombat.enemies.values()])if(other!==e)m.volumeCombat.enemies.delete(other.id);
+  assert.ok(Math.abs(vlength(targetGround)-vlength(ground))>5);
+  const a=vadd(p.volumeActor.position,vscale(vnorm(p.volumeActor.position),14)),b=vadd(e.actor.position,vscale(vnorm(e.actor.position),9)),before=e.health;
+  assert.equal(fireVolumePlayer(m,p,vnorm(vsub(b,a))).error,null);
+  for(let i=0;i<8;i++){m.time+=50;stepVolumeCombat(m,50,()=>{});}
+  assert.ok(e.health<before||!m.volumeCombat.enemies.has(e.id),'target hit at actual elevation');
+ }
 });

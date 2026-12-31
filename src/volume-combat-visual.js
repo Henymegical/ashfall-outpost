@@ -1,4 +1,4 @@
-import {volumeDistanceFade,volumeEaseVisibility,volumeHorizonFade} from './volume-nature-stream.js';
+import {volumeDistanceFade,volumeEaseVisibility,volumeHorizonFade,volumeSurfaceFade} from './volume-nature-stream.js';
 import {volumeVisualProjectile,sampleVolumeProjectile} from './volume-projectile-motion.js';
 import {volumeRenderDepth} from './volume-occlusion.js';
 import {projectPlanetPoint,planetTangentBasis} from '../shared/simulation/planet-camera.js';
@@ -42,7 +42,7 @@ export function attachVolumeCombatVisual(scene,state){
  state.drawCombat=(time,dt)=>{
   fx.clear();const clock=serverClock+Math.min(90,performance.now()-lastAt);let surfaceVisible=0,farVisible=0,transitioning=0;
   for(const [id,v] of enemyViews){
-   const e=latest[id]??v.volumeLast;if(!e)continue;const retired=v.retiredAt!==undefined;if(retired&&time-v.retiredAt>550){v.destroy();enemyViews.delete(id);continue;}
+   const e=latest[id]??v.volumeLast;if(!e)continue;const retired=v.retiredAt!==undefined;if(retired&&(v.volumeVisibilityAlpha<.01||time-v.retiredAt>1600)){v.destroy();enemyViews.delete(id);continue;}
    v.volumePosition=vadd(v.volumePosition,vscale(vsub(e.position,v.volumePosition),1-Math.exp(-dt/65)));
    const position=v.volumePosition,distance=vlength(vsub(position,actor.position)),q=project(position);
    const far=e.cave?760:Math.min(2600,state.natureRange?.fadeEnd??2100),start=far-(e.cave?130:380),within=Boolean(q)&&distance<far+120&&q.x>=-160&&q.y>=-160&&q.x<=state.camera.width+160&&q.y<=state.camera.height+160&&Math.abs(volumeDepth(world,position)-volumeDepth(world,actor.position))<=125;
@@ -50,9 +50,12 @@ export function attachVolumeCombatVisual(scene,state){
    // line of sight. Keep physical LOS in caves only; the server still owns
    // all interaction and collision decisions. This removes curvature pop-in.
    if(!e.cave)v.volumeVisible=true;else if(within&&time-(v.volumeVisibilityAt??-Infinity)>120){v.volumeVisibilityAt=time;v.volumeVisible=lineClearVolume(world,vadd(actor.position,vscale(actor.frame.up,16)),vadd(position,vscale(vnorm(position),12)));}
-   const aperture=!e.cave||state.renderer.isSectionVisible(vadd(position,vscale(vnorm(position),12)),state.camera),horizon=e.cave?1:volumeHorizonFade(vdot(vnorm(position),vsub(state.camera.eye,position))),target=within&&v.volumeVisible&&aperture&&!retired?volumeDistanceFade(distance,start,far)*horizon:0;
-   v.volumeVisibilityAlpha=distance<120&&target>0?1:volumeEaseVisibility(v.volumeVisibilityAlpha??0,target,dt);
-   if(!q||!aperture||v.volumeVisibilityAlpha<.015||!within){v.setVisible(false);continue;}
+   const aperture=!e.cave||state.renderer.isSectionVisible(vadd(position,vscale(vnorm(position),12)),state.camera),horizon=e.cave?1:volumeHorizonFade(vdot(vnorm(position),vsub(state.camera.eye,position))),layer=e.cave?1-volumeSurfaceFade(state.camera.cutaway):volumeSurfaceFade(state.camera.cutaway);
+   const target=within&&v.volumeVisible&&aperture&&!retired?volumeDistanceFade(distance,start,far)*horizon*layer:0,now=performance.now(),fadeDt=Math.min(100,Math.max(0,now-(v.fadeAt??now-16)));v.fadeAt=now;
+   v.volumeVisibilityAlpha=volumeEaseVisibility(v.volumeVisibilityAlpha??0,target,fadeDt*.65);
+   // A negative target means fade; it must not also hard-hide the sprite.
+   // Only the actual viewport bounds may reject it immediately.
+   if(!q||v.volumeVisibilityAlpha<.015||q.x< -160||q.y< -160||q.x>state.camera.width+160||q.y>state.camera.height+160){v.setVisible(false);continue;}
    v.setVisible(true).setAlpha(v.volumeVisibilityAlpha);if(!e.cave){surfaceVisible++;farVisible=Math.max(farVisible,distance);}if(v.volumeVisibilityAlpha>.015&&v.volumeVisibilityAlpha<.985)transitioning++;const direction=screenDirection(position,e.direction),aim=screenDirection(position,e.aim),charge=e.phase==='windup'?clamp((clock-e.windupStart)/Math.max(1,e.windupUntil-e.windupStart)):0,impact=clamp((e.flashUntil-clock)/180);
    if(e.cave){
     placeActor(v,{x:q.x,y:q.y},null,impact>0,{species:e.kind,time,direction,moving:e.moving,gait:e.moving?1:0,walkPhase:e.walkPhase,attack:charge,brace:charge,dash:e.phase==='charge'?1:0,impact,exposed:clock<e.exposedUntil?1:0,fury:e.health<e.maxHp/2});

@@ -15,3 +15,6 @@ export function volumeNatureOpacity(age,distance,range=null){
  if(distance<120)return 1;return smooth(age/480)*(range?volumeDistanceFade(distance,range.fadeStart,range.fadeEnd):1);
 }
 export function volumeEaseVisibility(current,target,dt){return current+(target-current)*(1-Math.exp(-Math.max(0,dt)/115));}
+
+// The same eased cross-section controls every surface presentation layer.
+export const volumeSurfaceFade=cut=>1-smooth((cut-.08)/.86);

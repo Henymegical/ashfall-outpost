@@ -63,11 +63,23 @@ export function volumeUnitCenter(world,p,{accurate=false}={}){
  const face=gridFaceAt(p.x,p.y)?.face;if(!face)return null;
  return physicalVolumeGridGround(world,p.x+p.w/2,p.y+p.h/2,{accurate,faceHint:face});
 }
-export function volumeFootprintLevel(world,p,tolerance=7){
- if(!validVolumeFootprint(p))return false;
+function footprintRadii(world,p){
+ if(!validVolumeFootprint(p))return null;
  const face=gridFaceAt(p.x,p.y).face,points=[[p.x,p.y],[p.x+p.w,p.y],[p.x+p.w,p.y+p.h],[p.x,p.y+p.h],[p.x+p.w/2,p.y+p.h/2]].map(([x,y])=>physicalVolumeGridGround(world,x,y,{accurate:true,faceHint:face}));
- return Math.max(...points.map(vlength))-Math.min(...points.map(vlength))<=tolerance;
+ return points.map(vlength);
 }
+export function volumeFootprintLevel(world,p,tolerance=7){
+ const h=footprintRadii(world,p);return !!h&&Math.max(...h)-Math.min(...h)<=tolerance;
+}
+// Short belt supports can follow one moderately sloped planar cell, but
+// never bridge a sharp hole/ledge. Other structures keep level foundations.
+export function volumePlacementRadii(kind,h){
+ if(!h||h.length!==5||!h.every(Number.isFinite))return false;
+ const span=Math.max(...h)-Math.min(...h);if(kind!=='belt')return span<=7;
+ const [a,b,c,d,mid]=h;
+ return span<=22&&Math.abs(mid-(a+b+c+d)/4)<=4.5&&Math.abs(a+c-b-d)<=8;
+}
+export function volumePlacementLevel(world,p){return volumePlacementRadii(p.kind,footprintRadii(world,p));}
 export function volumeFootprintsOverlap(a,b){
  const aa=new Set(volumeFootprintCells(a).map(volumeCellId));
  return volumeFootprintCells(b).some(p=>aa.has(volumeCellId(p)));

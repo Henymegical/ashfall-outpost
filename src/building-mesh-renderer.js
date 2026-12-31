@@ -15,14 +15,14 @@ export function meshEnabled(scene,kind,w,h){
 }
 const V=`precision highp float;
 attribute vec3 aPosition;attribute vec4 aColor;
-uniform vec2 uAxis;uniform float uTilt;uniform vec2 uExtent;uniform vec2 uOrigin;uniform float uDepthBias;
+uniform vec2 uAxis;uniform float uTilt;uniform float uVertical;uniform vec2 uDepthAxis;uniform vec2 uExtent;uniform vec2 uOrigin;uniform float uDepthBias;
 varying vec4 vColor;
 void main(){
  float d=aPosition.x*uAxis.y+aPosition.y*uAxis.x;
- vec2 p=vec2(aPosition.x*uAxis.x-aPosition.y*uAxis.y,d*uTilt-aPosition.z);
+ vec2 p=vec2(aPosition.x*uAxis.x-aPosition.y*uAxis.y,d*uTilt-aPosition.z*uVertical);
  // WebGL texture UV v=0 corresponds to the bottom row; store the image
  // top there so Phaser can sample it using the ordinary sprite orientation.
- gl_Position=vec4((p+uOrigin)/uExtent*2.0-1.0,-(d+aPosition.z)/300.0-uDepthBias,1.0);
+ gl_Position=vec4((p+uOrigin)/uExtent*2.0-1.0,-dot(vec2(d,aPosition.z),uDepthAxis)/212.132034-uDepthBias,1.0);
  vColor=aColor;
 }`;
 const F=`precision mediump float;varying vec4 vColor;void main(){gl_FragColor=vec4(vColor.rgb*vColor.a,vColor.a);}`;
@@ -35,7 +35,7 @@ function program(gl){
  }
  gl.bindAttribLocation(p,0,'aPosition');gl.bindAttribLocation(p,1,'aColor');gl.linkProgram(p);
  if(!gl.getProgramParameter(p,gl.LINK_STATUS))throw Error(gl.getProgramInfoLog(p));
- return {p,axis:gl.getUniformLocation(p,'uAxis'),tilt:gl.getUniformLocation(p,'uTilt'),extent:gl.getUniformLocation(p,'uExtent'),origin:gl.getUniformLocation(p,'uOrigin'),bias:gl.getUniformLocation(p,'uDepthBias')};
+ return {p,axis:gl.getUniformLocation(p,'uAxis'),tilt:gl.getUniformLocation(p,'uTilt'),vertical:gl.getUniformLocation(p,'uVertical'),depthAxis:gl.getUniformLocation(p,'uDepthAxis'),extent:gl.getUniformLocation(p,'uExtent'),origin:gl.getUniformLocation(p,'uOrigin'),bias:gl.getUniformLocation(p,'uDepthBias')};
 }
 function context(scene){
  const renderer=scene.game.renderer,gl=renderer.gl;let c=cache.get(renderer);
@@ -76,11 +76,11 @@ function draw(c,m,yaw,phase=0){
  try{
   if(!c.shader)c.shader=program(gl);
   if(!m.fbo)allocate(c,m);
-  const a=basis(yaw),shader=c.shader;
+  const a=basis(yaw),pitch=(m.pitch??cameraSettings.pitch)*Math.PI/180,shader=c.shader;
   gl.bindFramebuffer(gl.FRAMEBUFFER,m.fbo);gl.viewport(0,0,m.width,m.height);
   gl.disable(gl.SCISSOR_TEST);gl.disable(gl.STENCIL_TEST);gl.disable(gl.CULL_FACE);gl.colorMask(true,true,true,true);
   gl.depthMask(true);gl.clearColor(0,0,0,0);gl.clearDepth(1);gl.clear(gl.COLOR_BUFFER_BIT|gl.DEPTH_BUFFER_BIT);
-  gl.useProgram(shader.p);gl.uniform2f(shader.axis,a.c,a.s);gl.uniform1f(shader.tilt,a.tilt);gl.uniform2f(shader.extent,m.width*PIXEL_SIZE,m.height*PIXEL_SIZE);gl.uniform2f(shader.origin,m.ox*PIXEL_SIZE,m.oy*PIXEL_SIZE);
+  gl.useProgram(shader.p);gl.uniform2f(shader.axis,a.c,a.s);gl.uniform1f(shader.tilt,Math.sin(pitch));gl.uniform1f(shader.vertical,Math.cos(pitch)/Math.SQRT1_2);gl.uniform2f(shader.depthAxis,Math.cos(pitch),Math.sin(pitch));gl.uniform2f(shader.extent,m.width*PIXEL_SIZE,m.height*PIXEL_SIZE);gl.uniform2f(shader.origin,m.ox*PIXEL_SIZE,m.oy*PIXEL_SIZE);
   gl.uniform1f(shader.bias,0);
   const pass=(b,count,mode=gl.TRIANGLES)=>{gl.bindBuffer(gl.ARRAY_BUFFER,b);gl.enableVertexAttribArray(0);gl.vertexAttribPointer(0,3,gl.FLOAT,false,28,0);gl.enableVertexAttribArray(1);gl.vertexAttribPointer(1,4,gl.FLOAT,false,28,12);gl.drawArrays(mode,0,count/7);};
   gl.disable(gl.DEPTH_TEST);gl.depthMask(false);gl.enable(gl.BLEND);gl.blendFunc(gl.ONE,gl.ONE_MINUS_SRC_ALPHA);pass(m.shadowBuffer,m.model.shadow.length);
@@ -99,11 +99,11 @@ export function createBuildingMeshView(scene,kind,w,h,x,y,artHeight,options={},r
  const c=context(scene),{gl,renderer}=c,key='gpu-building-inked-'+kind+'-'+w+'-'+h+(kind==='belt'?'-'+(options.dir??0)+'-'+(options.inDir??options.dir??0)+(options.bodyOnly?'-body':'')+(options.animated?'-animated':''):'-bodydir-'+(options.bodyDir??2))+(options.variant?'-'+options.variant:'');
  let m=c.models.get(key);
  if(!m){
-   const radius=Math.hypot(w,h)/2+18,dy=radius*Math.SQRT1_2+9;
-   const ox=Math.ceil(radius/PIXEL_SIZE),oy=Math.ceil((dy+artHeight+18)/PIXEL_SIZE),width=2*ox,height=oy+Math.ceil((dy+18)/PIXEL_SIZE);
+   const radius=Math.hypot(w,h)/2+18,pitch=(options.pitch??cameraSettings.pitch)*Math.PI/180,dy=radius*Math.max(Math.SQRT1_2,Math.sin(pitch))+9,vertical=Math.max(1,Math.cos(pitch)/Math.SQRT1_2);
+   const ox=Math.ceil(radius/PIXEL_SIZE),oy=Math.ceil((dy+artHeight*vertical+18)/PIXEL_SIZE),width=2*ox,height=oy+Math.ceil((dy+18)/PIXEL_SIZE);
    const tex=renderer.createTexture2D(0,gl.NEAREST,gl.NEAREST,gl.CLAMP_TO_EDGE,gl.CLAMP_TO_EDGE,gl.RGBA,null,width,height,true,true,false);
    scene.textures.addGLTexture(key,tex);
-   m={model:buildingMeshModel(kind,w,h,{...options,bodyOnly:options.bodyOnly||options.animated}),tex,width,height,ox,oy,yaw:NaN,draws:0,animated:kind==='belt'&&Boolean(options.animated),dir:options.dir??0,inDir:options.inDir??options.dir??0,phase:-1,bodyDir:options.bodyDir??2,variant:options.variant??null};c.models.set(key,m);
+   m={model:buildingMeshModel(kind,w,h,{...options,bodyOnly:options.bodyOnly||options.animated}),tex,width,height,ox,oy,yaw:NaN,draws:0,animated:kind==='belt'&&Boolean(options.animated),dir:options.dir??0,inDir:options.inDir??options.dir??0,phase:-1,bodyDir:options.bodyDir??2,variant:options.variant??null,pitch:options.pitch??cameraSettings.pitch};c.models.set(key,m);
  }
  draw(c,m,cameraSettings.yaw);
  const view=reuse??scene.add.image(x,y,key);if(view.texture?.key!==key)view.setTexture(key);if(!reuse)view.setScale(PIXEL_SIZE);view.setOrigin(m.ox/m.width,m.oy/m.height);
@@ -112,9 +112,9 @@ export function createBuildingMeshView(scene,kind,w,h,x,y,artHeight,options={},r
 export function updateBuildingMeshView(view,yaw,time=0){const m=view.gpuMesh;draw(context(view.scene),m,yaw,m.animated?(Math.floor(Math.max(0,time)/33)*33/900)%1:0);}
 function projected(m){
  if(m.projected)return m.projected;
- const {c,s,tilt}=basis(m.yaw),v=m.model.vertices,out=[];
+ const {c,s}=basis(m.yaw),pitch=(m.pitch??cameraSettings.pitch)*Math.PI/180,tilt=Math.sin(pitch),height=Math.cos(pitch)/Math.SQRT1_2,v=m.model.vertices,out=[];
  for(let i=0;i<v.length;i+=21){
-   const p=[];for(let j=i;j<i+21;j+=7)p.push([v[j]*c-v[j+1]*s,(v[j]*s+v[j+1]*c)*tilt-v[j+2]]);
+   const p=[];for(let j=i;j<i+21;j+=7)p.push([v[j]*c-v[j+1]*s,(v[j]*s+v[j+1]*c)*tilt-v[j+2]*height]);
    const xs=p.map(q=>q[0]),ys=p.map(q=>q[1]);out.push({p,l:Math.min(...xs),r:Math.max(...xs),t:Math.min(...ys),b:Math.max(...ys)});
  }return m.projected=out;
 }
@@ -139,7 +139,7 @@ export const meshCoversActor=(view,actor)=>meshActorCoverage(view,actor)>.10;
 export function meshContainsScreenPoint(view,x,y){
  if(!view?.gpuMesh||!view.visible)return false;
  const scale=view.scaleX/PIXEL_SIZE;if(!(scale>0))return false;
- x=(x-view.x)/scale;y=(y-view.y)/scale;
+ const dx=(x-view.x)/scale,dy=(y-view.y)/scale,c=Math.cos(view.rotation??0),s=Math.sin(view.rotation??0);x=dx*c+dy*s;y=-dx*s+dy*c;
  const m=view.gpuMesh;if(x< -m.ox*PIXEL_SIZE||x>(m.width-m.ox)*PIXEL_SIZE||y< -m.oy*PIXEL_SIZE||y>(m.height-m.oy)*PIXEL_SIZE)return false;
  const cross=(a,b)=>(b[0]-a[0])*(y-a[1])-(b[1]-a[1])*(x-a[0]);
  for(const {p,l,r,t,b} of projected(view.gpuMesh)){

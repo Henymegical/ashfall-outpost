@@ -1,7 +1,7 @@
 import {PLANET_FACES} from '../shared/simulation/planet-sphere.js';
-import {vsub,vscale,vnorm,vdot,vlength} from '../shared/simulation/planet-volume.js';
+import {vadd,vsub,vscale,vnorm,vdot,vlength} from '../shared/simulation/planet-volume.js';
 import {gridFaceAt,physicalVolumeGridGround} from '../shared/simulation/volume-grid.js';
-import {projectPlanetPoint} from '../shared/simulation/planet-camera.js';
+import {projectPlanetPoint,planetScreenRay} from '../shared/simulation/planet-camera.js';
 // Art-space X/Y must agree with the physical chart axes, not the camera's
 // transported movement basis. At the starter pole these differ by 180°.
 export function volumeChartArtYaw(camera,faceId){
@@ -21,3 +21,25 @@ export function volumeChartScale(world,p){
  const a=physicalVolumeGridGround(world,x-8,y,{faceHint:face}),b=physicalVolumeGridGround(world,x+8,y,{faceHint:face}),c=physicalVolumeGridGround(world,x,y-8,{faceHint:face}),d=physicalVolumeGridGround(world,x,y+8,{faceHint:face});return Math.sqrt(vlength(vsub(b,a))*vlength(vsub(d,c)))/16;
 }
 export const bodyQuarterTurn=dir=>((dir??2)-2)*90;
+
+// Actual local chart axes and radial (or short terrain-following belt) normal.
+const cross=(a,b)=>[a[1]*b[2]-a[2]*b[1],a[2]*b[0]-a[0]*b[2],a[0]*b[1]-a[1]*b[0]];
+export function volumeChartAxes(world,p,point,{terrain=false,accurate=false}={}){
+ const face=gridFaceAt(p.x,p.y)?.face;if(!face)return null;
+ const x=p.x+p.w/2,y=p.y+p.h/2,at=(a,b)=>physicalVolumeGridGround(world,a,b,{accurate,faceHint:face});
+ const east=vnorm(vsub(at(x+8,y),at(x-8,y))),south=vnorm(vsub(at(x,y+8),at(x,y-8))),radial=vnorm(point);
+ let up=terrain?vnorm(cross(east,south)):radial;if(vdot(up,radial)<0)up=vscale(up,-1);
+ return {east:vnorm(vsub(east,vscale(up,vdot(east,up)))),up};
+}
+export function volumeChartPose(camera,point,axes,baseYaw){
+ const q=projectPlanetPoint(camera,point);if(!q||!axes)return {yaw:baseYaw,pitch:45,roll:0,offset:0};
+ const ray=planetScreenRay(camera,q.x,q.y),normal=axes.up;
+ const p=projectPlanetPoint(camera,vadd(point,vscale(normal,24))),e=projectPlanetPoint(camera,vadd(point,vscale(axes.east,24)));
+ const pitch=Math.max(8,Math.min(82,Math.asin(Math.max(.10,Math.min(.99,-vdot(normal,ray.direction))))*180/Math.PI));
+ const sharedPitch=Math.max(10,Math.min(80,45+Math.round((pitch-45)/5)*5));
+ const roll=p?Math.atan2(p.x-q.x,q.y-p.y):0,c=Math.cos(roll),s=Math.sin(roll);
+ const tilt=Math.sin(sharedPitch*Math.PI/180),dx=e?e.x-q.x:1,dy=e?e.y-q.y:0;
+ const actual=Math.atan2((-s*dx+c*dy)/tilt,c*dx+s*dy)*180/Math.PI,offset=((actual-baseYaw+540)%360)-180;
+ const sharedOffset=Math.round(offset/5)*5;
+ return {yaw:baseYaw+sharedOffset,pitch:sharedPitch,roll,offset:sharedOffset,actualPitch:pitch};
+}

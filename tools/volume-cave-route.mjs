@@ -39,6 +39,10 @@ try{
  await call('Page.enable');await call('Runtime.enable');await call('Emulation.setDeviceMetricsOverride',{width:1280,height:800,deviceScaleFactor:1,mobile:false});await call('Page.navigate',{url:base+'/?world=volume&seed=7'+(mode?'&coop='+mode:'')});
  const start=await until(async()=>{const p=await state();return p?.metrics?.chunks>=8&&await get('!!v.session&&!!s.snapshot')&&p;},'actual Planet scene and 3D terrain');
  assert.equal(start.mode,true);assert.ok(start.metrics.triangles>0);await shot('01-ashfall-volume');console.log('start',JSON.stringify(start));
+ if(process.env.VOLUME_MOUTH_QA==='1'){
+  const ready=await until(()=>get('v.renderer.metrics.mouthCuts?.find(m=>m.cut>=180&&m.distance>180)'),'actual mouth LOD from a distance',500);
+  console.log('VOLUME_MOUTH_PASS',JSON.stringify(ready));await shot('01a-mouth-at-distance');
+ }
  await tap('I');await until(()=>evaluate("!document.querySelector('#shade').hidden&&document.querySelector('#cards')?.children.length>0"),'actual existing inventory');await shot('02-existing-inventory');await tap('Escape');
  const world=createPlanetVolume(7),mouth=naturalMouth(world),held=new Set(),samples=[start];
  async function keys(target){for(const k of [...held])if(!target.includes(k)){await press(k,false);held.delete(k);}for(const k of target)if(!held.has(k)){await press(k,true);held.add(k);}}
@@ -72,8 +76,9 @@ try{
  const before=await state();let picked=null;
  for(let dy=-100;dy<=100&&!picked;dy+=16)for(let dx=-100;dx<=100;dx+=16){
   const q={x:before.camera.width/2+dx,y:before.camera.height/2+dy};
-  const candidate=await get("(()=>{const v=s.volumePlanet,p="+JSON.stringify(q)+";return v.camera&&p})()");if(candidate){await pointer(q);await wait(50);if(await get("!!v.aim")){picked=q;break;}}
+  const candidate=await get("(()=>{const v=s.volumePlanet,p="+JSON.stringify(q)+";return v.camera&&p})()");if(candidate){await pointer(q);await wait(50);if(await get(process.env.VOLUME_MINING_OUTLINE_QA==='1'?'v.aim?.fromPointer&&v.previewFootprint?.length===4':'!!v.aim')){picked=q;break;}}
  }
+ if(process.env.VOLUME_MINING_OUTLINE_QA==='1'){assert.ok(picked,'actual targeted cave rock has four point outline');await shot('05c-cave-mining-outline');console.log('VOLUME_MINING_OUTLINE_PASS');}
  if(picked){await pointer(picked);await tap('F');await until(()=>get('v.world.edits.size>0'),'real cave excavation');}
  else{await tap('F');await until(()=>get('v.world.edits.size>0'),'real cave excavation fallback');}
  const mined=await state();assert.ok(mined.edits>0);await shot('06-excavation');

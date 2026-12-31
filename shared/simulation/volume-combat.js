@@ -57,14 +57,15 @@ function spawnAround(match,center,kind,id,angle,reach,cave=false,raid=false){
 }
 function habitatSources(world,position){
  const out=[],radial=vnorm(position),depth=volumeDepth(world,position);
- if(depth<45){
+ if(depth<85){
   for(const a of localPlanetCells(radial,{cell:384,span:3300,size:VOLUME_GRID_SIZE})){
    const n=chartRadial(a.face,(a.i+.5)*384,(a.j+.5)*384,VOLUME_GRID_SIZE),point=vscale(n,planetSurfaceRadius(world,n));
    if(distance(point,position)>SURFACE_WAKE||distance(point,[0,0,world.radius])<420)continue;
    const h=stablePlanetHash(a,world.seed^0x7d11);if(h%3===0)continue;
    out.push({id:'surface:'+a.face+':'+a.i+':'+a.j,center:point,radius:80,hash:h,cave:false});
   }
- }else{
+ }
+ if(depth>20){
   for(const h of volumeHabitats(world,position,650))out.push({...h,cave:true});
   if(distance(position,world.mouth.chamber)<250)out.push({id:'cave:starter',center:world.mouth.chamber,radius:80,hash:41,cave:true,depth:225});
  }
@@ -75,16 +76,16 @@ function reconcileFauna(match){
  // Ordinary wildlife follows active exploration regions. Raids have their own
  // budget and are never retired by this rule, so an idle base cannot pin
  // the entire native population while the player explores.
- const typedAnchors=anchors.map(position=>({position,cave:volumeDepth(w,position)>45}));
+ const typedAnchors=anchors.flatMap(position=>{const d=volumeDepth(w,position);return [...(d<95?[{position,cave:false}]:[]),...(d>15?[{position,cave:true}]:[])];});
  for(const [id,e] of c.enemies)if(!e.raid&&!typedAnchors.some(a=>a.cave===e.cave&&distance(a.position,e.actor.position)<(e.cave?1050:SURFACE_SLEEP))){
   c.sleeping.set(id,persistEnemy(e));c.enemies.delete(id);
  }
  let natives=[...c.enemies.values()].filter(e=>!e.raid).length,surfaceNatives=[...c.enemies.values()].filter(e=>!e.raid&&!e.cave).length;
  // Keep nearby habitat populations bounded and reserve capacity for caves.
- const surfaceBudget=Math.min(MAX_NATIVE-8,10*Math.max(1,players.filter(p=>volumeDepth(w,p.volumeActor.position)<45).length));
+ const surfaceBudget=Math.min(MAX_NATIVE-8,10*Math.max(1,players.filter(p=>volumeDepth(w,p.volumeActor.position)<85).length));
  for(const [id,s] of c.sleeping){if(natives>=MAX_NATIVE)break;if((!s.cave&&surfaceNatives>=surfaceBudget)||!typedAnchors.some(a=>a.cave===s.cave&&distance(a.position,s.position)<(s.cave?650:SURFACE_WAKE)))continue;
   const e=createEnemy(match,id,s.kind,s.position,s.cave,false,s);if(e){c.enemies.set(id,e);c.sleeping.delete(id);natives++;if(!s.cave)surfaceNatives++;}}
- const signature=players.map(p=>volumeChunkKey(p.volumeActor.position)).sort().join('|');if(signature===c.regions)return;c.regions=signature;
+ const signature=players.map(p=>{const pos=p.volumeActor.position,d=volumeDepth(w,pos);return volumeChunkKey(pos)+':'+(d<20?'surface':d<85?'overlap':'cave');}).sort().join('|');if(signature===c.regions)return;c.regions=signature;
  for(const player of players)for(const h of habitatSources(w,player.volumeActor.position)){
   if(natives>=MAX_NATIVE)break;if(!h.cave&&surfaceNatives>=surfaceBudget)continue;
   const rare=h.cave&&h.depth>350&&h.radius>75&&h.hash%7===0;
@@ -140,31 +141,61 @@ function enemyDamage(match,e,amount,owner=null){
 function segmentHit(a,b,c,r){
  const d=vsub(b,a),v=vsub(c,a),l=vdot(d,d),t=l?clamp(vdot(v,d)/l,0,1):0;return distance(vadd(a,vscale(d,t)),c)<=r?t:null;
 }
-function shot(match,origin,direction,source,{ownerId=null,damage=1,speed=740,range=PLAYER_RANGE,kind='round'}={}){
+// Stylized surface-game trajectory: advance by arc distance along the
+// planet's tangent and follow actual exposed terrain at a constant clearance.
+// It never replaces cave wall collision or extends the configured range.
+export function surfaceRoundGround(world,radial){
+ const n=vnorm(radial),r=planetSurfaceRadius(world,n),hit=raycastVolume(world,vscale(n,r+80),vscale(n,-1),140);
+ return hit&&volumeDepth(world,hit.point)<35?hit.point:vscale(n,r);
+}
+export function surfaceRoundPath(world,start,direction,length,clearance=14){
+ let up=vnorm(start),tangent=vnorm(vsub(direction,vscale(up,vdot(direction,up))));
+ if(vlength(tangent)<.01)tangent=planetTangentBasis(up).forward;
+ const points=[[...start]],steps=Math.max(1,Math.ceil(length/10)),a=length/steps/world.radius;
+ for(let i=0;i<steps;i++){
+  const n=vnorm(vadd(vscale(up,Math.cos(a)),vscale(tangent,Math.sin(a))));
+  const nextTangent=vnorm(vadd(vscale(tangent,Math.cos(a)),vscale(up,-Math.sin(a))));
+  points.push(vadd(surfaceRoundGround(world,n),vscale(n,clearance)));up=n;tangent=nextTangent;
+ }
+ return {points,direction:tangent};
+}
+function shot(match,origin,direction,source,{ownerId=null,damage=1,speed=740,range=PLAYER_RANGE,kind='round',surface=false}={}){
  const c=match.volumeCombat;if(c.shots.size>=MAX_SHOTS)return;
- const id='vshot:'+ ++c.serial;c.shots.set(id,{id,position:[...origin],prev:[...origin],direction:vnorm(direction),source,ownerId,damage,speed,remaining:range,kind,created:match.time});
+ const id='vshot:'+ ++c.serial;c.shots.set(id,{id,position:[...origin],prev:[...origin],direction:vnorm(direction),source,ownerId,damage,speed,remaining:range,kind,surface,created:match.time});
 }
 export function fireVolumePlayer(match,p,direction){
  if(!p.equipped)return {error:'unavailable'};
  if(match.time<(p.volumeFireAt??0))return {error:'cooldown'};
  orientVolumePlayer(p.volumeActor,direction);p.volumeFireAt=match.time+VOLUME_PLAYER_SHOT_INTERVAL;p.volumeMine=null;match.volumeCombat.noise=Math.min(25,match.volumeCombat.noise+.45);
- shot(match,raised(p.volumeActor.position),direction,'player',{ownerId:p.id});p.volumeAimUntil=match.time+VOLUME_PLAYER_AIM_HOLD;
+ shot(match,raised(p.volumeActor.position),direction,'player',{ownerId:p.id,surface:volumeDepth(match.volumeWorld,p.volumeActor.position)<30});p.volumeAimUntil=match.time+VOLUME_PLAYER_AIM_HOLD;
  return {error:null};
 }
 function stepShots(match,dt){
  const c=match.volumeCombat,w=match.volumeWorld;
  for(const [id,s] of c.shots){
-  const length=Math.min(s.remaining,s.speed*dt/1000),a=s.position,b=vadd(a,vscale(s.direction,length)),terrain=raycastVolume(w,a,s.direction,length+4),wall=terrain?terrain.distance/Math.max(1,length):Infinity;
-  let hit=null,fraction=Math.min(1,wall);
-  if(s.source==='enemy'){
-   for(const p of match.players.values())if(p.connected){const t=segmentHit(a,b,raised(p.volumeActor.position,15),s.kind==='spore'?14:10);if(t!==null&&t<fraction){fraction=t;hit=p;}}
-   if(hit)harmPlayer(match,hit,s.damage);
-  }else{
-   for(const e of c.enemies.values()){const radius=e.cave?(CAVE_CREATURES[e.kind]?.hitRadius??14):surfaceProfile(e.kind).bodyRadius+5,t=segmentHit(a,b,raised(e.actor.position,e.cave?12:9),radius);if(t!==null&&t<fraction){fraction=t;hit=e;}}
-   if(hit)enemyDamage(match,hit,s.damage*(hit.cave?caveCreatureShotDamage({species:hit.kind,exposedUntil:hit.exposedUntil},match.time):1),match.players.get(s.ownerId));
+  const length=Math.min(s.remaining,s.speed*dt/1000),origin=s.position,
+   path=s.surface?surfaceRoundPath(w,origin,s.direction,length):{points:[origin,vadd(origin,vscale(s.direction,length))],direction:s.direction};
+  let impact=null,hitPosition=null,wallHit=false,used=0,visual=[origin];
+  // Test along each short curved segment, not a single chord through a hill.
+  for(let i=1;i<path.points.length;i++){
+   const a=path.points[i-1],b=path.points[i],delta=vsub(b,a),distance=vlength(delta),dir=vnorm(delta);
+   const terrain=s.surface?null:raycastVolume(w,a,dir,distance+4),wall=terrain?terrain.distance/Math.max(1,distance):Infinity;
+   let hit=null,fraction=Math.min(1,wall);
+   if(s.source==='enemy'){
+    for(const p of match.players.values())if(p.connected){const t=segmentHit(a,b,raised(p.volumeActor.position,15),s.kind==='spore'?14:10);if(t!==null&&t<fraction){fraction=t;hit=p;}}
+   }else{
+    for(const e of c.enemies.values()){
+     if(s.surface&&e.cave&&volumeDepth(w,e.actor.position)>35)continue;
+     const radius=e.cave?(CAVE_CREATURES[e.kind]?.hitRadius??14):surfaceProfile(e.kind).bodyRadius+5,t=segmentHit(a,b,raised(e.actor.position,e.cave?12:9),radius);
+     if(t!==null&&t<fraction){fraction=t;hit=e;}
+    }
+   }
+   hitPosition=vadd(a,vscale(delta,fraction));visual.push(hitPosition);used+=length/(path.points.length-1)*fraction;
+   if(hit){impact=hit;break;}if(wall<=1){wallHit=true;break;}
   }
-  s.prev=a;s.position=vadd(a,vscale(s.direction,length*fraction));s.remaining-=length;
-  if(hit||wall<=1||s.remaining<=0)c.shots.delete(id);
+  if(impact){if(s.source==='enemy')harmPlayer(match,impact,s.damage);else enemyDamage(match,impact,s.damage*(impact.cave?caveCreatureShotDamage({species:impact.kind,exposedUntil:impact.exposedUntil},match.time):1),match.players.get(s.ownerId));}
+  s.prev=origin;s.position=hitPosition??origin;s.remaining-=used;s.direction=path.direction;s.path=s.surface?visual:undefined;
+  if(impact||wallHit||s.remaining<=.001)c.shots.delete(id);
  }
 }
 export function startVolumeRaid(match,manual=false){
@@ -223,4 +254,4 @@ export function stepVolumeCombat(match,dt,destroy){
  if(match.phase==='wave'&&![...c.enemies.values()].some(e=>e.raid))match.phase='prepare';
 }
 export const projectVolumeEnemy=e=>({id:e.id,kind:e.kind,cave:e.cave,raid:e.raid,position:e.actor.position,direction:e.direction,aim:e.aim,health:e.health,maxHp:e.maxHp,phase:e.phase,attackType:e.attackType,windupStart:e.windupStart,windupUntil:e.windupUntil,lastAttackAt:e.lastAttackAt,flashUntil:e.flashUntil,exposedUntil:e.exposedUntil,moving:e.moving,walkPhase:e.walkPhase});
-export const projectVolumeShot=s=>({id:s.id,position:s.position,prev:s.prev,direction:s.direction,kind:s.kind,source:s.source,ownerId:s.source==='turret'?s.ownerId:undefined});
+export const projectVolumeShot=s=>({id:s.id,position:s.position,prev:s.prev,direction:s.direction,kind:s.kind,source:s.source,ownerId:s.source==='turret'?s.ownerId:undefined,path:s.path});

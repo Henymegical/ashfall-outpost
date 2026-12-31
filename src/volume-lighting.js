@@ -8,6 +8,7 @@ import {planetSurfaceRadius,vadd,vscale,vnorm,vlength,vsub,volumeDepth} from '..
 import {projectPlanetPoint} from '../shared/simulation/planet-camera.js';
 import {withYaw,project,cameraSettings} from './projection.js';
 import {volumeRenderDepth} from './volume-occlusion.js';
+import {volumeSurfaceFade,volumeDistanceFade} from './volume-nature-stream.js';
 const rgb=c=>[c>>16&255,c>>8&255,c&255].map(n=>n/255);
 const clamp=(x,a,b)=>Math.max(a,Math.min(b,x));
 const raise=(p,z)=>vadd(p,vscale(vnorm(p),z));
@@ -27,7 +28,7 @@ export function attachVolumeLighting(scene,state,anchor){
   if(time-last<125&&revision===(state.worldEditRevision??0))return;last=time;revision=state.worldEditRevision??0;
   const position=state.actor.position,depth=volumeDepth(w,position),candidates=[],groundLights=[];
   const add=(p,s,ground,intensity,id,crystal=false)=>{
-   const point=emitterWorld(w,p,s,ground),d=vlength(vsub(point,position));if(d>390)return;
+   const point=emitterWorld(w,p,s,ground),d=vlength(vsub(point,position));if(d>435)return;intensity*=volumeDistanceFade(d,315,435);
    const descriptor={id,p,s,point,intensity,d,crystal};
    if(s.layer==='source')candidates.push(descriptor);
    if(s.layer==='ground'||crystal||s.id==='beacon'||s.id==='bulb'){
@@ -35,8 +36,8 @@ export function attachVolumeLighting(scene,state,anchor){
     groundLights.push({position:point,strength:crystal?Math.max(.22,intensity*1.35):intensity*.78,color,radius,d:d+(crystal?70:0),p,s});
    }
   };
-  if(depth<40){
-   for(const p of scene.units){if(!p.view?.scene||!p.powered||p.enabled===false)continue;const ground=anchor(p);if(!ground||vlength(vsub(ground,position))>420)continue;const status=equipmentLightState(p);
+  if(volumeSurfaceFade(state.cutaway)>.005){
+   for(const p of scene.units){if(!p.view?.scene||!p.powered||p.enabled===false)continue;const ground=anchor(p);if(!ground||vlength(vsub(ground,position))>440)continue;const status=equipmentLightState(p);
     for(const s of equipmentLightSpecs(p.kind)){
      const intensity=lightIntensity(s,status,time,p.x*.016+p.y*.011);if(intensity>.01)add(p,s,ground,intensity,objectKey(p)+':'+s.id);
     }
@@ -49,7 +50,7 @@ export function attachVolumeLighting(scene,state,anchor){
   terrain=groundLights.sort((a,b)=>a.d-b.d).slice(0,8);
  }
  state.collectVolumeLights=(time,cave=[])=>{
-  if(!graphicsSettings.enabled('lights'))return [];refresh(time);return [...cave,...terrain.map(l=>({...l,strength:l.strength*(l.p?.kind==='relay'&&l.s?.id.startsWith('beacon')?relayBeaconIntensity(l.p):1)}))].slice(0,8);
+  if(!graphicsSettings.enabled('lights'))return [];refresh(time);return [...cave,...terrain.map(l=>({...l,strength:l.strength*volumeSurfaceFade(state.cutaway)*(l.p?.kind==='relay'&&l.s?.id.startsWith('beacon')?relayBeaconIntensity(l.p):1)}))].slice(0,8);
  };
  state.drawVolumeLights=(time)=>{
   if(!graphicsSettings.enabled('lights')){for(const r of pool.values()){r.source.setVisible(false);r.scatter.setVisible(false);}return;}
@@ -64,8 +65,9 @@ export function attachVolumeLighting(scene,state,anchor){
    }
    // Source follows the same authored mesh/sprite local frame. The light
    // centre in the atmosphere/terrain remains its real global XYZ emitter.
-   const offset=emitterOffset(p,s),local=withYaw(p.viewYaw??cameraSettings.yaw,()=>project(offset.x,offset.y)),factor=p.volumeScale?v.scaleX/p.volumeScale.x:q.scale;
-   const sx=v.x+local.x*factor,sy=v.y+(local.y-(s.z??0))*factor;
+   const offset=emitterOffset(p,s),yaw=(p.viewYaw??cameraSettings.yaw)*Math.PI/180,pitch=(v.gpuMesh?.pitch??cameraSettings.pitch)*Math.PI/180,roll=v.rotation??0,factor=p.volumeScale?v.scaleX/p.volumeScale.x:q.scale;
+   const lx=offset.x*Math.cos(yaw)-offset.y*Math.sin(yaw),ly=(offset.x*Math.sin(yaw)+offset.y*Math.cos(yaw))*Math.sin(pitch)-(s.z??0)*Math.cos(pitch)/Math.SQRT1_2;
+   const sx=v.x+(lx*Math.cos(roll)-ly*Math.sin(roll))*factor,sy=v.y+(lx*Math.sin(roll)+ly*Math.cos(roll))*factor;
    r.source.setVisible(true).setPosition(sx,sy).setDisplaySize(s.width*factor,s.height*factor).setDepth(v.depth+.22).setAlpha(alpha);
    const fog=state.mistAt?.(point)??0,scattering=clamp(fog*alpha*1.15,0,.15);
    r.scatter.setVisible(scattering>.008).setPosition(q.x,q.y).setDisplaySize(s.width*q.scale*1.75,s.height*q.scale*1.48).setDepth(volumeRenderDepth(camera,q,.3)).setAlpha(scattering);

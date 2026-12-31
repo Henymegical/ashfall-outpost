@@ -1,8 +1,8 @@
-import {volumeChartArtYaw,volumeGroundFootprint,projectVolumeFootprint,volumeChartScale,bodyQuarterTurn} from './volume-chart-art.js';
+import {volumeChartArtYaw,volumeGroundFootprint,projectVolumeFootprint,volumeChartScale,bodyQuarterTurn,volumeChartAxes,volumeChartPose} from './volume-chart-art.js';
 import {attachVolumeShadows} from './volume-shadows.js';
 import {attachVolumeTouchControls,volumeTouchAxes} from './volume-touch-controls.js';
 import {VOLUME_PLAYER_SHOT_INTERVAL,VOLUME_PLAYER_AIM_HOLD} from '../shared/simulation/volume-combat.js';
-import {volumeNatureRange,volumeNatureOpacity,volumeHorizonFade} from './volume-nature-stream.js';
+import {volumeNatureRange,volumeNatureOpacity,volumeHorizonFade,volumeDistanceFade,volumeSurfaceFade} from './volume-nature-stream.js';
 import {createVolumeCameraFollow,updateVolumeCameraFollow} from './volume-camera-follow.js';
 import {attachVolumeLighting} from './volume-lighting.js';
 import {attachVolumeAtmosphere} from './volume-atmosphere.js';
@@ -20,7 +20,7 @@ import {attachVolumeSession,volumeSessionRequested} from './volume-session.js';
 import {createPlanetVolume,serializePlanetVolume,volumeDepth,volumeTemperature,excavateVolume,naturalMouth,volumeGeology,vlength,vsub,vnorm,vscale,vadd,vdot,sampleVolumeDensity} from '../shared/simulation/planet-volume.js';
 import {createVolumePlayer,stepVolumePlayer,serializeVolumePlayer,orientVolumePlayer} from '../shared/simulation/planet-volume-player.js';
 import {makePlanetCamera,projectPlanetPoint,planetScreenRay,constrainPlanetCamera,projectPlanetFacing} from '../shared/simulation/planet-camera.js';
-import {radialToVolumeGrid,canonicalVolumeCell,gridFaceAt,volumeUnitCenter,volumeFootprintLevel,validVolumeFootprint,volumeDistanceToFootprint,createVolumeCollisionIndex,createVolumeFootprintIndex} from '../shared/simulation/volume-grid.js';
+import {radialToVolumeGrid,canonicalVolumeCell,gridFaceAt,volumeUnitCenter,volumeFootprintLevel,volumePlacementLevel,validVolumeFootprint,volumeDistanceToFootprint,createVolumeCollisionIndex,createVolumeFootprintIndex} from '../shared/simulation/volume-grid.js';
 import {volumeSurfaceProps,createVolumeStarterDeposits} from '../shared/simulation/volume-surface.js';
 import {volumeChunkKey} from '../shared/simulation/planet-volume.js';
 import {propId} from './world.js';
@@ -72,7 +72,7 @@ export function attachVolumePlanet(scene,saved){
   }
   for(const p of state.natural.values()){
    const i=scene.props.indexOf(p);if(i>=0)scene.props.splice(i,1);state.natureViews.delete(p);
-   if(state.naturalOverrides.get(propId(p))===0||!p.view?.scene||key==='underground'){p.view?.destroy();p.marker?.destroy();p.portMarker?.destroy();p.crystalLight?.destroy();}
+   if(state.naturalOverrides.get(propId(p))===0||!p.view?.scene||(key==='underground'&&volumeSurfaceFade(state.cutaway)<.005)){p.view?.destroy();p.marker?.destroy();p.portMarker?.destroy();p.crystalLight?.destroy();}
    else state.natureRetiring.set(propId(p),{prop:p,at:performance.now(),alpha:p.view.alpha});
   }
   state.natural=next;state.natureQueueDrained=false;state.natureQueueAnchor=[...actor.position];state.pendingNature=[...next.values()].filter(p=>!p.view?.scene).sort((a,b)=>vlength(vsub(a.volumeApprox??=volumeUnitCenter(world,a),actor.position))-vlength(vsub(b.volumeApprox??=volumeUnitCenter(world,b),actor.position)));scene.oreCells=[...next.values()].filter(p=>p.kind==='deposit');state.rebuildCollision();
@@ -80,7 +80,7 @@ export function attachVolumePlanet(scene,saved){
  state.syncNature=(raw=null)=>{
   let changed=false;
   if(raw)for(const [id,p] of Object.entries(raw)){if(state.naturalOverrides.get(id)!==p.hp){state.naturalOverrides.set(id,p.hp);changed=true;}}
-  const depth=volumeDepth(world,actor.position),key=depth<60?'surface':'underground',range=volumeNatureRange(scene.scale.width,scene.scale.height),radius=range.preload,radiusChanged=radius!==state.natureRadius;state.natureRange=range;state.natureDirty||=changed;
+  const depth=volumeDepth(world,actor.position),key=depth>85&&state.cutaway>.94?'underground':'surface',range=volumeNatureRange(scene.scale.width,scene.scale.height),radius=range.preload,radiusChanged=radius!==state.natureRadius;state.natureRange=range;state.natureDirty||=changed;
   if(!state.natureDirty&&!radiusChanged&&key===state.natureRegion&&state.natureAnchor&&vlength(vsub(actor.position,state.natureAnchor))<140)return;
   if(state.natureBusy&&key==='surface')return;
   state.natureRadius=radius;state.natureRegion=key;state.natureAnchor=[...actor.position];state.natureDirty=false;const token=++state.natureToken;
@@ -147,34 +147,42 @@ export function attachVolumePlanet(scene,saved){
   if(!point){point=volumeUnitCenter(world,p,{accurate:true});state.anchors.set(k,point);if(state.anchors.size>3000)state.anchors.delete(state.anchors.keys().next().value);}
   return point;
  }
- function artFrame(p){const face=gridFaceAt(p.x,p.y)?.face??'pz';let yaw=state.chartYaws?.get(face);if(yaw===undefined){yaw=volumeChartArtYaw(state.camera,face);state.chartYaws?.set(face,yaw);}return {face,yaw,bodyYaw:yaw+(p.kind==='belt'?0:bodyQuarterTurn(p.dir))};}
+ const artAxesCache=new Map();
+ function artFrame(p){
+  const face=gridFaceAt(p.x,p.y)?.face??'pz';let base=state.chartYaws?.get(face);if(base===undefined){base=volumeChartArtYaw(state.camera,face);state.chartYaws?.set(face,base);}
+  const point=anchor(p),key=[p.kind,p.x,p.y,p.w,p.h,state.worldEditRevision??0].join(':');
+  if(p.volumeArtAxesKey!==key){p.volumeArtAxesKey=key;let axes=artAxesCache.get(key);if(!axes){axes=volumeChartAxes(world,p,point,{terrain:p.kind==='belt',accurate:p.kind==='belt'&&world.edits.size>0&&vlength(vsub(point,actor.position))<300});if(artAxesCache.size>=1800)artAxesCache.clear();artAxesCache.set(key,axes);}p.volumeArtAxes=axes;}
+  const pose=volumeChartPose(state.camera,point,p.volumeArtAxes,base);
+  return {...pose,face,variant:[face,pose.pitch,pose.offset].join(':'),bodyYaw:pose.yaw+(p.kind==='belt'?0:bodyQuarterTurn(p.dir))};
+ }
  function positionProp(p,dt=16,time=scene.time.now){
   const v=p.view;if(!v?.scene)return;const depth=state.frameDepth??volumeDepth(world,actor.position),approx=p.volumeApprox??=volumeUnitCenter(world,p);
   const horizon=approx?vdot(vnorm(approx),vsub(state.camera.eye,approx)):-Infinity;
-  if(!approx||depth>=45||vlength(vsub(approx,actor.position))>(state.natureRadius??2450)+180||horizon< -20){v.setVisible(false);p.marker?.setVisible(false);p.portMarker?.setVisible(false);p.crystalLight?.setVisible(false);p.cargoView?.setVisible(false);return;}
+  const surfaceAlpha=volumeSurfaceFade(state.cutaway),distance=approx?vlength(vsub(approx,actor.position)):Infinity,limit=(state.natureRadius??2450)+180;
+  if(!approx||surfaceAlpha<.005||distance>limit||horizon< -20){v.setVisible(false);p.marker?.setVisible(false);p.portMarker?.setVisible(false);p.crystalLight?.setVisible(false);p.cargoView?.setVisible(false);return;}
   const point=anchor(p),proj=projectPlanetPoint(state.camera,point);
   const margin=290*(proj?.scale??1)+30;
-  const visible=depth<45&&p.volumeGrid&&p.kind!=='cave'&&p.hp!==0&&Boolean(proj)&&proj.x>=-margin&&proj.y>=-margin&&proj.x<=state.camera.width+margin&&proj.y<=state.camera.height+margin&&vlength(vsub(point,actor.position))<(state.natureRadius??1850)+180;
+  const visible=surfaceAlpha>=.005&&p.volumeGrid&&p.kind!=='cave'&&p.hp!==0&&Boolean(proj)&&proj.x>=-margin&&proj.y>=-margin&&proj.x<=state.camera.width+margin&&proj.y<=state.camera.height+margin&&vlength(vsub(point,actor.position))<(state.natureRadius??1850)+180;
   v.setVisible(visible);if(!visible){p.marker?.setVisible(false);p.portMarker?.setVisible(false);p.crystalLight?.setVisible(false);p.cargoView?.setVisible(false);return;}
   // Respect the original hybrid art rule: rigid large structures use the
   // existing real GPU model; smaller machines use their directional pixel art;
   // flora and rocks retain coherent natural billboards.
   const oldYaw=p.viewYaw;
-  if(v.gpuMesh){const {face,yaw,bodyYaw}=artFrame(p),dir=p.dir??2,inDir=p.inDir??dir,animated=p.kind==='belt'&&Boolean(p.powered),signature=[face,p.w,p.h,dir,p.kind==='belt'?inDir:0,animated].join(':');
-   if(p.volumeMeshSignature!==signature){withYaw(yaw,()=>createBuildingMeshView(scene,p.kind,p.w,p.h,v.x,v.y,p.artHeight??5,{dir,inDir,animated,bodyOnly:animated,bodyDir:dir,variant:face},v));p.volumeMeshSignature=signature;if(p.kind==='belt')p.volumeBeltSignature=dir+':'+inDir+':'+animated;}
-   if(v.gpuMesh.animated||p.meshYaw!==yaw||p.kind==='belt'){updateBuildingMeshView(v,yaw,time);p.meshYaw=yaw;}p.chartArtYaw=yaw;p.viewYaw=bodyYaw;
+  if(v.gpuMesh){const {variant,pitch,roll,yaw,bodyYaw}=artFrame(p),dir=p.dir??2,inDir=p.inDir??dir,animated=p.kind==='belt'&&Boolean(p.powered),signature=[variant,p.w,p.h,dir,p.kind==='belt'?inDir:0,animated].join(':');
+   if(p.volumeMeshSignature!==signature){withYaw(yaw,()=>createBuildingMeshView(scene,p.kind,p.w,p.h,v.x,v.y,p.artHeight??5,{dir,inDir,animated,bodyOnly:animated,bodyDir:dir,variant,pitch},v));p.volumeMeshSignature=signature;if(p.kind==='belt')p.volumeBeltSignature=dir+':'+inDir+':'+animated;}
+   if(v.gpuMesh.animated||p.meshYaw!==yaw||p.kind==='belt'){updateBuildingMeshView(v,yaw,time);p.meshYaw=yaw;}p.chartArtYaw=yaw;p.viewYaw=bodyYaw;p.volumeArtPitch=pitch;v.setRotation(roll);
   }
   else if(p.viewYaw!==propArtAngle(p,true)&&p.kind!=='deposit'){withYaw(propArtAngle(p,true),()=>createProp(scene,p,false,v));}
   p.crystalLight?.setVisible(false);
   p.volumeScale??={x:v.scaleX,y:v.scaleY};const factor=proj.scale*(v.gpuMesh?(p.volumeChartScale??=volumeChartScale(world,p)):1);
   v.setPosition(proj.x,proj.y).setScale(p.volumeScale.x*factor,p.volumeScale.y*factor).setDepth(volumeRenderDepth(state.camera,proj,p.kind==='deposit'?-6000:p.kind==='belt'?-1:0));
-  const born=p.volumeNatural&&p.volumeBorn!==undefined?volumeNatureOpacity(performance.now()-p.volumeBorn,vlength(vsub(approx,actor.position)),state.natureRange)*volumeHorizonFade(horizon):1;
+  const horizonAlpha=volumeHorizonFade(horizon),born=p.volumeNatural&&p.volumeBorn!==undefined?volumeNatureOpacity(performance.now()-p.volumeBorn,distance,state.natureRange):volumeDistanceFade(distance,limit-540,limit-20);
   p.volumeOpacity=volumePropOpacity(p,scene.player,proj,factor,state.avatarProjection,dt);
-  v.setAlpha(born*p.volumeOpacity);
+  v.setAlpha(born*p.volumeOpacity*horizonAlpha*surfaceAlpha);
   if(p.kind==='belt'&&v.gpuMesh){const elapsed=Math.min(900,(p.elapsed??0)+(p.powered?Math.max(0,Math.min(80,performance.now()-(p.volumeCargoUpdatedAt??performance.now()))):0));updateSharedBeltCargo(scene,p,p.chartArtYaw??cameraSettings.yaw,factor,elapsed,v);}
   if(state.unitSet.has(p)&&(p.viewYaw!==oldYaw||time-(p.volumePaintAt??-Infinity)>33)&&!(p.kind==='belt'&&v.gpuMesh)){p.animTime=time;p.frame=Math.floor(time/90);p.volumePaintAt=time;const aim=state.turretVisuals?.get(p.id);if(aim){const screen=projectPlanetFacing(state.camera,point,aim.direction);p.volumeVisualAngle=Math.atan2(screen.y,screen.x);p.volumeVisualShotAt=aim.time;}withYaw(p.viewYaw??cameraSettings.yaw,()=>paintEquipment(p,p.volumeVisualAngle??p.aimAngle));}
-  if(p.marker){p.marker.setVisible(!(p.kind==='belt'&&v.gpuMesh)).setPosition(proj.x,proj.y-(p.kind==='turret'?18*factor:0)).setScale(factor).setDepth(v.depth+.15).setAlpha(v.alpha);}
-  if(p.portMarker){p.portMarker.setVisible(p.kind!=='dock'||!p.routeTo).setPosition(proj.x,proj.y).setScale(factor).setDepth(v.depth+.2).setAlpha(v.alpha);}
+  if(p.marker){p.marker.setVisible(!(p.kind==='belt'&&v.gpuMesh)).setRotation(v.rotation??0).setPosition(proj.x,proj.y-(p.kind==='turret'?18*factor:0)).setScale(factor).setDepth(v.depth+.15).setAlpha(v.alpha);}
+  if(p.portMarker){p.portMarker.setVisible(p.kind!=='dock'||!p.routeTo).setRotation(v.rotation??0).setPosition(proj.x,proj.y).setScale(factor).setDepth(v.depth+.2).setAlpha(v.alpha);}
   p.front=proj.y+v.displayHeight*.2;p.top=proj.y-v.displayHeight*.75;p.halfWidth=v.displayWidth*.5;
  }
  const footprintIndex=()=>state.placementIndex??=createVolumeFootprintIndex(scene.props);
@@ -201,9 +209,9 @@ export function attachVolumePlanet(scene,saved){
   const p=scene.ghost;if(!p)return 'Выбери постройку';const {x,y}=cell,{w,h,kind}=p,placed={...p,x,y,volumeGrid:true};
   if(!volumeBuildAvailable(kind))return 'Отложено до следующего этапа разработки';
   if(vlength(vsub(volumeUnitCenter(world,placed),actor.position))>160)return 'Слишком далеко';
-  const levelKey=[x,y,w,h,state.worldEditRevision??0].join(':');state.placementLevelCache??=new Map();
+  const levelKey=[kind,x,y,w,h,state.worldEditRevision??0].join(':');state.placementLevelCache??=new Map();
   let level=state.placementLevelCache.get(levelKey);
-  if(level===undefined){level=volumeFootprintLevel(world,placed,7);if(state.placementLevelCache.size>=128)state.placementLevelCache.clear();state.placementLevelCache.set(levelKey,level);}
+  if(level===undefined){level=volumePlacementLevel(world,placed);if(state.placementLevelCache.size>=128)state.placementLevelCache.clear();state.placementLevelCache.set(levelKey,level);}
   if(!level)return 'Нужна ровная площадка';
 
   if(footprintIndex().some(placed,q=>q.kind!=='deposit'&&q.kind!=='cave'&&q.hp!==0))return 'Место занято';
@@ -256,15 +264,24 @@ export function attachVolumePlanet(scene,saved){
   if(scene.building&&scene.ghost){
    const cell=scene.pointerInGame?scene.getCell(scene.input.activePointer):null,p=scene.ghost;if(!cell){p.view.setVisible(false);return;}
    const placed={...p,x:cell.x,y:cell.y,volumeGrid:true},q=projectPlanetPoint(state.camera,volumeUnitCenter(world,placed));if(!q){p.view.setVisible(false);return;}
-   const {face,yaw,bodyYaw}=artFrame(placed);if(p.kind==='belt')p.inDir=beltInput(placed,scene.units);
-   if(p.view.gpuMesh){const dir=p.dir??2,inDir=p.inDir??dir,sig=[face,p.w,p.h,dir,p.kind==='belt'?inDir:0].join(':');
-    if(p.previewSignature!==sig){withYaw(yaw,()=>createBuildingMeshView(scene,p.kind,p.w,p.h,p.view.x,p.view.y,p.artHeight??5,{dir,inDir,bodyDir:dir,variant:face},p.view));p.previewSignature=sig;p.previewDir=dir;p.previewInDir=inDir;}
-    updateBuildingMeshView(p.view,yaw);p.viewYaw=bodyYaw;p.chartArtYaw=yaw;
+   const {variant,pitch,roll,yaw,bodyYaw}=artFrame(placed);if(p.kind==='belt')p.inDir=beltInput(placed,scene.units);
+   if(p.view.gpuMesh){const dir=p.dir??2,inDir=p.inDir??dir,sig=[variant,p.w,p.h,dir,p.kind==='belt'?inDir:0].join(':');
+    if(p.previewSignature!==sig){withYaw(yaw,()=>createBuildingMeshView(scene,p.kind,p.w,p.h,p.view.x,p.view.y,p.artHeight??5,{dir,inDir,bodyDir:dir,variant,pitch},p.view));p.previewSignature=sig;p.previewDir=dir;p.previewInDir=inDir;}
+    updateBuildingMeshView(p.view,yaw);p.viewYaw=bodyYaw;p.chartArtYaw=yaw;p.volumeArtPitch=pitch;p.view.setRotation(roll);
    }else if(p.viewYaw!==propArtAngle(p,true)){withYaw(propArtAngle(p,true),()=>createProp(scene,p,false,p.view));}
    p.ghostScale??={x:p.view.scaleX,y:p.view.scaleY};const f=q.scale*(p.view.gpuMesh?volumeChartScale(world,placed):1),reason=scene.placementError(cell);p.view.setVisible(true).setPosition(q.x,q.y).setScale(p.ghostScale.x*f,p.ghostScale.y*f).setDepth(19000);p.view.setAlpha(reason?.4:.85);
    state.previewFootprint=outline(placed,reason?0xef8676:0x9bdabc,.9,2);outputOutline(placed);
   }else if(scene.pointerInGame&&state.hoverUnit?.view?.visible){const p=state.hoverUnit;state.previewFootprint=outline(p,0xf1ba87,.9);outputOutline(p);}
-  else if(scene.pointerInGame&&hit?.fromPointer&&state.frameDepth<45){const cell=canonicalVolumeCell(hit.point);state.previewFootprint=outline({...cell,w:CELL,h:CELL},0xd7d1aa,.7);}
+  else if(scene.pointerInGame&&hit?.fromPointer){
+   if(state.cutaway<.25){const cell=canonicalVolumeCell(hit.point);state.previewFootprint=outline({...cell,w:CELL,h:CELL},0xd7d1aa,.8);}
+   else{
+    // A cave is a true volume: the mining cursor outlines a short patch on
+    // the actual struck rock face, not an imaginary surface atlas cell.
+    const n=vnorm(hit.normal),axis=Math.abs(n[2])>.94?[1,0,0]:[0,0,1],right=vnorm(vsub(axis,vscale(n,vdot(axis,n)))),up=vnorm([n[1]*right[2]-n[2]*right[1],n[2]*right[0]-n[0]*right[2],n[0]*right[1]-n[1]*right[0]]);
+    const corners=[[-1,-1],[1,-1],[1,1],[-1,1]].map(([x,y])=>projectPlanetPoint(state.camera,vadd(vadd(hit.point,vscale(n,1.3)),vadd(vscale(right,8*x),vscale(up,8*y)))));
+    if(corners.every(Boolean)){scene.cellPreview.lineStyle(2,0xd7d1aa,.92).strokePoints(corners,true,true);state.previewFootprint=corners;}
+   }
+  }
  };
  state.update=(time,delta)=>{
   const dt=Math.min(delta,50),keys=scene.keys,touch=volumeTouchAxes(state.touchMove??{x:0,y:0}),x=scene.inBag?0:(Number(keys.D.isDown||keys.RIGHT.isDown)-Number(keys.A.isDown||keys.LEFT.isDown)||touch.x),y=scene.inBag?0:(Number(keys.W.isDown||keys.UP.isDown)-Number(keys.S.isDown||keys.DOWN.isDown)||-touch.y),moving=Math.hypot(x,y)>0;
@@ -295,7 +312,7 @@ export function attachVolumePlanet(scene,saved){
   state.drawPeers?.(time);state.drawCombat?.(time,dt);state.drawAtmosphere?.(time);state.drawVolumeLights?.(time);
   scene.effects?.setVisible(false);
   if(scene.building){state.aim=null;state.hoverUnit=null;}
-  else if(time-(state.lastAimAt??-Infinity)>60||state.lastAimPointerX!==scene.input.activePointer.x||state.lastAimPointerY!==scene.input.activePointer.y){state.lastAimAt=time;state.lastAimPointerX=scene.input.activePointer.x;state.lastAimPointerY=scene.input.activePointer.y;state.aim=miningTarget();state.hoverUnit=scene.pointerInGame?scene.targetUnit(false):null;}
+  else if(time-(state.lastAimAt??-Infinity)>60||state.lastAimPointerX!==scene.input.activePointer.x||state.lastAimPointerY!==scene.input.activePointer.y){state.lastAimAt=time;state.lastAimPointerX=scene.input.activePointer.x;state.lastAimPointerY=scene.input.activePointer.y;state.aim=miningTarget();state.hoverUnit=scene.pointerInGame&&state.cutaway<.25?scene.targetUnit(false):null;}
   scene.drawCellPreview();
   if(time-state.lastUI>200){state.lastUI=time;scene.updateStatus();if(state.mining)document.getElementById('hint').textContent='Выработка породы · '+Math.round(state.mining.elapsed/gearMiningTime(scene.gear,1100)*100)+'%';else if(scene.building)document.getElementById('hint').textContent=scene.placementError(scene.getCell(scene.input.activePointer))||'ЛКМ — поставить · R — повернуть';else document.getElementById('hint').textContent=state.aim?'F — копать '+(MATERIALS[state.aim.material]?.short??'порода'):'WASD — ходьба · Space — прыжок · Q/E — камера · F — копать · R — поворот';}
  };

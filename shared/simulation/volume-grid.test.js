@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {PLANET_FACES,chartRadial} from './planet-sphere.js';
-import {VOLUME_GRID_SIZE,VOLUME_GRID_CELL,radialToVolumeGrid,volumeGridToRadial,canonicalVolumeCell,volumeGridNeighbor,gridFaceAt,volumeFootprintCells,validVolumeFootprint,volumeGridOutput,volumeUnitCenter,physicalGridDistance,createVolumeFootprintIndex,volumeFootprintsOverlap} from './volume-grid.js';
+import {VOLUME_GRID_SIZE,VOLUME_GRID_CELL,radialToVolumeGrid,volumeGridToRadial,canonicalVolumeCell,volumeGridNeighbor,gridFaceAt,volumeFootprintCells,validVolumeFootprint,volumeGridOutput,volumeUnitCenter,physicalGridDistance,createVolumeFootprintIndex,volumeFootprintsOverlap,volumePlacementRadii} from './volume-grid.js';
 import {createPlanetVolume,vlength,vsub} from './planet-volume.js';
 test('every edge of all six physical cube charts has exact reversible cell adjacency, never atlas-wrap teleporting',()=>{
  const size=VOLUME_GRID_SIZE,cell=VOLUME_GRID_CELL,n=size/cell;
@@ -52,3 +52,5 @@ test('canonical footprint index matches exact linear tests through all face seam
  }
  props[0].hp=0;const only=p=>p===props[0]&&active(p);assert.equal(index.some(props[0],only),false);
 });
+
+test('short conveyor accepts an even uphill or downhill slab but rejects jagged and steep terrain',()=>{assert.equal(volumePlacementRadii('belt',[100,116,116,100,108]),true);assert.equal(volumePlacementRadii('belt',[116,100,100,116,108]),true);assert.equal(volumePlacementRadii('machine',[100,116,116,100,108]),false);assert.equal(volumePlacementRadii('belt',[100,126,126,100,113]),false);assert.equal(volumePlacementRadii('belt',[100,100,100,100,110]),false);assert.equal(volumePlacementRadii('belt',[100,115,100,115,108]),false);});
