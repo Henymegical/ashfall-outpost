@@ -1,6 +1,6 @@
 import {fillBeltSlatVertices,BELT_SLAT_VERTEX_FLOATS} from './belt-track-geometry.js';
 import {sampledActorCoverage} from './surface-occlusion.js';
-import {buildingMeshModel,buildingMeshEligible,volumeBuildingMeshEligible} from './building-mesh-models.js';
+import {buildingMeshModel,buildingMechanismModel,buildingMeshEligible,volumeBuildingMeshEligible} from './building-mesh-models.js';
 import {basis,cameraSettings} from './projection.js';
 import {PIXEL_SIZE} from './pixel-brush.js';
 import {CELL} from '../shared/simulation/world.js';
@@ -49,7 +49,7 @@ function context(scene){
    renderer.on('restorewebgl',restore);
    scene.game.events.once('destroy',()=>{
      renderer.off('restorewebgl',restore);
-     for(const m of c.models.values()){gl.deleteBuffer(m.buffer);gl.deleteBuffer(m.shadowBuffer);gl.deleteBuffer(m.lineBuffer);if(m.motionBuffer)gl.deleteBuffer(m.motionBuffer);gl.deleteFramebuffer(m.fbo);gl.deleteRenderbuffer(m.depth);}
+     for(const m of c.models.values()){gl.deleteBuffer(m.buffer);gl.deleteBuffer(m.shadowBuffer);gl.deleteBuffer(m.lineBuffer);if(m.motionBuffer)gl.deleteBuffer(m.motionBuffer);if(m.mechanismBuffer)gl.deleteBuffer(m.mechanismBuffer);if(m.mechanismLineBuffer)gl.deleteBuffer(m.mechanismLineBuffer);gl.deleteFramebuffer(m.fbo);gl.deleteRenderbuffer(m.depth);}
      if(c.shader)gl.deleteProgram(c.shader.p);
    });
  }
@@ -59,14 +59,16 @@ function upload(gl,data){const b=gl.createBuffer();gl.bindBuffer(gl.ARRAY_BUFFER
 function allocate(c,m){
  const {gl}=c;m.buffer=upload(gl,m.model.vertices);m.shadowBuffer=upload(gl,m.model.shadow);m.lineBuffer=upload(gl,m.model.lines);
  if(m.animated){m.motionBuffer=gl.createBuffer();gl.bindBuffer(gl.ARRAY_BUFFER,m.motionBuffer);m.motionData=new Float32Array(BELT_SLAT_VERTEX_FLOATS);gl.bufferData(gl.ARRAY_BUFFER,m.motionData.byteLength,gl.DYNAMIC_DRAW);m.phase=-1;}
+ if(m.mechanism){m.mechanismBuffer=gl.createBuffer();m.mechanismLineBuffer=gl.createBuffer();m.mechanismKey=null;}
  m.fbo=gl.createFramebuffer();m.depth=gl.createRenderbuffer();
  gl.bindFramebuffer(gl.FRAMEBUFFER,m.fbo);gl.framebufferTexture2D(gl.FRAMEBUFFER,gl.COLOR_ATTACHMENT0,gl.TEXTURE_2D,m.tex.webGLTexture,0);
  gl.bindRenderbuffer(gl.RENDERBUFFER,m.depth);gl.renderbufferStorage(gl.RENDERBUFFER,gl.DEPTH_COMPONENT16,m.width,m.height);gl.framebufferRenderbuffer(gl.FRAMEBUFFER,gl.DEPTH_ATTACHMENT,gl.RENDERBUFFER,m.depth);
  if(gl.checkFramebufferStatus(gl.FRAMEBUFFER)!==gl.FRAMEBUFFER_COMPLETE)throw Error('Building mesh framebuffer incomplete');
 }
-function draw(c,m,yaw,phase=0,pitchValue=m.pitch??cameraSettings.pitch){
+function draw(c,m,yaw,phase=0,pitchValue=m.pitch??cameraSettings.pitch,mechanismState=m.mechanismState){
+ const mechanismKey=m.mechanism?JSON.stringify(mechanismState??{}):null;
  const epsilon=m.dynamicPitch?.015:0;
- if(m.fbo&&Math.abs(m.yaw-yaw)<=epsilon&&Math.abs((m.pitch??45)-pitchValue)<=epsilon&&(!m.animated||m.phase===phase))return;
+ if(m.fbo&&Math.abs(m.yaw-yaw)<=epsilon&&Math.abs((m.pitch??45)-pitchValue)<=epsilon&&(!m.animated||m.phase===phase)&&mechanismKey===m.mechanismKey)return;
  const {gl,renderer}=c;if(renderer.contextLost)return;
  // Called exclusively from scene create/update, never from an active draw.
  // Flush Phaser first, restore its state and never touch its camera target.
@@ -86,8 +88,18 @@ function draw(c,m,yaw,phase=0,pitchValue=m.pitch??cameraSettings.pitch){
   const pass=(b,count,mode=gl.TRIANGLES)=>{gl.bindBuffer(gl.ARRAY_BUFFER,b);gl.enableVertexAttribArray(0);gl.vertexAttribPointer(0,3,gl.FLOAT,false,28,0);gl.enableVertexAttribArray(1);gl.vertexAttribPointer(1,4,gl.FLOAT,false,28,12);gl.drawArrays(mode,0,count/7);};
   gl.disable(gl.DEPTH_TEST);gl.depthMask(false);gl.enable(gl.BLEND);gl.blendFunc(gl.ONE,gl.ONE_MINUS_SRC_ALPHA);pass(m.shadowBuffer,m.model.shadow.length);
   gl.enable(gl.DEPTH_TEST);gl.depthFunc(gl.LEQUAL);gl.depthMask(true);gl.disable(gl.BLEND);pass(m.buffer,m.model.vertices.length);
+  if(m.mechanism){
+   if(m.mechanismKey!==mechanismKey){
+    const detail=buildingMechanismModel(m.kind,m.w,m.h,m.bodyDir,mechanismState??{});
+    m.mechanismVertices=detail?.vertices??new Float32Array(0);m.mechanismCount=m.mechanismVertices.length;m.mechanismLineCount=detail?.lines.length??0;
+    gl.bindBuffer(gl.ARRAY_BUFFER,m.mechanismBuffer);gl.bufferData(gl.ARRAY_BUFFER,detail?.vertices??new Float32Array(0),gl.DYNAMIC_DRAW);
+    gl.bindBuffer(gl.ARRAY_BUFFER,m.mechanismLineBuffer);gl.bufferData(gl.ARRAY_BUFFER,detail?.lines??new Float32Array(0),gl.DYNAMIC_DRAW);
+    m.mechanismKey=mechanismKey;m.mechanismState=mechanismState;
+   }
+   if(m.mechanismCount)pass(m.mechanismBuffer,m.mechanismCount);
+  }
   // Depth-tested ink and bevel lines, offset only enough to avoid z-fighting.
-  gl.enable(gl.BLEND);gl.blendFunc(gl.ONE,gl.ONE_MINUS_SRC_ALPHA);gl.depthMask(false);gl.uniform1f(shader.bias,.0015);gl.lineWidth(1);pass(m.lineBuffer,m.model.lines.length,gl.LINES);
+  gl.enable(gl.BLEND);gl.blendFunc(gl.ONE,gl.ONE_MINUS_SRC_ALPHA);gl.depthMask(false);gl.uniform1f(shader.bias,.0015);gl.lineWidth(1);pass(m.lineBuffer,m.model.lines.length,gl.LINES);if(m.mechanismLineCount)pass(m.mechanismLineBuffer,m.mechanismLineCount,gl.LINES);
   if(m.animated){if(m.phase!==phase){fillBeltSlatVertices(m.dir,m.inDir,phase,m.motionData);gl.bindBuffer(gl.ARRAY_BUFFER,m.motionBuffer);gl.bufferSubData(gl.ARRAY_BUFFER,0,m.motionData);m.phase=phase;}pass(m.motionBuffer,m.motionData.length,gl.LINES);}
   gl.disableVertexAttribArray(0);gl.disableVertexAttribArray(1);
   m.yaw=yaw;m.pitch=pitchValue;m.projected=null;m.draws++;c.draws++;
@@ -97,24 +109,33 @@ function draw(c,m,yaw,phase=0,pitchValue=m.pitch??cameraSettings.pitch){
  }
 }
 export function createBuildingMeshView(scene,kind,w,h,x,y,artHeight,options={},reuse=null){
- const c=context(scene),{gl,renderer}=c,key='gpu-building-inked-'+kind+'-'+w+'-'+h+(kind==='belt'?'-'+(options.dir??0)+'-'+(options.inDir??options.dir??0)+(options.bodyOnly?'-body':'')+(options.animated?'-animated':''):'-bodydir-'+(options.bodyDir??2))+(options.variant?'-'+options.variant:'');
+ const c=context(scene),{gl,renderer}=c,key='gpu-building-inked-'+kind+'-'+w+'-'+h+(kind==='belt'?'-'+(options.dir??0)+'-'+(options.inDir??options.dir??0)+(options.bodyOnly?'-body':'')+(options.animated?'-animated':''):'-bodydir-'+(options.bodyDir??2))+(options.variant?'-'+options.variant:'')+(options.mechanism?'-mechanism':'');
  let m=c.models.get(key);
  if(!m){
    const radius=Math.hypot(w,h)/2+18,pitch=(options.pitch??cameraSettings.pitch)*Math.PI/180,dy=radius*(options.dynamicPitch?1:Math.max(Math.SQRT1_2,Math.sin(pitch)))+9,vertical=options.dynamicPitch?Math.SQRT2:Math.max(1,Math.cos(pitch)/Math.SQRT1_2);
    const ox=Math.ceil(radius/PIXEL_SIZE),oy=Math.ceil((dy+artHeight*vertical+18)/PIXEL_SIZE),width=2*ox,height=oy+Math.ceil((dy+18)/PIXEL_SIZE);
    const tex=renderer.createTexture2D(0,gl.NEAREST,gl.NEAREST,gl.CLAMP_TO_EDGE,gl.CLAMP_TO_EDGE,gl.RGBA,null,width,height,true,true,false);
    scene.textures.addGLTexture(key,tex);
-   m={model:buildingMeshModel(kind,w,h,{...options,bodyOnly:options.bodyOnly||options.animated}),tex,width,height,ox,oy,yaw:NaN,draws:0,animated:kind==='belt'&&Boolean(options.animated),dir:options.dir??0,inDir:options.inDir??options.dir??0,phase:-1,bodyDir:options.bodyDir??2,variant:options.variant??null,pitch:options.pitch??cameraSettings.pitch,dynamicPitch:Boolean(options.dynamicPitch)};c.models.set(key,m);
+   m={kind,w,h,users:new Set(),lastUsed:performance.now(),mechanism:Boolean(options.mechanism),mechanismKey:null,mechanismState:null,model:buildingMeshModel(kind,w,h,{...options,bodyOnly:options.bodyOnly||options.animated}),tex,width,height,ox,oy,yaw:NaN,draws:0,animated:kind==='belt'&&Boolean(options.animated),dir:options.dir??0,inDir:options.inDir??options.dir??0,phase:-1,bodyDir:options.bodyDir??2,variant:options.variant??null,pitch:options.pitch??cameraSettings.pitch,dynamicPitch:Boolean(options.dynamicPitch)};c.models.set(key,m);
  }
  draw(c,m,cameraSettings.yaw,0,options.pitch??m.pitch);
  const view=reuse??scene.add.image(x,y,key);if(view.texture?.key!==key)view.setTexture(key);if(!reuse)view.setScale(PIXEL_SIZE);view.setOrigin(m.ox/m.width,m.oy/m.height);
- view.gpuMesh=m;return view;
+ if(view.gpuMesh!==m){view.gpuMesh?.users?.delete(view);m.users.add(view);view.gpuMesh=m;}
+ m.lastUsed=performance.now();
+ if(!view.meshReleaseBound){view.meshReleaseBound=true;view.once('destroy',()=>{view.gpuMesh?.users?.delete(view);});}
+ // The per-instance animated textures are stable while a structure exists.
+ // Retire only old, truly unused textures; shared belts remain reusable.
+ if(c.models.size>512){for(const [id,old] of c.models){if(c.models.size<=480)break;if(old.users?.size||performance.now()-old.lastUsed<30000)continue;
+  for(const buffer of [old.buffer,old.shadowBuffer,old.lineBuffer,old.motionBuffer,old.mechanismBuffer,old.mechanismLineBuffer])if(buffer)gl.deleteBuffer(buffer);
+  if(old.fbo)gl.deleteFramebuffer(old.fbo);if(old.depth)gl.deleteRenderbuffer(old.depth);scene.textures.remove(id);c.models.delete(id);
+ }}
+ return view;
 }
-export function updateBuildingMeshView(view,yaw,time=0,pitch=null){const m=view.gpuMesh;draw(context(view.scene),m,yaw,m.animated?(Math.floor(Math.max(0,time)/33)*33/900)%1:0,pitch??m.pitch);}
+export function updateBuildingMeshView(view,yaw,time=0,pitch=null,mechanismState=null){const m=view.gpuMesh;m.lastUsed=performance.now();draw(context(view.scene),m,yaw,m.animated?(Math.floor(Math.max(0,time)/33)*33/900)%1:0,pitch??m.pitch,mechanismState??m.mechanismState);}
 function projected(m){
  if(m.projected)return m.projected;
- const {c,s}=basis(m.yaw),pitch=(m.pitch??cameraSettings.pitch)*Math.PI/180,tilt=Math.sin(pitch),height=Math.cos(pitch)/Math.SQRT1_2,v=m.model.vertices,out=[];
- for(let i=0;i<v.length;i+=21){
+ const {c,s}=basis(m.yaw),pitch=(m.pitch??cameraSettings.pitch)*Math.PI/180,tilt=Math.sin(pitch),height=Math.cos(pitch)/Math.SQRT1_2,out=[];
+ for(const v of [m.model.vertices,m.mechanismVertices??[]])for(let i=0;i<v.length;i+=21){
    const p=[];for(let j=i;j<i+21;j+=7)p.push([v[j]*c-v[j+1]*s,(v[j]*s+v[j+1]*c)*tilt-v[j+2]*height]);
    const xs=p.map(q=>q[0]),ys=p.map(q=>q[1]);out.push({p,l:Math.min(...xs),r:Math.max(...xs),t:Math.min(...ys),b:Math.max(...ys)});
  }return m.projected=out;

@@ -41,3 +41,22 @@ test('planetary basic buildings have distinct reusable geometry and no natural m
 test('body quarter-turn rotates the actual mesh without changing physical base dimensions',()=>{
  const a=buildingMeshModel('crate',64,32,{bodyDir:2}),b=buildingMeshModel('crate',32,64,{bodyDir:3});assert.equal(a.vertices.length,b.vertices.length);for(let i=0;i<a.vertices.length;i+=7){assert.equal(b.vertices[i],-a.vertices[i+1]);assert.equal(b.vertices[i+1],a.vertices[i]);assert.equal(b.vertices[i+2],a.vertices[i+2]);}
 });
+
+test('all animated planetary details are real finite local geometry, not screen-space graphics',async()=>{
+ const {buildingMechanismModel}=await import('./building-mesh-models.js');
+ for(const k of ['relay','machine','drill','furnace','crate','lamp','turret']){
+  const [w,h]=footprints[k],m=buildingMechanismModel(k,w*CELL,h*CELL,2,{powered:true,active:true,beacon:true,lift:7,spin:1.2,phase:1.4,aim:.8,shot:true});
+  assert.ok(m.vertices.length>0&&m.vertices.length%21===0&&m.lines.length%14===0);
+  assert.ok(Object.values(m).every(v=>v.every(Number.isFinite)));
+ }
+ assert.equal(buildingMechanismModel('belt',32,32),null);
+});
+test('side-mounted crate detail and actual casing rotate together; turret head stays aligned to chart aim',async()=>{
+ const {buildingMechanismModel}=await import('./building-mesh-models.js');
+ const a=buildingMechanismModel('crate',64,32,2,{powered:true}),b=buildingMechanismModel('crate',32,64,3,{powered:true});
+ assert.equal(a.vertices.length,b.vertices.length);for(let i=0;i<a.vertices.length;i+=7){assert.equal(b.vertices[i],-a.vertices[i+1]);assert.equal(b.vertices[i+1],a.vertices[i]);assert.equal(b.vertices[i+2],a.vertices[i+2]);}
+ const t=buildingMechanismModel('turret',64,64,2,{aim:0}),u=buildingMechanismModel('turret',64,64,3,{aim:0});
+ for(let i=0;i<t.vertices.length;i+=7)for(let k=0;k<3;k++)assert.ok(Math.abs(t.vertices[i+k]-u.vertices[i+k])<.001);
+ const low=buildingMechanismModel('drill',64,64,2,{lift:0,spin:0}),raised=buildingMechanismModel('drill',64,64,2,{lift:19,spin:2});
+ assert.ok(Math.min(...low.vertices.filter((_,i)=>i%7===2))<Math.min(...raised.vertices.filter((_,i)=>i%7===2)));
+});

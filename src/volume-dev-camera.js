@@ -1,5 +1,5 @@
-// Local, opt-in developer camera. No simulation input, network state,
-// preferences or save fields are changed by this test control.
+// Local, opt-in developer camera. The temporary yaw is also used for
+// camera-relative movement while enabled. No save or preference changes.
 const clamp=(v,lo,hi)=>Math.max(lo,Math.min(hi,v));
 export function createVolumeDevCamera(){return {enabled:false,dragging:false,yawOffset:0,pitchOffset:0,x:0,y:0};}
 export function setVolumeDevCamera(camera,enabled){
@@ -9,6 +9,7 @@ export function devCameraPose(camera,yaw,pitch){
  if(!camera.enabled)return {yaw,pitch};
  return {yaw:yaw+camera.yawOffset,pitch:clamp(pitch+camera.pitchOffset,Math.PI/36,Math.PI*17/36)};
 }
+export function devCameraMovementYaw(camera,normalYaw){return camera?.enabled?normalYaw+camera.yawOffset:normalYaw;}
 export function dragVolumeDevCamera(camera,dx,dy,pitch){
  if(!camera.enabled||!camera.dragging||!Number.isFinite(dx)||!Number.isFinite(dy))return;
  camera.yawOffset=(camera.yawOffset-dx*.006)%(2*Math.PI);

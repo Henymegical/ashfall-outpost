@@ -187,3 +187,66 @@ export function buildingMeshModel(kind,w,h,options={}){
  const rotate=data=>{const out=new Float32Array(data);if(quarter)for(let i=0;i<out.length;i+=7){const x=out[i],y=out[i+1];switch(quarter){case 1:out[i]=-y;out[i+1]=x;break;case 2:out[i]=-x;out[i+1]=-y;break;case 3:out[i]=y;out[i+1]=-x;break;}}return out;};
  return {vertices:rotate(m.vertices),shadow:rotate(m.shadow),lines:rotate(m.lines)};
 }
+
+// Animated details are authored in the same XYZ coordinates as the casing.
+// They are submitted to its depth buffer, not painted as detached 2D layers.
+// The shader projects these vertices with exactly the casing's yaw and pitch.
+export function buildingMechanismModel(kind,w,h,bodyDir=2,state={}){
+ if(kind==='belt'||!isMeshKind(kind))return null;
+ const m=new Model(),q=((bodyDir-2)%4+4)%4,swap=q%2===1;if(swap)[w,h]=[h,w];
+ const on=!!state.powered,active=!!state.active,amber=on?0xe9aa72:0x60404b,light=on?0xffe6b3:0x76626a,phase=Number(state.phase)||0;
+ const lens=(x,y,z,ww,hh,color=amber)=>{m.panels(x,y,ww,z,hh,color);if(on)m.panels(x+ww*.14,y+.7,ww*.72,z+hh*.44,hh*.28,light);};
+ if(kind==='relay'){
+  const bx=-w*.23,by=h*.05,blink=!!state.beacon;
+  m.box(bx-3.1,by-3.1,6.2,6.2,92.1,4.6,[blink?0xffe5b3:0x60404b,blink?0xe89e56:0x60404b,blink?0xe89e56:0x60404b]);
+  // Thin mounted perimeter trim on all four real plinth faces.
+  for(const s of [-1,1])for(const [a,b] of [[-.76,-.10],[.10,.76]]){
+   const x=s*w*.442,y=s*h*.432,c=on?0xd7a36d:0x303540;
+   m.quad([x,a*h*.43,3.2],[x,b*h*.43,3.2],[x,b*h*.43,4.6],[x,a*h*.43,4.6],c);
+   m.quad([a*w*.44,y,3.2],[b*w*.44,y,3.2],[b*w*.44,y,4.6],[a*w*.44,y,4.6],c);
+  }
+  lens(-11,h*.28+1.25,32,22,4);
+ }else if(kind==='machine'){
+  // Four physical horizontal fan blades over the circular recess.
+  const a=on?phase:0,x=-7,y=-2,z=33.2;
+  for(let i=0;i<4;i++){const t=a+i*Math.PI/2,pt=(r,s)=>[x+r*Math.cos(t+s),y+r*Math.sin(t+s),z];
+   m.quad(pt(2,-.18),pt(10,-.3),pt(11,.26),pt(3,.35),0xaf958a);
+  }m.cylinder(x,y,z,3.3,1.2,0x897575,C.ink,8);
+  lens(10,22.75,13,8,4);
+ }else if(kind==='drill'){
+  const lift=Math.max(0,Math.min(19,state.lift??19)),bottom=1+lift,top=42;
+  m.cylinder(0,0,bottom,3.25,top-bottom,0x9eada9,0x70858a,9);
+  const a=(state.spin??0)*2*Math.PI/3,n=32;
+  // One continuous helical flight, with real front/back intersections.
+  for(let i=0;i<n;i++){const u=i/n,v=(i+1)/n,at=(t,r,d=0)=>[Math.cos(a+t*Math.PI*7)*r,Math.sin(a+t*Math.PI*7)*r,bottom+1+(top-bottom-3)*t+d];
+   m.quad(at(u,3),at(u,7),at(v,7),at(v,3),i%4<2?0xb7b9ac:0x819493);
+   m.quad(at(u,7,-.9),at(u,7),at(v,7),at(v,7,-.9),0x526167);
+   m.line(at(u,7,.1),at(v,7,.1),C.ink);
+  }
+  m.cylinder(0,0,bottom,4,3,0x879a99,C.ink,8,1.2);
+  m.box(-5,-5,10,10,40,5,[0x9e8d86,0x685760,0x433742]);lens(-w*.40,-h*.11+.8,21,w*.12,4);
+ }else if(kind==='furnace'){
+  for(let i=0;i<3;i++)m.panels(-10,25.9,20,10+i*5,2,active?(i===Math.floor(phase)%3?0xffdf8b:0xef7848):0x754443);
+  lens(-20,25.2,23,4,4);
+ }else if(kind==='crate'){
+  lens(-4,h*.39+2.7,15,8,4);
+ }else if(kind==='lamp'){
+  m.box(-3.2,-3.2,6.4,6.4,32.5,5.5,[light,amber,amber]);
+ }else if(kind==='turret'){
+  // The head is a true rotating visual mesh in the local chart frame.
+  const angle=(Number(state.aim)||0)-q*Math.PI/2,kick=state.shot?2.5:0,c=Math.cos(angle),s=Math.sin(angle);
+  const local=(x,y,z)=>[x*c-y*s,x*s+y*c,z];
+  const box=(x,y,w,h,z,H,colors)=>{
+   const a=local(x,y,z),b=local(x+w,y,z),c=local(x+w,y+h,z),d=local(x,y+h,z),A=local(x,y,z+H),B=local(x+w,y,z+H),C2=local(x+w,y+h,z+H),D=local(x,y+h,z+H);
+   m.quad(a,b,B,A,colors[1]);m.quad(b,c,C2,B,colors[2]);m.quad(c,d,D,C2,colors[1]);m.quad(d,a,A,D,colors[2]);m.quad(A,B,C2,D,colors[0]);
+   for(const [p,t] of [[A,B],[B,C2],[C2,D],[D,A],[a,A],[b,B],[c,C2],[d,D]])m.line(p,t,C.ink);
+  };
+  box(-12-kick,-7,25,14,19,7,[0xad7e7e,0x5d4655,C.dark]);
+  box(7-kick,-2.5,21,5,21,4,[C.steel,C.side,C.ink]);
+  box(23-kick,-4,6,8,20,6,[0x706a72,C.dark,C.ink]);
+  box(-9-kick,-2,4,4,26.2,.7,[amber,amber,amber]);
+  if(state.shot)box(29-kick,-2,4,4,21,4,[0xffedc4,0xffd49a,0xffb76b]);
+ }
+ const rotate=data=>{const out=new Float32Array(data);if(q)for(let i=0;i<out.length;i+=7){const x=out[i],y=out[i+1];if(q===1){out[i]=-y;out[i+1]=x;}else if(q===2){out[i]=-x;out[i+1]=-y;}else{out[i]=y;out[i+1]=-x;}}return out;};
+ return {vertices:rotate(m.vertices),lines:rotate(m.lines)};
+}

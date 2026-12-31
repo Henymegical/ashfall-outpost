@@ -41,7 +41,7 @@ const C = {
 
 const point = (x, y, z = 0) => {
   const p = project(x, y);
-  return { x: p.x, y: p.y - z };
+  return { x: p.x, y: p.y - z*Math.cos(cameraSettings.pitch*Math.PI/180)/Math.SQRT1_2 };
 };
 const xy = (x, y) => ({ x, y });
 const poly = (g, color, pts, outline = false, alpha = 1) => {
@@ -943,6 +943,17 @@ export function paintEquipment(prop,angle=prop.aimAngle||0) {
   // to the current angle before it could enter the padded rendering region.
   if(!view.gpuMesh&&scene.surfaceRelief&&prop.viewYaw!==propArtAngle(prop,true)){
     withYaw(propArtAngle(prop,true),()=>createProp(scene,prop,false,view));
+  }
+  if(scene.volumePlanet&&view.gpuMesh?.mechanism){
+    // All attached lights, motion and moving bodies now live in the mesh.
+    // The outlet remains an explicit ground-oriented UI indicator only.
+    prop.marker?.setVisible(false);
+    if(outputs.includes(kind)&&kind!=='belt'){
+      const indicator=prop.portMarker??=scene.add.graphics().setPosition(view.x,view.y).setDepth(view.depth+.2);
+      indicator.setVisible(view.visible);const yaw=prop.chartArtYaw??view.gpuMesh.yaw,pitch=view.gpuMesh.pitch,stamp=[yaw,pitch,prop.dir,prop.portLane,prop.powered].join(':');
+      if(prop.portState!==stamp){prop.portState=stamp;const old=cameraSettings.pitch;cameraSettings.pitch=pitch;try{withYaw(yaw,()=>outputIndicator(new PixelBrush(indicator.clear()),prop));}finally{cameraSettings.pitch=old;}}
+    }
+    return;
   }
   if(kind==='drill'){
     const time=prop.animTime??scene.time.now,active=!ghost&&prop.powered&&(prop.volumeGrid?Boolean(prop.process)&&totalCargo(prop)===0:totalCargo(prop)<8&&prop.deposit?.reserve>0);

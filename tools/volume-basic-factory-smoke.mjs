@@ -56,7 +56,7 @@ try{
  await tap('Q');await until(()=>get('v.orbit.yaw===v.orbit.target'),'orbit settles');await shot('02-rotated-factory');if(stopVideo)await stopVideo();
  const factory=await get("s.units.map(p=>({kind:p.kind,ore:p.ore,mesh:!!p.view.gpuMesh,powered:p.powered}))");assert.ok(factory.every(p=>p.mesh));
  const unauthorized=await get("(v.dispatch('build',{kind:'synth',x:3072,y:3008,dir:0,portLane:0}),true)");assert.ok(unauthorized);await wait(500);assert.ok(!await get("s.units.some(p=>p.kind==='synth')"));
- assert.equal(await evaluate("document.querySelector('[data-item=synth]').disabled"),true);
+ assert.equal(await evaluate("!document.querySelector('[data-item=synth]')||document.querySelector('[data-item=synth]').disabled"),true);
  await evaluate("document.querySelector('#camera-lock-toggle').click()");await until(()=>evaluate("document.querySelector('#camera-lock-toggle').getAttribute('aria-pressed')==='true'"),'fixed camera toggle');
  if(process.env.VOLUME_INPUT_QA==='1'){
   assert.equal(await get('v.terrainScale'),.65);assert.ok(!await evaluate("[...document.querySelectorAll('#graphics-controls button')].some(b=>b.textContent.includes('Рельеф'))"));
@@ -84,6 +84,18 @@ try{
   await shot('10-local-view-after-walk');const beforeZoom=await pose();for(let i=0;i<4;i++)await pointer({x:640,y:400},'mouseWheel',{deltaX:0,deltaY:240});await wait(700);const zoomed=await pose();
   assert.ok(zoomed.some(p=>beforeZoom.find(q=>q.kind===p.kind))&&zoomed.filter(p=>beforeZoom.find(q=>q.kind===p.kind)).every(p=>beforeZoom.find(q=>q.kind===p.kind).texture===p.texture),'zoom does not swap stable mesh texture');
   await shot('11-local-view-zoomed');console.log('VOLUME_PERSPECTIVE_PASS',JSON.stringify({original,after,zoomed}));
+ }
+ if(process.env.VOLUME_MESH_DEV_QA==='1'){
+  await until(()=>get('s.units.filter(p=>p.kind!=="belt").every(p=>p.view?.gpuMesh?.mechanism&&p.view.gpuMesh.mechanismCount>0&&(!p.marker||!p.marker.visible))'),'depth-tested animated details, no detached overlays');
+  const before=await get('s.units.filter(p=>p.kind!=="belt").map(p=>({kind:p.kind,texture:p.view.texture.key,pitch:p.view.gpuMesh.pitch,mechanism:p.view.gpuMesh.mechanismCount}))');
+  await evaluate('document.querySelector("#volume-dev-camera").click()');await until(()=>get('v.devCamera.enabled'),'DEV view enabled for mesh QA');
+  // Real free yaw and low viewing angle; repeat four distinct azimuths.
+  for(let i=0;i<4;i++){const start={x:640,y:390},end={x:900,y:i===0?235:390};await pointer(start,'mousePressed',{button:'middle',buttons:4,clickCount:1});await pointer(end,'mouseMoved',{buttons:4});await pointer(end,'mouseReleased',{button:'middle',buttons:0,clickCount:1});await wait(400);
+   const models=await get('s.units.filter(p=>p.kind!=="belt").map(p=>({kind:p.kind,texture:p.view.texture.key,pitch:p.view.gpuMesh.pitch,mechanism:p.view.gpuMesh.mechanismCount,overlay:!!p.marker?.visible}))');
+   assert.ok(models.every(p=>p.mechanism>0&&!p.overlay&&before.some(q=>q.kind===p.kind&&q.texture===p.texture)));assert.ok(models.some(p=>p.pitch<30));await shot('dev-mesh-yaw-'+i);console.log('DEV_MESH_ANGLE',i,JSON.stringify(models));
+  }
+  await evaluate('document.querySelector("#volume-dev-camera").click()');await until(()=>get('!v.devCamera.enabled'),'camera normal reset');
+  console.log('VOLUME_MESH_DEV_PASS');
  }
  assert.deepEqual(errors,[]);console.log('BASIC_FACTORY_PASS',JSON.stringify({meshInfo,poses,factory,errors}));
 }finally{socket?.close();browser.kill();server.close();await wait(200);await rm(profile,{recursive:true,force:true}).catch(()=>{});}

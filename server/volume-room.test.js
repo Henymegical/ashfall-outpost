@@ -13,7 +13,7 @@ test('actual SDK peers run Ashfall match on one authoritative volume and receive
  const a=await new Client(endpoint).create(ROOM_NAME,opts),b=await new Client(endpoint).joinById(a.roomId,opts);
  const local=matchMaker.getLocalRoomById(a.roomId);const results=[],replicas=new Map([[a,createPlanetVolume(7)],[b,createPlanetVolume(7)]]);
  for(const client of [a,b]){client.onMessage('volume-reset',()=>{});client.onMessage('volume-chunk',msg=>applyVolumeEdits(replicas.get(client),msg.edits));client.onMessage(RESULT_MESSAGE,r=>results.push(r));client.send('volume-ready',{});}
- await until(()=>a.state.volumeActors.size===2&&b.state.volumeActors.size===2,'peers');
+ await until(()=>a.state?.volumeActors?.size===2&&b.state?.volumeActors?.size===2,'peers');
  assert.equal(a.state.worldMode,'volume');assert.equal(a.state.volumeSeed,7);
  const actor=(c,id)=>JSON.parse(c.state.volumeActors.get(id));
  const before=actor(b,a.sessionId).position;

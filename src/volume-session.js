@@ -1,3 +1,4 @@
+import {devCameraMovementYaw} from './volume-dev-camera.js';
 import {VOLUME_PLAYER_AIM_HOLD} from '../shared/simulation/volume-combat.js';
 import {volumeRenderDepth} from './volume-occlusion.js';
 import {createVolumeMotion,volumeMotionRebase,volumeMotionTick,renderVolumeMotion} from './volume-motion.js';
@@ -72,7 +73,7 @@ export function attachVolumeSession(scene,state){
   if(!connected||!initialized||solo&&state.menuOpen)return 0;
   accumulator+=dt;let traveled=0;
   while(accumulator>=STEP_MS){accumulator-=STEP_MS;
-   const cmd={type:'volume-move',seq:++sequence,x,y,yaw:state.yaw,jump:!!state.jumpPending};state.jumpPending=false;session.send(cmd);pending.push(cmd);
+   const cmd={type:'volume-move',seq:++sequence,x,y,yaw:devCameraMovementYaw(state.devCamera,state.yaw),jump:!!state.jumpPending};state.jumpPending=false;session.send(cmd);pending.push(cmd);
    if(pending.length>24)pending.shift();volumeMotionTick(motion,actor.position);traveled+=stepVolumePlayer(world,actor,{...cmd,preserveFacing:scene.time.now-(state.shotAt??-Infinity)<VOLUME_PLAYER_AIM_HOLD},STEP_MS);
   }
   const visual=renderVolumeMotion(motion,actor.position,accumulator/STEP_MS,dt,Boolean(x||y));state.renderPosition=visual.position;state.renderGait=visual.gait;state.renderWalkPhase=visual.phase;state.visualSpeed=visual.speed;state.renderMoving=visual.moving;state.motionMetrics??=[];if(x||y){state.motionMetrics.push({dt,travel:visual.travel,gait:visual.gait});if(state.motionMetrics.length>180)state.motionMetrics.shift();}
