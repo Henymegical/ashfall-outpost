@@ -34,6 +34,21 @@ try{
  await call('Page.enable');await call('Runtime.enable');await call('Emulation.setDeviceMetricsOverride',{width:1280,height:800,deviceScaleFactor:1,mobile:false});await call('Page.navigate',{url:base+'/?world=volume&seed=7'});
  await until(async()=>{const p=await state();return p?.metrics?.chunks>=8&&await get('v.session&&s.snapshot&&v.natureMetrics?.views>100')&&p;},'game and HUD ready',700);await wait(700);
  assert.equal(await evaluate('document.querySelectorAll("#slots .slot").length'),8);assert.ok(await evaluate('document.fonts.check("16px AshfallDisplay")'));await shot('01-terminal-hud');
+ if(process.env.VOLUME_DEV_CAMERA_QA==='1'){
+  const before=await get('({yaw:v.camera.yaw,pitch:v.camera.pitch,normalYaw:v.yaw,pos:v.actor.position,edits:v.world.edits.size})');
+  assert.equal(await get('v.devCamera.enabled'),false);
+  await evaluate('document.querySelector("#volume-dev-camera").click()');await until(()=>get('v.devCamera.enabled'),'DEV mode enabled');
+  await call('Input.dispatchMouseEvent',{type:'mousePressed',x:640,y:390,button:'middle',buttons:4,clickCount:1});
+  await call('Input.dispatchMouseEvent',{type:'mouseMoved',x:850,y:235,buttons:4});
+  await until(()=>get('v.devCamera.dragging&&v.camera.pitch<.35&&Math.abs(v.camera.yaw-v.yaw)>.8'),'actual middle drag changes yaw and horizon');
+  await call('Input.dispatchMouseEvent',{type:'mouseReleased',x:850,y:235,button:'middle',buttons:0,clickCount:1});
+  await until(()=>get('!v.devCamera.dragging'),'release stops free orbit');await shot('01a-dev-horizon');
+  const moved=await get('({yaw:v.camera.yaw,pitch:v.camera.pitch,normalYaw:v.yaw,pos:v.actor.position,edits:v.world.edits.size})');
+  assert.equal(moved.normalYaw,before.normalYaw);assert.equal(moved.edits,before.edits);
+  await evaluate('document.querySelector("#volume-dev-camera").click()');await until(()=>get('!v.devCamera.enabled&&Math.abs(v.camera.pitch-Math.PI/4)<.001&&Math.abs(v.camera.yaw-v.yaw)<.001'),'ordinary view restored');
+  await shot('01b-normal-camera-restored');console.log('VOLUME_DEV_CAMERA_PASS',JSON.stringify({before,moved,restored:true}));
+ }
+
  await evaluate('document.querySelector("#bag").click()');await until(()=>evaluate('!document.querySelector("#shade").hidden&&document.querySelectorAll("#cards .slot").length===8'),'actual inventory');await shot('02-terminal-inventory');
  await evaluate('document.querySelector("#craft-tab").click()');await until(()=>evaluate('!document.querySelector("#craft-page").hidden&&document.querySelectorAll("#recipe-list button").length>0'),'actual recipe catalog');await shot('03-terminal-crafting');
  await evaluate('document.querySelector("#journal-tab").click()');await until(()=>evaluate('!document.querySelector("#journal-page").hidden'),'actual journal');await shot('04-terminal-journal');await evaluate('document.querySelector("#close").click()');
