@@ -10,7 +10,7 @@ const siteColors={grove:'#92c8a9',basalt:'#e0a77c',shard:'#ba97e7',basin:'#84cbd
 function createPanel(){
  let panel=document.getElementById('surface-survey');if(panel)return panel;
  panel=document.createElement('aside');panel.id='surface-survey';panel.hidden=true;panel.setAttribute('aria-label','Разведывательная карта');
- panel.innerHTML='<header><div><span>ПОЛЕВАЯ КАРТОГРАФИЯ</span><strong>Поверхность</strong></div><button type="button" title="Закрыть карту" aria-label="Закрыть карту">×</button></header><div class="survey-modes"><button data-survey-mode="world">Континент</button><button data-survey-mode="region">Район</button><button data-survey-mode="local">Поблизости</button><button class="survey-clear">Снять метку</button><a class="sphere-preview" target="_blank" rel="noopener" href="/sphere.html">Сфера · тест</a></div><canvas width="420" height="340"></canvas><div class="survey-legend"><span><i style="background:#ffbc83"></i> База</span><span><i style="background:#95dfd1"></i> Пещера</span><span><i style="background:#f5eedb"></i> Игрок</span><span><i style="background:#b66e63"></i> Гематит</span><span><i style="background:#b97856"></i> Куприт</span><span><i style="background:#b6d5ca"></i> Кварц</span><span><i style="background:#d9af80"></i> Терминал</span></div><div class="survey-summary"></div><small>Полная карта поверхности · M — закрыть</small>';
+ panel.innerHTML='<header><div><span>ПОЛЕВАЯ КАРТОГРАФИЯ</span><strong>Поверхность</strong></div><button type="button" title="Закрыть карту" aria-label="Закрыть карту">×</button></header><div class="survey-modes"><button data-survey-mode="world">Континент</button><button data-survey-mode="region">Район</button><button data-survey-mode="local">Поблизости</button><button class="survey-clear">Снять метку</button></div><canvas width="420" height="340"></canvas><div class="survey-legend"><span><i style="background:#ffbc83"></i> База</span><span><i style="background:#95dfd1"></i> Пещера</span><span><i style="background:#f5eedb"></i> Игрок</span><span><i style="background:#b66e63"></i> Гематит</span><span><i style="background:#b97856"></i> Куприт</span><span><i style="background:#b6d5ca"></i> Кварц</span><span><i style="background:#d9af80"></i> Терминал</span></div><div class="survey-summary"></div><small>Полная карта поверхности · M — закрыть</small>';
  document.body.append(panel);return panel;
 }
 function makeMapButton(){
@@ -27,7 +27,6 @@ function ensure(scene){
 }
 export function initSurfaceSurvey(scene){
  const panel=createPanel(),button=makeMapButton();
- panel.querySelector('.sphere-preview').href='/sphere.html?seed='+(activeTerrain.seed??10000);
  const toggle=()=>{
   if(scene.inBag||scene.position===undefined||scene.zone&&scene.zone!=='surface'||scene.caveEnteredAt!=null)return;
   const survey=ensure(scene);survey.open=!survey.open;panel.hidden=!survey.open;button.setAttribute('aria-pressed',String(survey.open));survey.lastPaint=-Infinity;

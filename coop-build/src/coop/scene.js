@@ -1,5 +1,9 @@
+import {updateCaveGardenStream} from '../../../src/cave-garden-stream.js';
+import {transitionAtmosphere} from '../../../src/transition-atmosphere.js';
+import {captureSurfaceApron,attachSurfaceApron} from '../../../src/transition-apron.js';
 import {dockKey,activeDockCarrier} from '../../../shared/simulation/surface-transport.js';
 import {updateSurfaceCargoVisual,hideSurfaceCargoVisual} from '../../../src/surface-transport-visual.js';
+import {worldFrame,physicalPoint,sheetOpen} from '../../../shared/simulation/world-walk.js';
 import {initClientRemoteSurface,advanceClientRemoteSurface} from '../../../src/remote-surface-state.js';
 import {updateUndergroundSeams,disposeUndergroundSeams,prepareSurfacePassage} from '../../../src/underground-seams-visual.js';
 import {annexVisible} from '../../../shared/simulation/cave-annexes.js';
@@ -8,7 +12,7 @@ import {registerPropIndex} from '../../../shared/simulation/prop-index.js';
 import {updateCaveIndustryVisual,hideCaveIndustry} from '../../../src/cave-industry-visual.js';
 import {updateCaveHud,hideCaveHud} from '../../../src/cave-hud.js';
 import {surveyPassage} from '../../../shared/simulation/passage.js';
-import {drawPassageTerrain,createPassageText,updatePassageVisual} from '../../../src/passage.js';
+import {updateRoof,drawPassageTerrain,createPassageText,updatePassageVisual} from '../../../src/passage.js';
 import {updateCaveFreight,hideCaveFreight} from '../../../src/cave-freight.js';
 import {initFarPropStream,isFarNatural} from '../../../src/surface-prop-stream.js';
 import {describeMaterials} from '../../../shared/simulation/materials.js';
@@ -302,7 +306,7 @@ export class Coop extends SurfaceView {
   }
 
   sendMovement(frame){
-    this.session?.send({type:MOVE,...frame,zone:this.zone,epoch:this.epoch,...(this.zone==='cave'?{caveSector:this.caveSector}:{})});
+    this.session?.send({type:MOVE,...frame,zone:this.zone,epoch:this.epoch,...(this.zone==='cave'?{caveSector:this.caveSector}:this.zone==='passage'?{caveSector:this.passageDepth}:{})});
   }
 
   predictShot(id,fields){
@@ -342,26 +346,69 @@ export class Coop extends SurfaceView {
     drawRounds(this.effects,this.localShots,now);
   }
 
-  switchZone(zone, epoch) {
+  streamRegion(zone, epoch) {
+    const start=performance.now();
+    const previous=this.motion.server;
+    const source=previous&&worldFrame(activeTerrain,previous),target=worldFrame(activeTerrain,this.position);
+    this.worldFrame=target;
+    const own=this.avatars?.get(this.session.playerId);
+    if(previous?.zone==='surface'&&zone!=='surface')this.surfaceApronRecords=captureSurfaceApron(this);
+    let retain=false;
+    if(epoch===this.epoch&&own&&source&&target&&this.surfaceCamera&&
+      (zone==='passage'||previous.zone==='passage')){
+      const a=physicalPoint(source,previous),b=physicalPoint(target,this.position);
+      retain=Math.hypot(a.x-b.x,a.y-b.y,a.z-b.z)<120;
+    }
+    if(retain){
+      this.motion.rebase(source,target,this.position);
+      this.surfaceCamera.rebase(source.offset,target.offset);
+    }
     if (this.inBag) this.toggleBag(false);
     this.ghost = null;
     this.building = false;
-    this.cameras.main.stopFollow();
+    if(!retain)this.cameras.main.stopFollow();
     disableHeightLens(this.cameras.main);this.heightLens=null;
-    this.cameraAnchor=null;this.surfaceCamera=null;
+    if(!retain){this.cameraAnchor=null;this.surfaceCamera=null;}
     this.wallPages?.return?.();
-    this.surfaceGroundStream?.dispose?.();this.farPropStream?.dispose?.();disposeUndergroundSeams(this);this.children.removeAll(true);this.roomEventViews=null;this.roomEventMarkers=[];this.fieldFindViews=null;this.sampleVisual=null;this.shaftVisual=null;hideExpeditionHUD();hideSurfaceSurvey(this);hideCaveFreight();hideCaveHud();hideCaveIndustry();hideCaveSurvey(this);this.freightLanding=null;this.industryVisual=null;this.industryNotice='';this.industryTarget=null;this.passageText=null;this.passageMarkers=[];
+    // Carry the actual upper floor through the roof cut. Static tiles are
+    // owned by the same scene and retired at the next stream boundary.
+    const descending=retain&&zone==='passage'&&target.depth===source.depth+1;
+    const ascending=retain&&zone==='passage'&&source.zone==='cave'&&target.depth===source.depth;
+    const keepSurface=descending&&source.zone==='surface';
+    const keep=new Set();
+    if(keepSurface){
+      for(const {image} of this.surfaceGroundStream?.views?.values()??[])if(image.scene)keep.add(image);
+    }else{
+      this.surfaceGroundStream?.dispose?.();
+      if((descending||ascending)&&source.zone==='cave'&&this.floorMesh?.scene)keep.add(this.floorMesh);
+    }
+    this.apron=ascending?[]:[...keep];this.lowerApron=ascending?[...keep]:[];this.coverBand=undefined;this.lowerCoverBand=undefined;
+    for(const image of keep){
+      const a=source.offset,b=target.offset;
+      image.relocateGround({x:a.x-b.x,y:a.y-b.y,z:a.z-b.z});
+      image.setDepth(-13);
+    }
+    this.farPropStream?.dispose?.();disposeUndergroundSeams(this);
+    for(const obj of [...this.children.list]){
+      if(keep.has(obj)||retain&&(obj===own||obj===this.cameraAnchor))continue;
+      if(obj.scene)obj.destroy();
+    }
+    const released=performance.now();
+    this.roomEventViews=null;this.roomEventMarkers=[];this.fieldFindViews=null;this.sampleVisual=null;this.shaftVisual=null;hideExpeditionHUD();hideSurfaceSurvey(this);hideCaveFreight();hideCaveHud();hideCaveIndustry();hideCaveSurvey(this);this.freightLanding=null;this.industryVisual=null;this.industryNotice='';this.industryTarget=null;this.passageText=null;this.passageMarkers=[];
     resetWorldVfx(this);
     releaseCaveWallCache(this);
     this.caveDecor=[];this.wardenSite=null;this.caveVfx=null;this.layout=null;this.caveLayout=null;this.motion.relief=null;
     this.epoch = epoch;
     this.zone = zone;
     this.lastInput = '';
-    this.timeline.reset();
-    this.motion.reset(this.position,this.snapshotReceivedAt??performance.now());
+    if(!retain){
+      this.timeline.reset();
+      this.motion.reset(this.position,this.snapshotReceivedAt??performance.now());
+    }
     this.localShots=[];this.ownShotIds.clear();this.localAim=null;this.lastVisualShot=-Infinity;
     this.lastUIKey = '';
     this.avatars = new Map();
+    if(retain)this.avatars.set(this.session.playerId,own);
     this.unitViews = new Map();
     this.enemyViews = new Map();
     this.staticProps = new Map();this.remoteWorld=null;
@@ -399,9 +446,9 @@ export class Coop extends SurfaceView {
       this.creature = this.add.graphics();
     } else if(zone==='passage'){
       const player=this.snapshot.players[this.session.playerId];this.passageDepth=player.passageDepth;
-      this.layout=this.caveLayout=surveyPassage(this.snapshot.cave.seed,this.passageDepth);
+      this.layout=this.caveLayout=target.layout;
       this.motion.relief=this.layout.relief;this.grid=this.add.graphics().setVisible(false);
-      drawPassageTerrain(this);this.passageText=createPassageText(this);
+      drawPassageTerrain(this);this.surfaceApronProps=this.passageDepth===1?attachSurfaceApron(this,this.surfaceApronRecords,target.offset):[];updateRoof(this,this.position);this.passageText=createPassageText(this);
     } else {
       this.grid = this.add.graphics().setVisible(false);
       this.caveSector=this.snapshot.cave.sector;
@@ -434,8 +481,16 @@ export class Coop extends SurfaceView {
     const corners = footprint(0, 0, surface ? WIDTH : this.caveLayout ? this.caveLayout.relief.width : FACILITY.width, surface ? HEIGHT : this.caveLayout ? this.caveLayout.relief.heightUnits : FACILITY.length);
     const xs=corners.map(p=>p.x),ys=corners.map(p=>p.y);
     const bounds=surface?surfaceBounds(WIDTH,HEIGHT):{left:Math.min(...xs),right:Math.max(...xs),top:Math.min(...ys),bottom:Math.max(...ys)};
-    this.cameras.main.setBackgroundColor(surface ? '#17111d' : zone==='cave'?caveStratum(this.caveSector).background:zone==='passage'?caveStratum(this.passageDepth).background:'#18121f')
+    this.cameras.main.setBackgroundColor(zone==='facility'?'#18121f':transitionAtmosphere(this.layout,this.position).background)
       .setBounds(bounds.left,bounds.top-145,bounds.right-bounds.left,bounds.bottom-bounds.top+145);
+    if(retain){
+      const relief=this.caveLayout?.relief??null,rig=this.surfaceCamera;
+      rig.relief=relief??true;rig.suspendedBounds=null;
+      this.cameraAnchor.setPosition(rig.anchor.x,rig.anchor.y);
+      this.cameras.main.removeBounds().centerOn(rig.anchor.x,rig.anchor.y);
+      this.heightLens=enableHeightLens(this,this.cameras.main,this.motion.position,relief);
+    }
+    this.lastStreamMetrics={zone,depth:target?.depth??0,retain,releaseMs:released-start,totalMs:performance.now()-start,material:this.lastRegionPreparation??null};
   }
 
   applySnapshot() {
@@ -446,10 +501,10 @@ export class Coop extends SurfaceView {
     if (!player) return;
     el('hud').hidden = false;
     this.position = player;
-    if (player.zone !== this.zone || snapshot.epoch !== this.epoch) this.switchZone(player.zone, snapshot.epoch);
-    if(player.zone==='passage'&&player.passageDepth!==this.passageDepth)this.switchZone(player.zone,snapshot.epoch);
+    if (player.zone !== this.zone || snapshot.epoch !== this.epoch) this.streamRegion(player.zone, snapshot.epoch);
+    if(player.zone==='passage'&&player.passageDepth!==this.passageDepth)this.streamRegion(player.zone,snapshot.epoch);
     if(player.zone==='cave' && snapshot.cave.sector!==this.caveSector){
-      this.switchZone(player.zone,snapshot.epoch);
+      this.streamRegion(player.zone,snapshot.epoch);
     }
     const previousStone=this.bag.stone??0,previousMining=this.mining?.target.kind;
     Object.assign(this.bag, snapshot.bag, { coreHealth: snapshot.coreHealth });
@@ -654,7 +709,11 @@ export class Coop extends SurfaceView {
   }
 
   movementCollision(){
-    return this.zone==='passage'?(x,y)=>this.layout.open(x,y):this.zone==='cave'?(x,y)=>caveCanStand(this.caveLayout,this.snapshot.cave.veins,x,y):
+    if(this.zone==='passage'){
+      const frame=worldFrame(activeTerrain,this.position);
+      return (x,y)=>sheetOpen(activeTerrain,frame,{x,y});
+    }
+    return this.zone==='cave'?(x,y)=>caveCanStand(this.caveLayout,this.snapshot.cave.veins,x,y):
       this.zone==='facility'?canMoveInFacility:(x,y)=>canStand(x,y,this.props);
   }
   captureMovementInput(now=performance.now()){
@@ -691,6 +750,7 @@ export class Coop extends SurfaceView {
   }
 
   drawCave(time) {
+    updateCaveGardenStream(this);
     const cave=this.snapshot.cave,clock=this.renderPair?.time??this.snapshot.time;
     const events=roomEvents(this.layout,new Set(cave.roomEventClaims??[]),cave.veins),trial=readTrialSnapshot(cave.roomTrial);paintRoomEvents(this,events,cave.enemies);
     this.expedition.sample=cave.expedition;paintExpeditionSample(this,cave.expedition);paintCaveShaft(this,cave.expedition);
@@ -734,9 +794,9 @@ export class Coop extends SurfaceView {
     const visiblePosition=this.motion.position??this.position;
     const event=nearbyRoomEvent(events,visiblePosition);if(event)hint=roomEventHint(event,cave.enemies,this.health,trial);
     const passage=chooseCavePassage(this.layout,visiblePosition,cave.expedition);
-    if(passage==='surface')hint='Пройди к выходу · T — быстрый подъём';
-    if(passage==='ascend')hint='Пройди к выходу · T — быстрый подъём';
-    if(passage==='descend')hint='Войди в разлом · T — быстрый спуск';
+    if(passage==='surface')hint='Иди по склону вверх';
+    if(passage==='ascend')hint='Иди по склону вверх';
+    if(passage==='descend')hint='Иди по наклонному проходу глубже';
     if(passage==='locked')hint='Разлом заперт: нужен анализатор на базе';
     if(cave.expedition?.stage==='available'&&sampleSite(this.layout)&&near(sampleSite(this.layout),visiblePosition)<SAMPLE_RANGE)hint='T — забрать глубинный образец';
     if(trial.active)hint=`Испытание жилы · ${Math.ceil((12000-trial.active.elapsed)/1000)} с · останься в камере`;

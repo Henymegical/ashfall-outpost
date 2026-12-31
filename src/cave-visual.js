@@ -1,3 +1,7 @@
+import {uploadCaveMaterialRows} from './cave-material-upload.js';
+import {caveRenderCache} from './cave-render-cache.js';
+import {terrainMaterialColor} from './terrain-visual.js';
+import {withTerrain} from '../shared/simulation/terrain.js';
 import {takePreparedCaveRegion,caveRegionKey} from './cave-region-cache.js';
 import {refreshAnnexArt} from './cave-annex-visual.js';
 import {annexProfile} from '../shared/simulation/cave-annexes.js';
@@ -126,12 +130,23 @@ function bedrockField(width,height){
  }
  return (x,y)=>{const a=clamp((x+pad)/step,0,cols-1),b=clamp((y+pad)/step,0,rows-1),i=Math.floor(a),j=Math.floor(b),u=a-i,v=b-j,ii=Math.min(cols-1,i+1),jj=Math.min(rows-1,j+1);return lerp(lerp(data[j*cols+i],data[j*cols+ii],u),lerp(data[jj*cols+i],data[jj*cols+ii],u),v);};
 }
+// The first ramp samples the same physical surface palette at its lip.
+ // Bake only a small bounded lookup lattice, not a second full ground atlas.
+function entrancePalette(layout){
+ const blend=layout.surfaceBlend;if(!blend)return null;
+ const step=16,x0=layout.upper.x-160,y0=layout.upper.y-272,cols=21,rows=21,colors=new Float32Array(cols*rows*3);
+ withTerrain(blend.terrain,()=>{for(let j=0;j<rows;j++)for(let i=0;i<cols;i++){
+  const c=terrainMaterialColor(x0+i*step+blend.offset.x,y0+j*step+blend.offset.y),k=(j*cols+i)*3;colors[k]=c>>16&255;colors[k+1]=c>>8&255;colors[k+2]=c&255;
+ }});
+ return (x,y)=>{const u=clamp((x-x0)/step,0,cols-1),v=clamp((y-y0)/step,0,rows-1),i=Math.floor(u),j=Math.floor(v),a=u-i,b=v-j,ii=Math.min(cols-1,i+1),jj=Math.min(rows-1,j+1);return [0,1,2].map(c=>lerp(lerp(colors[(j*cols+i)*3+c],colors[(j*cols+ii)*3+c],a),lerp(colors[(jj*cols+i)*3+c],colors[(jj*cols+ii)*3+c],a),b));};
+}
 const materialStatic=new WeakMap();
 export function caveMaterialSampler(layout,map,tile,params,distance=caveDistanceField(map,tile)){
  const height=layout.relief.height,sector=layout.sector??1,tint=caveStratum(sector).tint;
+ const previous=layout.passage?(sector===1?[0,0,0]:caveStratum(sector-1).tint):null;
  let cache=materialStatic.get(layout);
- if(!cache){cache={basalt:basaltField(map[0].length*tile,map.length*tile),facet:caveSlopeFacets(layout.relief),bedrock:bedrockField(layout.relief.width,layout.relief.heightUnits),habitat:sector>1?caveRoomPalette(layout):null};materialStatic.set(layout,cache);}
- const {basalt,facet,bedrock,habitat}=cache;
+ if(!cache){cache={basalt:basaltField(map[0].length*tile,map.length*tile),facet:caveSlopeFacets(layout.relief),bedrock:bedrockField(layout.relief.width,layout.relief.heightUnits),habitat:sector>1?caveRoomPalette(layout):null,entrance:entrancePalette(layout)};materialStatic.set(layout,cache);}
+ const {basalt,facet,bedrock,habitat,entrance}=cache;
  const {x0,y0,sampleStep,c:cos,s}=params,sin=-s,sqrt2=Math.SQRT2;
  return (i,j,pixels,k)=>{
     const sy=y0+(j+.5)*sampleStep,gy=sy*sqrt2,sx=x0+(i+.5)*sampleStep,x=sx*cos-gy*sin,y=sx*sin+gy*cos;
@@ -188,7 +203,13 @@ export function caveMaterialSampler(layout,map,tile,params,distance=caveDistance
           b=24+fade*(near*12+pressure*3+tone)+mass;
         }
         // Secondary strata have distinct mineral hues while retaining the same relief lightness.
-        if(sector>1){const amount=open?1:.44;r+=tint[0]*amount;g+=tint[1]*amount;b+=tint[2]*amount;}
+        if(previous){
+          const t=smooth((layout.upper.y-12-y)/(layout.upper.y-layout.lower.y-24)),amount=open?1:.44;
+          r+=lerp(previous[0],tint[0],t)*amount;
+          g+=lerp(previous[1],tint[1],t)*amount;
+          b+=lerp(previous[2],tint[2],t)*amount;
+        }else if(sector>1){const amount=open?1:.44;r+=tint[0]*amount;g+=tint[1]*amount;b+=tint[2]*amount;}
+        if(entrance&&open){const amount=smooth((layout.upper.y-12-y)/300);if(amount<1){const surface=entrance(x,y);r=lerp(surface[0],r,amount);g=lerp(surface[1],g,amount);b=lerp(surface[2],b,amount);}}
         if(habitat&&open){const hx=Math.floor(x/habitat.step),hy=Math.floor(y/habitat.step);if(hx>=0&&hy>=0&&hx<habitat.cols&&hy<habitat.rows){const q=(hy*habitat.cols+hx)*3;r+=habitat.field[q];g+=habitat.field[q+1];b+=habitat.field[q+2];}}
     pixels[k]=r;pixels[k+1]=g;pixels[k+2]=b;pixels[k+3]=255;
  };
@@ -212,21 +233,67 @@ export function bakeCaveMaterialData(layout,map,tile,plan=caveMaterialPlan(layou
  applyCaveStoneMaterial(fine,w,h,material);bakeCaveStoneChips(fine,w,h,material);bakeCaveVentFissures(fine,w,h,material);
  return {plan,basePixels:pixels,finePixels:fine};
 }
+const materialTextureKey=(scene,layout,map,yaw)=>'ash-cave-material-v25-'+scene.sys.settings.key+'-'+caveRegionKey(layout,map,yaw);
+const materialUploads=new WeakMap(),UPLOAD_ROWS=128;
+function registerUploaded(scene,upload,layout,map){
+ const {data,plan,tex,key,logical,cache}=upload,{x0,y0,step,sampleStep,w,h,bw,bh,seed,params}=plan,pixels=data.basePixels;
+ const material={layout:{...layout,grid:map},seed,x0,y0,step,basePixels:pixels,baseWidth:bw,baseHeight:bh,sampleStep,c:params.c,s:params.s,tilt:params.tilt};
+ const g={tex,ctx:tex.context,pixels,material,params,map,tile:64,w,h,bw,bh,distance:caveDistanceField(map,64)};
+ const entry=cache.store(logical,key,g,pixels.byteLength+2*data.finePixels.byteLength);g.cacheEntry=entry;g.cache=cache;
+ g.preuploadProfile={workerMs:data.workerMs,uploadMs:upload.totalMs,largestSliceMs:upload.largestMs,bytes:upload.bytes,slices:upload.slices,finishMs:upload.finishMs??0,modes:upload.modes,cache:cache.info};
+ cache.release(entry);materialUploads.delete(scene.textures);return entry;
+}
+export function pumpCaveRenderPreparation(scene,layout,map,yaw=cameraSettings.yaw){
+ if(!scene.textures||!layout)return false;
+ const cache=caveRenderCache(scene.textures),logical=materialTextureKey(scene,layout,map,yaw);
+ if(cache.canReuse(logical))return true;
+ let upload=materialUploads.get(scene.textures);
+ if(upload&&upload.logical!==logical){if(scene.textures.exists(upload.key))scene.textures.remove(upload.key);materialUploads.delete(scene.textures);upload=null;}
+ if(!upload){
+  const plan=caveMaterialPlan(layout,map,64),data=takePreparedCaveRegion(layout,map,plan);if(!data)return false;
+  const start=performance.now(),key=cache.key(logical),tex=scene.textures.createCanvas(key,plan.w,plan.h);
+  if(!tex)return false;tex.setFilter(1);
+  upload={logical,key,tex,plan,data,cache,next:0,totalMs:performance.now()-start,largestMs:performance.now()-start,bytes:0,slices:0,modes:{}};materialUploads.set(scene.textures,upload);
+ }
+ const start=performance.now(),r=uploadCaveMaterialRows(scene.game?.renderer,upload.tex,upload.data.finePixels,upload.plan.w,upload.plan.h,upload.next,UPLOAD_ROWS);
+ const ms=performance.now()-start;upload.next=r.next;upload.totalMs+=ms;upload.largestMs=Math.max(upload.largestMs,ms);upload.bytes+=r.bytes;upload.slices++;upload.modes[r.mode]=(upload.modes[r.mode]??0)+1;
+ if(upload.next>=upload.plan.h)registerUploaded(scene,upload,layout,map);
+ return true;
+}
+function finishCaveRenderPreparation(scene,logical,layout,map){
+ const upload=materialUploads.get(scene.textures);if(!upload||upload.logical!==logical)return;
+ const start=performance.now(),r=uploadCaveMaterialRows(scene.game?.renderer,upload.tex,upload.data.finePixels,upload.plan.w,upload.plan.h,upload.next,upload.plan.h-upload.next);
+ upload.finishMs=performance.now()-start;upload.totalMs+=upload.finishMs;upload.largestMs=Math.max(upload.largestMs,upload.finishMs);upload.bytes+=r.bytes;upload.slices++;upload.modes[r.mode]=(upload.modes[r.mode]??0)+1;upload.next=r.next;
+ registerUploaded(scene,upload,layout,map);
+}
+export function hasCaveRenderMaterial(scene,layout,map,yaw=cameraSettings.yaw){
+ return !!scene.textures&&caveRenderCache(scene.textures).canReuse(materialTextureKey(scene,layout,map,yaw));
+}
 export function paintCaveMaterial(scene,map,tile){
  const started=performance.now(),plan=caveMaterialPlan(scene.layout,map,tile),{x0,y0,step,sampleStep,w,h,bw,bh,seed,params}=plan;
- const key='ash-cave-material-v24-'+scene.sys.settings.key+'-'+caveRegionKey(scene.layout,map,plan.yaw);
- if(!scene.textures.exists(key)){
-  const tex=scene.textures.createCanvas(key,w,h),ctx=tex.context,distance=caveDistanceField(map,tile);
+ const cache=caveRenderCache(scene.textures),logical=materialTextureKey(scene,scene.layout,map,plan.yaw);
+ finishCaveRenderPreparation(scene,logical,scene.layout,map);
+ let entry=cache.take(logical);
+ if(entry&&!scene.textures.exists(entry.key)){cache.dirty(entry);cache.release(entry);entry=null;}
+ if(entry){
+  const g=entry.data;g.map=map;g.material={...g.material,layout:{...scene.layout,grid:map}};g.version=(g.version??0)+1;g.prepared=null;g.pendingPreparation=null;
+  scene.caveGroundMaterial=g;scene.lastRegionPreparation={usedPrepared:!!g.preuploadProfile,reusedTexture:true,preupload:g.preuploadProfile??null,mainMs:performance.now()-started,bytes:entry.bytes};
+ }else{
+  const key=cache.key(logical),tex=scene.textures.createCanvas(key,w,h),ctx=tex.context,distance=caveDistanceField(map,tile);
   const prepared=takePreparedCaveRegion(scene.layout,map,plan),data=prepared??bakeCaveMaterialData(scene.layout,map,tile,plan,distance),pixels=data.basePixels;
   const fine=ctx.createImageData(w,h);fine.data.set(data.finePixels);ctx.putImageData(fine,0,0);
   const material={layout:{...scene.layout,grid:map},seed,x0,y0,step,basePixels:pixels,baseWidth:bw,baseHeight:bh,sampleStep,c:params.c,s:params.s,tilt:params.tilt};
   tex.refresh();tex.setFilter(1);
-  scene.caveGroundMaterial={tex,ctx,pixels,material,params,map,tile,w,h,bw,bh,distance};
-  scene.lastRegionPreparation={usedPrepared:Boolean(prepared),workerMs:prepared?.workerMs??null,mainMs:performance.now()-started,bytes:data.basePixels.byteLength+data.finePixels.byteLength};
+  const g={tex,ctx,pixels,material,params,map,tile,w,h,bw,bh,distance};entry=cache.store(logical,key,g,pixels.byteLength+2*data.finePixels.byteLength);g.cacheEntry=entry;g.cache=cache;
+  scene.caveGroundMaterial=g;scene.lastRegionPreparation={usedPrepared:Boolean(prepared),reusedTexture:false,workerMs:prepared?.workerMs??null,mainMs:performance.now()-started,bytes:entry.bytes};
  }
- const image=scene.add.image(x0,y0,key).setOrigin(0).setScale(step).setDepth(-12);
- image.once('destroy',()=>{if(scene.textures.exists(key))scene.textures.remove(key);});
- return groundMesh(image,map[0].length*tile,map.length*tile,scene.layout.relief);
+ const image=scene.add.image(x0,y0,entry.key).setOrigin(0).setScale(step).setDepth(-12);
+ image.once('destroy',()=>cache.release(entry));
+
+ const l=scene.layout,seams=l.passage
+   ?[{x:l.upper.x,y:l.upper.y-12},{x:l.lower.x,y:l.lower.y+12}]
+   :[{x:l.exit.x,y:l.exit.y-12},shaftSite(l)];
+ return scene.floorMesh=groundMesh(image,map[0].length*tile,map.length*tile,l.relief,undefined,{seams});
 }
 
 // A single existing texture is patched only around newly excavated tiles.
@@ -264,6 +331,7 @@ export function patchCaveGroundMaterial(scene,newMap){
  const changed=[];
  for(let y=0;y<newMap.length;y++)for(let x=0;x<newMap[y].length;x++)if(g.map[y][x]!==newMap[y][x])changed.push({x,y});
  if(!changed.length)return;
+ g.cache?.dirty(g.cacheEntry);
  const cols=newMap[0].length,id=changed.length===1?changed[0].y*cols+changed[0].x:-1,key=changed.map(p=>p.y*cols+p.x+':'+newMap[p.y][p.x]).join(',');
  let result,profile;
  if(g.prepared&&g.prepared.version===(g.version??0)&&(g.prepared.key===key||g.prepared.key===undefined&&g.prepared.id===id)){
@@ -511,7 +579,11 @@ export function createCaveWalls(scene,_staticBrush,map,tile){
   scene.caveForeground=[];
   scene.caveWallCache={angles:new Map(),cycle:0,textureBytes:0,painted:0,reused:0,partialResumes:0};
   if(!scene.caveCacheCleanup&&scene.events){scene.caveCacheCleanup=true;scene.events.once('shutdown',()=>{releaseCaveWallCache(scene);scene.caveCacheCleanup=false;});}
-  for(const _ of wallPages(scene,map,caveWallContours(map,tile,scene.layout.relief),true)){ /* initial bake */ }
+  if(scene.cameras?.main&&scene.position){
+    streamWallPages(scene,map,scene.layout.relief.project(scene.position.x,scene.position.y));
+  }else{
+    for(const _ of wallPages(scene,map,caveWallContours(map,tile,scene.layout.relief),true)){ /* offline bake */ }
+  }
 }
 function wallFrame(edge,li,ei,loopLength,slot){
   const step=PIXEL_SIZE,points=edge.samples.flatMap(s=>[s.foot,s.lower,s.mid,s.ledge,s.cap]);
@@ -639,15 +711,10 @@ export function rotateWalls(scene,settled){
   }
   scene.caveWallFocus={x:focus.x,y:focus.y,zoom:camera.zoom,width:camera.width,height:camera.height};
 }
-export function refreshExcavatedWalls(scene){
-  const started=performance.now();
-  for(const w of scene.caveForeground??[])w.image?.destroy();
-  releaseCaveWallCache(scene);
-  const map=scene.caveWallMap=caveExcavationMap(scene.layout);
-  patchCaveGroundMaterial(scene,map);
+function streamWallPages(scene,map,focus){
   const loops=caveWallContours(map,64,scene.layout.relief);scene.caveWallLoops=loops;
   scene.caveWallCache={angles:new Map(),cycle:0,textureBytes:0,painted:0,reused:0,partialResumes:0};
-  const camera=scene.cameras.main,focus=scene.cameraAnchor??scene.layout.relief.project(scene.position.x,scene.position.y);
+  const camera=scene.cameras.main;
   for(const [li,loop] of loops.entries())for(const [ei,edge] of loop.entries()){
     const image=scene.add.graphics().setName('cave-wall').setVisible(false),wall={image,loop:li,index:ei,loopLength:loop.length,depthY:0};
     scene.caveForeground.push(wall);
@@ -655,6 +722,14 @@ export function refreshExcavatedWalls(scene){
   }
   scene.caveWallFocus={x:focus.x,y:focus.y,zoom:camera.zoom,width:camera.width,height:camera.height};
   scene.wallPages=wallPages(scene,map,loops);scene.lastMapKey='';
+}
+export function refreshExcavatedWalls(scene){
+  const started=performance.now();
+  for(const w of scene.caveForeground??[])w.image?.destroy();
+  releaseCaveWallCache(scene);
+  const map=scene.caveWallMap=caveExcavationMap(scene.layout);
+  patchCaveGroundMaterial(scene,map);
+  streamWallPages(scene,map,scene.cameraAnchor??scene.layout.relief.project(scene.position.x,scene.position.y));
   for(const v of scene.veins??[])if(v.excavation&&v.view?.visible)v.view.orbitAnchor?.();
   refreshAnnexArt(scene);scene.fogState?.refreshMask?.();
   scene.lastExcavationRenderMs=performance.now()-started;
@@ -791,7 +866,9 @@ export function updateCaveOcclusion(scene,actors,delta=16){
   for(const wall of walls){
     if(!wall.image.scene||wall.image.visible===false)continue;
     const coverage=wall.occlusionCoverage??0;
-    const target=1-.50*smooth((coverage-.10)/.24),current=wall.image.alpha;
+    const exposure=scene.apron?.length&&scene.layout?.passage?smooth((scene.coverBand??0)*2):1;
+    const target=exposure*(1-.50*smooth((coverage-.10)/.24)),current=wall.image.alpha;
+    if(current>exposure){wall.image.setAlpha(exposure);continue;}
     if(target===current)continue;
     const factor=1-Math.exp(-Math.min(delta,80)/(target<current?62:95));
     if(Math.abs(target-current)>.004)wall.image.setAlpha(current+(target-current)*factor);

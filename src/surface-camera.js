@@ -13,6 +13,15 @@ const sample=(p,relief)=>({...project(p.x,p.y),z:relief?(relief.height??terrainH
 // projection, collision and simulation never use these filtered coordinates.
 export class SurfaceCameraRig {
   constructor(relief=true,locked=()=>graphicsSettings.enabled('cameraLock')){this.relief=relief;this.locked=locked;}
+  rebase(from,to){
+    // Preserve screen-space lead, velocity and smoothing at a floating-origin change.
+    const dx=from.x-to.x,dy=from.y-to.y,dz=from.z-to.z;
+    const shift=project(dx,dy);
+    this.last.x+=dx;this.last.y+=dy;
+    this.stable.x+=shift.x;this.stable.y+=shift.y;this.stable.z+=dz;
+    this.elevation+=dz;
+    this.anchor.x+=shift.x;this.anchor.y+=shift.y-dz;
+  }
   reset(position){
     const p=sample(position,this.relief);
     this.last={x:position.x,y:position.y};

@@ -1,3 +1,4 @@
+import {RADIUS} from '../shared/simulation/world.js';
 import {SMELTING,ASSEMBLY,MATERIALS} from '../shared/simulation/materials.js';
 import {surfaceOreKey,surfaceOreName} from '../shared/simulation/surface-geology.js';
 import {isRemoteFrontier} from '../shared/simulation/geography.js';
@@ -11,6 +12,7 @@ const near=(units,position,predicate)=>units.filter(predicate).sort((a,b)=>Math.
 export function surfaceObjective({bag={},units=[],position,mouth,modules=0,research=null,oreCells=[]}){
  const at=position??{x:0,y:0};
  const furnace=near(units,at,p=>p.kind==='furnace'),base=near(units,at,p=>p.kind==='relay'),assembly=near(units,at,p=>p.kind==='assembler');
+ const approach=mouth?{x:mouth.x+mouth.w/2,y:mouth.y+mouth.h+RADIUS+32}:null;
  const compact=p=>p?center(p):null,remote=isRemoteFrontier(at.x,at.y),localMineral=remote?near(oreCells,at,p=>p.reserve>0&&surfaceOreKey(p)!=='ore'&&Math.hypot(center(p).x-at.x,center(p).y-at.y)<650):null,ready=SMELTING.slice(1).find(r=>Object.entries(r.input).every(([k,n])=>(bag[k]??0)>=n));
  if(remote&&localMineral&&(!furnace||Math.hypot(center(furnace).x-at.x,center(furnace).y-at.y)>1200))return {title:'Открытая жила · '+surfaceOreName(localMineral),detail:'Физический запас '+localMineral.reserve+' · F — добыть',target:center(localMineral)};
  if(ready){
@@ -30,7 +32,7 @@ export function surfaceObjective({bag={},units=[],position,mouth,modules=0,resea
   if(!missing)return {title:'Готова следующая ступень',detail:recipe.name+' · '+(modules+1)+'/'+ROCKET_MODULES,target:compact(base)};
   if(!base||Math.hypot(center(base).x-at.x,center(base).y-at.y)<1600)return {title:'Технические испытания',detail:missing.label+(missing.needed!==undefined?' '+missing.value+'/'+missing.needed:''),target:compact(base)};
  }
- if((bag.hematite??0)>=2||(bag.cuprite??0)>=2||(bag.cassiterite??0)>=2)return {title:'Нужен графит для плавки',detail:'Тёмные углеродные жилы в стенах',target:compact(mouth)};
+ if((bag.hematite??0)>=2||(bag.cuprite??0)>=2||(bag.cassiterite??0)>=2)return {title:'Нужен графит для плавки',detail:'Тёмные углеродные жилы в стенах',target:approach};
  if(remote)return {title:'Разведка дальнего района',detail:'Ищи реальные жилы и безопасные места для аванпоста · карта M',target:null};
- return {title:'Пещера · месторождения',detail:'Разведай породу, возвращай сырьё на базу',target:compact(mouth)};
+ return {title:'Пещера · месторождения',detail:'Подойди к открытому склону, спустись пешком',target:approach};
 }

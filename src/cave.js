@@ -1,3 +1,6 @@
+import {legacyPassageEnabled} from './navigation-mode.js';
+import {surfaceMouthAnchor} from '../shared/simulation/underground-topology.js';
+import {paintCutBanks} from "./cut-banks.js";
 import {updateUndergroundSeams,disposeUndergroundSeams} from './underground-seams-visual.js';
 import {bindAnnexArt} from './cave-annex-visual.js';
 import {annexProfile,annexVisible} from '../shared/simulation/cave-annexes.js';
@@ -24,7 +27,7 @@ import {paintCaveShaft} from './expedition-visual.js';
 import {sampleSite,claimSample,finishSampleTrip,scannerBonus,technologyOpen,SAMPLE_RANGE} from '../shared/simulation/expedition.js';
 import {paintExpeditionSample,sampleHint,hideExpeditionHUD} from './expedition-visual.js';
 import {actorVfx,updateWorldVfx} from './world-vfx.js';
-import {caveGarden} from './cave-garden.js';
+import {createCaveGardenStream,updateCaveGardenStream} from './cave-garden-stream.js';
 import {createCaveLair} from './cave-lair.js';
 import {isPrimaryPress,shotPose} from './fire-input.js';
 import {enableHeightLens,cameraRenderZoom} from './height-lens.js';
@@ -36,14 +39,14 @@ import {caveCanStand,createCaveCreature,stepCaveCreature,caveBurstHits,caveConta
 import {caveCreatureSpawns,caveCreatureReward,caveCreatureStatus,isCaveBoss,caveCreatureProfile,caveCreatureShotDamage,caveCreatureMembrane} from '../shared/simulation/cave-creatures.js';
 import Phaser from 'phaser';
 import { PixelBrush } from './pixel-brush.js';
-import {terrainMaterialColor} from './terrain-visual.js';
+
 import { paintCaveMaterial, createCaveWalls, refreshExcavatedWalls, updateCaveOcclusion } from './cave-visual.js';
 import {caveActorVisible,createCaveExit,updateCaveEnvironment,createVentLight,drawCaveVent,drawCaveAttack,drawCaveSpore,addCaveCreatureDeath,drawCaveCreatureDeaths} from './cave-effects.js';
 import { surveyCave, TILE as tile, centerOf } from './cave-layout.js';
 import { driftingDust, lightPool, fitGroundLight } from './atmosphere.js';
 import { drawRounds, carbine } from './projectiles.js';
 import { project, unproject, cameraSettings } from './projection.js';
-import {CAVE_MOUTH,CAVE_ENTRY,projectSurface} from '../shared/simulation/terrain.js';
+import {CAVE_MOUTH,CAVE_ENTRY,activeTerrain,projectSurface} from '../shared/simulation/terrain.js';
 import { caveCreaturePose } from './creature-motion.js';
 import { createProp, placeActor } from './primitives.js';
 import { gameState, randomSource, moveActor, SPAWN } from './world.js';
@@ -64,24 +67,7 @@ export function drawCaveMouth(scene,prop){
     const foot=projectSurface(cx,cy),g=new PixelBrush(view.clear().setPosition(foot.x,foot.y));
     const point=(x,y,drop=0)=>{const p=projectSurface(cx+x,cy+y);return {x:p.x-foot.x,y:p.y-foot.y+drop};};
     const outer=ring.map(([x,y])=>point(x,y));
-    const inner=ring.map(([x,y],i)=>point(x*(.63+(i%3)*.035)-1,y*.61+1,2.5));
-    const deep=ring.map(([x,y])=>point(x*.53-1,y*.49+1,5));
-    g.fillStyle(terrainMaterialColor(cx,cy,-20)).fillPoints(outer,true);
-    for(let i=0;i<ring.length;i++){
-      const j=(i+1)%ring.length,mx=(ring[i][0]+ring[j][0])/2,my=(ring[i][1]+ring[j][1])/2;
-      const shade=-4+(-mx*.31-my*.42)+((i*17)%9-4);
-      g.fillStyle(terrainMaterialColor(cx+mx,cy+my,shade)).fillPoints([outer[i],outer[j],inner[j],inner[i]],true);
-      if(i%3!==1){g.lineStyle(1.6,terrainMaterialColor(cx+mx,cy+my,shade+12),.65).lineBetween(outer[i].x,outer[i].y,outer[j].x,outer[j].y);}
-    }
-    g.fillStyle(0x171820).fillPoints(inner,true);
-    g.fillStyle(0x10121a).fillPoints(deep,true);
-    // Broken ledges, not a human-built rim, with one tiny mineral streak.
-    for(const [x,y,dx,dy] of [[-25,0,-5,2],[-12,-16,-4,-3],[17,-12,4,-3],[23,6,5,2],[-15,12,-4,3]]){
-      const a=point(x,y),b=point(x+dx,y+dy);
-      g.lineStyle(1.6,terrainMaterialColor(cx+x,cy+y,-17),.7).lineBetween(a.x,a.y,b.x,b.y);
-    }
-    const a=point(-20,-8),b=point(-17,-10);
-    g.lineStyle(1.6,0x697d78,.5).lineBetween(a.x,a.y,b.x,b.y);
+    paintCutBanks(g,(x,y,z)=>point(x,y+prop.h/2+12,-z),true);
     prop.halfWidth=Math.max(...outer.map(p=>Math.abs(p.x)))+2;
     prop.front=foot.y+Math.max(...outer.map(p=>p.y));prop.top=foot.y+Math.min(...outer.map(p=>p.y));
     return foot;
@@ -92,7 +78,7 @@ export function drawCaveMouth(scene,prop){
 export function updateCaveMouthLabel(scene,mouth=CAVE_MOUTH){
   const label=scene.caveLabel,position=scene.motion?.position??scene.position;
   if(!label||!position)return;
-  const near=canEnterSurfaceCave(position,mouth),center=projectSurface(mouth.x+mouth.w/2,mouth.y+mouth.h/2);
+  const near=canEnterSurfaceCave(position,mouth),anchor=surfaceMouthAnchor(activeTerrain),center=projectSurface(anchor.x,anchor.y+28);
   label.setVisible(caveMouthDistance(position,mouth)<275);
   const foot=projectSurface(position.x,position.y);
   // Position the hint away from the approaching character's silhouette.
@@ -100,22 +86,19 @@ export function updateCaveMouthLabel(scene,mouth=CAVE_MOUTH){
   if(!near)label.caveBelow=false;
   else if(foot.y<center.y-8)label.caveBelow=true;
   else if(foot.y>center.y+12)label.caveBelow=false;
-  const title=near?'[T] Войти в пещеру':'Пещера';
+  const aligned=position.y>=anchor.y-10&&Math.abs(position.x-anchor.x)<48;
+  const title=near&&aligned?'Вниз по наклонному проходу':near?'Подход со стороны низины':'Естественный спуск';
   if(label.text!==title)label.setText(title);
   label.setPosition(center.x,center.y+(label.caveBelow?25:-25));
 }
 
-export class Cave extends Phaser.Scene {
-  constructor() {
-    super('Cave');
-  }
+export class Cave {
 
   create({ depleted, expedition,sector=1,arrival='down',arrivalPosition=null }) {
     hideExpeditionHUD();hideCaveFreight();hideCaveHud();hideCaveIndustry();hideCaveSurvey(this);this.freightLanding=null;this.industryVisual=null;this.industryTarget=null;
     this.events.once('shutdown',()=>{hideCaveFreight();hideCaveHud();hideCaveIndustry();disposeUndergroundSeams(this);});initCaveSurvey(this);
-    this.viewAngle=undefined;
+    this.viewAngle=cameraSettings.yaw;
     this.expedition = expedition;
-    this.base = this.scene.get('Planet');
     const progress=selectCaveProgress(this.base,sector);this.industry=progress.industry;
     this.layout = surveyCave(sector);
     migrateCaveProgress(progress,this.layout);
@@ -131,7 +114,6 @@ export class Cave extends Phaser.Scene {
     this.hurtUntil = 0;
     this.returning = false;this.portalCooldownUntil=this.game.loop.time+PASSAGE_COOLDOWN;
     this.health = this.base.health;
-    this.time.addEvent({delay:5000,loop:true,callback:()=>this.base.saveProgress?.()});
     this.effects = this.add.graphics().setDepth(19500);
     this.radar = this.add.graphics().setScrollFactor(0).setDepth(20000);
     const firePress=p=>{if(isPrimaryPress(p))this.fire(p);};
@@ -150,20 +132,6 @@ export class Cave extends Phaser.Scene {
     this.drawTerrain();
     if(!arrivalPosition||!caveCanStand(this.layout,this.veins,this.position.x,this.position.y))this.position=caveArrival(this.layout,arrival==='up',[],(x,y)=>caveCanStand(this.layout,this.veins,x,y));
 
-    this.player = this.add.graphics();
-    const foot = this.layout.relief.project(this.position.x, this.position.y);
-    placeActor(this.player, foot, this.facing, false, { equipment: null });
-    this.surfaceCamera=new SurfaceCameraRig(this.layout.relief);
-    const frame=this.surfaceCamera.reset(this.position);
-    this.cameraAnchor=this.add.zone(frame.x,frame.y,1,1);
-    this.cameras.main.setBackgroundColor(caveStratum(sector).background).centerOn(frame.x,frame.y).startFollow(this.cameraAnchor,false,1,1);
-    this.zoom = this.base.zoom ?? 1.5;
-    this.heightLens=enableHeightLens(this,this.cameras.main,this.position,this.layout.relief);
-    this.cameras.main.setZoom(cameraRenderZoom(this.cameras.main,this.zoom));
-    this.input.on('wheel', (_pointer, _objects, _dx, dy) => {
-      if (dy) this.zoom = Phaser.Math.Clamp(this.zoom - Math.sign(dy) * 0.12, 0.75, 1.65);
-    });
-
     this.prompt = this.add.text(16, 16, '', {
       fontFamily: 'monospace', fontSize: '15px', color: '#d9efed',
       backgroundColor: '#171824', padding: { x: 9, y: 7 },
@@ -178,15 +146,13 @@ export class Cave extends Phaser.Scene {
       this.keys[key].on('down',handlers[key]);
     }
     this.events.once('shutdown',()=>{for(const key of Object.keys(handlers))this.keys[key].off('down',handlers[key]);this.caveKeyPresses.clear();});
-    bindOrbit(this);
+
     this.input.keyboard.addCapture(['UP', 'LEFT', 'DOWN', 'RIGHT']);
   }
 
   drawTerrain() {
     const map = this.layout.grid;
     const isFloor = (x,y) => Boolean(map[y]?.[x] && map[y][x] !== '#');
-    const random = randomSource(5409+this.layout.rooms.reduce((n,r)=>n*31+r.x+r.y,0));
-    const pocketCells=new Set((this.layout.pockets??[]).flatMap(p=>p.cells));
     this.caveVfx={fungi:[],vents:[],crystals:[],exit:null};this.caveDeaths=[];
     this.caveDecor=[];this.caveDecorSort=null;
     const visibleMap=caveExcavationMap(this.layout);
@@ -198,7 +164,6 @@ export class Cave extends Phaser.Scene {
         const x = column * tile;
         const y = row * tile;
         const id = row * line.length + column;
-        if(line[column]==='.')caveGarden(this,x+32,y+32,pocketCells.has(id)||this.layout.annexes?.some(a=>a.cells.includes(id))?randomSource(id*139+this.layout.sector):random);
         const pos = centerOf(column,row);
         if(line[column]==='h') {
           const vent={...pos,offset:id*37};this.vents.push(vent);this.caveVfx.vents.push(createVentLight(this,vent));
@@ -231,7 +196,7 @@ export class Cave extends Phaser.Scene {
       if(this.expedition.kills.has(id))continue;
       this.enemies.push({...createCaveCreature(home,id,species,sector),view:this.add.graphics()});
     }
-    this.caveVfx.exit=createCaveExit(this,this.layout.exit);
+    this.caveVfx.exit=createCaveExit(this,this.layout.exit);createCaveGardenStream(this);updateCaveGardenStream(this,true);
   }
 
   leave(rescue) {
@@ -244,8 +209,7 @@ export class Cave extends Phaser.Scene {
     selectCaveProgress(this.base,1);
     const delivered=finishSampleTrip(this.expedition.sample,'solo',!rescue);
     this.base.caveReport=delivered?(rescue?'Образец потерян. Его можно забрать снова.':'Образец доставлен. J рядом с ядром — установить анализатор.'):report;
-    this.scene.stop();
-    this.scene.resume('Planet');
+    this.journey.shortcut(0);
   }
 
   fire(pointer) {
@@ -372,7 +336,7 @@ export class Cave extends Phaser.Scene {
       centerX*(1-inverseZoom),centerY*(1-inverseZoom),
     );
     this.base.advanceBase(time,delta,true);
-    if(this.base.phase==='lost'){this.returning=true;this.scene.stop();return;}
+    if(this.base.phase==='lost'){this.returning=true;this.journey.shortcut(0);return;}
     const k = this.keys;
     if(this.caveKeyPresses.delete('K')){
       const patient={zone:'cave',health:this.health,bag:gameState,medgelUntil:this.base.medgelUntil};
@@ -389,16 +353,10 @@ export class Cave extends Phaser.Scene {
       direction.normalize();
       this.facing = { x: direction.x, y: direction.y };
       const groundDirection = caveDirection(this.layout.relief,x,y,direction.x,direction.y);
-      moveActor(this.position,groundDirection,Math.min(delta,50),
-        (px,py)=>caveCanStand(this.layout,this.veins,px,py));
+      if(this.journey.move(groundDirection,Math.min(delta,50),Boolean(this.mining)))return;
       if(Math.hypot(this.position.x-x,this.position.y-y)>.01&&this.mining&&(!this.mining.vein.excavation||!wallMineCandidate(this.layout,this.position,this.mining.vein.id)))this.mining=null;
     }
     const actuallyMoving=Math.hypot(this.position.x-x,this.position.y-y)>.01;
-    if(actuallyMoving&&!this.mining&&this.game.loop.time>=this.portalCooldownUntil){
-      const link=caveWalkPassage(this.layout,this.position,this.expedition.sample,true);
-      if(link){this.returning=true;this.base.health=this.health;this.base.zoom=this.zoom;this.base.saveProgress?.();this.scene.start('Passage',{...link,from:{...this.position,zone:'cave'}});return;}
-    }
-
     const distance = point => Math.hypot(point.x - this.position.x, point.y - this.position.y);
     const atExit = distance(this.layout.exit) < 55;
     const interact=this.caveKeyPresses.delete('T');
@@ -420,6 +378,7 @@ export class Cave extends Phaser.Scene {
       else feedback({'no-power':'Нет питания','freight-busy':'Груз в пути','freight-full':'Буфер заполнен','freight-depth':'Линия ещё не проведена'}[result.error]??'Подойди к площадке');
     });
     paintExpeditionSample(this,this.expedition.sample);paintCaveShaft(this,this.expedition.sample);paintRoomEvents(this,roomEvents(this.layout,this.expedition.roomEvents,this.veins),this.enemies);
+    updateCaveGardenStream(this);
     this.effects.clear();
     this.dust(time);
     const burst=stepRoomTrial(this.layout,this.expedition.roomTrial,[{...this.position,health:this.health}],Math.min(delta,50));
@@ -428,12 +387,12 @@ export class Cave extends Phaser.Scene {
     this.wildlife(time,Math.min(delta,50)/1000);
     if(this.returning)return;
     this.drawMap();updateCaveSurvey(this,time);
-    if(interact&&passage==='surface'){this.leave(false);return;}
-    if(interact&&(passage==='descend'||passage==='ascend')){
+    if(interact&&legacyPassageEnabled()&&passage==='surface'){this.leave(false);return;}
+    if(interact&&legacyPassageEnabled()&&(passage==='descend'||passage==='ascend')){
       this.returning=true;this.base.health=this.health;this.base.zoom=this.zoom;
       const sector=this.layout.sector+(passage==='descend'?1:-1);
       this.base.saveProgress?.();
-      this.scene.restart({expedition:this.expedition,sector,arrival:passage==='ascend'?'up':'down'});return;
+      this.journey.shortcut(sector,passage==='ascend'?'up':'down');return;
     }
 
     const pointer=this.input.activePointer,screen=this.cameras.main.getWorldPoint(pointer.x,pointer.y);
@@ -488,9 +447,9 @@ export class Cave extends Phaser.Scene {
     if(time-this.roomEventNoticeAt<2600)hint=this.roomEventNotice;
     if(nearSample&&this.expedition.sample.stage==='available')hint='T — забрать глубинный образец';
     if(passage==='locked')hint='Разлом заперт: нужен глубинный анализатор на базе';
-    if(passage==='descend')hint='Войди в разлом · T — быстрый спуск';
-    if(passage==='ascend')hint='Пройди к выходу · T — быстрый подъём';
-    if(passage==='surface')hint='Пройди к выходу · T — быстрый подъём';
+    if(passage==='descend')hint='Иди по наклонному проходу глубже';
+    if(passage==='ascend')hint='Иди по склону вверх';
+    if(passage==='surface')hint='Иди по склону вверх';
     const radio=baseRadio({phase:this.base.phase,coreHealth:gameState.coreHealth,nextWaveIn:this.base.nextWaveIn,hasCore:this.base.hasCore(),defenses:defenseTelemetry(this.base.units),raidSignal:this.base.ecology?.raidSignal});
     const encounter=caveCreatureStatus(this.enemies,this.position,time);
     if(time-(this.medgelNoticeAt??-Infinity)<1800)hint=this.medgelNotice;

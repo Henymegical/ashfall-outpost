@@ -1,3 +1,5 @@
+import {RADIUS} from '../shared/simulation/world.js';
+import {paintCutBanks} from "./cut-banks.js";
 import {surfaceObjective} from './surface-objective.js';
 import {gameState} from './world.js';
 import {baseRadio,preparationHint,defenseTelemetry} from './expedition-alert.js';
@@ -63,13 +65,13 @@ export function surfaceExpeditionHUD(scene,state,id,mouth){
   panel.hidden=!surface||Boolean(scene.inBag)||scene.phase==='lost'||scene.phase==='won'||scene.finished;
   if(panel.hidden)return;
   const title=panel.querySelector('.expedition-title'),direction=panel.querySelector('.expedition-direction'),detail=panel.querySelector('small');
-  let head='Найди след глубинного образца',help='Пройди к входу в пещеру; T — спуститься';
+  let head='Найди след глубинного образца',help='Подойди к открытому склону';
   let target=null;
   if(state?.stage==='open'){
     const objective=surfaceObjective({bag:scene.bag??gameState,units:scene.units??[],position:scene.position,mouth,modules:scene.snapshot?.cave?.rocketModules??scene.expedition?.rocketModules??0,research:scene.snapshot?.research??scene.research,oreCells:scene.oreCells??[]});
     head=objective.title;help=objective.detail;target=objective.target;
   }else if(state?.stage==='available'&&scene.position&&mouth){
-    target={x:mouth.x+mouth.w/2,y:mouth.y+mouth.h/2};head='Пещера · глубинный образец';help='T у входа';
+    target={x:mouth.x+mouth.w/2,y:mouth.y+mouth.h+RADIUS+32};head='Пещера · глубинный образец';help='По открытому склону';
   }else if(state?.stage==='carried'){head='Экспедиция в процессе';help=sampleHint(state,id);}
   else if(state?.stage==='delivered'){head='Образец на базе';help='J у ядра — установить глубинный анализатор';}
   else if(state?.stage==='installed'){const modules=scene.snapshot?.cave?.rocketModules??scene.expedition?.rocketModules??0;head=modules>=ROCKET_MODULES?'Наземная подготовка завершена':'Подготовка будущей экспедиции · '+modules+'/'+ROCKET_MODULES;help=modules>=ROCKET_MODULES?'Экспедиции и развитие базы продолжаются':'Следующий: '+(rocketModuleRecipe(modules)?.name??'Модуль')+' · разломы открыты';}
@@ -97,12 +99,6 @@ export function paintCaveShaft(scene,state){
   if(key===scene.shaftVisual.key)return;scene.shaftVisual.key=key;
   const p=scene.layout.relief.project(site.x,site.y),g=new PixelBrush(view.clear().setPosition(p.x,p.y));
   const pt=(x,y,z=0)=>{const a=scene.layout.relief.project(site.x+x,site.y+y,z);return {x:a.x-p.x,y:a.y-p.y};};
-  const ring=[[-24,-8],[-15,-19],[-5,-15],[8,-21],[21,-8],[25,3],[15,15],[-1,19],[-16,12],[-26,3]],rim=ring.map(([x,y])=>pt(x,y)),inner=ring.map(([x,y])=>pt(x*.62,y*.58,-2)),deep=ring.map(([x,y])=>pt(x*.54,y*.50,-5));
-  g.fillStyle(0x282630).fillPoints(rim);
-  for(let i=0;i<rim.length;i++){const j=(i+1)%rim.length;g.fillStyle(i%3===0?0x61535f:i%3===1?0x494654:0x3c3b48).fillPoints([rim[i],rim[j],inner[j],inner[i]]);}
-  g.fillStyle(0x12141c).fillPoints(inner);g.fillStyle(0x0d111a).fillPoints(deep);
-  for(const [[a,b],[c,d]] of [[[-14,-12],[-6,-8]],[[7,-15],[10,-7]],[[13,9],[7,6]],[[-13,8],[-8,4]]]){
-    const u=pt(a,b),v=pt(c,d);g.lineStyle(2,open?0x77c8b7:0x92745c).lineBetween(u.x,u.y,v.x,v.y);
-  }
-  view.setDepth(10000+p.y-.15);light.setPosition(p.x,p.y-2).setDepth(view.depth+.05);light.setLightActive(open);
+  paintCutBanks(g,pt,open);
+  view.setDepth(-.15);light.setPosition(p.x,p.y-2).setDepth(view.depth+.05);light.setLightActive(open);
 }

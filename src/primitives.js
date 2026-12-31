@@ -1,6 +1,7 @@
 import {DOCK_CHARGE_MS} from '../shared/simulation/surface-transport.js';
 import {surfaceOreKey,surfaceOrePalette} from '../shared/simulation/surface-geology.js';
 import {totalCargo} from '../shared/simulation/inventory.js';
+import {surfaceMouthAnchor} from "../shared/simulation/underground-topology.js";
 import {materialColors,smeltingJob} from '../shared/simulation/materials.js';
 import {surfaceChunks,chunkDistance,chunksToPrepare,chunksToRetire,groundViewRadius} from './surface-chunks.js';
 import {surfaceMaterialPlan,paintSurfaceCanvas,compareSurfacePixels} from './surface-material-bake.js';
@@ -128,7 +129,7 @@ export function ground(scene,width,height,indoors=false) {
   if(relief&&width>2240){
     scene.surfaceGroundStream?.dispose?.();
     const chunks=surfaceChunks(width,height),loaded=new Set(),views=new Map(),terrain=activeTerrain;
-    const prep=terrain.seed===null?null:createSurfaceMaterialPrep(terrain),streamState={chunks,loaded,prep,verifyNext:false};
+    const prep=terrain.seed===null?null:createSurfaceMaterialPrep(terrain),streamState={chunks,loaded,prep,views,verifyNext:false};
     const measure=(key,ms)=>{if(!prep)return;const a=prep.metrics[key];a.push(ms);if(a.length>32)a.shift();};
     const buildChunk=chunk=>withYaw(BASE_YAW,()=>{
       const {x,y,w,h,id}=chunk;if(loaded.has(id))return;loaded.add(id);
@@ -152,7 +153,7 @@ export function ground(scene,width,height,indoors=false) {
           texture.refresh();texture.setFilter(1);
         }else prep?.discard(chunk);
         const image=scene.add.image(0,0,key).setScale(PIXEL_SIZE).setOrigin(plan.ox/plan.width,plan.oy/plan.height).setDepth(-3);
-        groundMesh(image,w,h,true,{x,y});views.set(id,{image,key,outer:chunk.outer});
+        groundMesh(image,w,h,true,{x,y},{seams:[surfaceMouthAnchor(activeTerrain)]});views.set(id,{image,key,outer:chunk.outer});
         if(prepared)measure('uploadMs',performance.now()-start-verificationMs);else if(painted)measure('syncMs',performance.now()-start);
       }catch(error){loaded.delete(id);if(created&&scene.textures.exists(key))scene.textures.remove(key);throw error;}
     });
@@ -160,7 +161,7 @@ export function ground(scene,width,height,indoors=false) {
     for(const c of chunksToPrepare(chunks,loaded,scene.position??{x:1120,y:1010},radius(),true))buildChunk(c);
     let last=-Infinity;
     const stream=time=>{
-      if(!scene.surfaceRelief||scene.zone&&scene.zone!=='surface'||!scene.position)return;
+      if(scene.journey?.view||!scene.surfaceRelief||scene.zone&&scene.zone!=='surface'||!scene.position)return;
       const viewRadius=radius(),position=scene.motion?.position??scene.position,needed=chunksToPrepare(chunks,loaded,position,viewRadius);
       // Actual visible tiles cannot be deferred: use an exact prepared tile
       // if available, otherwise the same synchronous material as before.

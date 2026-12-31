@@ -1,26 +1,20 @@
+import {passageHalfWidth} from '../shared/simulation/world-walk.js';
+import {updateTransitionAtmosphere} from './transition-atmosphere.js';
 import {updateUndergroundSeams,disposeUndergroundSeams} from './underground-seams-visual.js';
-import {portalTransfer} from '../shared/simulation/underground-topology.js';
+import {updateSurfaceApron} from './transition-apron.js';
+
 import {initCaveSurvey,updateCaveSurvey,hideCaveSurvey} from './cave-survey.js';
 import {hideCaveIndustry} from './cave-industry-visual.js';
 import {updateCaveHud,hideCaveHud} from './cave-hud.js';
-import {caveGarden} from './cave-garden.js';
-import {randomSource} from '../shared/simulation/geography.js';
 import Phaser from 'phaser';
-import {surveyPassage,passageArrival,passageExitSide,PASSAGE_UPPER,PASSAGE_LOWER,PASSAGE_COOLDOWN} from '../shared/simulation/passage.js';
 import {caveDirection,caveWorldGrade} from '../shared/simulation/cave-relief.js';
-import {caveStratum} from '../shared/simulation/cave-sector.js';
-import {finishSampleTrip} from '../shared/simulation/expedition.js';
-import {CAVE_ENTRY,activeTerrain} from '../shared/simulation/terrain.js';
-import {moveActor,canStand} from '../shared/simulation/world.js';
-import {cameraSettings} from './projection.js';
-import {bindOrbit,updateOrbit} from './orbit-view.js';
-import {SurfaceCameraRig,applyCameraFrame} from './surface-camera.js';
+import {updateOrbit} from './orbit-view.js';
+import {applyCameraFrame} from './surface-camera.js';
 import {paintCaveMaterial,createCaveWalls,updateCaveOcclusion} from './cave-visual.js';
 import {createCaveExit} from './cave-effects.js';
 import {driftingDust} from './atmosphere.js';
-import {enableHeightLens,cameraRenderZoom} from './height-lens.js';
+import {cameraRenderZoom} from './height-lens.js';
 import {placeActor} from './primitives.js';
-import {selectCaveProgress} from './expedition-progress.js';
 import {hideExpeditionHUD} from './expedition-visual.js';
 import {hideCaveFreight} from './cave-freight.js';
 
@@ -35,10 +29,29 @@ export function drawPassageTerrain(scene){
  scene.passageMarkers=[upper,lower];
  return scene;
 }
+export function updateRoof(scene,p){
+ updateSurfaceApron(scene,p);
+ if(!p||(!scene.apron?.length&&!scene.lowerApron?.length))return;
+ const high=scene.layout.upper,low=scene.layout.lower;
+ const band=scene.apron?.length?Math.max(0,Math.min(1,Math.round((high.y-12-p.y)/4)/56)):1;
+ const lowerBand=scene.lowerApron?.length?Math.max(0,Math.min(1,Math.round((p.y-low.y-12)/4)/56)):1;
+ if(scene.coverBand===band&&scene.lowerCoverBand===lowerBand)return;
+ const initial=scene.coverBand===undefined;scene.coverBand=band;scene.lowerCoverBand=lowerBand;
+ if(initial&&scene.apron?.length)for(const wall of scene.caveForeground)wall.image.setAlpha(Math.min(1,band*2));
+ for(const tile of scene.apron??[])tile.setVisible(band<1);
+ for(const tile of scene.lowerApron??[])tile.setVisible(lowerBand<1);
+ const coverage=(x,y,lip,d,b)=>{
+  const edge=passageHalfWidth(d)+6-Math.abs(x-lip.x),s=t=>{t=Math.max(0,Math.min(1,t));return t*t*(3-2*t);},core=s((d+8)/12)*s((edge+6)/12)*s((240-d)/100);
+  return core+(1-core)*b*b*(3-2*b);
+ };
+ scene.floorMesh.groundCoverage(band===1&&lowerBand===1?null:(x,y)=>Math.min(
+  coverage(x,y,high,high.y-12-y,band),coverage(x,y,low,y-low.y-12,lowerBand)));
+}
 export function updatePassageVisual(scene,depth){
  updateCaveSurvey(scene,scene.time.now);updateUndergroundSeams(scene);
- for(const marker of scene.passageMarkers??[])marker.label.setVisible(Boolean(scene.position&&Math.hypot(scene.position.x-marker.exit.x,scene.position.y-marker.exit.y)<130));
+ for(const marker of scene.passageMarkers??[])marker.label.setVisible(Boolean(scene.position&&Math.hypot(scene.position.x-marker.exit.x,scene.position.y-marker.exit.y)<78));
  const p=scene.motion?.position??scene.position,relief=scene.layout.relief;
+ updateRoof(scene,p);updateTransitionAtmosphere(scene,p);
  if(scene.passageText&&p){
   const upper=depth===1?'Поверхность':'Пласт '+(depth-1),text=upper+' ↔ Пласт '+depth+'\nНаклонный переход · иди к выходу или вернись назад';
   updateCaveHud({title:upper+' / Пласт '+depth,depth,health:scene.health??scene.base?.health,hint:'Иди вдоль склона или вернись назад',guidance:'Тёплый выход ведёт вверх, нижний проход — глубже.',passage:{progress:(scene.layout.upper.y-p.y)/(scene.layout.upper.y-scene.layout.lower.y)}});
@@ -50,46 +63,28 @@ export function createPassageText(scene){
  return scene.add.text(16,16,'',{fontFamily:'monospace',fontSize:'15px',color:'#e4e6d7',backgroundColor:'#171824',padding:{x:9,y:7}}).setScrollFactor(0).setDepth(20001).setVisible(false);
 }
 
-export class Passage extends Phaser.Scene{
- constructor(){super('Passage');}
- create({depth,side,from}){
-  this.base=this.scene.get('Planet');this.depth=depth;this.side=side;this.viewAngle=undefined;this.finished=false;
-  this.layout=surveyPassage(activeTerrain.seed,depth);const desired=from&&portalTransfer(activeTerrain,depth,side,from.zone,from)?.position;this.position=desired&&this.layout.open(desired.x,desired.y)?desired:passageArrival(this.layout,side);this.facing={x:0,y:side===PASSAGE_UPPER?-1:1};
+export class Passage {
+ create({depth,side}){
+  this.depth=depth;this.side=side;
+  this.layout=this.journey.frame.layout;
   hideExpeditionHUD();hideCaveFreight();hideCaveHud();hideCaveIndustry();hideCaveSurvey(this);initCaveSurvey(this);this.events.once('shutdown',()=>{hideCaveHud();disposeUndergroundSeams(this);});
   drawPassageTerrain(this);this.dust=driftingDust(this,true);
-  this.player=this.add.graphics();this.passageText=createPassageText(this);
-  this.surfaceCamera=new SurfaceCameraRig(this.layout.relief);const frame=this.surfaceCamera.reset(this.position);
-  this.cameraAnchor=this.add.zone(frame.x,frame.y,1,1);const camera=this.cameras.main;
-  camera.setBackgroundColor(caveStratum(depth).background).centerOn(frame.x,frame.y).startFollow(this.cameraAnchor,false,1,1);
-  this.zoom=this.base.zoom??1.5;this.heightLens=enableHeightLens(this,camera,this.position,this.layout.relief);camera.setZoom(cameraRenderZoom(camera,this.zoom));
-  this.keys=this.input.keyboard.addKeys('W,A,S,D,UP,LEFT,DOWN,RIGHT');bindOrbit(this);
-  this.input.on('wheel',(_pointer,_objects,_dx,dy)=>{if(dy)this.zoom=Phaser.Math.Clamp(this.zoom-Math.sign(dy)*.12,.75,1.65);});
-  placeActor(this.player,this.layout.relief.project(this.position.x,this.position.y),this.facing,false,{equipment:'carbine',gear:this.base.gear,terrainPose:true,occlusion:true});
+  this.passageText=createPassageText(this);
+  this.keys=this.input.keyboard.addKeys('W,A,S,D,UP,LEFT,DOWN,RIGHT');
  }
  update(time,delta){
   if(this.finished)return;
-  updateOrbit(this,delta);this.base.advanceBase(time,delta,true);if(this.base.phase==='lost'){this.finished=true;this.scene.stop();return;}
+  updateOrbit(this,delta);this.base.advanceBase(time,delta,true);if(this.base.phase==='lost'){this.finished=true;this.journey.shortcut(0);return;}
   const k=this.keys,d=new Phaser.Math.Vector2(Number(k.D.isDown||k.RIGHT.isDown)-Number(k.A.isDown||k.LEFT.isDown),Number(k.S.isDown||k.DOWN.isDown)-Number(k.W.isDown||k.UP.isDown));
   const before={...this.position};
   if(d.lengthSq()){
    d.normalize();this.facing={x:d.x,y:d.y};
-   moveActor(this.position,caveDirection(this.layout.relief,this.position.x,this.position.y,d.x,d.y),Math.min(delta,50),(x,y)=>this.layout.open(x,y));
+   if(this.journey.move(caveDirection(this.layout.relief,this.position.x,this.position.y,d.x,d.y),Math.min(delta,50)))return;
   }
-  const moving=before.x!==this.position.x||before.y!==this.position.y,side=moving?passageExitSide(this.layout,this.position):null;
-  if(side){this.finish(side);return;}
+  const moving=before.x!==this.position.x||before.y!==this.position.y;
   const camera=this.cameras.main;camera.setZoom(Phaser.Math.Linear(camera.zoom,cameraRenderZoom(camera,this.zoom),1-Math.exp(-delta/165)));
   const frame=this.surfaceCamera.update(this.position,delta,moving);this.heightLens?.setPosition(this.position,delta,frame.reset);applyCameraFrame(this.surfaceCamera,camera,this.cameraAnchor,frame);
   placeActor(this.player,this.layout.relief.project(this.position.x,this.position.y),this.facing,false,{equipment:'carbine',gear:this.base.gear,moving,moveFacing:this.facing,terrainPose:true,occlusion:true,slope:caveWorldGrade(this.layout.relief,before.x,before.y,this.position.x-before.x,this.position.y-before.y),time});
-  updateCaveOcclusion(this,[this.player],delta);updatePassageVisual(this,this.depth);this.dust?.(time);
- }
- finish(side){
-  if(this.finished)return;this.finished=true;
-  const base=this.base;base.zoom=this.zoom;base.portalCooldownUntil=this.game.loop.time+PASSAGE_COOLDOWN;const desired=portalTransfer(activeTerrain,this.depth,side,'passage',this.position)?.position;
-  if(side===PASSAGE_UPPER&&this.depth===1){
-   if(this.side===PASSAGE_LOWER){finishSampleTrip(base.expedition.sample,'solo',true);base.health=Math.min(100,base.health+25);}
-   base.position=desired&&canStand(desired.x,desired.y,base.props)?desired:{...CAVE_ENTRY};selectCaveProgress(base,1);base.caveReport='Возвращение по наклонному проходу';base.saveProgress?.();this.scene.stop();this.scene.resume('Planet');return;
-  }
-  const sector=side===PASSAGE_LOWER?this.depth:this.depth-1;
-  this.scene.start('Cave',{depleted:base.depletedCaveVeins,expedition:base.expedition,sector,arrival:side===PASSAGE_UPPER?'up':'down',arrivalPosition:desired});
+  updatePassageVisual(this,this.depth);updateCaveOcclusion(this,[this.player],delta);this.dust?.(time);
  }
 }

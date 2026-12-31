@@ -3,13 +3,27 @@ import {terrainHeight} from '../shared/simulation/terrain.js';
 
 // Material coordinates stay on the original 32-unit triangles. Only their
 // screen vertices change during orbit. All relief UVs use the flat material plane.
-export function groundMesh(image,width,height,relief,origin={x:0,y:0},{padding,worldOffset={x:0,y:0,z:0}}={}){
+export function groundMesh(image,width,height,relief,origin={x:0,y:0},{padding,seams=[],worldOffset={x:0,y:0,z:0}}={}){
   const ox=image.x-image.displayOriginX*image.scaleX,oy=image.y-image.displayOriginY*image.scaleY;
   const pad=padding??(relief?.height?384:0);
   width+=2*pad;height+=2*pad;
-  const nodes=[],chunks=[],cols=relief?width/32:1,rows=relief?height/32:1;
+  // Insert the same five transverse samples and grade rows on both
+  // meshes. Preserve every original grid line and material coordinate.
+  function axis(key,size){
+    const start=origin[key]-pad,count=relief?Math.ceil(size/32):1;
+    const values=Array.from({length:count+1},(_,i)=>start+i*size/count);
+    for(const seam of seams)if(seam){
+      for(const delta of key==='x'?[-21,-10,0,10,21]:[-6,0,6]){
+        const v=seam[key]+delta;
+        if(v>start&&v<start+size)values.push(v);
+      }
+    }
+    return [...new Set(values)].sort((a,b)=>a-b);
+  }
+  const xs=axis('x',width),ys=axis('y',height);
+  const nodes=[],chunks=[],cols=xs.length-1,rows=ys.length-1;
   for(let j=0;j<=rows;j++)for(let i=0;i<=cols;i++){
-    const x=origin.x+i*width/cols-pad,y=origin.y+j*height/rows-pad,z=relief?(relief.height??terrainHeight)(x,y):0,p=project(x,y);
+    const x=xs[i],y=ys[j],z=relief?(relief.height??terrainHeight)(x,y):0,p=project(x,y);
     nodes.push({x,y,z,u:(p.x-ox)/image.displayWidth,v:(p.y-oy)/image.displayHeight});
 
   }
@@ -35,6 +49,12 @@ export function groundMesh(image,width,height,relief,origin={x:0,y:0},{padding,w
   }
   image.setPosition(0,0).setOrigin(.5).setDisplaySize(12000,12000);
   let angle;
+  // A streamed mesh can participate in either adjacent camera chart.
+  // Its vertices, material and UVs stay allocated until the stream retires it.
+  image.relocateGround=offset=>{worldOffset=offset;angle=undefined;};
+  image.groundCoverage=(fn)=>{
+    for(const n of nodes)n.coverage=fn?Math.min(1,Math.max(0,fn(n.x,n.y))):1;
+  };
   function refresh(){
     if(angle===cameraSettings.yaw)return;
     angle=cameraSettings.yaw;
@@ -65,6 +85,7 @@ export function groundMesh(image,width,height,relief,origin={x:0,y:0},{padding,w
         const [a,b,c]=face;
         if(Math.max(a.sx,b.sx,c.sx)<0||Math.min(a.sx,b.sx,c.sx)>w||
           Math.max(a.sy,b.sy,c.sy)<0||Math.min(a.sy,b.sy,c.sy)>h)continue;
+        if(a.coverage===0&&b.coverage===0&&c.coverage===0)continue;
         emit(face);
       }
     }
@@ -74,7 +95,10 @@ export function groundMesh(image,width,height,relief,origin={x:0,y:0},{padding,w
     let unit=pipe.setGameObject(src);
     draw(camera,face=>{
       if(pipe.shouldFlush(3)){pipe.flush();unit=pipe.setGameObject(src);}
-      for(const v of face)pipe.batchVert(v.sx,v.sy,v.u,v.v,unit,0,0xffffffff);
+      for(const v of face){
+        const alpha=Math.round(255*(v.coverage??1)*src.alpha);
+        pipe.batchVert(v.sx,v.sy,v.u,v.v,unit,0,alpha*0x01010101);
+      }
     });
   };
   image.renderCanvas=(renderer,src,camera)=>{
@@ -82,7 +106,7 @@ export function groundMesh(image,width,height,relief,origin={x:0,y:0},{padding,w
     draw(camera,([a,b,c])=>{
       const u=b.u-a.u,v=b.v-a.v,w=c.u-a.u,t=c.v-a.v,det=u*t-v*w;
       const dx=b.sx-a.sx,dy=b.sy-a.sy,ex=c.sx-a.sx,ey=c.sy-a.sy;
-      ctx.save();ctx.setTransform(1,0,0,1,0,0);
+      ctx.save();ctx.globalAlpha=src.alpha*((a.coverage??1)+(b.coverage??1)+(c.coverage??1))/3;ctx.setTransform(1,0,0,1,0,0);
       ctx.beginPath();ctx.moveTo(a.sx,a.sy);ctx.lineTo(b.sx,b.sy);ctx.lineTo(c.sx,c.sy);ctx.closePath();ctx.clip();
       ctx.transform((dx*t-ex*v)/det,(dy*t-ey*v)/det,(ex*u-dx*w)/det,(ey*u-dy*w)/det,a.sx,a.sy);
       ctx.drawImage(source,-a.u,-a.v,1,1);ctx.restore();

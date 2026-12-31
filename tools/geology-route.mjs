@@ -174,7 +174,7 @@ try{
    try{
     await call('Page.navigate',{url:'about:blank'});await waitFor(()=>evaluate("location.href==='about:blank'"),'blank document');
     await call('Storage.clearDataForOrigin',{origin:base,storageTypes:'local_storage'});
-    await call('Page.navigate',{url:base+'/?seed='+seed+mode+'&qaFresh=1'});
+    await call('Page.navigate',{url:base+'/?seed='+seed+mode+'&qaFresh=1&legacyPassage=1'});
     await waitFor(()=>get('!!s.surfaceCamera&&!!s.cameraAnchor&&!!s.stock'),name+' surface ready');
     if(mode)await waitFor(()=>get("s.connectionStatus==='connected'"),name+' connected');
     const terrain=createTerrain(seed),mouth=terrain.mouth,layout=surveyCave(1,seed),initial=await position();

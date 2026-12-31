@@ -1,3 +1,4 @@
+import {legacyPassageEnabled} from '../../../src/navigation-mode.js';
 import {nearbyRecoverableCargo} from '../../../shared/simulation/surface-transport.js';
 import {prepareCaveExcavation} from '../../../src/cave-excavation-worker-client.js';
 import {caveMiningAim,caveMineTarget} from '../../../shared/simulation/cave-excavation.js';
@@ -64,14 +65,14 @@ export function bindControls(scene) {
     if (scene.openUnit) return scene.toggleBag(false);
     const visiblePosition=scene.motion.position??scene.position;
     if(scene.zone==='cave') {
-      if(chooseCavePassage(scene.caveLayout,visiblePosition,scene.snapshot.cave.expedition))return send('cave-door');
+      if(chooseCavePassage(scene.caveLayout,visiblePosition,scene.snapshot.cave.expedition))return legacyPassageEnabled()?send('cave-door'):scene.message('Иди по открытому склону');
       const site=sampleSite(scene.caveLayout);
       if(scene.snapshot.cave.expedition?.stage==='available'&&site&&Phaser.Math.Distance.BetweenPoints(visiblePosition,site)<SAMPLE_RANGE)return send('sample-claim');
       const event=nearbyRoomEvent(roomEvents(scene.caveLayout,new Set(scene.snapshot.cave.roomEventClaims??[]),scene.snapshot.cave.veins),visiblePosition);
       if(event)return scene.sendAction('room-event',{targetId:event.id},result=>roomEventFeedback(event,result));
       return;
     }
-    if(surface() && canEnterSurfaceCave(visiblePosition,scene.caveMouth))return send('cave-door');
+    if(surface() && canEnterSurfaceCave(visiblePosition,scene.caveMouth))return legacyPassageEnabled()?send('cave-door'):scene.message('Подойди к склону и иди вниз');
     if (!surface()) return;
     const cargo=nearbyRecoverableCargo(scene.snapshot.surfaceTransport,visiblePosition);if(cargo)return send('dock-recover',{targetId:cargo.id});
     const find=nearbyFieldFind(scene.snapshot.cave.surfaceFinds,scene.motion?.position??scene.position);

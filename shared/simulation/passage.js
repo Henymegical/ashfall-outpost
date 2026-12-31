@@ -14,24 +14,24 @@ export function surveyPassage(seed,depth){
  if(!validPassageDepth(depth))throw RangeError('Invalid passage depth');
  const key=(seed??0)+':'+depth;if(cache.has(key))return cache.get(key);
  const rand=randomSource(mixSeed((seed??5409)^Math.imul(depth,0x6213d95a))),grid=Array.from({length:ROWS},()=>Array(COLS).fill('#')),center=4;
- // A natural walkable passage; retain a predictable central route even when
- // small side alcoves vary by world. The player can physically walk and turn
- // back. The two endpoints connect different world sectors.
+ // The shaft mouth is a narrow fractured run, not a second grotto.
+ // Every row keeps the physical centre reachable; asymmetric ledges grow
+ // progressively inward, with no sudden 5-cell chamber in the middle.
  for(let y=1;y<ROWS-1;y++){
-  for(let x=center-1;x<=center+1;x++)grid[y][x]='.';
-  if(y>2&&y<ROWS-3&&rand()<.52)grid[y][center-2]='.';
-  if(y>2&&y<ROWS-3&&rand()<.52)grid[y][center+2]='.';
+  grid[y][center]='.';
+  const margin=Math.min(y-1,ROWS-2-y);
+  if(margin>=2){
+   const side=rand()<.5?-1:1;
+   grid[y][center+side]='.';
+   if(margin>=4&&rand()<.35)grid[y][center-side]='.';
+  }
  }
  const upper={x:(center+.5)*TILE,y:(ROWS-2+.5)*TILE},lower={x:(center+.5)*TILE,y:1.5*TILE};
  grid[ROWS-2][center]='e';grid[1][center]='e';
  const z=(y)=>clamp((y-PASSAGE_HEIGHT/2)*.16+3*Math.sin((y-PASSAGE_HEIGHT/2)/75),-54,54);
  const height=(x,y)=>z(y);
- const project=(x,y,above=0)=>{const p=flatProject(x,y);p.y-=height(x,y)+above;return p;};
- const unproject=(x,y)=>{
-  const {c,s,tilt}=basis();let lo=-55,hi=55;
-  for(let n=0;n<26;n++){const q=(lo+hi)/2,d=(y+q)/tilt;if(height(x*c+d*s,d*c-x*s)>q)lo=q;else hi=q;}
-  const d=(y+(lo+hi)/2)/tilt;return {x:x*c+d*s,y:d*c-x*s};
- };
+ const relief=passageRelief(height);
+
  function open(x,y,r=RADIUS){
   for(let j=Math.floor((y-r)/TILE);j<=Math.floor((y+r)/TILE);j++)for(let i=Math.floor((x-r)/TILE);i<=Math.floor((x+r)/TILE);i++){
    const cell=grid[j]?.[i];if(cell&&cell!=='#')continue;
@@ -39,7 +39,7 @@ export function surveyPassage(seed,depth){
   }
   return true;
  }
- const result={passage:true,sector:depth,seed,grid,rooms:[{x:center,y:Math.floor(ROWS/2),rx:2,ry:4}],exit:upper,upper,lower,dug:new Set(),pockets:[],digSites:[],nativeOpen:open,open,relief:{width:PASSAGE_WIDTH,heightUnits:PASSAGE_HEIGHT,height,project,unproject}};
+ const result={passage:true,sector:depth,seed,grid,rooms:[{x:center,y:Math.floor(ROWS/2),rx:1,ry:4}],exit:upper,upper,lower,dug:new Set(),pockets:[],digSites:[],nativeOpen:open,open,relief};
  cache.set(key,result);if(cache.size>80)cache.delete(cache.keys().next().value);return result;
 }
 export function passageArrival(layout,side){
@@ -66,4 +66,14 @@ export function caveWalkPassage(layout,position,state,moving){
  }
  if((passage==='ascend'||passage==='surface')&&Math.hypot(position.x-layout.exit.x,position.y-layout.exit.y)<=PASSAGE_TRIGGER)return {depth:layout.sector,side:PASSAGE_LOWER};
  return null;
+}
+
+export function passageRelief(height){
+ const project=(x,y,above=0)=>{const p=flatProject(x,y);p.y-=height(x,y)+above;return p;};
+ const unproject=(x,y)=>{
+  const {c,s,tilt}=basis();let lo=-96,hi=96;
+  for(let n=0;n<27;n++){const q=(lo+hi)/2,d=(y+q)/tilt;if(height(x*c+d*s,d*c-x*s)>q)lo=q;else hi=q;}
+  const d=(y+(lo+hi)/2)/tilt;return {x:x*c+d*s,y:d*c-x*s};
+ };
+ return {width:PASSAGE_WIDTH,heightUnits:PASSAGE_HEIGHT,height,project,unproject};
 }

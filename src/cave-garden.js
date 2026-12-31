@@ -101,4 +101,6 @@ export function caveGarden(scene,x,y,random){
     if(glow?.visible)glow.lightRefresh();
   };
   view.orbitAnchor();bindAnnexArt(scene,view,{x,y},[glow]);
+  view.once('destroy',()=>{if(glow?.scene)glow.destroy();if(scene.caveVfx?.fungi)scene.caveVfx.fungi=scene.caveVfx.fungi.filter(f=>f.glow!==glow);if(scene.caveDecor)scene.caveDecor=scene.caveDecor.filter(v=>v!==view);scene.caveDecorSort=null;});
+  return view;
 }

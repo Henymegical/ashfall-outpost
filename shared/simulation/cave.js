@@ -40,7 +40,7 @@ export const CAVE_APPROACH_RANGE=48;
 export const caveMouthDistance=(position,mouth=CAVE_MOUTH)=>distanceToProp(position,mouth);
 export const canEnterSurfaceCave=(position,mouth=CAVE_MOUTH)=>caveMouthDistance(position,mouth)<=CAVE_APPROACH_RANGE;
 
-function ensureCave(match,sector){
+export function ensureCave(match,sector){
   if(!match.caves)match.caves=new Map([[1,match.cave]]);
   if(!match.caves.has(sector))match.caves.set(sector,createCave(sector));
   return match.caves.get(sector);

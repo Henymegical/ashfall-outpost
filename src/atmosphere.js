@@ -1,3 +1,4 @@
+import {transitionAtmosphere} from './transition-atmosphere.js';
 import {graphicsSettings} from './graphics-settings.js';
 import {terrainLightEllipse} from './lighting-profiles.js';
 import {fogPreference} from './fog-settings.js';
@@ -52,11 +53,11 @@ export function fitTerrainLight(pool,x,y,width,depth,height,angle=0){
 export function fitGroundLight(pool,x,y,diameter,height){fitTerrainLight(pool,x,y,diameter,diameter,height);}
 // Periodic, smooth value noise: the texture repeats without seams or visible blobs.
 // Generated once per environment/depth; sampling is continuous through zoom.
-function fogTexture(scene,underground,variant){
-  const key='ashfall-fog-v6-'+(underground?'cave':'surface')+'-'+variant;
+function fogTexture(scene,variant){
+  const key='ashfall-fog-v7-'+variant;
   if(scene.textures.exists(key))return key;
   const w=512,h=256,tex=scene.textures.createCanvas(key,w,h),ctx=tex.context;
-  const random=randomSource((underground?10618:10392)+variant*971);
+  const random=randomSource(10392+variant*971);
   const fields=[[4,7],[6,14],[13,26],[28,49],[5,7],[9,11]].map(([cols,rows])=>({
     cols,rows,values:Float32Array.from({length:cols*rows},()=>random()),
   }));
@@ -71,7 +72,7 @@ function fogTexture(scene,underground,variant){
   }
   const ramp=(x,lo,hi)=>{const t=Math.max(0,Math.min(1,(x-lo)/(hi-lo)));return t*t*(3-2*t);};
   const pixels=ctx.createImageData(w,h);
-  const colors=underground?[[91,111,118],[112,130,139],[128,142,146]]:[[132,117,131],[146,133,144],[168,150,151]];
+  const colors=[[132,117,131],[146,133,144],[168,150,151]];
   const color=colors[variant];
   for(let y=0;y<h;y++)for(let x=0;x<w;x++){
     const u=x/w,v=y/h;
@@ -190,9 +191,9 @@ export function driftingDust(scene, underground) {
   const cave=Boolean(underground&&(scene.zone==='cave'||scene.zone==='passage'||scene.sys.settings.key==='Cave'||scene.sys.settings.key==='Passage')&&scene.layout?.grid&&scene.layout.relief);
   const mist=worldMist(scene,cave);
   const layers=[
-    {name:'ash-fog-ground',depth:-1.72,alpha:underground?.078:.095,scale:[3.3,1.9],parallax:.88,zoomPower:1,vx:underground?.009:.016,vy:underground?.002:.004},
-    {name:'ash-fog-air',depth:18989,alpha:underground?.062:.078,scale:[4.2,2.7],parallax:.61,zoomPower:.65,vx:underground?.013:.024,vy:underground?-.002:.005},
-  ].map((p,i)=>({...p,view:scene.add.tileSprite(0,0,camera.width,camera.height,fogTexture(scene,underground,i))
+    {name:'ash-fog-ground',depth:-1.72,alpha:underground?.078:.095,scale:[3.3,1.9],parallax:.88,zoomPower:1,vx:.016,vy:.004},
+    {name:'ash-fog-air',depth:18989,alpha:underground?.062:.078,scale:[4.2,2.7],parallax:.61,zoomPower:.65,vx:.024,vy:.005},
+  ].map((p,i)=>({...p,view:scene.add.tileSprite(0,0,camera.width,camera.height,fogTexture(scene,i))
     .setOrigin(0).setName(p.name).setScrollFactor(0).setDepth(p.depth).setAlpha(p.alpha)}));
   const fogState={enabled:true,updates:0,banks:mist.banks,layers};scene.fogState=fogState;
   let refreshMask=null;
@@ -229,17 +230,20 @@ export function driftingDust(scene, underground) {
   const moteLayer={parallax:.91,zoomPower:.8,vx:underground?.008:.017,vy:underground?-.002:.003,scale:[1,1]};
   const color=underground?0x99b9b1:0xd9b7ac;
   const periodX=920,periodY=620;
-  let width=0,height=0,started=null,elapsed=0;
-  const motion=new AtmosphereCameraMotion();
+  let width=0,height=0,elapsed=0;
+  const motion=camera.worldMistMotion??=new AtmosphereCameraMotion();
 
   // Phaser updates camera follow just before rendering; use that exact centre,
   // not last frame's scroll or the player's unsmoothed position.
   const render=()=>{
+    if(scene.journey?.view&&scene.journey.base===scene)return;
     if(!ink.scene||(!fogState.enabled&&!graphicsSettings.enabled('particles')))return;
     const w=camera.width,h=camera.height,zoom=camera.zoom,z=1/zoom;
-    const {x:cx,y:cy}=motion.sample(camera.midPoint.x,camera.midPoint.y,
-      scene.viewAngle??cameraSettings.yaw,scene.motion?.position??scene.position,
-      scene.surfaceCamera?.elevation??0);
+    const offset=(scene.journey?.frame??scene.worldFrame)?.offset;
+    const pos=scene.motion?.position??scene.position,shift=offset&&project(offset.x,offset.y);
+    const {x:cx,y:cy}=motion.sample(camera.midPoint.x+(shift?.x??0),camera.midPoint.y+(shift?.y??0)-(offset?.z??0),
+      scene.viewAngle??cameraSettings.yaw,offset&&pos?{x:pos.x+offset.x,y:pos.y+offset.y}:pos,
+      (scene.surfaceCamera?.elevation??0)+(offset?.z??0));
     const left=w*camera.originX*(1-z),top=h*camera.originY*(1-z);
     if(w!==width||h!==height){
       for(const {view} of layers)view.setSize(w,h);
@@ -265,13 +269,16 @@ export function driftingDust(scene, underground) {
       }
       view.setAlpha(t.alpha*(bank.airborne?.89:.82)*(1+gust*.10));
     }
+    // Keep the density field and wind phase. Cool it as the roof closes.
+    const atmosphere=transitionAtmosphere(underground?scene.layout:null,pos),cover=atmosphere.cover,tint=atmosphere.fog;
     for(const layer of layers){
       const {view}=layer;
+      if(layer.tint!==tint){view.setTint(tint);layer.tint=tint;}
       const t=atmosphereTransform(cx,cy,w,h,zoom,elapsed,layer);
       view.setPosition(left,top).setScale(z).setTileScale(t.scaleX,t.scaleY);
       view.tilePositionX=wrapPhase(t.phaseX+2.6*Math.sin(elapsed*.00032+layer.parallax*7),512);
       view.tilePositionY=wrapPhase(t.phaseY+2.1*Math.sin(elapsed*.00048+layer.parallax*11),256);
-      view.setAlpha(layer.alpha*(.92+gust*.29+.08*Math.sin(elapsed*.00047+layer.parallax*9)));
+      view.setAlpha((layer.alpha+(underground?(1-cover)*.016:0))*(.92+gust*.29+.08*Math.sin(elapsed*.00047+layer.parallax*9)));
     }
     }
     if(!graphicsSettings.enabled('particles'))return;
@@ -299,8 +306,8 @@ export function driftingDust(scene, underground) {
   camera.on('prerender',render);
   ink.once('destroy',()=>{unsubscribeFog();unsubscribeParticles();camera.off('prerender',render);if(mist.group?.scene)mist.group.clearMask();for(const bank of mist.banks)if(bank.view?.scene)bank.view.clearMask();mistMask?.destroy();maskShape?.destroy();});
   return time=>{
-    if(started===null)started=time;
-    elapsed=time-started;
+    camera.worldMistStart??=time;
+    elapsed=time-camera.worldMistStart;
   };
 }
 export function surveyCamp(scene) {

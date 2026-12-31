@@ -5,7 +5,7 @@ import {createRemoteWorld,reconcileRemoteWorld,recordRemoteProp,activeRemoteHaza
 import {registerPropIndex,invalidatePropIndex,somePropNear} from './prop-index.js';
 import {placeCaveCable,removeCaveCable,deployCaveProbe,takeCaveProbe,upgradeCaveProbe,upgradeCaveProbeFollow,takeCaveCarrier} from './cave-industry.js';
 import {freightStation} from './freight.js';
-import {surveyPassage,surfaceWalkPassage,caveWalkPassage} from './passage.js';
+import {walkWorld,worldFrame} from './world-walk.js';
 import {loadFreight,upgradeFreight} from './freight.js';
 import {setAssemblyProcess} from './materials.js';
 import {surfaceHazardSites,surfaceHazardHit} from './surface-hazards.js';
@@ -26,7 +26,7 @@ import {
   fireTurret, FIRST_WAVE_DELAY, NEXT_WAVE_DELAY, stepEnemy, turretTarget,
 } from './combat.js';
 import { canMoveInFacility, FACILITY } from './facility.js';
-import { createCave, enterCave, beginWalkPassage,finishWalkPassage,caveCanStand, startCaveMining, stepCaveMining, caveFire, stepCave } from './cave.js';
+import { createCave, enterCave, ensureCave, startCaveMining, stepCaveMining, caveFire, stepCave } from './cave.js';
 import { createStartingUnits, createStock, outputs, rotateOutput, supply, advanceEnergy, tick, unit } from './factory.js';
 import { craft, depositResource, machineResources, withdrawAll, withdrawResource, recoverCargoForDismantle, conveyorResources } from './inventory.js';
 import {caveDirection} from './cave-relief.js';
@@ -79,6 +79,7 @@ export function addPlayer(match, id) {
 }
 
 function clearMovement(player){
+  player.walkOrigin=null;
   player.input=stopped();
   player.moveQueue.length=0;
   player.moveAck=player.lastMoveSeq;
@@ -330,7 +331,14 @@ function apply(match,player,command){
       if(command.seq<=player.lastMoveSeq)return {error:null};
       player.sequencedMovement=true;
       player.lastMoveSeq=command.seq;
-      if(command.zone!==player.zone||command.epoch!==match.epoch||(player.zone==='cave'&&(command.caveSector??1)!==sectorOf(player))){
+      const depthMatches=(zone,depth)=>zone!=='cave'&&zone!=='passage'||(command.caveSector??1)===depth;
+      const same=command.zone===player.zone&&depthMatches(player.zone,player.zone==='passage'?player.passageDepth:sectorOf(player));
+      const prior=player.walkOrigin;
+      // The command is velocity only. Accept delayed input from the sheet
+      // just crossed, never coordinates, a target depth or stale epochs.
+      const adjacent=prior&&match.time<=prior.until&&command.zone===prior.zone&&
+        depthMatches(prior.zone,prior.depth);
+      if(command.epoch!==match.epoch||(!same&&!adjacent)){
         clearMovement(player);return {error:'wrong-zone'};
       }
       if(player.moveQueue.length>=12){
@@ -510,34 +518,36 @@ function advance(match,dt){
       segments=input?.segments??[{x:0,y:0,ms:STEP_MS}];
       if(input)player.moveAck=input.seq;
     }
-    const cave=caveOf(match,player),passage=player.zone==='passage'?surveyPassage(match.terrain.seed,player.passageDepth):null;
-    const canMove=passage?(x,y)=>passage.open(x,y):player.zone==='cave'?(x,y)=>caveCanStand(cave.layout,cave.veins,x,y):
-      player.zone==='facility'?canMoveInFacility:(x,y)=>canStand(x,y,match.props);
-    let moved=false,lastDirection=null;
+    const access={surface:(x,y)=>canStand(x,y,match.props),cave:n=>ensureCave(match,n),
+      expedition:match.expedition,locked:Boolean(player.mining)};
+    let moved=false;
     for(const {x,y,ms,world} of segments){
       const length=Math.hypot(x,y);
       player.input={x,y};
       if(!player.connected||!length)continue;
       player.facingX=x/length;player.facingY=y/length;
       const lastX=player.x,lastY=player.y;
-      const direction=world??(player.zone==='surface'?surfaceDirection(player.x,player.y,player.facingX,player.facingY):player.zone==='cave'||passage?caveDirection((passage??cave.layout).relief,player.x,player.y,player.facingX,player.facingY):unproject(player.facingX,player.facingY));
-      lastDirection=direction;
+      const frame=worldFrame(match.terrain,player);
+      const direction=world??(player.zone==='surface'?surfaceDirection(player.x,player.y,player.facingX,player.facingY):
+        frame?caveDirection(frame.layout.relief,player.x,player.y,player.facingX,player.facingY):unproject(player.facingX,player.facingY));
       if(world){
         const p=project(world.x,world.y),n=Math.hypot(p.x,p.y)||1;
         player.facingX=p.x/n;player.facingY=p.y/n;
       }
-      moveActor(player,direction,ms,canMove);
+      const side=player.passageSide;
+      if(!frame)moveActor(player,direction,ms,canMoveInFacility);
+      else if(walkWorld(match.terrain,player,direction,ms,access)){
+        player.walkOrigin={zone:frame.zone,depth:frame.depth,until:match.time+650};
+        zones.set(player,player.zone);
+        Object.assign(player,{mining:null,mineHeld:false,mineResume:false,mineAimed:null});
+        if(player.zone==='surface'&&side==='lower'){
+          finishSampleTrip(match.expedition,player.id,true);
+          player.health=Math.min(100,player.health+25);
+        }
+      }
       moved ||= player.x!==lastX||player.y!==lastY;
     }
     player.moving=moved;
-    if(player.zone==='passage'){
-      if(moved&&finishWalkPassage(match,player))clearMovement(player);
-      continue;
-    }
-    if(match.time>=(player.portalCooldown??0)&&!player.mining){
-      const link=player.zone==='surface'?surfaceWalkPassage(player,match.terrain.mouth,lastDirection):player.zone==='cave'?caveWalkPassage(cave.layout,player,match.expedition,moved):null;
-      if(link&&beginWalkPassage(match,player,link)){clearMovement(player);continue;}
-    }
     if (player.zone === 'surface') {
       updateMining(match, player, dt);
       const hit=surfaceHazardHit(match.surfaceHazards??[],player,match.time,player.hazardHits??=new Map());

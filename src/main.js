@@ -1,3 +1,4 @@
+import {legacyPassageEnabled} from './navigation-mode.js';
 import {DOCK_STAGE,createSurfaceTransport,stepSurfaceTransport,nearbyRecoverableCargo,recoverSurfaceCargo} from '../shared/simulation/surface-transport.js';
 import {updateSurfaceCargoVisual,surfaceCargoHint} from './surface-transport-visual.js';
 import {createGroundResearch} from '../shared/simulation/ground-research.js';
@@ -6,8 +7,8 @@ import {recordRemoteProp} from '../shared/simulation/remote-world.js';
 import {prepareSurfacePassage} from './underground-seams-visual.js';
 import {registerPropIndex,invalidatePropIndex,somePropNear} from '../shared/simulation/prop-index.js';
 import {advanceSoloCaveIndustry} from './cave-industry-state.js';
-import {Passage} from './passage.js';
-import {surfaceWalkPassage,PASSAGE_COOLDOWN} from '../shared/simulation/passage.js';
+import {WorldJourney} from './world-journey.js';
+
 import {FREIGHT_MOUTH_RANGE,freightBlocksEntrance,upgradeFreight} from '../shared/simulation/freight.js';
 import {initFarPropStream,isFarNatural} from './surface-prop-stream.js';
 import {refreshSurfaceGrid} from './surface-build-grid.js';
@@ -51,7 +52,7 @@ import { cameraSettings,project } from './projection.js';
 import {projectSurface,unprojectSurface,surfaceFootprint,surfaceLine,surfaceBounds,surfaceDirection,surfaceGrade,isLevelFootprint,terrainHeight} from '../shared/simulation/terrain.js';
 import {moveActor} from '../shared/simulation/world.js';
 import { Facility } from './facility.js';
-import { Cave, caveEntry, caveMouth, drawCaveMouth, updateCaveMouthLabel } from './cave.js';
+import { caveEntry, caveMouth, drawCaveMouth, updateCaveMouthLabel } from './cave.js';
 import { Coop } from '../coop-build/src/coop/scene.js';
 import { driftingDust, surveyCamp } from './atmosphere.js';
 import { ground, createProp, paintEquipment, placeActor } from './primitives.js';
@@ -161,6 +162,7 @@ class Planet extends Phaser.Scene {
     this.input.keyboard.addCapture(['UP', 'LEFT', 'DOWN', 'RIGHT']);
     bindOrbit(this);
     this.keys.G.on('down', (_, event) => {
+      if(this.journey?.view)return;
       if (!event.repeat&&!this.inBag) {
         this.gridPreference = !this.gridPreference;
         this.grid.setVisible(this.gridPreference || this.building);
@@ -180,6 +182,7 @@ class Planet extends Phaser.Scene {
     if(save)Object.assign(this.stock,restoreStock(save.stock,save.starterStockVersion));
     autosave(this);
     const bind=(key,fn)=>this.keys[key].on('down',(_,event)=>{
+      if(this.journey?.view)return;
       if(event.repeat || (event.target?.closest?.('input,textarea,[contenteditable=true]')) || (this.inBag && !['I','ESC'].includes(key) && !(this.openUnit&&['T','Z','C'].includes(key)) && !(this.openUnit?.kind==='relay'&&key==='J')))return;
       fn();
     });
@@ -202,12 +205,12 @@ class Planet extends Phaser.Scene {
     bind('T',()=>{
       if(this.openUnit){this.toggleBag(false);return}
       if(canEnterSurfaceCave(this.position,caveMouth)){
+        if(!legacyPassageEnabled()){this.message('Подойди к открытому склону и иди вниз');return;}
         this.select(false);
         this.mining=null;
         this.caveEnteredAt=this.game.loop.time;
         selectCaveProgress(this,1);
-        this.scene.launch('Cave',{depleted:this.depletedCaveVeins,expedition:this.expedition,sector:1});
-        this.scene.pause();
+        this.journey.shortcut(1);
         return;
       }
 
@@ -228,6 +231,7 @@ class Planet extends Phaser.Scene {
     bind('H',()=>{this.equipped=!this.equipped;this.message(this.equipped?'Карабин экипирован':'Оружие убрано')});
     for(const key of ['X','Z','C','V']) bind(key,()=>this.interact(key));
     this.input.on('pointerdown',pointer=>{
+      if(this.journey?.view)return;
       if(this.inBag)return;
       if(isSecondaryPress(pointer)){
         if(this.building){this.select(false);return}
@@ -254,11 +258,14 @@ class Planet extends Phaser.Scene {
       this.updateStatus();
     });
     this.input.on('wheel', (_pointer, _objects, _dx, dy) => {
-      if (!this.inBag && dy) this.zoom = Phaser.Math.Clamp(this.zoom - Math.sign(dy) * 0.12, 0.75, 1.65);
+      const target=this.journey?.view??this;
+      if (!this.inBag && dy) target.zoom = Phaser.Math.Clamp(target.zoom - Math.sign(dy) * 0.12, 0.75, 1.65);
     });
     this.updateStatus();
     this.events.once('shutdown', () => { status.textContent = ''; });
-    if(cavePreview){this.caveEnteredAt=this.game.loop.time;this.scene.launch('Cave',{depleted:this.depletedCaveVeins,expedition:this.expedition});this.scene.pause();}
+    this.journey=new WorldJourney(this);
+    if(cavePreview)this.journey.shortcut(1);
+    else if(!returning)this.journey.restore(save?.journey);
   }
 
   drawProp(p){
@@ -480,6 +487,7 @@ class Planet extends Phaser.Scene {
     applyCameraFrame(this.surfaceCamera,this.cameras.main,this.cameraAnchor,frame);
   }
   update(time, delta) {
+    if(this.journey.view)return this.journey.view.update(time,delta);
     updateOrbit(this,delta);
     surfaceExpeditionHUD(this,this.expedition.sample,'solo',caveMouth);updateSurfaceSurvey(this,time);paintFieldFinds(this,this.surfaceFinds);
     if(this.inBag&&!this.openUnit){this.advanceBase(time,delta);this.updateSurfaceCamera(delta,false);this.dust(time);return;}
@@ -496,12 +504,7 @@ class Planet extends Phaser.Scene {
       direction.normalize();
       this.facing = { x: direction.x, y: direction.y };
       groundDirection=surfaceDirection(x,y,direction.x,direction.y);
-      moveActor(this.position,groundDirection,Math.min(delta,50),(px,py)=>canStand(px,py,this.props));
-    }
-    if(moving&&!this.building&&!this.inBag&&!this.mining&&this.game.loop.time>=(this.portalCooldownUntil??0)){
-      const link=surfaceWalkPassage(this.position,caveMouth,groundDirection);
-      if(link){this.select(false);this.mining=null;this.caveEnteredAt=this.game.loop.time;this.portalCooldownUntil=this.game.loop.time+PASSAGE_COOLDOWN;
-        this.scene.launch('Passage',{...link,from:{...this.position,zone:'surface'}});this.scene.pause();return;}
+      if(this.journey.move(groundDirection,Math.min(delta,50),Boolean(this.building||this.inBag||this.mining)))return;
     }
     const walked = this.position.x !== x || this.position.y !== y;
     this.walking = walked;
@@ -693,11 +696,11 @@ class Planet extends Phaser.Scene {
     advanceSoloCaveIndustry(this,dt);
     const players=away?[]:[this.position],{sleep,awake}=reconcileSurfaceFauna(this.ecology,{units:this.units,props:this.props,enemies:this.enemies,players});
     if(sleep.length){const gone=new Set(sleep);for(const e of sleep)e.view?.destroy();this.enemies=this.enemies.filter(e=>!gone.has(e));}
-    this.enemies.push(...awake.map(e=>({...e,view:this.add.graphics()})));advanceSoloRemoteSurface(this,away);
+    this.enemies.push(...awake.map(e=>({...e,view:this.journey.trackSurface(this.add.graphics())})));advanceSoloRemoteSurface(this,away);
     const info=advanceSurfaceEcology(this.ecology,{units:this.units,props:this.props,enemies:this.enemies,
       players,dt,hasCore:this.hasCore(),wave:this.wave});
     this.threatLevel=info.level;this.nextWaveIn=info.nextWaveIn;
-    this.enemies.push(...info.spawned.map(enemy=>({...enemy,view:this.add.graphics()})));
+    this.enemies.push(...info.spawned.map(enemy=>({...enemy,view:this.journey.trackSurface(this.add.graphics())})));
     if(info.raidStarted){
       this.phase='wave';this.wave++;if(!away)this.message((RAID_NAMES[this.ecology?.lastRaidKind]??'Существа')+' атакуют! Защити ядро');
     }
@@ -817,7 +820,7 @@ const game=new Phaser.Game({
   parent: 'game',
   pixelArt: true,
   scale: { mode: Phaser.Scale.RESIZE, width: '100%', height: '100%' },
-  scene: new URLSearchParams(location.search).has('coop') ? [Coop] : [Planet, Facility, Cave, Passage],
+  scene: new URLSearchParams(location.search).has('coop') ? [Coop] : [Planet, Facility],
 });
 setupGraphicsFinish(game);
 

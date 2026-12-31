@@ -491,7 +491,7 @@ export function drawCaveCreatureDeaths(g,scene,layout,time){
 
 export function createCaveExit(scene,exit){
   const floor=(scene.layout?.relief?.project??project)(exit.x,exit.y-6);
-  const glow=lightPool(scene,floor.x,floor.y+5,73,28,0xc3a17a,.29,-8.6,'field');
+  const glow=lightPool(scene,floor.x,floor.y+5,73,28,0xc3a17a,scene.layout?.passage ? .12 : .19,-8.6,'field');
   const label=scene.add.text(floor.x,floor.y-47,(scene.layout?.sector??1)>1?'↑ ВЫШЕ':'↑ ВЫХОД',{fontFamily:'monospace',fontSize:'10px',color:'#f9ce94',backgroundColor:'rgba(24,22,28,0.68)',padding:{x:4,y:2}}).setOrigin(.5).setDepth(20001).setVisible(false);
   glow.lightRefresh=()=>{const p=(scene.layout?.relief?.project??project)(exit.x,exit.y-6);glow.setPosition(p.x,p.y+5);if(scene.layout?.relief)fitTerrainLight(glow,exit.x,exit.y-6,73,55,scene.layout.relief.height);};
   glow.orbitAnchor=()=>{const p=(scene.layout?.relief?.project??project)(exit.x,exit.y-6);if(glow.visible)glow.lightRefresh();label.setPosition(p.x,p.y-47);};

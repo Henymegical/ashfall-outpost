@@ -58,9 +58,9 @@ try{
   if(cpuProfile){await call('Profiler.enable');await call('Profiler.setSamplingInterval',{interval:500});}
   for(const [name,url] of scenarios){
     errors.length=0;await call('Page.navigate',{url:'about:blank'});await call('Storage.clearDataForOrigin',{origin:base,storageTypes:'local_storage'});await call('Page.navigate',{url:base+url});
-    await waitFor(()=>get('!!(s.fogState?.updates>5&&s.position&&s.cameraAnchor)'),name+' ready');
+    await waitFor(()=>get('!!((s.journey?.view??s).fogState?.updates>5&&s.position&&s.cameraAnchor)'),name+' ready');
     await wait(500);
-    await get("(()=>{const g=s.game;let prev=performance.now();s.bench={phase:'idle',frames:[],update:[],render:[],start:0,rstart:0};s.events.on('preupdate',()=>s.bench.start=performance.now());s.events.on('postupdate',()=>s.bench.update.push({phase:s.bench.phase,ms:performance.now()-s.bench.start}));g.events.on('prerender',()=>s.bench.rstart=performance.now());g.events.on('postrender',()=>{const t=performance.now();s.bench.frames.push({phase:s.bench.phase,ms:t-prev,yaw:s.viewAngle});s.bench.render.push({phase:s.bench.phase,ms:t-s.bench.rstart});prev=t;});return true})()");
+    await get("(()=>{const g=s.game;let prev=performance.now();s.bench={phase:'idle',frames:[],update:[],render:[],start:0,rstart:0};s.events.on('preupdate',()=>s.bench.start=performance.now());s.events.on('postupdate',()=>s.bench.update.push({phase:s.bench.phase,ms:performance.now()-s.bench.start}));g.events.on('prerender',()=>s.bench.rstart=performance.now());g.events.on('postrender',()=>{const t=performance.now();s.bench.frames.push({phase:s.bench.phase,ms:t-prev,yaw:(s.journey?.view??s).viewAngle});s.bench.render.push({phase:s.bench.phase,ms:t-s.bench.rstart});prev=t;});return true})()");
     const phase=async p=>get("s.bench.phase='"+p+"'");
     await phase('idle');await wait(1000);
     if(cpuProfile)await call('Profiler.start');await phase('cold');
@@ -69,7 +69,7 @@ try{
     for(let i=0;i<4;i++){await press('e','KeyE',69);await wait(540);}
     const prof=cpuProfile?await call('Profiler.stop'):null;if(prof)await writeFile(join(out,name+'.cpuprofile'),JSON.stringify(prof.profile));
     await phase('walk');await call('Input.dispatchKeyEvent',{type:'keyDown',key:'d',code:'KeyD',windowsVirtualKeyCode:68});await wait(900);await call('Input.dispatchKeyEvent',{type:'keyUp',key:'d',code:'KeyD',windowsVirtualKeyCode:68});await wait(150);
-    const data=await get("({frames:s.bench.frames,update:s.bench.update,render:s.bench.render,scene:s.sys.settings.key,zone:s.zone,position:s.position,props:s.props?.length,caveDecor:s.caveDecor?.length,angle:s.viewAngle,gl:s.game.renderer.gl?.getError(),gpu:(()=>{const gl=s.game.renderer.gl,ext=gl?.getExtension('WEBGL_debug_renderer_info');return ext?gl.getParameter(ext.UNMASKED_RENDERER_WEBGL):'unavailable'})()})");
+    const data=await get("({frames:s.bench.frames,update:s.bench.update,render:s.bench.render,scene:s.sys.settings.key,zone:s.journey?.view?.zone??s.zone,position:(s.journey?.view??s).position,props:s.props?.length,caveDecor:s.caveDecor?.length,angle:s.viewAngle,gl:s.game.renderer.gl?.getError(),gpu:(()=>{const gl=s.game.renderer.gl,ext=gl?.getExtension('WEBGL_debug_renderer_info');return ext?gl.getParameter(ext.UNMASKED_RENDERER_WEBGL):'unavailable'})()})");
     const phases={};for(const p of ['idle','cold','warm','walk']){phases[p]={frame:summary(data.frames.filter(f=>f.phase===p).map(f=>f.ms)),update:summary(data.update.filter(f=>f.phase===p).map(f=>f.ms)),render:summary(data.render.filter(f=>f.phase===p).map(f=>f.ms))};}
     const nodes=new Map((prof?.profile.nodes??[]).map(n=>[n.id,n.callFrame])),sampleCounts=new Map();for(const id of prof?.profile.samples??[])sampleCounts.set(id,(sampleCounts.get(id)||0)+1);
     const top=[...sampleCounts].sort((a,b)=>b[1]-a[1]).slice(0,20).map(([id,count])=>({count,...nodes.get(id)}));

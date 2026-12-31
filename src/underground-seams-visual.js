@@ -1,3 +1,4 @@
+import {passageHalfWidth} from '../shared/simulation/world-walk.js';
 import {prepareCaveRegion} from './cave-region-prewarm.js';
 import {surveyPassage} from '../shared/simulation/passage.js';
 import {shaftSite,shaftDiscovered} from '../shared/simulation/cave-sector.js';
@@ -9,27 +10,33 @@ import {undergroundFrame,undergroundSeams,regionScreenPoint} from '../shared/sim
 import {surveyCave} from '../shared/simulation/cave-layout.js';
 import {excavationOpen} from '../shared/simulation/cave-excavation.js';
 import {caveExcavationMap} from './cave-excavation-visual.js';
-import {caveDistanceField,caveMaterialSampler,caveWallContours,paintSeamWallBrush} from './cave-visual.js';
+import {hasCaveRenderMaterial,pumpCaveRenderPreparation,caveDistanceField,caveMaterialSampler,caveWallContours,paintSeamWallBrush} from './cave-visual.js';
 import {terrainMaterialColor} from './terrain-visual.js';
 import {basis,project,cameraSettings,withYaw,BASE_YAW} from './projection.js';
 import {pixelImage,PIXEL_SIZE} from './pixel-brush.js';
 import {placeActor} from './primitives.js';
 
 const VISIBLE_RANGE=340,STEP=12;
-const rangeOf=link=>link.to.zone==='surface'?124:link.to.zone==='passage'?840:360;
+const descending=link=>link.to.zone==='passage'&&link.direction<0;
+const rangeOf=link=>descending(link)?185:link.to.zone==='surface'?370:410;
 const dist=(a,b)=>Math.hypot(a.x-b.x,a.y-b.y);
 const clamp=(v,a,b)=>Math.min(b,Math.max(a,v));
 const hash=(x,y)=>(Math.imul(Math.floor(x)+919,0x45d9f3b)^Math.imul(Math.floor(y)-571,0x119de1f3))>>>0;
-function links(scene){
+function descent(n){
+ const {a,b,pointA,pointB}=undergroundSeams(activeTerrain,n).upper;
+ return {from:a,to:b,source:pointA,target:pointB,direction:-1,key:'descent'};
+}
+function links(scene,surface){
+ if(surface)return [descent(1)];
  const layout=scene.layout,n=layout.sector,seams=undergroundSeams(activeTerrain,n);
  const frame=undergroundFrame(activeTerrain,layout.passage?'passage':'cave',n);
  if(layout.passage)return [
   {from:frame,to:seams.upper.a,source:seams.upper.pointB,target:seams.upper.pointA,direction:1,key:'upper'},
   {from:frame,to:seams.lower.b,source:seams.lower.pointA,target:seams.lower.pointB,direction:-1,key:'lower'},
  ];
- // The ascending aperture is a real outward mouth. A descending shaft sits
- // within the current floor; its rock above physically occludes the ramp.
- return [{from:frame,to:seams.lower.a,source:seams.lower.pointB,target:seams.lower.pointA,direction:1,key:'exit'}];
+ const result=[{from:frame,to:seams.lower.a,source:seams.lower.pointB,target:seams.lower.pointA,direction:1,key:'exit'}];
+ if(shaftDiscovered(layout,shaftSite(layout)))result.push(descent(n+1));
+ return result;
 }
 function dataFor(scene,link,entry){
  if(link.to.zone==='surface')return entry.data?.key==='surface'?entry.data:{layout:null,map:null,key:'surface'};
@@ -46,16 +53,16 @@ function onOtherSide(scene,link,point,slack=0){
  // independent terrain rectangle or the part hidden beneath the local floor.
  const along=link.direction*(point.y-link.target.y),d=dist(point,link.target),range=rangeOf(link);
  if(along< -slack||d>range)return false;
- // A surface opening only exposes its local apron through the surrounding
- // solid roof. Do not draw a giant ground slab outside the rock silhouette.
- if(link.to.zone==='surface'&&Math.abs(point.x-link.target.x)>31+Math.min(22,Math.max(0,along)*.2))return false;
+ const lateral=Math.abs(point.x-link.target.x);
+ if(descending(link))return lateral<=passageHalfWidth(along)+6;
+ if(link.key==='upper')return along>=-slack;
  const local=fromLocal(link,point);
  return !scene.layout.open(local.x,local.y,1)||link.direction*(point.y-link.target.y)<24;
 }
 function floorPatch(scene,entry,link,data){
  const start=performance.now(),p=link.target,range=rangeOf(link),relief=data.layout?.relief??{height:link.to.height,width:activeTerrain.width,heightUnits:activeTerrain.height};
  const x=Math.max(0,Math.floor((p.x-range)/32)*32),y=Math.max(0,Math.floor((p.y-range)/32)*32),right=Math.min(relief.width,Math.ceil((p.x+range)/32)*32),bottom=Math.min(relief.heightUnits,Math.ceil((p.y+range)/32)*32);
- const width=right-x,height=bottom-y,step=PIXEL_SIZE,sampleStep=3.2,old=entry.floorTexture,key='ash-region-floor-'+scene.sys.settings.key+'-'+scene.layout.seed+'-'+scene.layout.sector+'-'+link.key+'-'+(++entry.serial);
+ const width=right-x,height=bottom-y,step=PIXEL_SIZE,sampleStep=3.2,old=entry.floorTexture,key='ash-region-floor-'+scene.sys.settings.key+'-'+activeTerrain.seed+'-'+link.from.depth+'-'+link.key+'-'+(++entry.serial);
  withYaw(BASE_YAW,()=>{
   const corners=[project(x,y),project(right,y),project(x,bottom),project(right,bottom)],left=Math.floor(Math.min(...corners.map(p=>p.x))/step)*step-4,top=Math.floor(Math.min(...corners.map(p=>p.y))/step)*step-4,endX=Math.ceil(Math.max(...corners.map(p=>p.x))/step)*step+4,endY=Math.ceil(Math.max(...corners.map(p=>p.y))/step)*step+4;
   const w=Math.ceil((endX-left)/step),h=Math.ceil((endY-top)/step),bw=Math.ceil((endX-left)/sampleStep),bh=Math.ceil((endY-top)/sampleStep),params={x0:left,y0:top,sampleStep,...basis()},base=new Uint8ClampedArray(bw*bh*4),sampler=data.layout?caveMaterialSampler(data.layout,data.map,64,params,data.distance??=caveDistanceField(data.map,64)):null;
@@ -70,13 +77,18 @@ function floorPatch(scene,entry,link,data){
   for(let j=0;j<h;j++)for(let i=0;i<w;i++){
    const q=world(i,j,step),k=(j*w+i)*4;
    if(!floor(q)||!onOtherSide(scene,link,q,8)){pixels[k+3]=0;continue;}
-   const d=dist(q,p),fade=link.to.zone==='passage'?1:clamp((range-d)/(link.to.zone==='surface'?60:100),0,1);
+   const d=dist(q,p),fade=clamp((range-d)/(descending(link)?90:130),0,1);
+   if(descending(link)){
+    const run=p.y-q.y,edge=passageHalfWidth(run)+6-Math.abs(q.x-p.x);
+    const shade=(.78-.48*clamp(run/140,0,1))*(.48+.52*clamp(edge/12,0,1));
+    for(let c=0;c<3;c++)pixels[k+c]*=shade;
+   }
    pixels[k+3]=Math.round(255*fade);if(fade>.1)cells++;
   }
   const tex=scene.textures.createCanvas(key,w,h),ctx=tex.context,im=ctx.createImageData(w,h);im.data.set(pixels);ctx.putImageData(im,0,0);tex.refresh();tex.setFilter(1);
-  entry.floorImage?.destroy();const img=scene.add.image(left,top,key).setOrigin(0).setScale(step).setDepth(-11.7).setName('adjoining-real-region');
+  entry.floorImage?.destroy();const img=scene.add.image(left,top,key).setOrigin(0).setScale(step).setDepth(link.from.zone==='surface'?-2.8:-11.7).setName('adjoining-real-region');
   const worldOffset={x:link.to.offset.x-link.from.offset.x,y:link.to.offset.y-link.from.offset.y,z:link.to.offset.z-link.from.offset.z};
-  entry.floorImage=groundMesh(img,width,height,relief,{x,y},{padding:0,worldOffset});entry.cells=cells;
+  entry.floorImage=groundMesh(img,width,height,relief,{x,y},{padding:0,worldOffset,seams:[p]});entry.cells=cells;
  });
  entry.floorTexture=key;if(old&&scene.textures.exists(old))scene.textures.remove(old);entry.floorBakeMs=performance.now()-start;
 }
@@ -86,14 +98,16 @@ function prepareWalls(scene,entry,link,data){
  const loops=caveWallContours(data.map,64,data.layout.relief),walls=[];
  for(const loop of loops)for(const edge of loop){
   const center={x:(edge.a[0]+edge.b[0])*32,y:(edge.a[1]+edge.b[1])*32};
-  if(!onOtherSide(scene,link,center,18))continue;const alpha=link.to.zone==='passage'?1:clamp((rangeOf(link)-dist(center,p))/85,0,1);
+  if(!onOtherSide(scene,link,center,18))continue;
+  const edgeFade=link.key==='upper'?clamp((center.y-p.y+18)/72,0,1):1;
+  const alpha=edgeFade*clamp((rangeOf(link)-dist(center,p))/85,0,1);
   if(alpha<.04)continue;walls.push({edge,alpha,translation,depth:regionScreenPoint(link.from,link.to,center).y});
  }
  walls.sort((a,b)=>a.depth-b.depth);
  const points=walls.flatMap(w=>w.edge.samples.flatMap(s=>[s.foot,s.lower,s.mid,s.ledge,s.cap].map(q=>({x:q.x+translation.x,y:q.y+translation.y}))));
  const extent=points.length?{left:Math.min(...points.map(q=>q.x))-4,top:Math.min(...points.map(q=>q.y))-4,right:Math.max(...points.map(q=>q.x))+4,bottom:Math.max(...points.map(q=>q.y))+4}:{left:-3,top:-3,right:3,bottom:3};
- const old=entry.wallTexture,key='ash-region-walls-'+scene.sys.settings.key+'-'+scene.layout.seed+'-'+scene.layout.sector+'-'+link.key+'-'+(++entry.serial);
- entry.wallImage=pixelImage(scene,key,anchor.x,anchor.y,extent.left,extent.top,extent.right,extent.bottom,g=>{for(const w of walls)paintSeamWallBrush(g,data.layout,w.edge,w.translation,w.alpha*.94);},entry.wallImage??null).setDepth(-11.1).setName('adjoining-rock-walls').setVisible(true);
+ const old=entry.wallTexture,key='ash-region-walls-'+scene.sys.settings.key+'-'+activeTerrain.seed+'-'+link.from.depth+'-'+link.key+'-'+(++entry.serial);
+ entry.wallImage=pixelImage(scene,key,anchor.x,anchor.y,extent.left,extent.top,extent.right,extent.bottom,g=>{for(const w of walls)paintSeamWallBrush(g,data.layout,w.edge,w.translation,w.alpha*.94);},entry.wallImage??null).setDepth(link.from.zone==='surface'?-2.7:-11.1).setName('adjoining-rock-walls').setVisible(true);
  entry.wallTexture=key;if(old&&scene.textures.exists(old))scene.textures.remove(old);
  entry.wallCount=walls.length;entry.lastBakeMs=performance.now()-start;
 }
@@ -109,6 +123,7 @@ function peerViews(scene,entry,link,data,active){
 }
 function requestPrewarm(scene,layout){
  if(!layout)return;
+ const map=layout.passage?layout.grid:caveExcavationMap(layout);if(hasCaveRenderMaterial(scene,layout,map)||pumpCaveRenderPreparation(scene,layout,map))return;
  const key=[layout.seed,layout.sector,layout.passage,layout.dug?.size,cameraSettings.yaw].join(':'),last=scene.regionPrewarmRequest,now=performance.now();
  if(last?.key===key&&now-last.time<1500)return;
  if(prepareCaveRegion(layout))scene.regionPrewarmRequest={key,time:now};
@@ -116,7 +131,10 @@ function requestPrewarm(scene,layout){
 export function prepareSurfacePassage(scene){
  if(scene.inBag||!scene.position||activeTerrain.seed===null)return;
  const p=scene.motion?.position??scene.position,m=activeTerrain.mouth;
- if(Math.hypot(p.x-m.x-m.w/2,p.y-m.y-m.h/2)<380)requestPrewarm(scene,surveyPassage(activeTerrain.seed,1));
+ if(Math.hypot(p.x-m.x-m.w/2,p.y-m.y-m.h/2)<400){
+   requestPrewarm(scene,undergroundFrame(activeTerrain,'passage',1).layout);
+   updateUndergroundSeams(scene,true);
+ }else disposeUndergroundSeams(scene);
 }
 function prepareNextRegion(scene,state,position){
  const l=scene.layout,n=l.sector;
@@ -134,25 +152,33 @@ function prepareNextRegion(scene,state,position){
   return;
  }
  const site=shaftSite(l),up=dist(position,l.exit),down=shaftDiscovered(l,site)?dist(position,site):Infinity;
- if(Math.min(up,down)<340)requestPrewarm(scene,surveyPassage(activeTerrain.seed,down<up?n+1:n));
+ if(Math.min(up,down)<340)requestPrewarm(scene,undergroundFrame(activeTerrain,'passage',down<up?n+1:n).layout);
 }
 export function disposeUndergroundSeams(scene){
  const state=scene.undergroundSeamsVisual;if(!state)return;for(const e of state.entries.values()){for(const v of [e.floorImage,e.wallImage])if(v?.scene)v.destroy();for(const k of [e.floorTexture,e.wallTexture])if(k&&scene.textures.exists(k))scene.textures.remove(k);for(const v of e.peers.values())v.destroy();}
  scene.undergroundSeamsVisual=null;
 }
-export function updateUndergroundSeams(scene){
- if(!scene.layout||!scene.position)return;
+export function updateUndergroundSeams(scene,surface=false){
+ const layout=surface?activeTerrain:scene.layout;
+ if(!layout||!scene.position)return;
  let state=scene.undergroundSeamsVisual;
- if(!state||state.layout!==scene.layout){disposeUndergroundSeams(scene);state={layout:scene.layout,entries:new Map(),links:links(scene)};scene.undergroundSeamsVisual=state;}
- const position=scene.motion?.position??scene.position;prepareNextRegion(scene,state,position);
+ const revision=layout.dug?.size;
+ if(!state||state.layout!==layout||state.revision!==revision){
+   disposeUndergroundSeams(scene);
+   state={layout,revision,entries:new Map(),links:links(scene,surface)};
+   scene.undergroundSeamsVisual=state;
+ }
+ const position=scene.motion?.position??scene.position;
+ if(!surface)prepareNextRegion(scene,state,position);
  for(const link of state.links){
+  const backing=(scene.apron?.length&&link.key==='upper')||(scene.lowerApron?.length&&link.key==='lower');
   let entry=state.entries.get(link.key);const active=dist(position,link.source)<VISIBLE_RANGE;
   if(!active&&!entry)continue;
   if(!entry){entry={floorImage:null,wallImage:null,floorTexture:null,wallTexture:null,serial:0,peers:new Map(),key:'',floorKey:'',cells:0,wallCount:0};state.entries.set(link.key,entry);}
   entry.floorImage?.setVisible(active);entry.wallImage?.setVisible(active);
   if(!active){peerViews(scene,entry,link,entry.data,false);continue;}
-  const data=dataFor(scene,link,entry),floorKey=[scene.layout.dug?.size,data.key].join(':'),key=[cameraSettings.yaw,floorKey].join(':');
-  if(entry.floorKey!==floorKey){entry.floorKey=floorKey;entry.data=data;floorPatch(scene,entry,link,data);}
+  const data=dataFor(scene,link,entry),floorKey=[revision,data.key].join(':'),key=[cameraSettings.yaw,floorKey].join(':');
+  if(entry.floorKey!==floorKey){entry.floorKey=floorKey;entry.data=data;if(!backing)floorPatch(scene,entry,link,data);}
   if(entry.key!==key){entry.key=key;entry.data=data;prepareWalls(scene,entry,link,data);}
   peerViews(scene,entry,link,data,true);
  }

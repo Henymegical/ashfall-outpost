@@ -34,6 +34,15 @@ export class LocalMotion{
     this.offset=zero();this.receivedAt=now;this.lastAdvance=Math.floor(now);
     this.accumulator=0;this.dirty=false;this.moving=false;this.reconciliationError=0;
   }
+  rebase(from,to,player){
+    // Pending inputs are velocities, so only positions change chart.
+    const dx=from.offset.x-to.offset.x,dy=from.offset.y-to.offset.y;
+    for(const p of [this.base,this.server,this.position]){
+      p.x+=dx;p.y+=dy;
+    }
+    Object.assign(this.server,{zone:player.zone,caveSector:player.caveSector,passageDepth:player.passageDepth});
+    this.dirty=true;
+  }
   receive(player,now){
     if(!this.position||this.server.zone!==player.zone||this.server.caveSector!==player.caveSector||distance(this.server,player)>120){
       this.reset(player,now);return;

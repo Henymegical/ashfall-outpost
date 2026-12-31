@@ -1,6 +1,6 @@
 import {surveyCave} from './cave-layout.js';
 import {shaftSite,MAX_CAVE_SECTOR} from './cave-sector.js';
-import {surveyPassage,PASSAGE_UPPER,PASSAGE_LOWER} from './passage.js';
+import {passageRelief,surveyPassage,PASSAGE_UPPER,PASSAGE_LOWER} from './passage.js';
 import {withTerrain,terrainHeight} from './terrain.js';
 import {RADIUS} from './world.js';
 import {project as flatProject} from './projection.js';
@@ -34,6 +34,22 @@ function ensure(t,depth){
   // therefore needs no duplicated annex or visible material generation.
   const layout=surveyCave(n,t.terrain.seed,{annexes:false}),caveAnchor=caveUpperAnchor(layout);
   const next=make('cave',n,layout,align(previous,down,caveAnchor,layout.relief.height),layout.relief.height);
+  // Match the entire transverse profile of both lips, including grade.
+  // Never mutate surveyPassage's seed cache shared by other rooms.
+  const blend=d=>{const t=clamp((d-6)/104,0,1);return 1-t*t*(3-2*t);};
+  function height(x,y){
+    const high=y>(up.y+down.y)/2,end=high?up:down;
+    const dy=y-end.y,weight=blend(Math.abs(dy)),z=ramp.relief.height(x,y);
+    if(!weight)return z;
+    const frame=high?upper:next,anchor=high?surfacePoint:caveAnchor;
+    const dx=clamp(x-end.x,-32,32),s=clamp(dy,-14,14);
+    const lip=frame.height(anchor.x+dx,anchor.y+s)+frame.offset.z-previous.offset.z;
+    // Keep the longitudinal ramp gradient outside the immediate join.
+    const delta=lip-ramp.relief.height(x,end.y+s);
+    return z+weight*delta;
+  }
+  previous.height=height;
+  previous.layout={...ramp,relief:passageRelief(height),surfaceBlend:n===1?{terrain:t.terrain,offset:previous.offset}:null};
   t.passages.set(n,previous);t.caves.set(n,next);
   t.seams.set(n,{depth:n,upper:{a:upper,b:previous,pointA:surfacePoint,pointB:up},lower:{a:previous,b:next,pointA:down,pointB:caveAnchor}});
   t.built=n;

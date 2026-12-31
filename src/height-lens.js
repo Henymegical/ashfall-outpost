@@ -120,11 +120,13 @@ export function enableHeightLens(scene,camera,position,relief=null){
     const p=unprojectHeightLens(q,focus,lens.reference,f.heightAt);
     raw.x=p.x;raw.y=p.y;return raw;
   };
-  scene.events.once('shutdown',()=>disableHeightLens(camera));
+  lens.dispose=()=>disableHeightLens(camera);
+  lens.events=scene.events;scene.events.once('shutdown',lens.dispose);
   return lens;
 }
 export function disableHeightLens(camera){
   const lens=camera.heightLens;if(!lens)return;
+  lens.events?.off('shutdown',lens.dispose);
   camera.getWorldPoint=lens.original;
   camera.removePostPipeline(NAME);camera.heightLens=null;
 }

@@ -29,3 +29,16 @@ test('a change to the actual excavated mask invalidates a prepared deep cave, wi
   assert.equal(preparedCaveRegionStatus().key,key);assert.ok(takePreparedCaveRegion(l,map,plan));
  });
 });
+
+test('physically aligned passage cannot consume a bake of its unaligned relief',async()=>{
+ const {createTerrain}=await import('../shared/simulation/terrain.js'),{undergroundFrame}=await import('../shared/simulation/underground-topology.js');
+ const t=createTerrain(7),raw=surveyPassage(7,1),aligned=undergroundFrame(t,'passage',1).layout;
+ withYaw(-30,()=>{
+  const plan=caveMaterialPlan(raw,raw.grid,64),key=caveRegionKey(raw,raw.grid,-30);
+  const data={plan,basePixels:new Uint8ClampedArray(plan.bw*plan.bh*4),finePixels:new Uint8ClampedArray(plan.w*plan.h*4)};
+  assert.notEqual(caveRegionKey(aligned,aligned.grid,-30),key);
+  assert.ok(stashPreparedCaveRegion({key,result:data,workerMs:1}));
+  assert.equal(takePreparedCaveRegion(aligned,aligned.grid,caveMaterialPlan(aligned,aligned.grid,64)),null);
+  assert.ok(takePreparedCaveRegion(raw,raw.grid,plan));
+ });
+});

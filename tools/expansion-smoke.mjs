@@ -172,7 +172,7 @@ try{
     room=null;playerId=null;mode=name;
     await call('Page.navigate',{url:'about:blank'});await waitFor(()=>evaluate("location.href==='about:blank'"),'blank document');
     await call('Storage.clearDataForOrigin',{origin:base,storageTypes:'local_storage'});
-    await call('Page.navigate',{url:base+url+'&qaFresh=1'});
+    await call('Page.navigate',{url:base+url+'&qaFresh=1&legacyPassage=1'});
     await waitFor(()=>get('!!s.position&&!!s.cameraAnchor&&!!s.stock&&!!s.refreshUI'),name+' ready');
     if(name==='solo'){
       const saved=await get("(()=>{s.saveProgress();const key=Object.keys(localStorage).find(k=>k.startsWith('ashfall.world.'));return {key,data:JSON.parse(localStorage.getItem(key))}})()");

@@ -30,7 +30,7 @@ test('authoritative explorer walks into a natural surface aperture, descends the
  const match=createMatch(0,10000),a=addPlayer(match,'a'),b=addPlayer(match,'b'),mouth=match.terrain.mouth;
  Object.assign(a,{x:mouth.x+mouth.w/2,y:mouth.y+mouth.h+RADIUS_FOR_TEST});
  let seq=0;
- const move=(p,x,y)=>{const cmd={type:'move',x:0,y:y>0?1:-1,seq:++seq,zone:p.zone,epoch:0,...(p.zone==='cave'?{caveSector:p.caveSector}:{}),segments:[{x:0,y:y>0?1:-1,ms:50,world:{x,y}}]};assert.ok(parseCommand(cmd));assert.equal(applyCommand(match,p,cmd).error,null);stepMatch(match);};
+ const move=(p,x,y)=>{const cmd={type:'move',x:0,y:y>0?1:-1,seq:++seq,zone:p.zone,epoch:0,...(p.zone==='cave'?{caveSector:p.caveSector}:p.zone==='passage'?{caveSector:p.passageDepth}:{}),segments:[{x:0,y:y>0?1:-1,ms:50,world:{x,y}}]};assert.ok(parseCommand(cmd));assert.equal(applyCommand(match,p,cmd).error,null);stepMatch(match);};
  move(a,0,-1);assert.equal(a.zone,'passage');assert.equal(a.passageDepth,1);assert.equal(b.zone,'surface');const start=a.y;
  for(let i=0;i<80&&a.zone==='passage';i++)move(a,0,-1);
  assert.equal(a.zone,'cave');assert.equal(a.caveSector,1);assert.equal(a.passageDepth,0);assert.ok(start>600);

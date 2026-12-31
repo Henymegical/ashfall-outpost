@@ -8,7 +8,7 @@ import {refreshExcavatedWalls} from './cave-visual.js';
 // floors. Only the currently visible cave receives a material texture patch.
 export function advanceSoloCaveIndustry(base,dt){
  const levels=base.expedition?.levels;if(!levels)return;
- const station=freightStation(base.units??[]),active=base.scene.get('Cave');
+ const station=freightStation(base.units??[]),active=base.journey?base.journey.view?.zone==='cave'?base.journey.view:null:base.scene.get('Cave');
  const cache=base.industryLayouts??=new Map();
  let changed=false;
  for(const [key,progress] of Object.entries(levels)){
