@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {PLANET_FACES,chartRadial} from './planet-sphere.js';
-import {VOLUME_GRID_SIZE,VOLUME_GRID_CELL,radialToVolumeGrid,volumeGridToRadial,canonicalVolumeCell,volumeGridNeighbor,gridFaceAt,volumeFootprintCells,validVolumeFootprint,volumeGridOutput,volumeUnitCenter,physicalGridDistance} from './volume-grid.js';
+import {VOLUME_GRID_SIZE,VOLUME_GRID_CELL,radialToVolumeGrid,volumeGridToRadial,canonicalVolumeCell,volumeGridNeighbor,gridFaceAt,volumeFootprintCells,validVolumeFootprint,volumeGridOutput,volumeUnitCenter,physicalGridDistance,createVolumeFootprintIndex,volumeFootprintsOverlap} from './volume-grid.js';
 import {createPlanetVolume,vlength,vsub} from './planet-volume.js';
 test('every edge of all six physical cube charts has exact reversible cell adjacency, never atlas-wrap teleporting',()=>{
  const size=VOLUME_GRID_SIZE,cell=VOLUME_GRID_CELL,n=size/cell;
@@ -40,4 +40,15 @@ test('the established factory carries real ore across a physically adjoining fac
   tick(units,50,[]);assert.equal(source.ore,0);assert.equal(dest.ore,1);
   tick(units,900,[]);assert.equal(dest.ore,0);assert.equal(storage.ore,1);
  }
+});
+
+test('canonical footprint index matches exact linear tests through all face seams and live health changes',()=>{
+ const size=VOLUME_GRID_SIZE,props=[];
+ for(const face of PLANET_FACES)for(const [x,y] of [[16,16],[size-16,16],[16,size-16],[size-16,size-16],[size/2+16,size/2+16]])props.push({...canonicalVolumeCell(chartRadial(face.id,x,y,size)),w:64,h:64,hp:10});
+ const index=createVolumeFootprintIndex(props),active=p=>p.hp!==0;
+ for(const p of props)for(const c of volumeFootprintCells(p)){
+  const q={...c,w:32,h:32};assert.equal(index.some(q,active),props.some(other=>active(other)&&volumeFootprintsOverlap(q,other)));
+  assert.equal(index.at(c,active),props.find(other=>active(other)&&volumeFootprintsOverlap(q,other))??null);
+ }
+ props[0].hp=0;const only=p=>p===props[0]&&active(p);assert.equal(index.some(props[0],only),false);
 });

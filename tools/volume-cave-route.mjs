@@ -52,6 +52,16 @@ try{
   await keys('');throw Error('Stuck on physical route '+JSON.stringify([goal,await state()]));
  }
  await walk(mouth.approach,17);await shot('03-natural-mouth');const approach=await state();samples.push(approach);console.log('approach',approach.position,approach.depth);
+ if(process.env.VOLUME_DECOR_QA==='1'){
+  let found=null,turns=0;
+  for(let i=0;i<4;i++){await wait(700);const m=await get('v.caveDecorMetrics');console.log('ENTRANCE_DECOR',JSON.stringify(m));
+   if(m?.entranceVisible>0&&m.maximumAlpha>.2){found=m;await shot('03a-preloaded-entrance-decor');break;}
+   await tap('Q');turns++;await until(()=>get('v.orbit.yaw===v.orbit.target'),'entrance camera angle');
+  }
+  assert.ok(found,'entrance decor visible before depth threshold');assert.ok(approach.depth<20);
+  while(turns%4!==0){await tap('Q');turns++;await until(()=>get('v.orbit.yaw===v.orbit.target'),'restore entrance yaw');}
+  console.log('VOLUME_DECOR_PASS',JSON.stringify(found));
+ }
  const stopVideo=process.env.VOLUME_VIDEO_QA==='1'?await beginVolumeScreencast(socket,call,out,'entrance-in-motion'):null;
  for(const [i,target] of mouth.tunnel.slice(1).entries()){
   const p=await walk(target,18);await keys('');await wait(400);const s=await state();samples.push(s);console.log('tunnel',i,s.position,s.depth);await shot('04-tunnel-'+i);if(i===1&&stopVideo)await stopVideo();

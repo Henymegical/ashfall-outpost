@@ -72,6 +72,17 @@ export function volumeFootprintsOverlap(a,b){
  const aa=new Set(volumeFootprintCells(a).map(volumeCellId));
  return volumeFootprintCells(b).some(p=>aa.has(volumeCellId(p)));
 }
+// Index exact canonical cells, including chart seams; never use a flat
+// atlas AABB. Keep live object references so current hp/state is checked by
+// the query's predicate. Rebuild only when the footprint layout changes.
+export function createVolumeFootprintIndex(props){
+ const cells=new Map();
+ for(const p of props)for(const id of new Set(volumeFootprintCells(p).map(volumeCellId))){
+  let list=cells.get(id);if(!list)cells.set(id,list=[]);list.push(p);
+ }
+ const at=(cell,predicate=()=>true)=>(cells.get(volumeCellId(cell))??[]).find(predicate)??null;
+ return {at,some:(footprint,predicate=()=>true)=>volumeFootprintCells(footprint).some(c=>at(c,predicate)!==null),size:cells.size};
+}
 export function volumeGridOutput(p,raw){
  const face=gridFaceAt(p.x,p.y)?.face;if(!face)return null;
  const [dx,dy]=dirs[p.dir],source=canonicalVolumeCell(volumeGridToRadial(raw.x+VOLUME_GRID_CELL/2-dx*VOLUME_GRID_CELL,raw.y+VOLUME_GRID_CELL/2-dy*VOLUME_GRID_CELL,face)),target=canonicalVolumeCell(volumeGridToRadial(raw.x+VOLUME_GRID_CELL/2,raw.y+VOLUME_GRID_CELL/2,face));
