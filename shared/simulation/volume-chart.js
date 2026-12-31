@@ -16,3 +16,13 @@ export function volumeLevelFootprint(world,x,y,w,h,tolerance=5){
  const points=[[x,y],[x+w,y],[x+w,y+h],[x,y+h],[x+w/2,y+h/2]].map(([a,b])=>volumeGridGround(world,a,b,{accurate:true}));
  return Math.max(...points.map(vlength))-Math.min(...points.map(vlength))<=tolerance;
 }
+export function volumePropCollision(world,position,props,radius=9){
+ const p=legacyVolumeGrid(position);if(!inVolumeBaseGrid(p)||!p||Math.hypot(...position)<planetSurfaceRadius(world,position)-28)return false;
+ // The old two-dimensional map bounds are not physical terrain. Only actual
+ // objects in the district can obstruct a player on a closed globe.
+ return props.some(q=>{
+  if(q.kind==='cave'||q.kind==='deposit'||q.kind==='belt'||q.hp===0)return false;
+  const x=Math.max(q.x,Math.min(p.x,q.x+q.w)),y=Math.max(q.y,Math.min(p.y,q.y+q.h));
+  return (p.x-x)**2+(p.y-y)**2<radius**2;
+ });
+}

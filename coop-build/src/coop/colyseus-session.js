@@ -3,10 +3,10 @@ import {
   COMMAND_MESSAGE, PROTOCOL_VERSION, readSnapshot, ROOM_NAME, RESULT_MESSAGE,
 } from '../../../shared/protocol/index.js';
 
-export async function connectColyseus({ endpoint, roomId, spawnCave, onSnapshot, onStatus, onResult }) {
+export async function connectColyseus({ endpoint, roomId, spawnCave, volume=false, seed:requestedSeed, onSnapshot, onStatus, onResult, onVolumeReset, onVolumeChunk }) {
   const client = new Client(endpoint);
-  const seed=new URLSearchParams(location.search).get('seed');
-  const options = { ...(seed!==null?{seed:Number(seed)}:{}),version: PROTOCOL_VERSION, ...(spawnCave?{spawn:"cave"}:{}) };
+  const seed=requestedSeed??new URLSearchParams(location.search).get('seed');
+  const options = { ...(seed!==null?{seed:Number(seed)}:{}),version: PROTOCOL_VERSION, ...(volume?{world:'volume'}:{}), ...(spawnCave?{spawn:"cave"}:{}) };
   const room = roomId
     ? await client.joinById(roomId, options)
     : await client.create(ROOM_NAME, options);
@@ -18,6 +18,7 @@ export async function connectColyseus({ endpoint, roomId, spawnCave, onSnapshot,
   };
   room.onStateChange(receiveState);
   room.onMessage(RESULT_MESSAGE, onResult);
+  if(volume){room.onMessage('volume-reset',onVolumeReset??(()=>{}));room.onMessage('volume-chunk',onVolumeChunk??(()=>{}));room.send('volume-ready',{});}
   room.onDrop(() => {
     connected = false;
     onStatus('reconnecting');
@@ -25,6 +26,7 @@ export async function connectColyseus({ endpoint, roomId, spawnCave, onSnapshot,
   room.onReconnect(() => {
     connected = true;
     onStatus('connected');
+    if(volume)room.send('volume-ready',{});
   });
   room.onLeave(() => {
     connected = false;

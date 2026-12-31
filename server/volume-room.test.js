@@ -1,0 +1,37 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {setTimeout as delay} from 'node:timers/promises';
+import {Client,CloseCode} from '@colyseus/sdk';
+import {matchMaker} from '@colyseus/core';
+import {createServer} from './server.js';
+import {COMMAND_MESSAGE,RESULT_MESSAGE,ROOM_NAME,PROTOCOL_VERSION} from '../shared/protocol/index.js';
+import {createPlanetVolume,applyVolumeEdits,vlength,vsub,vscale,vnorm} from '../shared/simulation/planet-volume.js';
+async function until(fn,label){for(let i=0;i<350;i++){const value=fn();if(value)return value;await delay(20);}assert.fail('Timeout: '+label);}
+test('actual SDK peers run Ashfall match on one authoritative volume and receive matching excavation chunks',{timeout:20000},async t=>{
+ const {server,transport}=createServer({gracefullyShutdown:false});await server.listen(0,'127.0.0.1');t.after(()=>server.gracefullyShutdown(false));
+ const endpoint='http://127.0.0.1:'+transport.server.address().port,opts={version:PROTOCOL_VERSION,seed:7,world:'volume'};
+ const a=await new Client(endpoint).create(ROOM_NAME,opts),b=await new Client(endpoint).joinById(a.roomId,opts);
+ const local=matchMaker.getLocalRoomById(a.roomId);const results=[],replicas=new Map([[a,createPlanetVolume(7)],[b,createPlanetVolume(7)]]);
+ for(const client of [a,b]){client.onMessage('volume-reset',()=>{});client.onMessage('volume-chunk',msg=>applyVolumeEdits(replicas.get(client),msg.edits));client.onMessage(RESULT_MESSAGE,r=>results.push(r));client.send('volume-ready',{});}
+ await until(()=>a.state.volumeActors.size===2&&b.state.volumeActors.size===2,'peers');
+ assert.equal(a.state.worldMode,'volume');assert.equal(a.state.volumeSeed,7);
+ const actor=(c,id)=>JSON.parse(c.state.volumeActors.get(id));
+ const before=actor(b,a.sessionId).position;
+ for(let seq=1;seq<=18;seq++){a.send(COMMAND_MESSAGE,{type:'volume-move',seq,x:0,y:1,yaw:0,position:[1,1,1],dt:50000});await delay(50);}
+ a.send(COMMAND_MESSAGE,{type:'volume-move',seq:19,x:0,y:0,yaw:0});
+ await until(()=>actor(b,a.sessionId).ack>=19,'ack');
+ const now=actor(b,a.sessionId).position;assert.ok(vlength(vsub(now,before))>150&&vlength(vsub(now,before))<300);
+ const privateBefore=b.state.bags.get(b.sessionId).ore;
+ const direction=vscale(vnorm(now),-1);
+ a.send(COMMAND_MESSAGE,{type:'volume-mine',id:1,direction});a.send(COMMAND_MESSAGE,{type:'volume-mine-stop',id:2});
+ await until(()=>replicas.get(a).edits.size>0&&replicas.get(b).edits.size>0,'streamed edits');
+ assert.deepEqual([...replicas.get(a).edits].sort(),[...replicas.get(b).edits].sort());assert.deepEqual([...replicas.get(a).edits].sort(),[...local.match.volumeWorld.edits].sort());
+ assert.equal(b.state.bags.get(b.sessionId).ore,privateBefore);assert.deepEqual([...a.state.bags.keys()],[a.sessionId]);assert.deepEqual([...b.state.bags.keys()],[b.sessionId]);
+ const c=await new Client(endpoint).joinById(a.roomId,opts);const cWorld=createPlanetVolume(7);c.onMessage('volume-reset',()=>{});c.onMessage('volume-chunk',msg=>applyVolumeEdits(cWorld,msg.edits));c.onMessage(RESULT_MESSAGE,()=>{});c.send('volume-ready',{});
+ await until(()=>cWorld.edits.size>0,'late join receives edited terrain');assert.deepEqual([...cWorld.edits].sort(),[...replicas.get(a).edits].sort());
+ a.send(COMMAND_MESSAGE,{type:'cave-door',id:3});await until(()=>results.some(r=>r.id===3&&r.error==='wrong-zone'),'no old transition');
+ const sessionId=a.sessionId;let reconnected=false;a.reconnection.minUptime=0;a.onReconnect(()=>{reconnected=true;a.send('volume-ready',{});});a.connection.close(CloseCode.MAY_TRY_RECONNECT);
+ await until(()=>!actor(b,sessionId).connected,'drop');await until(()=>reconnected&&actor(b,sessionId).connected,'reconnect');
+ assert.equal(a.sessionId,sessionId);assert.ok(vlength(vsub(actor(b,sessionId).position,now))<8);
+ await a.leave();await b.leave();await c.leave();
+});

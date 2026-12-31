@@ -1,3 +1,4 @@
+import {projectVolumeActor} from '../simulation/volume-match.js';
 import {surfaceOreKey} from '../simulation/surface-geology.js';
 import {serializeCaveIndustry} from '../simulation/cave-industry.js';
 import {trialSnapshot} from '../simulation/cave-events.js';
@@ -8,7 +9,7 @@ import { PROTOCOL_VERSION } from './index.js';
 import { naturalResources, propId } from '../simulation/world.js';
 
 export function projectMatch(match) {
-  const caves=match.caves??new Map([[1,match.cave]]);
+  const caves=match.volumeWorld?new Map():match.caves??new Map([[1,match.cave]]);
   const players=[...match.players.values()];
   const level=c=>({sector:c.sector,shaftSite:shaftSite(c.layout),veins:c.veins,excavated:[...(c.layout.dug??[])],excavationTargets:[...new Set(players.filter(p=>p.zone==='cave'&&(p.caveSector??1)===c.sector&&p.mining?.target.excavation).map(p=>p.mining.target.id))],vents:c.vents,roomEventClaims:[...(c.claimedRoomEvents??[])]});
   // Actors move independently. Preserve their complete lossless JSON models
@@ -17,6 +18,7 @@ export function projectMatch(match) {
   const activity=c=>({order:JSON.stringify(c.enemies.map(e=>String(e.id))),enemies:Object.fromEntries(c.enemies.map(e=>[String(e.id),JSON.stringify(e)])),events:JSON.stringify({spores:c.spores,shots:c.shots,roomTrial:trialSnapshot(c.roomTrial)}),industry:JSON.stringify(serializeCaveIndustry(c.industry))});
   return {
     version: PROTOCOL_VERSION,
+    worldMode:match.volumeWorld?'volume':'legacy',volumeSeed:match.volumeWorld?.seed,volumeRevision:match.volumeRevision??0,volumeActors:match.volumeWorld?Object.fromEntries([...match.players].map(([id,p])=>[id,JSON.stringify(projectVolumeActor(p))])):{},
     epoch: match.epoch,
     time: match.time,
     phase: match.phase,
@@ -28,7 +30,7 @@ export function projectMatch(match) {
     hasCore: match.hasCore,
     threatLevel: match.threatLevel??0,
     research:JSON.stringify(match.research??null),
-    cave: JSON.stringify({
+    cave: JSON.stringify(match.volumeWorld?{seed:match.terrain.seed,expedition:match.expedition,rocketModules:match.rocketModules??0,scanner:match.scanner}: {
       seed:match.terrain.seed,generator:GENERATOR_VERSION,sector:match.cave.sector, scanner:match.scanner, expedition:match.expedition,expeditionSummary:{depths:[...(match.caves??new Map([[1,match.cave]])).keys()],roomClaims:[...(match.caves??new Map([[1,match.cave]])).values()].reduce((n,c)=>n+(c.claimedRoomEvents?.size??0),0)},rocketModules:match.rocketModules??0,sampleSite:match.expedition?.stage==='open'?null:sampleSite(match.cave.layout), veins:match.cave.veins,
       ...level(match.cave),
     }),

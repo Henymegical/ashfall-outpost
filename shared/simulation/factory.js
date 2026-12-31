@@ -1,3 +1,4 @@
+import {volumeGridOutput,volumeFootprintCells,volumeGridNeighbor} from './volume-grid.js';
 import {DOCK_CHARGE_MS,dockMaterials} from './surface-transport.js';
 import {surfaceRawMaterials,surfaceOreKey} from './surface-geology.js';
 import {advanceFreight,freightResources} from './freight.js';
@@ -41,7 +42,7 @@ export function outputCell(p){
   const [dx,dy]=directions[p.dir];
   const lane=laneOf(p)*CELL;
   const laneX=lane,laneY=lane;
-  return {x:p.x+(dx>0?p.w:dx<0?-CELL:laneX),y:p.y+(dy>0?p.h:dy<0?-CELL:laneY)};
+  const raw={x:p.x+(dx>0?p.w:dx<0?-CELL:laneX),y:p.y+(dy>0?p.h:dy<0?-CELL:laneY)};return p.volumeGrid?(volumeGridOutput(p,raw)??raw):raw;
 }
 // Walk the entire perimeter clockwise, one grid-cell outlet at a time.
 export function rotateOutput(p){
@@ -60,34 +61,33 @@ export function outputPort(p){
 }
 // Every belt's incoming heading is derived from its neighbours, not cargo.
 export function beltInput(belt,units) {
-  const inputs=units.filter(p=>p!==belt && outputs.includes(p.kind) && p.dir!==(belt.dir+2)%4)
-    .filter(p=>{const out=outputCell(p);return out.x===belt.x && out.y===belt.y;});
+  const inputs=units.filter(p=>p!==belt && outputs.includes(p.kind)).map(p=>{const out=outputCell(p);return {...out,dir:out.dir??p.dir};}).filter(out=>out.x===belt.x&&out.y===belt.y&&out.dir!==(belt.dir+2)%4);
   return inputs.find(p=>p.dir===belt.dir)?.dir ?? inputs[0]?.dir ?? belt.dir;
 }
 // Layout changes are infrequent compared with 20 Hz factory ticks. Cache only
 // topology, never cargo, power or health; verify every structural value to
 // handle placement, rotation, relocation, destruction and same-size replacement.
 const networkTopology=new WeakMap();
-const sameLayout=(record,p)=>record.unit===p&&record.kind===p.kind&&record.x===p.x&&record.y===p.y&&record.w===p.w&&record.h===p.h&&record.dir===p.dir&&record.lane===(p.portLane??0);
+const sameLayout=(record,p)=>record.unit===p&&record.kind===p.kind&&record.x===p.x&&record.y===p.y&&record.w===p.w&&record.h===p.h&&record.dir===p.dir&&record.lane===(p.portLane??0)&&record.volumeGrid===Boolean(p.volumeGrid);
 function topology(units){
   let cache=networkTopology.get(units);
   if(cache&&cache.layout.length===units.length&&units.every((p,i)=>sameLayout(cache.layout[i],p)))return cache;
-  const incoming=new Map(),cells=new Map(),destinations=new Map(),headings=new Map(),sources=new Map();
+  const incoming=new Map(),cells=new Map(),destinations=new Map(),headings=new Map(),sources=new Map(),arrivalDirs=new Map();
   for(const p of units){
-    for(let x=p.x;x<p.x+p.w;x+=CELL)for(let y=p.y;y<p.y+p.h;y+=CELL)cells.set(x+','+y,p);
+    if(p.volumeGrid){for(const cell of volumeFootprintCells(p))cells.set(cell.x+','+cell.y,p);}else for(let x=p.x;x<p.x+p.w;x+=CELL)for(let y=p.y;y<p.y+p.h;y+=CELL)cells.set(x+','+y,p);
     if(outputs.includes(p.kind)){
-      const {x,y}=outputCell(p),key=x+','+y;
+      const {x,y,dir}=outputCell(p),key=x+','+y;
       if(!incoming.has(key))incoming.set(key,[]);
-      incoming.get(key).push(p.dir);destinations.set(p,key);
+      incoming.get(key).push(dir??p.dir);arrivalDirs.set(p,dir??p.dir);destinations.set(p,key);
     }
   }
   for(const [p,key] of destinations)destinations.set(p,cells.get(key));
-  for(const p of units)if(p.kind==='feeder'){const [dx,dy]=directions[p.dir];sources.set(p,cells.get((p.x-dx*CELL)+','+(p.y-dy*CELL)));}
+  for(const p of units)if(p.kind==='feeder'){const [dx,dy]=directions[p.dir],neighbor=p.volumeGrid?volumeGridNeighbor(p,(p.dir+2)%4):null;sources.set(p,cells.get(neighbor?neighbor.x+','+neighbor.y:(p.x-dx*CELL)+','+(p.y-dy*CELL)));}
   for(const p of units)if(p.kind==='belt'){
     const dirs=(incoming.get(p.x+','+p.y)||[]).filter(dir=>dir!==(p.dir+2)%4);
     headings.set(p,dirs.includes(p.dir)?p.dir:dirs[0]??p.dir);
   }
-  cache={layout:units.map(p=>({unit:p,kind:p.kind,x:p.x,y:p.y,w:p.w,h:p.h,dir:p.dir,lane:p.portLane??0})),destinations,headings,sources};
+  cache={layout:units.map(p=>({unit:p,kind:p.kind,x:p.x,y:p.y,w:p.w,h:p.h,dir:p.dir,lane:p.portLane??0,volumeGrid:Boolean(p.volumeGrid)})),destinations,headings,sources,arrivalDirs};
   networkTopology.set(units,cache);return cache;
 }
 function applyHeadings(network){for(const [belt,dir] of network.headings)belt.inDir=dir;}
@@ -181,7 +181,7 @@ export function tick(units,dt,oreCells=[],baseState=null,enemies=baseState?.enem
     const candidates=p.kind==='fabricator'?['matrix']:p.kind==='synth'?['alloy']:p.kind==='furnace'?smeltingOutputs:p.kind==='freight'?freightResources:p.kind==='dock'?(p.routeTo?[]:dockMaterials):p.kind==='assembler'?assemblyOutputs.filter(k=>!assemblyState(p).recipe?.input[k]):p.kind==='drill'?surfaceRawMaterials:conveyorResources;
     const dest=network.destinations.get(p);
     if(!dest?.powered) continue;
-    const cargo=candidates.find(key=>p[key]>0&&freeCapacity(dest,key)>0&&(dest.kind==='belt'?dest.inDir===p.dir:acceptsDeposit(dest,key)));
+    const cargo=candidates.find(key=>p[key]>0&&freeCapacity(dest,key)>0&&(dest.kind==='belt'?dest.inDir===network.arrivalDirs.get(p):acceptsDeposit(dest,key)));
     if(cargo) {
       p[cargo]--;
       dest[cargo]++;

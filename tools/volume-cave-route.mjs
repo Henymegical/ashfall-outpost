@@ -8,6 +8,7 @@ import {projectPlanetPoint} from '../shared/simulation/planet-camera.js';
 import {createPlanetVolume,naturalMouth,vdot,vsub,vnorm,vlength,vadd,vscale} from '../shared/simulation/planet-volume.js';
 import {volumeGridGround} from '../shared/simulation/volume-chart.js';
 import {unit} from '../shared/simulation/factory.js';
+const mode=process.env.VOLUME_COOP;
 const root=resolve(process.argv[2]||'dist'),label=process.argv[3]||'current',out=resolve('.dot-reports/volume-main-'+label),chrome=process.env.CHROME_PATH;
 if(!chrome||!/^[-\w]+$/.test(label))throw Error('CHROME_PATH and safe label required');
 await mkdir(out,{recursive:true});const profile=await mkdtemp(join(tmpdir(),'ashfall-volume-'));
@@ -34,8 +35,8 @@ try{
  const press=async(code,down=true)=>call('Input.dispatchKeyEvent',{type:down?'keyDown':'keyUp',code:code.length===1?'Key'+code:code,key:code.length===1?code.toLowerCase():code,windowsVirtualKeyCode:code.length===1?code.charCodeAt(0):code==='Escape'?27:0});
  const tap=async(code)=>{await press(code);await press(code,false);await wait(130);};
  const pointer=async(p,type='mouseMoved',extra={})=>call('Input.dispatchMouseEvent',{type,x:p.x,y:p.y,...extra});
- await call('Page.enable');await call('Runtime.enable');await call('Emulation.setDeviceMetricsOverride',{width:1280,height:800,deviceScaleFactor:1,mobile:false});await call('Page.navigate',{url:base+'/?world=volume&seed=7'});
- const start=await until(async()=>{const p=await state();return p?.metrics?.chunks>=8&&p;},'actual Planet scene and 3D terrain');
+ await call('Page.enable');await call('Runtime.enable');await call('Emulation.setDeviceMetricsOverride',{width:1280,height:800,deviceScaleFactor:1,mobile:false});await call('Page.navigate',{url:base+'/?world=volume&seed=7'+(mode?'&coop='+mode:'')});
+ const start=await until(async()=>{const p=await state();return p?.metrics?.chunks>=8&&(!mode||await get('!!v.session&&!!s.snapshot'))&&p;},'actual Planet scene and 3D terrain');
  assert.equal(start.mode,true);assert.ok(start.metrics.triangles>0);await shot('01-ashfall-volume');console.log('start',JSON.stringify(start));
  await tap('I');await until(()=>evaluate("!document.querySelector('#shade').hidden&&document.querySelector('#cards')?.children.length>0"),'actual existing inventory');await shot('02-existing-inventory');await tap('Escape');
  const world=createPlanetVolume(7),mouth=naturalMouth(world),held=new Set(),samples=[start];
@@ -63,7 +64,7 @@ try{
  if(picked){await pointer(picked);await tap('F');await until(()=>get('v.world.edits.size>0'),'real cave excavation');}
  else{await tap('F');await until(()=>get('v.world.edits.size>0'),'real cave excavation fallback');}
  const mined=await state();assert.ok(mined.edits>0);await shot('06-excavation');
- await get('(s.saveProgress(),true)');await call('Page.reload');const restored=await until(async()=>{const p=await state();return p?.metrics?.chunks>=8&&p;},'actual saved position underground');
+ let restored=mined;if(!mode){await get('(s.saveProgress(),true)');await call('Page.reload');restored=await until(async()=>{const p=await state();return p?.metrics?.chunks>=8&&p;},'actual saved position underground');}
  assert.equal(restored.edits,mined.edits);assert.ok(vlength(vsub(restored.position,mined.position))<25);await shot('07-restored-cave');
  for(const target of [...mouth.tunnel].reverse().slice(1))await walk(target,24);
  await walk(mouth.approach,24);await wait(400);const end=await state();assert.ok(end.depth<45,'returned to actual surface');await shot('08-return-surface');assert.deepEqual(errors,[]);

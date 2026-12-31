@@ -1,3 +1,4 @@
+import {projectVolumeActor} from '../shared/simulation/volume-match.js';
 import { defineTypes, MapSchema, Schema, StateView, view } from '@colyseus/schema';
 import {
   enemyFields, matchFields, naturalFields, playerFields, roundFields, unitFields,
@@ -49,7 +50,7 @@ defineTypes(CaveActivityState,{order:'string',enemies:{map:'string'},events:'str
 export class RoomState extends Schema {
   constructor() {
     super();
-    for (const key of ['players', 'units', 'enemies', 'rounds', 'natural', 'reserves', 'bags', 'caveLevels','caveActivity','surfaceCarriers']) {
+    for (const key of ['players', 'units', 'enemies', 'rounds', 'natural', 'reserves', 'bags', 'caveLevels','caveActivity','surfaceCarriers','volumeActors']) {
       this[key] = new MapSchema();
     }
   }
@@ -57,6 +58,7 @@ export class RoomState extends Schema {
 
 defineTypes(RoomState, {
   version: 'uint16', epoch: 'number', time: 'number', phase: 'string', wave: 'uint16', nextWaveAt: 'number', cave:'string',surface:'string',research:'string',
+  worldMode:'string',volumeSeed:'uint32',volumeRevision:'number',volumeActors:{map:'string'},
   coreHealth: 'uint8', online: 'boolean', powerOverride: 'boolean', hasCore: 'boolean',threatLevel:'uint8', players: { map: PlayerState },
   units: { map: UnitState }, enemies: { map: EnemyState }, rounds: { map: RoundState },
   natural: { map: NaturalState }, reserves: { map: 'uint8' }, bags: { map: BagState }, caveLevels: { map: 'string' }, caveActivity:{map:CaveActivityState},surfaceCarriers:{map:'string'},
@@ -87,6 +89,12 @@ export function addPlayerView(state, client, player) {
 
 export function syncRoomState(state, match) {
   const source = projectMatch(match);
+  state.worldMode=match.volumeWorld?'volume':'legacy';
+  if(match.volumeWorld){
+    state.volumeSeed=match.volumeWorld.seed;state.volumeRevision=match.volumeRevision;
+    for(const id of state.volumeActors.keys())if(!match.players.has(id))state.volumeActors.delete(id);
+    for(const [id,player] of match.players){const value=JSON.stringify(projectVolumeActor(player));if(state.volumeActors.get(id)!==value)state.volumeActors.set(id,value);}
+  }
   assignFields(state, source, ['version', 'cave','surface','research', ...matchFields]);
   for(const sector of state.caveLevels.keys())if(!Object.hasOwn(source.caveLevels,sector))state.caveLevels.delete(sector);
   for(const [sector,encoded] of Object.entries(source.caveLevels))if(state.caveLevels.get(sector)!==encoded)state.caveLevels.set(sector,encoded);

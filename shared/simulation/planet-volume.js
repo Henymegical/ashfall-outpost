@@ -111,10 +111,11 @@ export function volumeGeology(world,p){
  return 'stone';
 }
 export function createPlanetVolume(seed=10000,raw={}){
- const world={seed:Number(seed)>>>0,radius:VOLUME_RADIUS,coreRadius:VOLUME_CORE_RADIUS,edits:new Map(),mined:new Set(),features:new Map(),baseNodes:new Map(),chunks:new Map(),revisions:new Map()};
+ const world={seed:Number(seed)>>>0,radius:VOLUME_RADIUS,coreRadius:VOLUME_CORE_RADIUS,edits:new Map(),mined:new Set(),features:new Map(),editChunks:new Map(),baseNodes:new Map(),chunks:new Map(),revisions:new Map()};
  world.mouth=naturalMouth(world);
  const validIndex=p=>p.length===3&&p.every(v=>Number.isSafeInteger(v)&&Math.abs(v)<Math.ceil((world.radius+220)/VOLUME_VOXEL));
  for(const [id,d] of Array.isArray(raw.edits)?raw.edits:[]){if(world.edits.size>=MAX_EDIT_NODES)break;const p=vec(String(id));if(validIndex(p)&&Number.isSafeInteger(d)&&d>=-1024&&d<=1024&&vlength(p.map(v=>v*VOLUME_VOXEL))>world.coreRadius+16)world.edits.set(id,d);}
+ for(const id of world.edits.keys())invalidateVolumeNode(world,...vec(id),new Set());
  for(const id of Array.isArray(raw.mined)?raw.mined:[]){if(world.mined.size>=MAX_EDIT_NODES)break;if(typeof id==='string'&&validIndex(vec(id)))world.mined.add(id);}
  return world;
 }
@@ -147,7 +148,7 @@ export function volumeChunk(world,id){
 }
 export function invalidateVolumeNode(world,x,y,z,dirty){
  const a=[x,y,z].map(v=>Math.floor(v/VOLUME_CHUNK_CELLS)),xs=x%VOLUME_CHUNK_CELLS===0?[a[0]-1,a[0]]:[a[0]],ys=y%VOLUME_CHUNK_CELLS===0?[a[1]-1,a[1]]:[a[1]],zs=z%VOLUME_CHUNK_CELLS===0?[a[2]-1,a[2]]:[a[2]];
- for(const k of zs)for(const j of ys)for(const i of xs){const id=key(i,j,k);if(dirty.has(id))continue;dirty.add(id);world.revisions.set(id,(world.revisions.get(id)??0)+1);}
+ for(const k of zs)for(const j of ys)for(const i of xs){const id=key(i,j,k);if(!world.editChunks.has(id))world.editChunks.set(id,new Set());world.editChunks.get(id).add(key(x,y,z));if(dirty.has(id))continue;dirty.add(id);world.revisions.set(id,(world.revisions.get(id)??0)+1);}
 }
 export function excavateVolume(world,center,radius=26,{player=null,reach=VOLUME_DIG_REACH}={}){
  if(!Array.isArray(center)||center.length!==3||!center.every(Number.isFinite)||!Number.isFinite(radius)||radius<16||radius>42)return {error:'invalid',reward:{},dirty:[]};
@@ -169,3 +170,21 @@ export function excavateVolume(world,center,radius=26,{player=null,reach=VOLUME_
  return {error:changed?null:'empty',reward,dirty:[...dirty],changed};
 }
 export function serializePlanetVolume(world){return {version:1,seed:world.seed,radius:world.radius,edits:[...world.edits],mined:[...world.mined]};}
+
+// The server sends only edited nodes belonging to a peer's actual nearby
+// chunks. Immutable base geology is regenerated locally from the seed.
+export function volumeChunkEdits(world,id){return [...(world.editChunks.get(id)??[])].map(k=>[k,world.edits.get(k)]);}
+export function applyVolumeEdits(world,entries){
+ const dirty=new Set();
+ for(const [id,d] of entries??[]){
+  const p=vec(String(id));if(p.length!==3||!p.every(Number.isSafeInteger)||!Number.isSafeInteger(d)||d< -1024||d>1024||vlength(p.map(v=>v*VOLUME_VOXEL))<world.coreRadius+32||p.some(v=>Math.abs(v)>Math.ceil((world.radius+220)/VOLUME_VOXEL)))continue;
+  const old=world.edits.get(id);if(old!==undefined&&old<=d)continue;
+  world.edits.set(id,d);invalidateVolumeNode(world,...p,dirty);
+ }
+ return [...dirty];
+}
+export function volumeNearbyChunks(position,radius=1){
+ const a=vec(volumeChunkKey(position)),out=[];
+ for(let z=-radius;z<=radius;z++)for(let y=-radius;y<=radius;y++)for(let x=-radius;x<=radius;x++)out.push(key(a[0]+x,a[1]+y,a[2]+z));
+ return out;
+}

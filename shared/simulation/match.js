@@ -1,3 +1,4 @@
+import {initializeVolumeMatch,attachVolumeActor,clearVolumeActor,volumeCommand,stepVolumeMatchActor,reconcileVolumeHealth} from './volume-match.js';
 import {DOCK_STAGE,dockMaterials,createSurfaceTransport,configureDockRoute,stepSurfaceTransport,recoverSurfaceCargo} from './surface-transport.js';
 import {surfaceRawMaterials} from './surface-geology.js';
 import {createGroundResearch} from './ground-research.js';
@@ -27,7 +28,7 @@ import {
 } from './combat.js';
 import { canMoveInFacility, FACILITY } from './facility.js';
 import { createCave, enterCave, ensureCave, startCaveMining, stepCaveMining, caveFire, stepCave } from './cave.js';
-import { createStartingUnits, createStock, outputs, rotateOutput, supply, advanceEnergy, tick, unit } from './factory.js';
+import { createStartingUnits, createStock, drillOre, outputs, rotateOutput, supply, advanceEnergy, tick, unit } from './factory.js';
 import { craft, depositResource, machineResources, withdrawAll, withdrawResource, recoverCargoForDismantle, conveyorResources } from './inventory.js';
 import {caveDirection} from './cave-relief.js';
 import { project, unproject } from './projection.js';
@@ -44,8 +45,8 @@ const stopped = () => ({ x: 0, y: 0 });
 const distance = (a, b) => Math.hypot(a.x - b.x, a.y - b.y);
 const finished = match => match.phase === 'won' || match.phase === 'lost';
 
-export function createMatch(epoch=0,seed=null){
-  return withTerrain(createTerrain(seed),()=>initialize(epoch));
+export function createMatch(epoch=0,seed=null,options={}){
+  return withTerrain(createTerrain(seed,options.volume?{extended:false,remote:false}:{}),()=>{const match=initialize(epoch);return options.volume?initializeVolumeMatch(match,options.raw):match;});
 }
 function initialize(epoch){
   const props = createProps();
@@ -75,6 +76,7 @@ export function addPlayer(match, id) {
     equipped: true, aimUntil: 0, aimX: 1, aimY: 0, flashUntil: 0, mining: null, mineHeld: false, mineResume:false, mineAimed:null,
   };
   match.players.set(id, player);
+  if(match.volumeWorld)attachVolumeActor(match,player);
   return player;
 }
 
@@ -87,6 +89,7 @@ function clearMovement(player){
 
 export function setConnected(player, connected) {
   player.connected = connected;
+  clearVolumeActor(player);
   clearMovement(player);
   player.moving = false;
   player.mining = null;
@@ -137,7 +140,7 @@ export function removePlayer(match, id) {
 }
 
 function restartMatch(match) {
-  const next = createMatch(match.epoch + 1,match.terrain.seed);
+  const next = createMatch(match.epoch + 1,match.terrain.seed,{volume:!!match.volumeWorld});
   for (const [id, player] of match.players) setConnected(addPlayer(next, id), player.connected);
   Object.assign(match, next);
 }
@@ -162,7 +165,11 @@ function build(match, player, command) {
   if(kind==='dock'&&match.rocketModules<DOCK_STAGE)return 'research-incomplete';
   if (!player.stock[kind]) return 'no-stock';
   const building = unit(kind, x, y, dir, portLane);
-  const error = placementError({ x, y }, building, player, match.props, match.oreCells);
+  const error = match.volumeWorld?
+    (kind==='drill'&&!drillOre(building,match.oreCells)?'no-ore':
+      somePropNear(match.props,x,y,x+building.w,y+building.h,p=>p.kind!=='deposit'&&p.hp!==0&&x<p.x+p.w&&x+building.w>p.x&&y<p.y+p.h&&y+building.h>p.y)?'occupied':
+      kind!=='belt'&&!canStand(player.x,player.y,[building])?'player-blocking':''):
+    placementError({ x, y }, building, player, match.props, match.oreCells);
   if (error) return error;
   if (kind !== 'belt' && [...match.players.values()].some(other => other !== player &&
     other.zone === 'surface' && !canStand(other.x, other.y, [building]))) return 'player-blocking';
@@ -310,7 +317,7 @@ export function syncRemoteSurface(match,extra=[]){
  invalidatePropIndex(match.props);match.surfaceHazards=[...(match.baseSurfaceHazards??[]),...activeRemoteHazards(world)];
 }
 export function applyCommand(match,player,command){
-  return withTerrain(match.terrain,()=>{if(player.zone==='surface'&&['build','mine','fire','repair','field-collect'].includes(command.type))syncRemoteSurface(match,[player]);return apply(match,player,command);});
+  return withTerrain(match.terrain,()=>{if(match.volumeWorld){const result=volumeCommand(match,player,command);if(result)return result;}else if(command.type.startsWith('volume-'))return {error:'wrong-zone'};if(player.zone==='surface'&&['build','mine','fire','repair','field-collect'].includes(command.type))syncRemoteSurface(match,[player]);return apply(match,player,command);});
 }
 function apply(match,player,command){
   if(match.terrain.seed!==null&&command.type==='door')return {error:'wrong-zone'};
@@ -511,6 +518,7 @@ function advance(match,dt){
   match.time += dt;syncRemoteSurface(match);
   const zones=new Map();
   for (const player of match.players.values()) {
+    if(match.volumeWorld){stepVolumeMatchActor(match,player,dt);continue;}
     zones.set(player,player.zone);
     let segments=[{...player.input,ms:dt}];
     if(player.sequencedMovement){
@@ -568,7 +576,8 @@ function advance(match,dt){
     if(ecology.raidStarted){match.phase='wave';match.wave++;}
   }else if(!match.hasCore)match.nextWaveAt += dt;
   updateCombat(match, dt);
-  for(const cave of match.caves?.values()??[match.cave])stepCave({...match,cave},dt);
+  if(match.volumeWorld)for(const player of match.players.values())reconcileVolumeHealth(match,player);
+  if(!match.volumeWorld)for(const cave of match.caves?.values()??[match.cave])stepCave({...match,cave},dt);
   for(const [player,zone] of zones)if(player.zone!==zone)clearMovement(player);
   match.visibleRounds = match.visibleRounds.filter(round => match.time - round.time < round.duration + STEP_MS * 2);
 }

@@ -1,7 +1,8 @@
+import {attachVolumeSession,volumeSessionRequested} from './volume-session.js';
 import {createPlanetVolume,serializePlanetVolume,volumeDepth,volumeTemperature,excavateVolume,naturalMouth,volumeGeology,vlength,vsub,vnorm,vscale,vadd,vdot,sampleVolumeDensity} from '../shared/simulation/planet-volume.js';
 import {createVolumePlayer,stepVolumePlayer,serializeVolumePlayer} from '../shared/simulation/planet-volume-player.js';
 import {makePlanetCamera,projectPlanetPoint,planetScreenRay,constrainPlanetCamera} from '../shared/simulation/planet-camera.js';
-import {legacyVolumeGrid,volumeGridGround,inVolumeBaseGrid,volumeLevelFootprint,LEGACY_ORIGIN} from '../shared/simulation/volume-chart.js';
+import {legacyVolumeGrid,volumeGridGround,inVolumeBaseGrid,volumeLevelFootprint,volumePropCollision,LEGACY_ORIGIN} from '../shared/simulation/volume-chart.js';
 import {raycastVolume} from '../shared/simulation/planet-volume-mesh.js';
 import {createVolumeTerrainRenderer} from './planet-volume-renderer.js';
 import {disableHeightLens} from './height-lens.js';
@@ -14,7 +15,7 @@ import {outputs,slots,items,drillOre} from './factory.js';
 import {BUILD_RANGE} from '../shared/simulation/actions.js';
 
 export function volumeWorldRequested(search=globalThis.location?.search??''){
- const p=new URLSearchParams(search);return p.get('world')==='volume'&&!p.has('coop');
+ const p=new URLSearchParams(search);return p.get('world')==='volume';
 }
 // This adapter is part of the existing Planet scene. The old inventory,
 // recipes, factory state and authored sprite assets are still the same;
@@ -28,11 +29,11 @@ export function attachVolumePlanet(scene,saved){
  camera.stopFollow();camera.removeBounds();camera.setZoom(1);camera.setScroll(0,0);camera.setBackgroundColor('rgba(0,0,0,0)');
  scene.grid?.setVisible(false);scene.caveLabel?.setVisible(false);
  const state={world,actor,renderer,canvas,camera:null,yaw:0,targetYaw:0,distance:580,cutaway:0,cutSlope:[0,0,0],lastUI:-Infinity,lastStep:0,mining:null,aim:null,anchors:new Map(),lastDepth:0};
- scene.volumePlanet=state;const coopLink=document.querySelector('.coop-entry');if(coopLink){coopLink.href='?coop=online';coopLink.textContent='Кооп · прежний мир';}scene.journey={view:null,trackSurface:o=>o,save:()=>null};
+ scene.volumePlanet=state;const coopLink=document.querySelector('.coop-entry');if(coopLink){coopLink.href='?world=volume&coop=online&seed='+scene.seed;coopLink.textContent='Кооп';}scene.journey={view:null,trackSurface:o=>o,save:()=>null};
  // The existing grid district is preserved. Objects outside the initial
  // migrated district are not copied as ghost props into other hemispheres.
  for(const p of scene.props){if(!inVolumeBaseGrid(p)||p.kind==='cave'){p.view?.setVisible(false);p.crystalLight?.setVisible(false);}}
- world.collideActor=position=>{const p=legacyVolumeGrid(position);if(!inVolumeBaseGrid(p)||volumeDepth(world,position)>28)return false;return !canStand(p.x,p.y,scene.props);};
+ world.collideActor=position=>volumePropCollision(world,position,scene.props);
  function size(){const w=scene.scale.width,h=scene.scale.height;if(canvas.width!==w||canvas.height!==h){canvas.width=w;canvas.height=h;}}
  const resize=()=>size();scene.scale.on('resize',resize);
  scene.events.once('shutdown',()=>{scene.scale.off('resize',resize);renderer.destroy();canvas.remove();document.body.classList.remove('volume-world');});
@@ -45,7 +46,7 @@ export function attachVolumePlanet(scene,saved){
   // actual solid density or the player's collision and mining authority.
   state.cutaway+=(cut-state.cutaway)*(1-Math.exp(-dt/180));
   const pitch=.43+state.cutaway*.31,dist=state.distance*(1-state.cutaway*.19);
-  state.camera=makePlanetCamera(actor.position,actor.frame,{yaw:state.yaw,distance:dist,pitch,width:canvas.width,height:canvas.height});
+  state.camera=makePlanetCamera(state.renderPosition??actor.position,actor.frame,{yaw:state.yaw,distance:dist,pitch,width:canvas.width,height:canvas.height});
   state.camera.cutaway=state.cutaway;
   if(state.cutaway>.06){
    const feet=actor.position,epsilon=5,normal=vnorm([0,1,2].map(i=>{const a=[...feet],b=[...feet];a[i]-=epsilon;b[i]+=epsilon;return sampleVolumeDensity(world,a)-sampleVolumeDensity(world,b);}));
@@ -112,7 +113,7 @@ export function attachVolumePlanet(scene,saved){
   const origin=vadd(actor.position,vscale(actor.frame.up,16)),direction=vnorm(vadd(actor.frame.forward,vscale(actor.frame.up,-.35)));
   hit=raycastVolume(world,origin,direction,68);return hit&&vlength(vsub(hit.point,actor.position))<75?hit:null;
  }
- scene.mine=()=>{if(scene.inBag||scene.building||state.mining)return;const hit=miningTarget();if(!hit){scene.message('Наведи на породу в пределах досягаемости');return;}state.mining={hit,elapsed:0};};
+ scene.mine=()=>{if(scene.inBag||scene.building||state.mining)return;const hit=miningTarget();if(!hit){scene.message('Наведи на породу в пределах досягаемости');return;}if(state.dispatch){state.dispatch('volume-mine',{direction:vnorm(vsub(hit.point,vadd(actor.position,vscale(actor.frame.up,16))))});return;}state.mining={hit,elapsed:0};};
  scene.firePlayer=()=>{scene.message('Боевая геометрия ещё переносится в объёмный мир');};
  scene.drawCellPreview=()=>{
   scene.cellPreview.clear();const hit=state.aim;
@@ -122,7 +123,7 @@ export function attachVolumePlanet(scene,saved){
  state.update=(time,delta)=>{
   const dt=Math.min(delta,50),keys=scene.keys,x=scene.inBag?0:Number(keys.D.isDown||keys.RIGHT.isDown)-Number(keys.A.isDown||keys.LEFT.isDown),y=scene.inBag?0:Number(keys.W.isDown||keys.UP.isDown)-Number(keys.S.isDown||keys.DOWN.isDown),moving=Math.hypot(x,y)>0;
   // Canonical radial actor, not a 2D map boundary or teleport.
-  const traveled=stepVolumePlayer(world,actor,{x,y,yaw:state.yaw},dt);scene.walking=moving&&traveled>.1;scene.health=actor.health;
+  const traveled=state.sessionStep?state.sessionStep(dt,x,y):stepVolumePlayer(world,actor,{x,y,yaw:state.yaw},dt);scene.walking=moving&&traveled>.1;scene.health=actor.health;
   const p=legacyVolumeGrid(actor.position);scene.position=p??{x:50000,y:50000};
   if(moving){scene.facing={x,y:-y};state.mining=null;}
   else if(state.mining){
@@ -138,15 +139,16 @@ export function attachVolumePlanet(scene,saved){
   const surface=volumeDepth(world,actor.position)<30&&inVolumeBaseGrid(scene.position);
   // Same actual factory, power, recipes, buffers, research and inventory as
   // the existing scene. Far away, the original district keeps simulating.
-  scene.advanceBase(time,delta,!surface);actor.health=scene.health;
+  if(!state.sessionStep){scene.advanceBase(time,delta,!surface);actor.health=scene.health;}
   updateCamera(dt);renderer.update(actor.position);renderer.render(state.camera,actor.position);
   for(const p of scene.props)positionProp(p);
   for(const e of scene.enemies??[]){const point=volumeGridGround(world,e.x,e.y),q=projectPlanetPoint(state.camera,point);if(e.view?.scene)e.view.setVisible(surface&&Boolean(q)).setPosition(q?.x??0,q?.y??0).setDepth(10000+state.camera.far-(q?.z??0));}
-  const avatar=projectPlanetPoint(state.camera,actor.position);if(avatar){placeActor(scene.player,{x:avatar.x,y:avatar.y},scene.facing,false,{equipment:state.mining?'drill':scene.equipped?'carbine':null,gear:scene.gear,moving:scene.walking,moveFacing:scene.facing,mining:state.mining?state.mining.elapsed/1100:0,time});scene.player.setScale(Math.min(1.7,avatar.scale)).setDepth(18500);}
+  state.drawPeers?.(time);const avatar=projectPlanetPoint(state.camera,state.renderPosition??actor.position);if(avatar){placeActor(scene.player,{x:avatar.x,y:avatar.y},scene.facing,false,{equipment:state.mining||state.serverMining?'drill':scene.equipped?'carbine':null,gear:scene.gear,moving:scene.walking,moveFacing:scene.facing,mining:state.mining?state.mining.elapsed/1100:(state.serverMining??0)/1100,time});scene.player.setScale(Math.min(1.7,avatar.scale)).setDepth(18500);}
   scene.effects?.setVisible(false);state.aim=miningTarget();scene.drawCellPreview();
   if(time-state.lastUI>200){state.lastUI=time;scene.updateStatus();if(state.mining)document.getElementById('hint').textContent='Выработка породы · '+Math.round(state.mining.elapsed/gearMiningTime(scene.gear,1100)*100)+'%';else if(scene.building)document.getElementById('hint').textContent=scene.placementError(scene.getCell(scene.input.activePointer))||'ЛКМ — поставить';else document.getElementById('hint').textContent=state.aim?'F — копать '+(MATERIALS[state.aim.material]?.short??'порода'):'WASD — ходьба · Q/E — камера · F — копать';}
  };
  state.serialize=()=>({volumeWorld:serializePlanetVolume(world),volumePlayer:serializeVolumePlayer(actor)});
  updateCamera();renderer.render(state.camera,actor.position);scene.updateStatus();
+ if(volumeSessionRequested())attachVolumeSession(scene,state);
  return state;
 }

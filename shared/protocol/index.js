@@ -5,7 +5,7 @@ import {MAX_CAVE_SECTOR} from '../simulation/cave-sector.js';
 import { slots } from '../simulation/factory.js';
 import { resourceKeys,conveyorResources } from '../simulation/inventory.js';
 
-export const PROTOCOL_VERSION = 33;
+export const PROTOCOL_VERSION = 34;
 export const ROOM_NAME = 'outpost';
 export const COMMAND_MESSAGE = 'command';
 export const RESULT_MESSAGE = 'command-result';
@@ -157,6 +157,7 @@ export function readSnapshot(state, playerId) {
   }
   return {
     version: state.version,
+    worldMode:state.worldMode??'legacy',volumeSeed:state.volumeSeed,volumeRevision:state.volumeRevision,volumeActors:Object.fromEntries(Object.entries(state.volumeActors??{}).map(([id,v])=>[id,typeof v==='string'?JSON.parse(v):v])),
     ...selectFields(state, matchFields),
     players: selectEntities(state.players, playerFields),
     units: selectEntities(state.units, unitFields),

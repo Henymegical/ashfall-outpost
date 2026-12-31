@@ -1,0 +1,35 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {createMatch,addPlayer,setConnected,applyCommand,stepMatch} from './match.js';
+import {parseVolumeCommand,serializeVolumeMatch} from './volume-match.js';
+import {createPlanetVolume,sampleVolumeDensity,vnorm,vsub,vlength,volumeDepth,vdot,vscale} from './planet-volume.js';
+import {createVolumePlayer} from './planet-volume-player.js';
+test('the established match has a single authoritative volume, fixed input, real mining and private inventories',()=>{
+ const match=createMatch(0,7,{volume:true}),a=addPlayer(match,'a'),b=addPlayer(match,'b'),old=[...a.volumeActor.position],before={...b.bag};
+ for(let i=1;i<=80;i++)assert.equal(applyCommand(match,a,parseVolumeCommand({type:'volume-move',seq:i,x:0,y:1,yaw:0})).error,null);
+ stepMatch(match);
+ assert.ok(vlength(vsub(a.volumeActor.position,old))<13,'no speed-up by command spam');
+ assert.equal(a.volumeQueue.length,5);assert.ok(a.volumeAck>=75);
+ setConnected(a,false);const stopped=[...a.volumeActor.position];for(let i=0;i<10;i++)stepMatch(match);assert.deepEqual(a.volumeActor.position,stopped);setConnected(a,true);
+ const direction=vscale(vnorm(a.volumeActor.position),-1);
+ assert.equal(applyCommand(match,a,parseVolumeCommand({type:'volume-mine',id:1,direction})).error,null);
+ assert.equal(applyCommand(match,a,parseVolumeCommand({type:'volume-mine-stop',id:2})).error,null);
+ for(let i=0;i<25;i++)stepMatch(match);
+ assert.ok(match.volumeWorld.edits.size>0);assert.ok(match.volumeUpdates.size>0);assert.ok(match.volumeRevision>0);assert.deepEqual(b.bag,before);assert.ok(Object.keys(a.bag).some(k=>a.bag[k]>before[k]));
+ assert.equal(applyCommand(match,a,parseVolumeCommand({type:'volume-mine',id:1,direction})).error,'stale-action');
+ assert.equal(applyCommand(match,a,{type:'cave-door',id:3}).error,'wrong-zone');
+ assert.equal(applyCommand(match,a,{type:'move',x:1,y:0}).error,'wrong-zone');
+ const saved=serializeVolumeMatch(match),world=createPlanetVolume(7,saved.volumeWorld);
+ assert.deepEqual([...world.edits],[...match.volumeWorld.edits]);
+ assert.deepEqual(saved.volumeActors.a.position,a.volumeActor.position);
+ assert.ok(parseVolumeCommand({type:'volume-mine',id:4,direction:[NaN,0,1]})===null);
+});
+test('existing personal manufacturing and powered buildings still use the same authoritative match',()=>{
+ const match=createMatch(0,7,{volume:true}),a=addPlayer(match,'a');
+ assert.ok(match.units.some(u=>u.kind==='relay'));assert.ok(match.units.some(u=>u.kind==='crate'));assert.equal(a.bag.ore,4);
+ const old=a.stock.generator;
+ assert.equal(applyCommand(match,a,{type:'power-override',enabled:true,id:1}).error,null);stepMatch(match);assert.equal(match.powerOverride,true);
+ const r=applyCommand(match,a,{type:'craft',kind:'generator',quantity:1,id:2});assert.ok(r.error||a.stock.generator>old);
+ const deep=match.volumeWorld.mouth.tunnel.at(-1),actor=createVolumePlayer(match.volumeWorld,{position:deep});a.volumeActor=actor;stepMatch(match);assert.equal(a.zone,'volume');
+ assert.equal(applyCommand(match,a,{type:'power-override',enabled:false,id:3}).error,'wrong-zone');
+});

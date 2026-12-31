@@ -1,3 +1,4 @@
+import {volumeSessionRequested} from './volume-session.js';
 import {attachVolumePlanet,volumeWorldRequested} from './volume-planet-adapter.js';
 import {LEGACY_ORIGIN} from '../shared/simulation/volume-chart.js';
 import {legacyPassageEnabled} from './navigation-mode.js';
@@ -179,9 +180,9 @@ class Planet extends Phaser.Scene {
     const framing=this.surfaceCamera.reset(this.position);
     this.cameraAnchor=this.add.zone(framing.x,framing.y,1,1);
     camera.setZoom(cameraRenderZoom(camera,this.zoom)).centerOn(framing.x,framing.y).startFollow(this.cameraAnchor,false,1,1);
-    setupUI(this);if(!this.volumeMode)initSurfaceSurvey(this);
+    setupUI(this,volumeSessionRequested()?{bag:gameState,dispatch:(type,fields,label)=>this.volumePlanet?.dispatch?.(type,fields,label)}:{});if(!this.volumeMode)initSurfaceSurvey(this);
     if(save)Object.assign(this.stock,restoreStock(save.stock,save.starterStockVersion));
-    autosave(this);
+    if(!volumeSessionRequested())autosave(this);else this.saveProgress=()=>{};
     const bind=(key,fn)=>this.keys[key].on('down',(_,event)=>{
       if(this.journey?.view)return;
       if(event.repeat || (event.target?.closest?.('input,textarea,[contenteditable=true]')) || (this.inBag && !['I','ESC'].includes(key) && !(this.openUnit&&['T','Z','C'].includes(key)) && !(this.openUnit?.kind==='relay'&&key==='J')))return;
@@ -229,7 +230,7 @@ class Planet extends Phaser.Scene {
     ['ONE','TWO','THREE','FOUR','FIVE','SIX','SEVEN','EIGHT','NINE','ZERO'].forEach((key,i)=>bind(key,()=>this.select(slots[i])));
     bind('F',()=>this.mine());
     bind('K',()=>this.useFieldMedgel());
-    bind('H',()=>{this.equipped=!this.equipped;this.message(this.equipped?'Карабин экипирован':'Оружие убрано')});
+    bind('H',()=>{if(this.volumePlanet?.dispatch){this.volumePlanet.dispatch('equip');return;}this.equipped=!this.equipped;this.message(this.equipped?'Карабин экипирован':'Оружие убрано')});
     for(const key of ['X','Z','C','V']) bind(key,()=>this.interact(key));
     this.input.on('pointerdown',pointer=>{
       if(this.journey?.view)return;
@@ -239,7 +240,7 @@ class Planet extends Phaser.Scene {
         const p=this.targetUnit();
         if(p){
           if(isInspectableBuilding(p)&&!pointer.event?.shiftKey)this.inspectMachine(p);
-          else if(this.near(p,BUILD_RANGE)){p.enabled=!p.enabled;this.refreshPower()}
+          else if(this.near(p,BUILD_RANGE)){if(this.volumePlanet?.dispatch)this.volumePlanet.dispatch('power',{unitId:p.id});else{p.enabled=!p.enabled;this.refreshPower()}}
           else this.message('Подойди ближе к постройке');
         }
         return;
@@ -248,7 +249,7 @@ class Planet extends Phaser.Scene {
       if(!this.building){this.mining=null;this.firePlayer(pointer);return}
       const cell=this.getCell(pointer),reason=this.placementError(cell);
       if(reason){this.message(reason);return}
-      const kind=this.building,p=unit(kind,cell.x,cell.y,this.dir,this.portLane);
+      const kind=this.building;if(this.volumePlanet?.dispatch){this.volumePlanet.dispatch('build',{kind,x:cell.x,y:cell.y,dir:this.dir,portLane:this.portLane});return;}const p=unit(kind,cell.x,cell.y,this.dir,this.portLane);
       p.hp=this.savedHp?.[kind]?.pop()??100;
       this.stock[kind]--;
       this.units.push(p);
@@ -824,7 +825,7 @@ const game=new Phaser.Game({
   transparent:volumeWorldRequested(),
   pixelArt: true,
   scale: { mode: Phaser.Scale.RESIZE, width: '100%', height: '100%' },
-  scene: new URLSearchParams(location.search).has('coop') ? [Coop] : [Planet, Facility],
+  scene: new URLSearchParams(location.search).has('coop')&&!volumeWorldRequested() ? [Coop] : [Planet, Facility],
 });
 if(!volumeWorldRequested())setupGraphicsFinish(game);
 
