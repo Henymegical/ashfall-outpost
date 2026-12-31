@@ -79,6 +79,7 @@ export function withdrawResource(p,bag,key,n=Infinity){
   const moved=Math.min(quantity(n),p[key]??0,key==='medgel'?Math.max(0,FIELD_MEDGEL_LIMIT-(bag.medgel??0)):Infinity);
   if(moved>0){
     p[key]-=moved;bag[key]=(bag[key]??0)+moved;
+    if(p.volumeGrid&&key==='iron')p.volumeIronWitness=Math.min(p.iron,p.volumeIronWitness??0);
     if(['belt','feeder'].includes(p.kind)||(p.kind==='furnace'&&smeltingInputs.includes(key))||(p.kind==='assembler'&&assemblyAccepts(p,key))||(p.kind==='synth'&&(p.crystal<1||p.metal<2)&&key!=='alloy')||(p.kind==='medbay'&&!p.fiber)||(p.kind==='fabricator'&&key!=='matrix'&&(p.resonite<1||p.membrane<2||p.alloy<1)))p.elapsed=0;
   }
   return moved;

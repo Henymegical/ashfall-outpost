@@ -191,9 +191,57 @@ export function baseVolumeDensity(world,p,features=null){
 }
 const quantize=n=>Math.round(clamp(n,-64,64)*16)||0;
 export function volumeClimate(world,p){const q=vscale(vnorm(p),world.radius);return {moisture:noise(world.seed^0x7f21,...q,720),mineral:noise(world.seed^0x1103,...q,425),thermal:noise(world.seed^0xd005,...q,950)};}
+// The first expedition exposes two coherent geological bodies in the
+// existing lava-tube network. Choose them at world creation from the
+// immutable cave density and seed, never from a player's current inventory
+// or edits. A lens is a physical ellipsoid in planet world coordinates.
+const starterBodyCache=new Map();
+export function starterGeologyBodies(world){
+ if(world.starterGeology)return world.starterGeology;
+ const cached=starterBodyCache.get(world.seed);if(cached){world.starterGeology=cached;return cached;}
+ const mouth=world.entrances?.[0]??naturalMouth(world),tunnel=mouth.tunnel;
+ const ironPath=tunnel.slice(4),carbonPath=tunnel.slice(2,5);
+ const locate=(path,depthTarget,material,radii)=>{
+  const candidates=[];
+  for(let i=0;i<path.length-1;i++){
+   const a=path[i],b=path[i+1],axis=vnorm(vsub(b,a));
+   for(const t of [.22,.5,.78]){
+    const air=vadd(a,vscale(vsub(b,a),t)),up=vnorm(air),horizontal=vnorm(vsub(axis,vscale(up,vdot(axis,up)))),side=vnorm(cross(up,horizontal));
+    if(baseVolumeDensity(world,air)>=-4)continue;
+    for(const dir of [vnorm(vadd(vscale(up,-.48),side)),vnorm(vsub(vscale(up,-.48),side)),side,vscale(side,-1)]){
+     // Trace from the real air volume into surrounding solid bedrock.
+     // Prefer reachable side walls, preserving the initial walkable floor.
+     for(let q=12;q<=145;q+=5){const x=vadd(air,vscale(dir,q));if(baseVolumeDensity(world,x)<4)continue;
+      const d=volumeDepth(world,x);if(d>75&&d<390)candidates.push({score:Math.abs(d-depthTarget)+q*.32+Math.max(0,q-72)*2.5,air,contact:x,dir,horizontal});break;
+     }
+    }
+   }
+  }
+  candidates.sort((a,b)=>a.score-b.score);
+  const c=candidates[0];if(!c)return null;
+  let axis=vnorm(vsub(c.horizontal,vscale(c.dir,vdot(c.horizontal,c.dir))));if(vlength(axis)<.5)axis=tangentAt(c.dir,[0,1,0]);
+  const across=vnorm(cross(c.dir,axis)),center=vadd(c.contact,vscale(c.dir,12));
+  return {material,center,contact:c.contact,air:c.air,axes:[axis,across,c.dir],radii};
+ };
+ const bodies=Object.freeze([locate(ironPath,250,'hematite',[92,58,36]),locate(carbonPath,165,'resonite',[76,45,33])].filter(Boolean).map(b=>Object.freeze({...b,center:Object.freeze(b.center),contact:Object.freeze(b.contact),air:Object.freeze(b.air),axes:Object.freeze(b.axes.map(Object.freeze)),radii:Object.freeze(b.radii)})));
+ starterBodyCache.set(world.seed,bodies);if(starterBodyCache.size>32)starterBodyCache.delete(starterBodyCache.keys().next().value);world.starterGeology=bodies;return bodies;
+}
+function starterBodyMaterial(world,p){
+ let basaltHost=false;for(const b of starterGeologyBodies(world)){
+  const dx=p[0]-b.center[0],dy=p[1]-b.center[1],dz=p[2]-b.center[2];if(dx*dx+dy*dy+dz*dz>(b.radii[0]*1.35)**2)continue;
+  const axis=(v,r)=>(dx*v[0]+dy*v[1]+dz*v[2])/r,ellipsoid=axis(b.axes[0],b.radii[0])**2+axis(b.axes[1],b.radii[1])**2+axis(b.axes[2],b.radii[2])**2;
+  if(ellipsoid<.88)return b.material;
+  if(ellipsoid<1.12&&ellipsoid<1+(noise(world.seed^0x5ba3,...p,36)-.5)*.24)return b.material;
+  if(ellipsoid<1.68)basaltHost=true;
+ }
+ return basaltHost?'stone':null;
+}
 export function volumeGeology(world,p){
  const depth=volumeDepth(world,p),a=noise(world.seed^0x2aae,...p,105),b=noise(world.seed^0x93f1,...p,57);
- if(depth<45)return a>.72?'hematite':a<.25?'cuprite':b>.79?'crystal':'ore';
+ const north=p[2]/Math.max(1,vlength(p)),starter=north>Math.cos(680/world.radius);
+ if(depth<45){const m=a>.72?'hematite':a<.25?'cuprite':b>.79?'crystal':'ore';return starter&&(m==='hematite'||m==='cuprite')?'stone':m;}
+ if(north>.90&&depth>70&&depth<360){const body=starterBodyMaterial(world,p);if(body)return body;}
+ if(starter&&depth<185){if(a<.29)return 'resonite';return 'stone';}
  if(depth>350&&a>.70)return depth>900?'cassiterite':'hematite';
  if(depth>550&&b<.22)return 'sulfur';
  if(a<.29)return 'resonite';

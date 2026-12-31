@@ -1,8 +1,9 @@
 import {createVolumeCatalogue} from './volume-catalogue.js';
+import {volumeDepth} from './planet-volume.js';
 // Evidence belongs to the physical spherical expedition, not the old flat
 // world technology tree. Counters are bounded and derived only from actual
 // server operations; no timer, duplicate unlock or transferred bag claim.
-const LIMITS=Object.freeze({handMined:12,drilled:16,smelted:8,factoryExported:8,storedByBelt:8,depth:400,returnedSurveys:2,turretKills:3,defendedWaves:2});
+const LIMITS=Object.freeze({handMined:12,drilled:16,smelted:8,factoryExported:8,storedByBelt:8,depth:400,returnedSurveys:2,turretKills:3,defendedWaves:2,deepHematiteReturned:60,deepGraphiteReturned:30,ironProduced:30,ironDelivered:30});
 const bounded=(n,max)=>Math.max(0,Math.min(max,Number.isFinite(n)?Math.floor(n):0));
 export const createVolumeProgramme=(raw={})=>({...Object.fromEntries(Object.entries(LIMITS).map(([k,max])=>[k,bounded(raw?.[k],max)])),catalogue:createVolumeCatalogue(raw?.catalogue)});
 export function recordVolumeEvidence(programme,key,quantity=1){
@@ -17,26 +18,36 @@ const distance=(a,b)=>Math.hypot(...a.map((v,i)=>v-b[i]));
 const validPosition=p=>Array.isArray(p)&&p.length===3&&p.every(Number.isFinite);
 export function createVolumeSurvey(raw={},position=null){
  const last=validPosition(raw?.last)?[...raw.last]:validPosition(position)?[...position]:null;
- return {last,started:raw?.started===true,deepest:bounded(raw?.deepest,400),mined:bounded(raw?.mined,12)};
+ return {last,started:raw?.started===true,deepest:bounded(raw?.deepest,400),mined:bounded(raw?.mined,12),hematite:bounded(raw?.hematite,60),graphite:bounded(raw?.graphite,30)};
 }
-export function surveyMining(survey,depth,rewards){
+export function surveyMining(survey,depth,rewards,world=null,samples=[]){
  if(!survey?.started||depth<90)return;
  const count=Object.values(rewards??{}).filter(n=>Number.isSafeInteger(n)&&n>0).reduce((a,b)=>a+b,0);
  survey.mined=bounded(survey.mined+count,12);
+ if(world)for(const sample of samples){
+  if(!validPosition(sample?.point))continue;const at=volumeDepth(world,sample.point);
+  if(sample.material==='hematite'&&at>=180)survey.hematite=bounded((survey.hematite??0)+1,60);
+  if(sample.material==='resonite'&&at>=100)survey.graphite=bounded((survey.graphite??0)+1,30);
+ }
 }
 // Only a contiguous physical walk down and back counts. A respawn/teleport,
 // disconnect into a new room or random deep save with no previous expedition
 // cannot claim a survey. A saved ongoing expedition can be resumed.
-export function updateVolumeSurvey(programme,survey,position,depth,{discontinuity=false}={}){
+export function updateVolumeSurvey(programme,survey,position,depth,{discontinuity=false,carried=null}={}){
  if(!programme||!survey||!validPosition(position)||!Number.isFinite(depth))return false;
  recordVolumeDepth(programme,depth);
  if(discontinuity||!survey.last||distance(position,survey.last)>120){
-  Object.assign(survey,{last:[...position],started:false,deepest:0,mined:0});return false;
+  Object.assign(survey,{last:[...position],started:false,deepest:0,mined:0,hematite:0,graphite:0});return false;
  }
  survey.last=[...position];
  if(depth<20){const complete=survey.started&&survey.deepest>=120&&survey.mined>=4;
-  if(complete)recordVolumeEvidence(programme,'returnedSurveys');
-  Object.assign(survey,{started:true,deepest:0,mined:0});return complete;
+  if(complete){
+   recordVolumeEvidence(programme,'returnedSurveys');
+   // The actual newly excavated deep mineral must also return in the bag.
+   // An interrupted survey or a sample left underground cannot claim this.
+   if(carried){recordVolumeEvidence(programme,'deepHematiteReturned',Math.min(survey.hematite??0,carried.hematite??0));recordVolumeEvidence(programme,'deepGraphiteReturned',Math.min(survey.graphite??0,carried.resonite??0));}
+  }
+  Object.assign(survey,{started:true,deepest:0,mined:0,hematite:0,graphite:0});return complete;
  }
  if(survey.started)survey.deepest=Math.max(survey.deepest,bounded(depth,400));
  return false;
@@ -50,5 +61,7 @@ export function volumeProgrammeStages(programme,units=[],{powerOverride=false}={
   {name:'Первый аванпост',requirements:[{label:'Настоящее местное питание, без тестового режима',done:!powerOverride&&units.some(p=>p.kind==='machine'&&p.hp>0&&p.powered&&p.enabled!==false)},s('drill','Рабочий бур'),q('drilled',8,'Добыто буром из породы')]},
   {name:'Промышленная цепочка',requirements:[s('furnace','Рабочая плавильня'),q('smelted',4,'Произведено готовых материалов'),q('factoryExported',4,'Материалы вышли из производственного буфера'),q('storedByBelt',4,'Единицы груза прибыли по ленте на склад')]},
   {name:'Безопасный периметр',requirements:[s('turret','Подключённая турель'),q('turretKills',1,'Устранено угроз автоматической защитой'),q('defendedWaves',1,'Аванпост пережил атаку')]},
+  {name:'Первая шахта',requirements:[q('deepHematiteReturned',2,'Гематит из глубины от 180 м доставлен наверх'),q('deepGraphiteReturned',1,'Графит из глубины от 100 м доставлен наверх'),q('ironProduced',1,'Изготовлено железо в рабочей печи'),q('ironDelivered',1,'Железо из печи прибыло по ленте на склад')]},
+
  ].map(stage=>({...stage,done:stage.requirements.every(r=>r.done)}));
 }

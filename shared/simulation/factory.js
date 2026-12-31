@@ -169,7 +169,7 @@ export function tick(units,dt,oreCells=[],baseState=null,enemies=baseState?.enem
         p.elapsed+=dt;
         if(p.elapsed>=job.ms){
           for(const [key,n] of Object.entries(job.input))p[key]-=n;
-          p[job.output]++;recordResearch(research,job.output);if(p.volumeGrid&&!baseState?.powerOverride)recordVolumeEvidence(research?.volume,'smelted');p.elapsed-=job.ms;p.pulse=6;
+          p[job.output]++;recordResearch(research,job.output);if(p.volumeGrid&&!baseState?.powerOverride){recordVolumeEvidence(research?.volume,'smelted');if(job.output==='iron'){recordVolumeEvidence(research?.volume,'ironProduced');p.volumeIronWitness=Math.min(p.iron,(p.volumeIronWitness??0)+1);}}p.elapsed-=job.ms;p.pulse=6;
         }
       }
     }
@@ -204,8 +204,13 @@ export function tick(units,dt,oreCells=[],baseState=null,enemies=baseState?.enem
     if(!dest?.powered) continue;
     const cargo=candidates.find(key=>p[key]>0&&freeCapacity(dest,key)>0&&(dest.kind==='belt'?dest.inDir===network.arrivalDirs.get(p):acceptsDeposit(dest,key)));
     if(cargo) {
-      p[cargo]--;
-      dest[cargo]++;
+      const witnessed=cargo==='iron'&&p.volumeGrid&&(p.volumeIronWitness??0)>0;
+      p[cargo]--;dest[cargo]++;
+      if(witnessed){
+        p.volumeIronWitness=Math.max(0,Math.min(p.iron,(p.volumeIronWitness??0)-1));
+        if(dest.kind==='belt')dest.volumeIronWitness=Math.min(dest.iron,(dest.volumeIronWitness??0)+1);
+        else if(p.kind==='belt'&&dest.kind==='crate'&&!baseState?.powerOverride)recordVolumeEvidence(research?.volume,'ironDelivered');
+      }
       // These outputs cannot be manually deposited back into the producing
       // station; switching assembler recipes must not recycle a witness.
       if(['furnace','synth','fabricator'].includes(p.kind)&&!(p.kind==='furnace'&&VOLUME_FURNACE_BYPASS.includes(cargo))){recordResearch(research,'exported');if(p.volumeGrid&&!baseState?.powerOverride)recordVolumeEvidence(research?.volume,'factoryExported');}

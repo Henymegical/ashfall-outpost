@@ -61,7 +61,7 @@ export function createVolumeStarterDeposits(world){
  // extraction will remove that rock, rather than invent a hidden reserve.
  const {x,y}=VOLUME_GRID_SPAWN,out=[];
  for(let j=0;j<4;j++)for(let i=0;i<4;i++){const px=x+128+i*32,py=y+64+j*32,p=physicalVolumeGridGround(world,px+16,py+16),material=volumeGeology(world,vscale(vnorm(p),vlength(p)-18));
-  out.push({kind:'deposit',x:px,y:py,w:32,h:32,volumeGrid:true,volumeNatural:false,reserve:48,material:material==='stone'?'ore':material});
+  out.push({kind:'deposit',x:px,y:py,w:32,h:32,volumeGrid:true,volumeNatural:false,reserve:48,material});
  }
  return out;
 }
