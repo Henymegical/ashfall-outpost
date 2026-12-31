@@ -9,7 +9,7 @@ import {caveSectionCoordinates} from '../shared/simulation/volume-cave-walk-slic
 import {volumeDistanceFade} from './volume-nature-stream.js';
 
 const hash=(text,seed)=>{let h=seed>>>0;for(let i=0;i<text.length;i++)h=Math.imul(h^text.charCodeAt(i),16777619);return (h>>>0)/4294967295;};
-function floor(world,p){if(sampleVolumeDensity(world,p)>-5)return null;const up=vnorm(p),hit=raycastVolume(world,p,vscale(up,-1),160);return hit&&vdot(hit.normal,up)>.46?hit.point:null;}
+function floor(world,p){if(sampleVolumeDensity(world,p)>-5)return null;const up=vnorm(p),hit=raycastVolume(world,p,vscale(up,-1),160);return hit&&vdot(hit.normal,up)>.46?hit:null;}
 export function volumeCaveDecorCandidates(world,position){
  const out=[],depth=volumeDepth(world,position),preload=depth<45?900:580;
  const add=(id,center,extent,kindHint)=>{
@@ -17,12 +17,12 @@ export function volumeCaveDecorCandidates(world,position){
   const frame=planetTangentBasis(center),r=hash(id,world.seed),count=2+Math.floor(r*2);
   for(let i=0;i<count;i++){
    const key=id+':'+i,a=(i/count+r)*Math.PI*2,l=extent*(.55+hash(key,world.seed^0x98b)*.25);
-   const p=vadd(center,vadd(vscale(frame.right,Math.cos(a)*l),vscale(frame.forward,Math.sin(a)*l))),point=floor(world,p);
+   const p=vadd(center,vadd(vscale(frame.right,Math.cos(a)*l),vscale(frame.forward,Math.sin(a)*l))),support=floor(world,p),point=support?.point;
    if(!point||volumeDepth(world,point)<25||vlength(vsub(point,position))>preload-15)continue;
    const mineral=volumeGeology(world,vadd(point,vscale(vnorm(point),-3)));
    const biome=caveBiomeAt(world,point),profile=VOLUME_CAVE_BIOMES[biome],roll=hash(key,world.seed^0x11);
    const type=kindHint??(roll>.22?profile.flora:mineral==='stone'||mineral==='ore'?'shale':'mineral');
-   out.push({id:key,point,type,mineral,biome,seed:r+i*.79});
+   out.push({id:key,point,normal:support.normal,type,mineral,biome,seed:r+i*.79});
   }
  };
  for(const mouth of world.entrances){

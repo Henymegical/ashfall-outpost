@@ -17,3 +17,18 @@ test('billboard faces the actual camera at every yaw and overhead pitch while ke
   assert.ok(Math.abs(qc.y-qa.y-(CAVE_ART_BOUNDS.bottom-CAVE_ART_BOUNDS.top)*qa.scale)<.002,'no thin stripes looking down');
  }
 });
+
+import {volumeRootedBillboard,CAVE_SUPPORT_DEPTH_LIMIT} from './volume-depth-billboards.js';
+import {vnorm,vadd,vscale} from '../shared/simulation/planet-volume.js';
+import {planetScreenRay} from '../shared/simulation/planet-camera.js';
+test('support depth follows slope across screen rays without changing outward screen geometry or penetrating independent foreground',()=>{
+ const p=[0,0,3000],frame=planetTangentBasis(p),normal=vnorm([.35,.65,1]);let corrected=0;
+ for(const pitch of [.52,.78,1.48])for(const yaw of [0,Math.PI/2,Math.PI,3*Math.PI/2]){
+  const cam=makePlanetCamera(p,frame,{yaw,pitch,perspective:.16,distance:580}),q=volumeRootedBillboard(cam,p,normal);assert.equal(q.length,24*6);
+  for(let i=0;i<q.length;i+=6){const pos=Array.from(q.subarray(i,i+3)),bias=q[i+5],xy=projectPlanetPoint(cam,pos),ray=planetScreenRay(cam,xy.x,xy.y),proxy=vadd(pos,vscale(ray.direction,-bias/vdot(ray.direction,cam.view)));
+   assert.ok(bias>=0&&bias<=CAVE_SUPPORT_DEPTH_LIMIT+.001);const projected=projectPlanetPoint(cam,proxy);assert.ok(Math.abs(projected.x-xy.x)<.001&&Math.abs(projected.y-xy.y)<.001,'depth correction never slides the picture');
+   if(bias>.01&&bias<CAVE_SUPPORT_DEPTH_LIMIT-.01){corrected++;const y=CAVE_ART_BOUNDS.top+(CAVE_ART_BOUNDS.bottom-CAVE_ART_BOUNDS.top)*q[i+4],signed=vdot(vsub(proxy,p),normal);assert.ok(Math.abs(signed-(2.1+Math.max(0,-y)*.12))<.002,'depth proxy on outward side of actual floor plane');}
+  }
+ }
+ assert.ok(corrected>35,'many actual slope-facing vertices corrected');
+});

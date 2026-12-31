@@ -1,4 +1,4 @@
-import {vnorm,vscale,vadd} from '../shared/simulation/planet-volume.js';
+import {vnorm,vscale,vadd,vsub,vdot} from '../shared/simulation/planet-volume.js';
 import {projectPlanetPoint} from '../shared/simulation/planet-camera.js';
 
 // Every flora pixel uses the same depth buffer as the actual stone, including
@@ -15,6 +15,28 @@ export function volumeBillboardQuad(camera,p,bounds=CAVE_ART_BOUNDS){
  const a=at(bounds.left,bounds.top),b=at(bounds.right,bounds.top),c=at(bounds.left,bounds.bottom),d=at(bounds.right,bounds.bottom);
  return new Float32Array([...a,0,0,...c,0,1,...b,1,0,...b,1,0,...c,0,1,...d,1,1]);
 }
+// Keep the artwork truly camera-facing, but use a local contact-depth
+// proxy for terrain-attached decor. A constant view depth can bury half
+// the sprite inside its own steep support. The screen position is never
+// moved: only depth along that precise hybrid perspective ray is adjusted
+// toward the outward side of the physical floor plane. Nearby independent
+// walls still win the ordinary depth test. Bound the adjustment to one
+// plant-sized footprint and decline grazing/back-facing support planes.
+export const CAVE_SUPPORT_DEPTH_LIMIT=64;
+export function volumeRootedBillboard(camera,p,normal,bounds=CAVE_ART_BOUNDS){
+ if(!normal){const q=volumeBillboardQuad(camera,p,bounds),out=new Float32Array(36);for(let i=0;i<6;i++)out.set(q.subarray(i*5,i*5+5),i*6);return out;}
+ const n=vnorm(normal),radial=vnorm(p),anchor=vadd(p,vscale(radial,1.8)),relative=vsub(anchor,camera.eye),z=vdot(relative,camera.view),w=camera.distance*(1-(camera.perspective??1))+z*(camera.perspective??1),x0=vdot(relative,camera.right),y0=vdot(relative,camera.up),rn=vdot(camera.right,n),un=vdot(camera.up,n),vn=vdot(camera.view,n),base=1.8*vdot(radial,n),blend=(camera.perspective??1)/Math.max(1,w);
+ const vertex=(x,y)=>{
+  const pos=vadd(anchor,vadd(vscale(camera.right,x),vscale(camera.up,-y))),signed=base+x*rn-y*un,den=vn+blend*((x0+x)*rn+(y0-y)*un),need=2.1+Math.max(0,-y)*.12-signed;
+  const bias=den<-.14&&need>0?Math.min(CAVE_SUPPORT_DEPTH_LIMIT,need/-den):0;
+  return [...pos,(x-bounds.left)/(bounds.right-bounds.left),(y-bounds.top)/(bounds.bottom-bounds.top),bias];
+ };
+ // A small 2x2 grid avoids interpolating a single correction across the
+ // whole silhouette. It still shares one atlas and one draw call.
+ const xs=[bounds.left,(bounds.left+bounds.right)*.5,bounds.right],ys=[bounds.top,Math.max(bounds.top+1,Math.min(bounds.bottom-1,0)),bounds.bottom],nodes=ys.map(y=>xs.map(x=>vertex(x,y))),out=new Float32Array(24*6);let i=0;
+ for(let y=0;y<2;y++)for(let x=0;x<2;x++){const a=nodes[y][x],b=nodes[y][x+1],c=nodes[y+1][x],d=nodes[y+1][x+1];for(const q of [a,c,b,b,c,d]){out.set(q,i);i+=6;}}
+ return out;
+}
 export function rasterCaveBillboard(p,paint,bounds=CAVE_ART_BOUNDS){
  const canvas=document.createElement('canvas');canvas.width=bounds.right-bounds.left;canvas.height=bounds.bottom-bounds.top;
  const ctx=canvas.getContext('2d');ctx.translate(-bounds.left,-bounds.top);
@@ -22,13 +44,13 @@ export function rasterCaveBillboard(p,paint,bounds=CAVE_ART_BOUNDS){
  paint(target,p);return canvas;
 }
 const vertex=`
-attribute vec3 aPosition;attribute vec2 aUV;attribute float aOpacity;
+attribute vec3 aPosition;attribute vec2 aUV;attribute float aOpacity;attribute float aSupportBias;
 uniform vec3 uEye,uView,uRight,uUp;
 uniform vec2 uSize;uniform float uScale,uNear,uFar,uDistance,uPerspective;
 varying vec2 vUV;varying float vOpacity;
 void main(){
  vec3 r=aPosition-uEye;float z=dot(r,uView),w=mix(uDistance,z,uPerspective);
- float depth=(2.*(z-uNear)/(uFar-uNear)-1.)*w;
+ float depth=(2.*(max(uNear+.01,z-aSupportBias)-uNear)/(uFar-uNear)-1.)*w;
  gl_Position=vec4(dot(r,uRight)*2.*uScale/uSize.x,dot(r,uUp)*2.*uScale/uSize.y,depth,w);vUV=aUV;vOpacity=aOpacity;
 }`;
 const fragment=`
@@ -42,8 +64,8 @@ function compile(gl,type,source){const sh=gl.createShader(type);gl.shaderSource(
 const TILE=64,ATLAS_SIZE=1024,ATLAS_COLS=ATLAS_SIZE/TILE,ATLAS_SLOTS=ATLAS_COLS**2;
 export function createVolumeDepthBillboards(gl){
  const program=gl.createProgram(),vs=compile(gl,gl.VERTEX_SHADER,vertex),fs=compile(gl,gl.FRAGMENT_SHADER,fragment);gl.attachShader(program,vs);gl.attachShader(program,fs);gl.linkProgram(program);gl.deleteShader(vs);gl.deleteShader(fs);if(!gl.getProgramParameter(program,gl.LINK_STATUS))throw Error(gl.getProgramInfoLog(program));
- const pos=gl.getAttribLocation(program,'aPosition'),uv=gl.getAttribLocation(program,'aUV'),opacity=gl.getAttribLocation(program,'aOpacity'),uniform=Object.fromEntries(['Eye','View','Right','Up','Size','Scale','Near','Far','Distance','Perspective','Texture'].map(s=>[s,gl.getUniformLocation(program,'u'+s)])),buffer=gl.createBuffer(),textures=new Map();
- const vertices=new Float32Array(ATLAS_SLOTS*6*6),free=Array.from({length:ATLAS_SLOTS},(_,i)=>ATLAS_SLOTS-1-i);
+ const pos=gl.getAttribLocation(program,'aPosition'),uv=gl.getAttribLocation(program,'aUV'),opacity=gl.getAttribLocation(program,'aOpacity'),supportBias=gl.getAttribLocation(program,'aSupportBias'),uniform=Object.fromEntries(['Eye','View','Right','Up','Size','Scale','Near','Far','Distance','Perspective','Texture'].map(s=>[s,gl.getUniformLocation(program,'u'+s)])),buffer=gl.createBuffer(),textures=new Map();
+ const vertices=new Float32Array(ATLAS_SLOTS*24*7),free=Array.from({length:ATLAS_SLOTS},(_,i)=>ATLAS_SLOTS-1-i);
  // Zero the atlas on creation and whenever a reused slot is filled, so
  // transparent and padded texels cannot bleed from a former occupant.
  const blankTile=new Uint8Array(TILE*TILE*4);let atlas=null,frame=0,metrics={drawn:0,textures:0,uploads:0,drawCalls:0};
@@ -69,28 +91,28 @@ export function createVolumeDepthBillboards(gl){
  }
  return {
   render(camera,billboards=[]){
-   frame++;let drawn=0,uploads=0,drawCalls=0;
+   frame++;let drawn=0,uploads=0,drawCalls=0,verticesUsed=0,grounded=0,maxSupportBias=0;
    const visible=billboards.map(p=>({p,q:projectPlanetPoint(camera,p.point)})).filter(({p,q})=>q&&p.opacity>.012).sort((a,b)=>b.q.z-a.q.z).slice(0,ATLAS_SLOTS),keys=new Set(visible.map(v=>v.p.artKey));
    for(const [key,r] of textures)if(!keys.has(key)&&(frame-r.last>180||textures.size>160&&frame-r.last>1))evict(key,r);
    if(visible.length){
     initAtlas();gl.activeTexture(gl.TEXTURE0);gl.bindTexture(gl.TEXTURE_2D,atlas);
     for(const {p} of visible){
      const {record,uploaded}=tileFor(p,keys);if(!record)continue;record.last=frame;if(uploaded)uploads++;
-     const quad=volumeBillboardQuad(camera,p.point,p.bounds),offset=drawn*36;
-     for(let i=0;i<6;i++){const j=i*5,k=offset+i*6;vertices[k]=quad[j];vertices[k+1]=quad[j+1];vertices[k+2]=quad[j+2];
-      vertices[k+3]=(record.x+quad[j+3]*record.width)/ATLAS_SIZE;vertices[k+4]=(record.y+quad[j+4]*record.height)/ATLAS_SIZE;vertices[k+5]=p.opacity;}
-     drawn++;
+     const quad=volumeRootedBillboard(camera,p.point,p.normal,p.bounds);let adjusted=false;
+     for(let j=0;j<quad.length;j+=6){const k=verticesUsed++*7;vertices[k]=quad[j];vertices[k+1]=quad[j+1];vertices[k+2]=quad[j+2];
+      vertices[k+3]=(record.x+quad[j+3]*record.width)/ATLAS_SIZE;vertices[k+4]=(record.y+quad[j+4]*record.height)/ATLAS_SIZE;vertices[k+5]=p.opacity;vertices[k+6]=quad[j+5];if(quad[j+5]>.01)adjusted=true;maxSupportBias=Math.max(maxSupportBias,quad[j+5]);}
+     if(adjusted)grounded++;drawn++;
     }
     if(drawn){
      gl.useProgram(program);gl.uniform3fv(uniform.Eye,camera.eye);gl.uniform3fv(uniform.View,camera.view);gl.uniform3fv(uniform.Right,camera.right);gl.uniform3fv(uniform.Up,camera.up);gl.uniform2f(uniform.Size,camera.width,camera.height);gl.uniform1f(uniform.Scale,camera.scale);gl.uniform1f(uniform.Near,camera.near);gl.uniform1f(uniform.Far,camera.far);gl.uniform1f(uniform.Distance,camera.distance);gl.uniform1f(uniform.Perspective,camera.perspective??1);
      gl.enable(gl.DEPTH_TEST);gl.depthFunc(gl.LEQUAL);gl.depthMask(false);gl.disable(gl.CULL_FACE);gl.enable(gl.BLEND);gl.blendFunc(gl.SRC_ALPHA,gl.ONE_MINUS_SRC_ALPHA);
-     gl.uniform1i(uniform.Texture,0);gl.bindBuffer(gl.ARRAY_BUFFER,buffer);gl.bufferData(gl.ARRAY_BUFFER,vertices.subarray(0,drawn*36),gl.DYNAMIC_DRAW);
-     gl.enableVertexAttribArray(pos);gl.vertexAttribPointer(pos,3,gl.FLOAT,false,24,0);gl.enableVertexAttribArray(uv);gl.vertexAttribPointer(uv,2,gl.FLOAT,false,24,12);gl.enableVertexAttribArray(opacity);gl.vertexAttribPointer(opacity,1,gl.FLOAT,false,24,20);
-     gl.drawArrays(gl.TRIANGLES,0,drawn*6);drawCalls=1;
-     gl.disableVertexAttribArray(pos);gl.disableVertexAttribArray(uv);gl.disableVertexAttribArray(opacity);gl.disable(gl.BLEND);gl.depthMask(true);
+     gl.uniform1i(uniform.Texture,0);gl.bindBuffer(gl.ARRAY_BUFFER,buffer);gl.bufferData(gl.ARRAY_BUFFER,vertices.subarray(0,verticesUsed*7),gl.DYNAMIC_DRAW);
+     gl.enableVertexAttribArray(pos);gl.vertexAttribPointer(pos,3,gl.FLOAT,false,28,0);gl.enableVertexAttribArray(uv);gl.vertexAttribPointer(uv,2,gl.FLOAT,false,28,12);gl.enableVertexAttribArray(opacity);gl.vertexAttribPointer(opacity,1,gl.FLOAT,false,28,20);gl.enableVertexAttribArray(supportBias);gl.vertexAttribPointer(supportBias,1,gl.FLOAT,false,28,24);
+     gl.drawArrays(gl.TRIANGLES,0,verticesUsed);drawCalls=1;
+     gl.disableVertexAttribArray(pos);gl.disableVertexAttribArray(uv);gl.disableVertexAttribArray(opacity);gl.disableVertexAttribArray(supportBias);gl.disable(gl.BLEND);gl.depthMask(true);
     }
    }
-   metrics={drawn,textures:textures.size,uploads,drawCalls};return metrics;
+   metrics={drawn,textures:textures.size,uploads,drawCalls,grounded,maxSupportBias};return metrics;
   },
   get metrics(){return metrics;},
   destroy(){if(atlas)gl.deleteTexture(atlas);textures.clear();gl.deleteBuffer(buffer);gl.deleteProgram(program);}

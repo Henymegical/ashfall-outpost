@@ -49,7 +49,7 @@ try{
  async function keys(target){for(const k of [...held])if(!target.includes(k)){await press(k,false);held.delete(k);}for(const k of target)if(!held.has(k)){await press(k,true);held.add(k);}}
  let lastDefense=-Infinity,defenseShots=0,undergroundCheckpoint=false,returning=false;
  async function defend(p){
-  if(process.env.VOLUME_BRANCH_QA!=='1'||p.depth<25||Date.now()-lastDefense<500)return;
+  if((process.env.VOLUME_BRANCH_QA!=='1'&&process.env.VOLUME_FLORA_SUPPORT_QA!=='1')||p.depth<25||Date.now()-lastDefense<500)return;
   lastDefense=Date.now();const enemies=await get('Object.values(s.snapshot.volumeEnemies??{})');
   for(const e of (enemies??[]).filter(e=>e.cave&&e.kind!=='lamellid'&&vlength(vsub(e.position,p.position))<220).sort((a,b)=>vlength(vsub(a.position,p.position))-vlength(vsub(b.position,p.position)))){
    const q=projectPlanetPoint(p.camera,e.position);if(!q)continue;const at={x:q.x,y:q.y-12*q.scale};
@@ -93,7 +93,7 @@ try{
  }
  const stopVideo=process.env.VOLUME_VIDEO_QA==='1'?await beginVolumeScreencast(socket,call,out,'entrance-in-motion'):null;
  const scavengerQA=process.env.VOLUME_SCAVENGER_QA==='1',branchQA=process.env.VOLUME_BRANCH_QA==='1'||scavengerQA,loopBranch=branchQA?mouth.branches.find(b=>b.id==='loop'):null;
- const mainPath=loopBranch?[...mouth.tunnel.slice(1,4),...loopBranch.path.slice(1),...mouth.tunnel.slice(6)]:mouth.tunnel.slice(1);
+ const floraQA=process.env.VOLUME_FLORA_SUPPORT_QA==='1',mainPath=loopBranch?[...mouth.tunnel.slice(1,4),...loopBranch.path.slice(1),...mouth.tunnel.slice(6)]:floraQA?mouth.tunnel.slice(1,4):mouth.tunnel.slice(1);
  const forkIndex=2;
  let forkVideo=null,scavengerSeen=null;
  async function observeScavenger(){
@@ -134,10 +134,16 @@ try{
  if(process.env.VOLUME_MINING_OUTLINE_QA==='1'){const map=await until(()=>get('v.caveMapMetrics?.known&&v.caveMapMetrics.points>0&&v.caveMapMetrics.trail>3&&v.caveMapMetrics'),'actual connected cave map and walked breadcrumb route',400);console.log('VOLUME_CAVE_MAP_PASS',JSON.stringify(map));const toggleMap=async(expected)=>{await press('M');await wait(180);await press('M',false);await wait(220);if(await evaluate('document.querySelector("#volume-cave-map canvas").hidden')!==expected){const q=await evaluate('(()=>{const r=document.querySelector("#volume-cave-map button").getBoundingClientRect();return {x:r.x+r.width/2,y:r.y+r.height/2}})()');await pointer(q);await pointer(q,'mousePressed',{button:'left',clickCount:1});await pointer(q,'mouseReleased',{button:'left',clickCount:1});console.log('MAP_TOGGLE_BUTTON_FALLBACK');}};const mapStatus=()=>get('({depth:v.world.radius-Math.hypot(...v.actor.position),health:v.actor.health,hidden:document.querySelector("#volume-cave-map").hidden,mapHidden:document.querySelector("#volume-cave-map canvas").hidden,time:s.snapshot.time,enemyCount:Object.keys(s.snapshot.volumeEnemies??{}).length})');try{await toggleMap(true);await until(()=>evaluate('document.querySelector("#volume-cave-map canvas").hidden'),'map toggle off',70);console.log('MAP_TOGGLE_OFF',JSON.stringify(await mapStatus()));await toggleMap(false);await until(()=>evaluate('!document.querySelector("#volume-cave-map canvas").hidden'),'map toggle on',70);console.log('MAP_TOGGLE_ON',JSON.stringify(await mapStatus()));}catch(e){console.log('MAP_TOGGLE_DIAGNOSTIC',JSON.stringify(await mapStatus()));await shot('05-map-toggle-diagnostic');throw e;}}await shot('05-underground');assert.ok(deep.depth>120);
  if(process.env.VOLUME_CAVE_ECOLOGY_QA==='1'){const decor=await until(()=>get('v.caveDecorMetrics?.types?.fan>0&&v.caveDecorMetrics.maximumAlpha>.2&&v.caveDecorMetrics'),'visible natural vein fan colony',160);console.log('VOLUME_CAVE_ECOLOGY_PASS',JSON.stringify(decor));await shot('05e-native-cave-colony');}
  if(process.env.VOLUME_DEPTH_BILLBOARD_QA==='1'){const m=await until(()=>get('v.renderer.metrics.depthBillboards?.drawn>0&&v.renderer.metrics'),'real cave depth-tested art',160);assert.equal(m.gl,0);assert.ok(m.depthBillboards.textures<=160);assert.equal(m.depthBillboards.drawCalls,1);console.log('VOLUME_CAVE_DEPTH_BILLBOARD_PASS',JSON.stringify(m.depthBillboards));await shot('05f-depth-tested-flora');}
+ if(floraQA){
+  undergroundCheckpoint=true;const guarded=async()=>{const p=await state();assert.ok(p.depth>120&&p.health>0&&p.core>0,'actual live underground view, no respawn');await defend(p);return p;};
+  const baseDistance=await get('v.distance');for(let i=0;i<5;i++)await pointer({x:640,y:400},'mouseWheel',{deltaX:0,deltaY:-240});await until(async()=>{await guarded();return get('v.distance===300&&Math.abs(v.visualZoom-580/300)<.03');},'zoomed actual cave flora');
+  for(let i=0;i<4;i++){const m=await until(async()=>{await guarded();return get('v.renderer.metrics.depthBillboards?.grounded>0&&v.renderer.metrics.depthBillboards');},'actual plants supported on rock at current yaw');assert.equal(m.drawCalls,1);console.log('VOLUME_FLORA_SUPPORT_VIEW',i,JSON.stringify(m));await guarded();await shot('05k-supported-flora-'+i);const prior=await get('v.orbit.yaw');await press('Q');await wait(180);await press('Q',false);await until(async()=>{await guarded();return get('v.orbit.yaw===v.orbit.target&&Math.abs(v.orbit.yaw-('+prior+'))>20');},'next actual camera orbit');}
+  for(let i=0;i<Math.ceil((baseDistance-300)/65);i++)await pointer({x:640,y:400},'mouseWheel',{deltaX:0,deltaY:240});await get('(v.distance='+baseDistance+',true)');await until(()=>get('Math.abs(v.visualZoom-580/'+baseDistance+')<.03'),'restore zoom');console.log('VOLUME_FLORA_SUPPORT_PASS');
+ }
  if(process.env.VOLUME_BILLBOARD_OVERHEAD_QA==='1'){
   await evaluate('document.querySelector("#volume-dev-camera").click()');await until(()=>get('v.devCamera.enabled'),'DEV mode enabled');
   await pointer({x:650,y:280},'mousePressed',{button:'middle',buttons:4,clickCount:1});await pointer({x:650,y:520},'mouseMoved',{button:'middle',buttons:4});await pointer({x:650,y:520},'mouseReleased',{button:'middle',buttons:0,clickCount:1});
-  const m=await until(()=>get('v.camera.pitch>1.40&&v.renderer.metrics.depthBillboards?.drawn>0&&({pitch:v.camera.pitch,depthArt:v.renderer.metrics.depthBillboards})'),'real near-overhead cave billboards',200);console.log('VOLUME_BILLBOARD_OVERHEAD_PASS',JSON.stringify(m));await shot('05g-overhead-flora');
+  const m=await until(async()=>{if(floraQA){const p=await state();assert.ok(p.depth>120&&p.health>0);await defend(p);}return get('v.camera.pitch>1.40&&v.renderer.metrics.depthBillboards?.drawn>0&&({pitch:v.camera.pitch,depthArt:v.renderer.metrics.depthBillboards})');},'real near-overhead cave billboards',200);console.log('VOLUME_BILLBOARD_OVERHEAD_PASS',JSON.stringify(m));await shot('05g-overhead-flora');
   await evaluate('document.querySelector("#volume-dev-camera").click()');await until(()=>get('!v.devCamera.enabled'),'restore normal cave camera');
  }
  if(process.env.VOLUME_GUIDE_QA==='1'){assert.equal(await get("s.children.list.some(o=>o.name==='volume-cave-return-guide')"),false,'no painted ground return arrows');console.log('VOLUME_NO_GROUND_GUIDE_PASS');await shot('05d-natural-cave-floor');}
@@ -160,7 +166,7 @@ try{
   const reverse=routeBranch.path.slice().reverse();
   for(let i=1;i<reverse.length;i++){const from=reverse[i-1],target=reverse[i],steps=Math.ceil(vlength(vsub(target,from))/48);for(let j=1;j<steps;j++)await walk(vadd(from,vscale(vsub(target,from),j/steps)),23);await walk(target,25);}
  }
- for(const [i,target] of [...mouth.tunnel].reverse().slice(1).entries()){if(i>=mouth.tunnel.length-3)returning=true;await walk(target,24);}
+ if(floraQA)returning=true;for(const [i,target] of [...(floraQA?mouth.tunnel.slice(0,4):mouth.tunnel)].reverse().slice(1).entries()){if(i>=mouth.tunnel.length-3)returning=true;await walk(target,24);}
  await walk(mouth.approach,24);await wait(400);const end=await state();assert.ok(end.depth<45,'returned to actual surface');await shot('08-return-surface');
  if(process.env.VOLUME_PROGRAMME_QA==='1'){const evidence=await until(()=>get('s.snapshot.research?.volume?.returnedSurveys===1&&s.snapshot.research.volume'),'actual physical survey with saved mining and return',200);assert.ok(evidence.handMined>=4&&evidence.depth>=120);console.log('VOLUME_PROGRAMME_SURVEY_PASS',JSON.stringify(evidence));}assert.deepEqual(errors,[]);
  console.log('VOLUME_CAVE_PASS',JSON.stringify({approach:{position:approach.position,depth:approach.depth},deep:{position:deep.position,depth:deep.depth},mined:{edits:mined.edits},restored:{position:restored.position,depth:restored.depth},end:{position:end.position,depth:end.depth,health:end.health,core:end.core,phase:end.phase},defenseShots,errors}));

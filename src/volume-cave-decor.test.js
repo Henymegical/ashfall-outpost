@@ -23,7 +23,7 @@ test('distinct cave communities follow real biome and supported rock, not an arb
    if(['shale','mineral'].includes(d.type))continue;
    assert.equal(d.type,VOLUME_CAVE_BIOMES[d.biome].flora);types.add(d.type);
    const up=vnorm(d.point),hit=raycastVolume(w,vadd(d.point,vscale(up,12)),vscale(up,-1),24);
-   assert.ok(hit&&vdot(hit.normal,up)>.46,'attached to actual traversable rock');
+   assert.ok(hit&&vdot(hit.normal,up)>.46,'attached to actual traversable rock');assert.ok(Array.isArray(d.normal)&&Math.abs(vdot(d.normal,d.normal)-1)<1e-6&&vdot(d.normal,up)>.46,'physical support normal is preserved for rendering');
   }
  }
  assert.deepEqual([...types].sort(),['fan','fungi','mat','prism']);
