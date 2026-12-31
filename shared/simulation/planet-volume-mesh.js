@@ -1,3 +1,4 @@
+import {caveWalkSlice,caveSectionRoof} from './volume-cave-walk-slice.js';
 import {connectedSectionAir} from './volume-section-connectivity.js';
 import {VOLUME_VOXEL,VOLUME_CHUNK_CELLS,volumeChunk,densityNode,volumeGeology,vdot,vsub,vnorm,vadd,vscale,sampleVolumeDensity} from './planet-volume.js';
 import {MATERIALS} from './materials.js';
@@ -61,7 +62,8 @@ export function raycastVolume(world,origin,direction,maxDistance=2200){
 export function meshVolumeSection(world,center,height,{radius=480,step=16,slope=[0,0,0],rear=[0,0,0],connected=true}={}){
  const radial=vnorm(center),base=Math.hypot(...center)+height,axis=Math.abs(radial[2])>.94?[1,0,0]:[0,0,1],right=vnorm(cross(axis,radial)),forward=vnorm(cross(radial,right));
  const centerSlope=vdot(center,slope),centerRear=vdot(center,rear);
- const onSection=(direction,layerBase=base)=>{
+ let walk=null;const onSection=(direction,layerBase=base)=>{
+  if(walk&&layerBase===base)return vscale(vnorm(direction),caveSectionRoof(walk,direction));
   const d=vnorm(direction),den=1-vdot(d,slope),rearDot=vdot(d,rear),b=layerBase-centerSlope,flat=b/den;
   if(flat*rearDot-centerRear<=0)return vscale(d,flat);
   const adjusted=(b-centerRear*.26)/Math.max(.4,den-rearDot*.26);
@@ -70,7 +72,9 @@ export function meshVolumeSection(world,center,height,{radius=480,step=16,slope=
  const n=Math.ceil(radius/step),side=2*n+1,points=new Array(side*side),positions=[],normals=[],colors=[];
  const direction=(x,y)=>vadd(vscale(radial,base),vadd(vscale(right,(x-n)*step),vscale(forward,(y-n)*step)));
  let connectivity=null,hiddenAir=0;
- if(connected&&height<=74){
+ const chart={base,center:[...center],slope,rear,side,step,n,radial,right,forward};
+ if(connected&&height<=40){const slice=caveWalkSlice(world,center,chart);if(slice){walk={...chart,...slice};connectivity={top:walk.mask,count:walk.count};}}
+ if(!walk&&connected&&height<=74){
   const low=Math.hypot(...center)-32,layers=Math.max(2,Math.ceil((base-low)/step)+1),spacing=(base-low)/(layers-1),headLayer=Math.max(0,Math.min(layers-1,Math.round(48/spacing)));
   connectivity=connectedSectionAir(side,layers,[n,n,headLayer],(x,y,z)=>sampleVolumeDensity(world,onSection(direction(x,y),low+spacing*z)));
  }
@@ -89,5 +93,5 @@ export function meshVolumeSection(world,center,height,{radius=480,step=16,slope=
   const a=points[y*side+x],b=points[y*side+x+1],c=points[(y+1)*side+x+1],d=points[(y+1)*side+x];
   clip([a,b,c]);clip([a,c,d]);
  }
- return {positions:Float32Array.from(positions),normals:Float32Array.from(normals),colors:Uint8Array.from(colors),triangles:positions.length/9,connectivity:{reachable:connectivity?.count??0,hiddenAir},aperture:connectivity?{base,center:[...center],slope,rear,side,step,n,radial,right,forward,mask:connectivity.top.slice()}:null};
+ return {positions:Float32Array.from(positions),normals:Float32Array.from(normals),colors:Uint8Array.from(colors),triangles:positions.length/9,connectivity:{reachable:connectivity?.count??0,hiddenAir,walkable:walk?.count??0,span:walk?walk.max-walk.min:0},aperture:connectivity?{...chart,mask:connectivity.top.slice(),...(walk?{roof:walk.roof,floor:walk.floor}:{})}:null};
 }

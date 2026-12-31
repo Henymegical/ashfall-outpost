@@ -22,7 +22,7 @@ export function planBasis(camera,actor){const normal=actor.frame.up,right=vnorm(
 export function apertureMapPoints(section){
  if(!section?.mask)return [];const {radial,right,forward,base,n,side,step,mask}=section,out=[];
  for(let y=0;y<side;y++)for(let x=0;x<side;x++){const i=y*side+x;if(!mask[i])continue;const dir=vnorm(vadd(vscale(radial,base),vadd(vscale(right,(x-n)*step),vscale(forward,(y-n)*step))));
-  const p=vscale(dir,base),edge=x===0||y===0||x===side-1||y===side-1||!mask[i-1]||!mask[i+1]||!mask[i-side]||!mask[i+side];out.push({point:p,edge});}
+  const p=vscale(dir,section.floor&&Number.isFinite(section.floor[i])?section.floor[i]:base),edge=x===0||y===0||x===side-1||y===side-1||!mask[i-1]||!mask[i+1]||!mask[i-side]||!mask[i+side];out.push({point:p,edge});}
  return out;
 }
 export function attachVolumeCaveNavigation(scene,state){

@@ -1,3 +1,4 @@
+import {caveSectionRoof} from '../shared/simulation/volume-cave-walk-slice.js';
 import {planetScreenRay,projectPlanetPoint} from '../shared/simulation/planet-camera.js';
 import {raycastVolume} from '../shared/simulation/planet-volume-mesh.js';
 import {VOLUME_DIG_REACH,sampleVolumeDensity,vadd,vsub,vscale,vnorm,vlength,vdot} from '../shared/simulation/planet-volume.js';
@@ -5,7 +6,8 @@ import {VOLUME_DIG_REACH,sampleVolumeDensity,vadd,vsub,vscale,vnorm,vlength,vdot
 // The active cut plane is the exact one used by the GPU and the section mesh.
 // This is presentation-only: actual mining uses the same authoritative
 // drill-to-rock ray as before, never the artificial camera cut itself.
-export function roofSignedHeight(point,{center,height,slope=[0,0,0],rear=[0,0,0]}){
+export function roofSignedHeight(point,{center,height,slope=[0,0,0],rear=[0,0,0],aperture}){
+ if(aperture?.roof)return vlength(point)-caveSectionRoof(aperture,point);
  const offset=vsub(point,center);
  return vlength(point)-vlength(center)-vdot(offset,slope)-Math.max(0,Math.min(100,vdot(offset,rear)))*.26-height;
 }

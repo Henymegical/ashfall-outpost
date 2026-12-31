@@ -29,3 +29,18 @@ test('a hidden or distant face cannot silently become an unrelated excavation',(
  const far=pickCaveRock(w,actor,camera,{x:40,y:40},section);assert.ok(!far||far.reachable===false);
  const hidden=pickCaveRock(w,actor,camera,{x:camera.width/2,y:camera.height/2},section,{isVisible:()=>false});assert.equal(hidden,null);
 });
+
+test('connected variable-height cave cut allows real reachable pick targets in all four camera yaws',async()=>{
+ const {meshVolumeSection}=await import('../shared/simulation/planet-volume-mesh.js');
+ const {sectionApertureVisible}=await import('../shared/simulation/volume-section-connectivity.js');
+ const w=createPlanetVolume(7),actor=createVolumePlayer(w,{position:[806.9029356100846,129.46499632844086,2672.481189313925]}),mesh=meshVolumeSection(w,actor.position,26,{radius:512,step:16}),section={center:actor.position,height:26,aperture:mesh.aperture};
+ assert.ok(mesh.connectivity.walkable>100&&mesh.connectivity.span>150);
+ for(const yaw of [-Math.PI/6,Math.PI/3,Math.PI*5/6,Math.PI*4/3]){
+  const camera=makePlanetCamera(actor.position,actor.frame,{yaw,pitch:Math.PI/3,distance:580,perspective:.16,zoom:.95});let count=0;
+  for(let y=-72;y<=72;y+=12)for(let x=-84;x<=84;x+=12){
+   const pointer={x:640+x,y:400+y},hit=pickCaveRock(w,actor,camera,pointer,section,{isVisible:p=>sectionApertureVisible(mesh.aperture,camera.eye,p)});
+   if(!hit?.reachable)continue;const authority=raycastVolume(w,vadd(actor.position,vscale(actor.frame.up,16)),hit.direction,68);assert.ok(authority&&vlength(vsub(authority.point,hit.point))<.03);count++;
+  }
+  assert.ok(count>10,'each yaw has real reachable rock faces');
+ }
+});
