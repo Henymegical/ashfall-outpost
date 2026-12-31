@@ -154,6 +154,14 @@ export function appendVolumeHaulTrace(world,trace,feet){
  if(trace.length>1800||trace.points.length>126){trace.blocked='line-too-long';return false;}
  return true;
 }
+// Moving the lower landing is a real cable operation: retain the verified
+// upper anchor and existing knots, then reel back or walk a new clear segment.
+// The live capsule must be parked before the match exposes this draft.
+export function beginVolumeHaulRetarget(world,route,feet){
+ if(!route?.ok||!valid(feet)||!near(chest(feet),route.lower,20))return null;
+ const trace={points:route.points.map(p=>[...p]),last:[...route.lower],length:route.length,blocked:null};
+ return appendVolumeHaulTrace(world,trace,feet)?trace:null;
+}
 export function finishVolumeHaulTrace(world,trace,feet){
  if(!trace||trace.blocked||!valid(feet)||!near(chest(feet),trace.last,4))return {ok:false,reason:trace?.blocked??'invalid-landing'};
  const points=[...trace.points],end=chest(feet);
