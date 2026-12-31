@@ -30,13 +30,22 @@ export function createVolumeMaterialPixels(size=256,seed=7){
  // The old Ashfall's small, clustered green lichen and rose mineral
  // chips are integrated into the actual rock material as tiny shaded facets.
  // They are not detachable camera-facing objects.
- for(let k=0;k<110;k++){
+ for(let k=0;k<88;k++){
   const cx=Math.floor(hash(k,61,seed)*size),cy=Math.floor(hash(k,62,seed)*size),green=hash(k,63,seed)>.48;
-  for(let j=0;j<7;j++){
-   const x=cx+Math.round((hash(k,j+70,seed)-.5)*22),y=cy+Math.round((hash(k,j+90,seed)-.5)*15),w=1+Math.floor(hash(k,j+110,seed)*2);
-   for(let i=0;i<w;i++){mark(x+i,y,15);mineral(x+i,y,...(green?[-8,45,24]:[39,-8,8]));}
-   mark(x,y+1,-33);mark(x,y-1,22);mineral(x,y-1,...(green?[-7,51,32]:[44,-4,8]));
-   if(j%3===0){mark(x+1,y-2,21);mineral(x+1,y-2,...(green?[-8,39,23]:[29,-4,6]));}
+  // Deliberate tiny pixel silhouettes with dark roots and pale tips, rather
+  // than independent coloured noise. Irregular empty areas preserve relief.
+  for(let j=0;j<6;j++){
+   const x=cx+Math.round((hash(k,j+70,seed)-.5)*22),y=cy+Math.round((hash(k,j+90,seed)-.5)*15),branch=hash(k,j+110,seed)>.38;
+   if(green){
+    mark(x,y+1,-29);mark(x+1,y+1,-17);mineral(x,y,-8,32,14);
+    mark(x,y,-5);mark(x,y-1,13);mineral(x,y-1,-9,48,26);
+    mark(x+1,y-2,21);mineral(x+1,y-2,-10,55,35);
+    if(branch){mark(x-1,y-1,12);mineral(x-1,y-1,-8,39,23);mark(x+1,y-1,7);mineral(x+1,y-1,-7,31,16);}
+   }else{
+    mark(x,y+1,-28);mark(x+1,y+1,-16);mark(x,y,15);mineral(x,y,39,-8,8);
+    mark(x+1,y,8);mineral(x+1,y,31,-5,9);mark(x,y-1,25);mineral(x,y-1,44,-4,8);
+    if(branch){mark(x-1,y,10);mineral(x-1,y,31,-6,9);}
+   }
   }
  }
  for(let i=0;i<value.length;i++){const n=value[i];for(let c=0;c<3;c++)out[i*4+c]=Math.round(Math.max(40,Math.min(228,n+tint[i*3+c])));out[i*4+3]=255;}

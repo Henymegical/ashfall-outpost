@@ -213,12 +213,12 @@ export function stepVolumeCombat(match,dt,destroy){
   }else if(!e.raid&&distance(origin,e.home)>35)steer(match,e,e.home,dt,e.cave?profile.patrol:profile.speed*.35);
   else e.moving=false;
  }
- for(const p of match.units)if(p.kind==='turret'&&p.powered&&match.time>=(p.volumeShotAt??0)){
+ for(const [unitId,p] of match.unitsById)if(p.kind==='turret'&&p.powered&&match.time>=(p.volumeShotAt??0)){
   const origin=raised(volumeUnitCenter(w,p),22),enemy=[...c.enemies.values()].filter(e=>!e.cave&&distance(origin,e.actor.position)<300&&lineClearVolume(w,origin,raised(e.actor.position,9))).sort((a,b)=>distance(origin,a.actor.position)-distance(origin,b.actor.position))[0];
-  if(enemy){p.volumeShotAt=match.time+550;shot(match,origin,vsub(raised(enemy.actor.position,9),origin),'turret',{range:310,speed:780});}
+  if(enemy){p.volumeShotAt=match.time+550;shot(match,origin,vsub(raised(enemy.actor.position,9),origin),'turret',{ownerId:unitId,range:310,speed:780});}
  }
  stepShots(match,dt);
  if(match.phase==='wave'&&![...c.enemies.values()].some(e=>e.raid))match.phase='prepare';
 }
 export const projectVolumeEnemy=e=>({id:e.id,kind:e.kind,cave:e.cave,raid:e.raid,position:e.actor.position,direction:e.direction,aim:e.aim,health:e.health,maxHp:e.maxHp,phase:e.phase,attackType:e.attackType,windupStart:e.windupStart,windupUntil:e.windupUntil,lastAttackAt:e.lastAttackAt,flashUntil:e.flashUntil,exposedUntil:e.exposedUntil,moving:e.moving,walkPhase:e.walkPhase});
-export const projectVolumeShot=s=>({id:s.id,position:s.position,prev:s.prev,direction:s.direction,kind:s.kind,source:s.source});
+export const projectVolumeShot=s=>({id:s.id,position:s.position,prev:s.prev,direction:s.direction,kind:s.kind,source:s.source,ownerId:s.source==='turret'?s.ownerId:undefined});

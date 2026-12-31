@@ -1,0 +1,17 @@
+import {planetSurfaceRadius,vadd,vscale,vsub,vnorm,vdot,vlength} from '../shared/simulation/planet-volume.js';
+import {planetTangentBasis} from '../shared/simulation/planet-camera.js';
+// Same fixed WORLD light direction used by the physical terrain shader.
+export const VOLUME_SUN=vnorm([-.3,-.5,.9]);
+const clamp=(v,l,h)=>Math.max(l,Math.min(h,v));
+export function volumeShadowGeometry(world,ground,width,height,objectHeight,light=VOLUME_SUN){
+ const up=vnorm(ground),elevation=vdot(up,light),tangent=vsub(light,vscale(up,elevation)),away=vlength(tangent)>.001?vscale(vnorm(tangent),-1):planetTangentBasis(up).forward;
+ const side=planetTangentBasis(up,away).right,baseRadius=vlength(ground)-planetSurfaceRadius(world,up);
+ // Sample the continuous relief under each decal vertex. Its XYZ orientation
+ // does not change when the player orbits, zooms or switches camera mode.
+ const sample=(along,across)=>{const n=vnorm(vadd(ground,vadd(vscale(away,along),vscale(side,across))));return vscale(n,planetSurfaceRadius(world,n)+baseRadius+.45);};
+ const ring=(center,major,minor,alpha)=>({alpha,points:Array.from({length:12},(_,i)=>{const a=i*Math.PI/6;return sample(center+major*Math.cos(a),minor*Math.sin(a));})});
+ const r=Math.max(width,height)*.5,contact=ring(0,r*.78,r*.67,.17),soft=ring(0,r*1.04,r*.89,.065);
+ if(elevation<=.15||objectHeight<8)return [soft,contact];
+ const length=clamp(objectHeight*vlength(tangent)/Math.max(.15,elevation),0,100),fade=clamp(elevation*3,0,1);
+ return [ring(length*.46,r*.75+length*.56,r*.62,.075*fade),ring(length*.42,r*.52+length*.44,r*.45,.09*fade),soft,contact];
+}

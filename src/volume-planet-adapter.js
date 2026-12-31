@@ -1,4 +1,5 @@
-import {attachVolumeTouchControls} from './volume-touch-controls.js';
+import {attachVolumeShadows} from './volume-shadows.js';
+import {attachVolumeTouchControls,volumeTouchAxes} from './volume-touch-controls.js';
 import {VOLUME_PLAYER_SHOT_INTERVAL,VOLUME_PLAYER_AIM_HOLD} from '../shared/simulation/volume-combat.js';
 import {volumeNatureRadius,volumeNatureOpacity} from './volume-nature-stream.js';
 import {createVolumeCameraFollow,updateVolumeCameraFollow} from './volume-camera-follow.js';
@@ -48,7 +49,7 @@ export function attachVolumePlanet(scene,saved){
  camera.stopFollow();camera.removeBounds();camera.setZoom(1);camera.setScroll(0,0);camera.setBackgroundColor('rgba(0,0,0,0)');
  scene.grid?.setVisible(false);scene.caveLabel?.setVisible(false);
  const state={world,actor,renderer,canvas,camera:null,cameraFollow:createVolumeCameraFollow(),orbit:new Orbit(-30),yaw:-Math.PI/6,targetYaw:-Math.PI/6,distance:580,visualZoom:1,cutaway:0,cutSlope:[0,0,0],lastUI:-Infinity,lastStep:0,mining:null,aim:null,anchors:new Map(),lastDepth:0};
- scene.volumePlanet=state;
+ scene.volumePlanet=state;state.unitSet=new Set(scene.units);
  // Fixed 65% terrain-only resolution by the owner's explicit choice. UI and sprites remain full resolution.
  state.terrainScale=.65;
  const dock=document.createElement('div');dock.id='render-controls';
@@ -162,7 +163,7 @@ export function attachVolumePlanet(scene,saved){
   p.volumeOpacity=volumePropOpacity(p,scene.player,proj,factor,state.avatarProjection,dt);
   v.setAlpha(born*p.volumeOpacity);
   if(p.kind==='belt'&&v.gpuMesh){const elapsed=Math.min(900,(p.elapsed??0)+(p.powered?Math.max(0,Math.min(80,performance.now()-(p.volumeCargoUpdatedAt??performance.now()))):0));updateSharedBeltCargo(scene,p,cameraSettings.yaw,factor,elapsed,v);}
-  if(scene.units.includes(p)&&(p.viewYaw!==oldYaw||time-(p.volumePaintAt??-Infinity)>33)&&!(p.kind==='belt'&&v.gpuMesh)){p.animTime=time;p.volumePaintAt=time;withYaw(p.viewYaw??cameraSettings.yaw,()=>paintEquipment(p));}
+  if(state.unitSet.has(p)&&(p.viewYaw!==oldYaw||time-(p.volumePaintAt??-Infinity)>33)&&!(p.kind==='belt'&&v.gpuMesh)){p.animTime=time;p.frame=Math.floor(time/90);p.volumePaintAt=time;const aim=state.turretVisuals?.get(p.id);if(aim){const screen=projectPlanetFacing(state.camera,point,aim.direction);p.volumeVisualAngle=Math.atan2(screen.y,screen.x);p.volumeVisualShotAt=aim.time;}withYaw(p.viewYaw??cameraSettings.yaw,()=>paintEquipment(p,p.volumeVisualAngle??p.aimAngle));}
   if(p.marker){p.marker.setVisible(!(p.kind==='belt'&&v.gpuMesh)).setPosition(proj.x,proj.y-(p.kind==='turret'?18*factor:0)).setScale(factor).setDepth(v.depth+.15).setAlpha(v.alpha);}
   if(p.portMarker){p.portMarker.setVisible(p.kind!=='dock'||!p.routeTo).setPosition(proj.x,proj.y).setScale(factor).setDepth(v.depth+.2).setAlpha(v.alpha);}
   p.front=proj.y+v.displayHeight*.2;p.top=proj.y-v.displayHeight*.75;p.halfWidth=v.displayWidth*.5;
@@ -229,7 +230,7 @@ export function attachVolumePlanet(scene,saved){
   else if(scene.pointerInGame&&hit?.fromPointer){const q=projectPlanetPoint(state.camera,hit.point);if(q)scene.cellPreview.lineStyle(2,0xd7d1aa,.86).strokeCircle(q.x,q.y,7);}
  };
  state.update=(time,delta)=>{
-  const dt=Math.min(delta,50),keys=scene.keys,touch=state.touchMove??{x:0,y:0},x=scene.inBag?0:(Number(keys.D.isDown||keys.RIGHT.isDown)-Number(keys.A.isDown||keys.LEFT.isDown)||touch.x),y=scene.inBag?0:(Number(keys.W.isDown||keys.UP.isDown)-Number(keys.S.isDown||keys.DOWN.isDown)||-touch.y),moving=Math.hypot(x,y)>0;
+  const dt=Math.min(delta,50),keys=scene.keys,touch=volumeTouchAxes(state.touchMove??{x:0,y:0}),x=scene.inBag?0:(Number(keys.D.isDown||keys.RIGHT.isDown)-Number(keys.A.isDown||keys.LEFT.isDown)||touch.x),y=scene.inBag?0:(Number(keys.W.isDown||keys.UP.isDown)-Number(keys.S.isDown||keys.DOWN.isDown)||-touch.y),moving=Math.hypot(x,y)>0;
   // Canonical radial actor, not a 2D map boundary or teleport.
   const priorActor=[...actor.position];const traveled=state.sessionStep?state.sessionStep(dt,x,y):stepVolumePlayer(world,actor,{x,y,yaw:state.yaw},dt);scene.walking=state.sessionStep?Boolean(state.renderMoving):moving&&traveled>.1;scene.health=actor.health;
   const movementDelta=vsub(actor.position,priorActor);if(vlength(movementDelta)>.05&&moving)state.moveFacingWorld=vnorm(movementDelta);const p=radialToVolumeGrid(actor.position);scene.position=p;state.syncNature();
@@ -251,7 +252,7 @@ export function attachVolumePlanet(scene,saved){
   updateCamera(dt);renderer.update(actor.position);const caveLights=state.drawCaveDecor?.()??[];
   renderer.render(state.camera,actor.position,state.collectVolumeLights?.(time,caveLights)??caveLights);state.streamNature();
   const avatar=state.avatarProjection=projectPlanetPoint(state.camera,state.renderPosition??actor.position);if(avatar){scene.facing=projectPlanetFacing(state.camera,state.renderPosition??actor.position,actor.facingWorld??actor.frame.forward);const shotAge=time-(state.shotAt??-Infinity);placeActor(scene.player,{x:avatar.x,y:avatar.y},scene.facing,false,{equipment:state.mining||state.serverMining?'drill':scene.equipped?'carbine':null,gear:scene.gear,moving:scene.walking,gait:state.renderGait,walkPhase:state.renderWalkPhase,moveFacing:state.moveFacingWorld?projectPlanetFacing(state.camera,state.renderPosition??actor.position,state.moveFacingWorld):scene.facing,mining:state.mining?state.mining.elapsed/1100:(state.serverMining??0)/1100,time,occlusion:true,aiming:shotAge>=0&&shotAge<VOLUME_PLAYER_AIM_HOLD,recoil:Math.max(0,1-shotAge/180)});scene.player.setScale(avatar.scale).setDepth(volumeRenderDepth(state.camera,avatar,.01));}
-  for(const p of scene.props)positionProp(p,dt,time);
+  for(const p of scene.props)positionProp(p,dt,time);state.drawVolumeShadows?.(time);
   if(state.orbit.yaw===state.orbit.target&&!scene.inBag&&!scene.walking&&delta<21)warmEquipmentArt(scene);
   for(const e of scene.enemies??[]){const point=volumeUnitCenter(world,{x:e.x,y:e.y,w:0,h:0,volumeGrid:true}),q=projectPlanetPoint(state.camera,point);if(e.view?.scene)e.view.setVisible(surface&&Boolean(q)).setPosition(q?.x??0,q?.y??0).setDepth(10000+state.camera.far-(q?.z??0));}
   state.drawPeers?.(time);state.drawCombat?.(time,dt);state.drawAtmosphere?.(time);state.drawVolumeLights?.(time);
@@ -260,6 +261,6 @@ export function attachVolumePlanet(scene,saved){
  };
  state.serialize=()=>({volumeWorld:serializePlanetVolume(world),volumePlayer:serializeVolumePlayer(actor)});
  updateCamera();renderer.render(state.camera,actor.position);scene.updateStatus();
- attachVolumeCombatVisual(scene,state);attachVolumeCaveDecor(scene,state);attachVolumeAtmosphere(scene,state);attachVolumeLighting(scene,state,anchor);if(volumeSessionRequested())attachVolumeSession(scene,state);
+ attachVolumeCombatVisual(scene,state);attachVolumeCaveDecor(scene,state);attachVolumeAtmosphere(scene,state);attachVolumeLighting(scene,state,anchor);attachVolumeShadows(scene,state,anchor);if(volumeSessionRequested())attachVolumeSession(scene,state);
  return state;
 }

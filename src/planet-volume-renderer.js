@@ -1,3 +1,4 @@
+import {sectionApertureVisible} from '../shared/simulation/volume-section-connectivity.js';
 import {createVolumeMaterialPixels} from './volume-material.js';
 import {VOLUME_CHUNK,VOLUME_RADIUS,planetSurfaceRadius,volumeDepth,volumeChunkKey,serializePlanetVolume,vnorm,vscale,vsub,vlength,vdot} from '../shared/simulation/planet-volume.js';
 import {meshVolumeChunk,meshVolumeSection} from '../shared/simulation/planet-volume-mesh.js';
@@ -71,7 +72,10 @@ void main(){
  for(int i=0;i<8;i++){if(i>=uLightCount)break;float d=distance(vWorld,uLights[i])/max(1.0,uLightRadius[i]);float light=exp(-d*d*1.7)*uLightStrength[i];color+=light*uLightColor[i];}
  if(uMode>1.5){
   float edge=smoothstep(330.0,500.0,distance(vWorld,uPlayer));
-  color=mix(vec3(.118,.105,.139),vec3(.18,.161,.201),h(floor(vWorld/34.0))*.33)+grain*.7;
+  // Cut rock has a narrow, textured shale lip at true air/solid intersections.
+  float rim=clamp(vColor.r,0.,1.);
+  color=mix(vec3(.085,.079,.102),vec3(.158,.148,.176),h(floor(vWorld/34.0))*.56)+grain*.65;
+  color+=rim*vec3(.085,.073,.064)*(0.72+.28*strata);
   color*=mix(.72,1.0,exp(-distance(vWorld,uPlayer)/190.0));
   color=mix(color,vec3(.054,.049,.075),edge);
  }
@@ -115,7 +119,7 @@ export function createVolumeTerrainRenderer(canvas,world){
  const materialTexture=gl.createTexture();gl.activeTexture(gl.TEXTURE0);gl.bindTexture(gl.TEXTURE_2D,materialTexture);gl.texImage2D(gl.TEXTURE_2D,0,gl.RGBA,256,256,0,gl.RGBA,gl.UNSIGNED_BYTE,createVolumeMaterialPixels(256,world.seed));gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MIN_FILTER,gl.NEAREST);gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MAG_FILTER,gl.NEAREST);gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_WRAP_S,gl.REPEAT);gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_WRAP_T,gl.REPEAT);
  const attrs=['Position','Normal','Color'].map(k=>gl.getAttribLocation(program,'a'+k));
  const buffer=(data)=>{const b=gl.createBuffer();gl.bindBuffer(gl.ARRAY_BUFFER,b);gl.bufferData(gl.ARRAY_BUFFER,data,gl.STATIC_DRAW);return b;};
- const upload=m=>({count:m.positions.length/3,bytes:m.positions.byteLength+m.normals.byteLength+m.colors.byteLength,buffers:[buffer(m.positions),buffer(m.normals),buffer(m.colors)],revision:m.revision??0});
+ const upload=m=>({count:m.positions.length/3,bytes:m.positions.byteLength+m.normals.byteLength+m.colors.byteLength,buffers:[buffer(m.positions),buffer(m.normals),buffer(m.colors)],revision:m.revision??0,connectivity:m.connectivity??null,aperture:m.aperture??null});
  const release=m=>{for(const b of m?.buffers??[])gl.deleteBuffer(b);};
  const draw=m=>{if(!m||!m.count)return;for(let i=0;i<3;i++){gl.bindBuffer(gl.ARRAY_BUFFER,m.buffers[i]);gl.enableVertexAttribArray(attrs[i]);gl.vertexAttribPointer(attrs[i],3,i===2?gl.UNSIGNED_BYTE:gl.FLOAT,i===2,0,0);}gl.drawArrays(gl.TRIANGLES,0,m.count);};
  gl.enable(gl.DEPTH_TEST);gl.depthFunc(gl.LEQUAL);gl.clearColor(.115,.125,.16,1);
@@ -171,8 +175,8 @@ export function createVolumeTerrainRenderer(canvas,world){
    lightPositions.fill(0);strengths.fill(0);lightColors.fill(0);lightRanges.fill(1);
    for(let i=0;i<Math.min(8,lights.length);i++){lightPositions.set(lights[i].position,i*3);strengths[i]=lights[i].strength;lightColors.set(lights[i].color??[.12,.078,.038],i*3);lightRanges[i]=lights[i].radius??75;}
    gl.uniform3fv(lightLocation,lightPositions);gl.uniform1fv(strengthLocation,strengths);gl.uniform3fv(colorLocation,lightColors);gl.uniform1fv(radiusLocation,lightRanges);gl.uniform1f(u.Grade,camera.grade?1:0);gl.uniform1f(u.Grain,camera.grain?1:0);gl.uniform1i(u.LightCount,Math.min(8,lights.length));gl.uniform1f(u.Fog,camera.fog===false?0:1);gl.uniform1f(u.Time,performance.now()/1000);gl.activeTexture(gl.TEXTURE0);gl.bindTexture(gl.TEXTURE_2D,materialTexture);gl.uniform1i(u.Material,0);gl.uniform1f(u.MeshFade,1);
-   const cut=camera.cutaway??0,desiredHeight=430+(49-430)*cut;
-   if(cut>.70){
+   const cut=camera.cutaway??0,desiredHeight=430+(30-430)*cut;
+   if(cut>.35){
     if(sectionReady){const data=sectionReady;sectionReady=null;if(data.epoch===epoch){release(section);section=upload(data.mesh);sectionPosition=data.position;sectionHeight=data.height;sectionEpoch=data.epoch;sectionSlope=data.slope;}}
     const needs=!section||sectionEpoch!==epoch||Math.abs(desiredHeight-sectionHeight)>7||vlength(vsub(sectionPosition,position))>24||vlength(vsub(sectionSlope,camera.cutSlope??[0,0,0]))>.075;
     if(needs&&!sectionPending){
@@ -181,21 +185,22 @@ export function createVolumeTerrainRenderer(canvas,world){
       sectionWorker.onmessage=({data})=>{if(data.token!==sectionPending)return;sectionPending=null;if(data.mesh)sectionReady=data;};
       sectionWorker.onerror=()=>{sectionWorker?.terminate();sectionWorker=null;sectionPending=null;sectionWorkerEpoch=-1;};
      }catch{}
-     if(sectionWorker&&section){sectionPending=++sectionToken;sectionWorker.postMessage({token:sectionPending,epoch,seed:world.seed,position:[...position],height:desiredHeight,slope:camera.cutSlope??[0,0,0],...(sectionWorkerEpoch!==epoch?{raw:serialized}:{})});sectionWorkerEpoch=epoch;}
+     if(sectionWorker){sectionPending=++sectionToken;sectionWorker.postMessage({token:sectionPending,epoch,seed:world.seed,position:[...position],height:desiredHeight,slope:camera.cutSlope??[0,0,0],...(sectionWorkerEpoch!==epoch?{raw:serialized}:{})});sectionWorkerEpoch=epoch;}
      else{release(section);section=upload(meshVolumeSection(world,position,desiredHeight,{radius:512,step:16,slope:camera.cutSlope??[0,0,0]}));sectionPosition=[...position];sectionHeight=desiredHeight;sectionEpoch=epoch;sectionSlope=[...(camera.cutSlope??[0,0,0])];}
     }
    }else if(section){release(section);section=null;}
-   gl.uniform3fv(u.SectionCenter,section?sectionPosition:position);gl.uniform1f(u.Roof,section?sectionHeight:desiredHeight);gl.uniform3fv(u.CutSlope,section?sectionSlope:(camera.cutSlope??[0,0,0]));
+   const activeSection=section&&cut>.70;gl.uniform3fv(u.SectionCenter,activeSection?sectionPosition:position);gl.uniform1f(u.Roof,activeSection?sectionHeight:desiredHeight);gl.uniform3fv(u.CutSlope,activeSection?sectionSlope:(camera.cutSlope??[0,0,0]));
    if(depth<100){gl.uniform1f(u.Mode,1);gl.uniform1f(u.Cut,safeFarCut(position));gl.enable(gl.CULL_FACE);gl.cullFace(gl.BACK);draw(far);gl.disable(gl.CULL_FACE);}
    gl.uniform1f(u.Mode,0);for(const m of mesh.values()){
     const rel=vsub(m.center,camera.eye),z=vdot(rel,camera.view),r=VOLUME_CHUNK*.88,w=camera.distance*(1-(camera.perspective??1))+Math.max(3,z+r)*(camera.perspective??1);
     if(z+r<3||z-r>camera.far||Math.abs(vdot(rel,camera.right))>camera.width*w/(2*camera.scale)+r||Math.abs(vdot(rel,camera.up))>camera.height*w/(2*camera.scale)+r)continue;
     gl.uniform1f(u.MeshFade,Math.min(1,(performance.now()-m.installedAt)/180));draw(m);
    }gl.uniform1f(u.MeshFade,1);
-   if(section){gl.uniform1f(u.Mode,2);draw(section);}
+   if(activeSection){gl.uniform1f(u.Mode,2);draw(section);}
 
   },
-  get metrics(){return {chunks:mesh.size,requested,received,syncMeshes,uploadPeak,triangles:[...mesh.values()].reduce((n,m)=>n+m.count/3,0),bytes:[...mesh.values()].reduce((n,m)=>n+m.bytes,far.bytes),gl:gl.getError()};},
+  isSectionVisible(point,camera){return (camera.cutaway??0)<.70||!section?.aperture||sectionApertureVisible(section.aperture,camera.eye,point);},
+  get metrics(){return {chunks:mesh.size,requested,received,syncMeshes,uploadPeak,sectionConnectivity:section?.connectivity??null,triangles:[...mesh.values()].reduce((n,m)=>n+m.count/3,0),bytes:[...mesh.values()].reduce((n,m)=>n+m.bytes,far.bytes),gl:gl.getError()};},
   destroy(){closed=true;worker?.terminate();sectionWorker?.terminate();for(const m of mesh.values())release(m);release(far);release(section);gl.deleteTexture(materialTexture);gl.deleteBuffer(skyBuffer);gl.deleteProgram(sky);gl.deleteProgram(program);}
  };
 }

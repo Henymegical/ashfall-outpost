@@ -55,6 +55,7 @@ try{
   const p=await walk(target,18);await keys('');await wait(400);const s=await state();samples.push(s);console.log('tunnel',i,s.position,s.depth);await shot('04-tunnel-'+i);
  }
  const deep=await until(async()=>{const p=await state();return p.depth>120&&p;},'natural descent into same physical volume',400);await shot('05-underground');assert.ok(deep.depth>120);
+ if(process.env.VOLUME_SECTION_QA==='1'){const connected=await until(()=>get('v.renderer.metrics.sectionConnectivity?.reachable>0&&v.renderer.metrics.sectionConnectivity?.hiddenAir>0&&v.renderer.metrics.sectionConnectivity'),'connected physical cave section');console.log('VOLUME_SECTION_PASS',JSON.stringify(connected));await shot('05a-connected-cutaway');await tap('Q');await until(()=>get('v.orbit.yaw===v.orbit.target'),'cave orbit');await shot('05b-connected-orbit');await tap('E');await until(()=>get('v.orbit.yaw===v.orbit.target'),'return cave yaw');}
  // The player can mine freely along a naturally reachable cave wall using F.
  const before=await state();let picked=null;
  for(let dy=-100;dy<=100&&!picked;dy+=16)for(let dx=-100;dx<=100;dx+=16){

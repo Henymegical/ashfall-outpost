@@ -3,6 +3,9 @@ export function volumeTouchVector(dx,dy,radius=48){
  const length=Math.hypot(dx,dy);if(length<8)return {x:0,y:0};
  const scale=Math.min(1,radius/length)/radius;return {x:dx*scale,y:dy*scale};
 }
+// The existing fixed-input wire format accepts -1, 0, 1 per axis.
+// The stick can be analog visually; quantizing once prevents prediction-only movement.
+export function volumeTouchAxes(vector,threshold=.24){return {x:Math.abs(vector.x)>threshold?Math.sign(vector.x):0,y:Math.abs(vector.y)>threshold?Math.sign(vector.y):0};}
 export function attachVolumeTouchControls(scene,state,dock){
  const button=document.createElement('button');button.type='button';button.id='touch-controls-toggle';button.className='panel';button.textContent='Сенсорное';button.title='Виртуальный джойстик и кнопки; можно включить на ПК';dock.prepend(button);
  const panel=document.createElement('div');panel.id='volume-touch-controls';panel.hidden=true;panel.setAttribute('aria-label','Сенсорное управление');

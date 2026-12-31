@@ -1,3 +1,4 @@
+import {connectedSectionAir} from './volume-section-connectivity.js';
 import {VOLUME_VOXEL,VOLUME_CHUNK_CELLS,volumeChunk,densityNode,volumeGeology,vdot,vsub,vnorm,vadd,vscale,sampleVolumeDensity} from './planet-volume.js';
 import {MATERIALS} from './materials.js';
 const C=VOLUME_CHUNK_CELLS,S=C+1;
@@ -57,21 +58,30 @@ export function raycastVolume(world,origin,direction,maxDistance=2200){
 // A real cross-section of the solid rock used only by the camera. It is
 // generated from the same world density, never inserted into collision or edits.
 // The curved section lies at a constant radius, matching the shader's roof cut.
-export function meshVolumeSection(world,center,height,{radius=480,step=16,slope=[0,0,0]}={}){
+export function meshVolumeSection(world,center,height,{radius=480,step=16,slope=[0,0,0],connected=true}={}){
  const radial=vnorm(center),base=Math.hypot(...center)+height,axis=Math.abs(radial[2])>.94?[1,0,0]:[0,0,1],right=vnorm(cross(axis,radial)),forward=vnorm(cross(radial,right));
- const onSection=direction=>{const d=vnorm(direction);return vscale(d,base/(1-vdot(d,slope)));};
+ const onSection=(direction,layerBase=base)=>{const d=vnorm(direction);return vscale(d,layerBase/(1-vdot(d,slope)));};
  const n=Math.ceil(radius/step),side=2*n+1,points=new Array(side*side),positions=[],normals=[],colors=[];
+ const direction=(x,y)=>vadd(vscale(radial,base),vadd(vscale(right,(x-n)*step),vscale(forward,(y-n)*step)));
+ let connectivity=null,hiddenAir=0;
+ if(connected&&height<=74){
+  const low=Math.hypot(...center)-32,layers=Math.max(2,Math.ceil((base-low)/step)+1),spacing=(base-low)/(layers-1),headLayer=Math.max(0,Math.min(layers-1,Math.round(48/spacing)));
+  connectivity=connectedSectionAir(side,layers,[n,n,headLayer],(x,y,z)=>sampleVolumeDensity(world,onSection(direction(x,y),low+spacing*z)));
+ }
  for(let y=-n;y<=n;y++)for(let x=-n;x<=n;x++){
   const p=onSection(vadd(vscale(radial,base),vadd(vscale(right,x*step),vscale(forward,y*step))));
-  points[(y+n)*side+x+n]={p,d:sampleVolumeDensity(world,p)};
+  const i=(y+n)*side+x+n,d=sampleVolumeDensity(world,p);
+  // Fill visually sealed or disconnected air with the same cap material,
+  // leaving the actual underlying geometry and editable rock untouched.
+  const hidden=connectivity&&d<0&&!connectivity.top[i];if(hidden)hiddenAir++;points[i]={p,d:hidden?Math.max(.5,-d):d};
  }
  const clip=triangle=>{
-  const polygon=[];for(let i=0;i<3;i++){const a=triangle[i],b=triangle[(i+1)%3];if(a.d>=0)polygon.push(a.p);if((a.d>=0)!==(b.d>=0)){const t=a.d/(a.d-b.d);polygon.push(onSection(vadd(a.p,vscale(vsub(b.p,a.p),t))));}}
-  for(let i=1;i<polygon.length-1;i++)for(const p of [polygon[0],polygon[i],polygon[i+1]]){positions.push(...p);normals.push(...vnorm(p));colors.push(60,54,67);}
+  const polygon=[];for(let i=0;i<3;i++){const a=triangle[i],b=triangle[(i+1)%3];if(a.d>=0)polygon.push(a);if((a.d>=0)!==(b.d>=0)){const t=a.d/(a.d-b.d);polygon.push({p:onSection(vadd(a.p,vscale(vsub(b.p,a.p),t))),d:0});}}
+  for(let i=1;i<polygon.length-1;i++)for(const q of [polygon[0],polygon[i],polygon[i+1]]){positions.push(...q.p);normals.push(...vnorm(q.p));const rim=Math.exp(-Math.abs(q.d)/7);colors.push(Math.round(255*rim),54,67);}
  };
  for(let y=0;y<side-1;y++)for(let x=0;x<side-1;x++){
   const a=points[y*side+x],b=points[y*side+x+1],c=points[(y+1)*side+x+1],d=points[(y+1)*side+x];
   clip([a,b,c]);clip([a,c,d]);
  }
- return {positions:Float32Array.from(positions),normals:Float32Array.from(normals),colors:Uint8Array.from(colors),triangles:positions.length/9};
+ return {positions:Float32Array.from(positions),normals:Float32Array.from(normals),colors:Uint8Array.from(colors),triangles:positions.length/9,connectivity:{reachable:connectivity?.count??0,hiddenAir},aperture:connectivity?{base,slope,side,step,n,radial,right,forward,mask:connectivity.top.slice()}:null};
 }

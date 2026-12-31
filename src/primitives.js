@@ -945,7 +945,7 @@ export function paintEquipment(prop,angle=prop.aimAngle||0) {
     withYaw(propArtAngle(prop,true),()=>createProp(scene,prop,false,view));
   }
   if(kind==='drill'){
-    const time=prop.animTime??scene.time.now,active=!ghost&&prop.powered&&totalCargo(prop)<8&&prop.deposit?.reserve>0;
+    const time=prop.animTime??scene.time.now,active=!ghost&&prop.powered&&(prop.volumeGrid?Boolean(prop.process)&&totalCargo(prop)===0:totalCargo(prop)<8&&prop.deposit?.reserve>0);
     prop.drillVisual=advanceDrillMotion(prop.drillVisual,time,active);
     // Derive from the immutable world anchor, never from last frame's offset.
     if(!ghost&&!scene.volumePlanet){const p=(scene.surfaceRelief?projectSurface:project)(prop.x+prop.w/2,prop.y+prop.h/2),j=drillShake(prop.drillVisual,time);view.setPosition(p.x+j.x,p.y+j.y);}
@@ -1096,7 +1096,7 @@ function drawMechanism(g,prop,angle){
     faceLamp(g,-20,24.3,4,23,4,on);
     if(hot&&!prop.view?.scene) smoke(g,point(10,-10,60),t);
   }else if(kind==='drill'){
-    const active=on && totalCargo(prop)<8 && prop.deposit?.reserve>0;
+    const active=on && (prop.volumeGrid?Boolean(prop.process)&&totalCargo(prop)===0:totalCargo(prop)<8&&prop.deposit?.reserve>0);
     const yaw=prop.viewYaw??cameraSettings.yaw;
     const motion=prop.drillVisual??{lift:0,spin:0,contact:false};
     // The animation must use the exact same quantized projection as the frame;
@@ -1104,14 +1104,14 @@ function drawMechanism(g,prop,angle){
     withYaw(yaw,()=>{
       const paint=()=>{
         auger(g,w,h,motion.spin,motion.lift);
-        if(motion.contact&&graphicsSettings.enabled('particles')) chips(g,point(0,0,1),t,surfaceOreKey(prop.deposit));
+        if(motion.contact&&graphicsSettings.enabled('particles')) chips(g,point(0,0,1),t,prop.volumeGrid?prop.process:surfaceOreKey(prop.deposit));
       };
       if(prop.view?.gpuMesh)paint();else withDrillMask(g,drillFrontMask(w,h,yaw),paint);
       faceLamp(g,-w*.40,-h*.11+.2,w*.12,21,4,on);
     });
   }else if(kind==='turret'){
     const a=xy(Math.cos(angle),Math.sin(angle)), n=xy(-a.y,a.x);
-    const kick=on && prop.nextShot && prop.nextShot-prop.view.scene.time.now>735?3:0;
+    const kick=on&&(prop.volumeGrid?prop.view?.scene&&prop.view.scene.time.now-(prop.volumeVisualShotAt??-Infinity)<115:prop.nextShot&&prop.nextShot-prop.view.scene.time.now>735)?3:0;
     const p=(u,v)=>xy(a.x*(u-kick)+n.x*v,a.y*(u-kick)+n.y*v);
     if(kick)ellipse(g,a.x*29,a.y*29,10,8,C.lamp);
     poly(g,0x5d4655,[p(-12,-7),p(10,-7),p(13,6),p(-12,6)],true);

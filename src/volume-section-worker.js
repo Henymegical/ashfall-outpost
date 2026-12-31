@@ -5,6 +5,6 @@ self.onmessage=({data})=>{
  try{
   if(!world||world.seed!==data.seed||epoch!==data.epoch){world=createPlanetVolume(data.seed,data.raw);epoch=data.epoch;}
   const mesh=meshVolumeSection(world,data.position,data.height,{radius:512,step:16,slope:data.slope});
-  self.postMessage({token:data.token,epoch,position:data.position,height:data.height,slope:data.slope,mesh},[mesh.positions.buffer,mesh.normals.buffer,mesh.colors.buffer]);
+  self.postMessage({token:data.token,epoch,position:data.position,height:data.height,slope:data.slope,mesh},[mesh.positions.buffer,mesh.normals.buffer,mesh.colors.buffer,...(mesh.aperture?[mesh.aperture.mask.buffer]:[])]);
  }catch(error){self.postMessage({token:data.token,error:String(error)});}
 };
