@@ -68,9 +68,17 @@ try{
   assert.ok(levelFixture,'isolated real sloped terrain fixture');
   await call('Page.addScriptToEvaluateOnNewDocument',{source:`if(!sessionStorage.getItem('levelFixture')){localStorage.setItem('ashfall.volume.v2.7',${JSON.stringify(JSON.stringify(levelFixture.raw))});sessionStorage.setItem('levelFixture','1');}`});
  }
- await call('Page.navigate',{url:base+'/?world=volume&seed=7'});console.log('navigated');
+ const forageQa=process.env.VOLUME_FORAGE_QA==='1';await call('Page.navigate',{url:base+'/?world=volume&seed='+(forageQa?3:7)});console.log('navigated');
  let checks=0;const start=await until(async()=>{const p=await state();if(++checks%12===0)console.log('startup waiting',JSON.stringify({p:p?.metrics,session:await get('!!v.session'),body:(await evaluate('document.body.innerText')).slice(0,200)}));return p?.metrics?.chunks>=8&&await get("!!v.session&&s.snapshot?.worldMode==='volume'")&&p;},'actual Planet scene and 3D terrain');
  console.log('startup',JSON.stringify(await get("({worker:v.session?.worker,relay:s.units.find(p=>p.kind==='relay')?.view?.gpuMesh?true:false,units:s.units.length,metrics:v.renderer.metrics})")));assert.equal(start.mode,true);assert.ok(start.metrics.triangles>0);if(process.env.VOLUME_VISUAL_QA==='1'){await until(()=>get("v.session?.worker&&s.units.some(p=>p.kind==='relay'&&!!p.view?.gpuMesh)"),'actual background simulation and GPU large building');}await shot('01-ashfall-volume');console.log('start',JSON.stringify(start));
+ if(forageQa){
+  for(let i=0;i<8;i++)await pointer({x:640,y:400},'mouseWheel',{deltaX:0,deltaY:240});
+  const findBrowse=()=>get("(()=>{const e=Object.values(s.snapshot.volumeEnemies??{}).find(e=>e.kind==='grazer'&&e.phase==='forage'&&s.children.list.some(o=>o.volumeLast?.id===e.id&&o.visible&&o.alpha>.4&&o.x>145&&o.x<1130&&o.y>165&&o.y<620));if(!e)return null;const view=s.children.list.find(o=>o.volumeLast?.id===e.id);return {id:e.id,phase:e.phase,position:e.position,render:{x:view.x,y:view.y,alpha:view.alpha,pose:view.surfacePose},time:s.snapshot.time}})()");
+  let finding=null;for(let angle=0;angle<4&&!finding;angle++){await tap('Q');await until(()=>get('v.orbit.yaw===v.orbit.target'),'ordinary camera turn');for(let i=0;i<60&&!finding;i++){finding=await findBrowse();if(!finding)await wait(120);}}
+  assert.ok(finding,'natural browsing grazer visible clear of HUD');
+  await shot('01a-grazer-browsing');const q=finding.render,clip={x:Math.max(0,Math.min(1080,q.x-100)),y:Math.max(0,Math.min(640,q.y-80)),width:200,height:160,scale:2};const frame=await call('Page.captureScreenshot',{format:'png',clip});await writeFile(join(out,'01b-grazer-detail.png'),Buffer.from(frame.data,'base64'));
+  assert.ok(finding.render.alpha>.4);assert.deepEqual(errors,[]);console.log('VOLUME_FORAGE_PASS',JSON.stringify(finding));
+ }else{
  if(saveFixture){
   await until(()=>get('s.snapshot.phase==="wave"&&Object.values(s.snapshot.volumeEnemies).some(e=>e.raid)'),'actual incoming raid after authoritative clock');
   await until(()=>evaluate('!document.querySelector("#volume-raid-status").hidden&&document.querySelector("#volume-raid-status").textContent.includes("Атака")'),'real attack notice in HUD');
@@ -203,5 +211,6 @@ try{
   if(catalogue){const saved=await until(()=>get('Object.keys(s.snapshot?.research?.volume?.catalogue??{}).length>0&&s.snapshot.research.volume.catalogue'),'restored geological catalogue');assert.deepEqual(saved,catalogue);console.log('VOLUME_CATALOGUE_PASS',JSON.stringify({catalogue:saved,restored:true}));}
 await shot('06-restored');assert.deepEqual(errors,[]);
   console.log('VOLUME_MAIN_PASS',JSON.stringify({start:{position:start.position,metrics:start.metrics},end:{position:end.position,edits:end.edits,metrics:end.metrics},restored:{position:restored.position,edits:restored.edits},errors}));
+ }
  }
 }finally{socket?.close();browser.kill();server.close();await wait(200);await rm(profile,{recursive:true,force:true}).catch(()=>{});}

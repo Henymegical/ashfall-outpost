@@ -1,3 +1,4 @@
+import {chooseVolumeForageSite} from './volume-foraging.js';
 import {retireVolumeMovement} from './volume-input.js';
 import {recordVolumeEvidence,createVolumeSurvey} from './volume-programme.js';
 import {VOLUME_SURFACE_BIOMES,surfaceBiomeAt,surfaceBiomeFauna,caveBiomeFauna} from './volume-biome.js';
@@ -288,11 +289,23 @@ export function stepVolumeCombat(match,dt,destroy){
   const profile=e.cave?CAVE_CREATURES[e.kind]:surfaceProfile(e.kind),origin=e.actor.position;
   if(profile.passive){
    const nearby=[...match.players.values()].filter(p=>p.connected&&distance(origin,p.volumeActor.position)<85).sort((a,b)=>distance(origin,a.volumeActor.position)-distance(origin,b.volumeActor.position))[0];
-   // Wild herbivores flee, then forage in a fixed territory, never attack.
-   const frame=planetTangentBasis(e.home),angle=match.time*.0002+e.home[0]*.37;
-   const forage=vadd(e.home,vadd(vscale(frame.right,Math.cos(angle)*38),vscale(frame.forward,Math.sin(angle)*38)));
-   const target=nearby?vadd(origin,vscale(vnorm(vsub(origin,nearby.volumeActor.position)),90)):forage;
-   e.phase='idle';const cadence=nearby?1:idlePatrolStep(e,match.time,playerPositions);if(cadence){if(distance(origin,target)>10)steer(match,e,target,dt,profile.speed*(nearby?1.5:.6)*cadence);else e.moving=false;}continue;
+   // Wild herbivores flee first, then browse living local vegetation. They
+   // do not consume player resources or erase plants while unattended.
+   if(nearby){e.forageSite=null;e.forageUntil=0;e.forageStall=0;e.phase='idle';const target=vadd(origin,vscale(vnorm(vsub(origin,nearby.volumeActor.position)),90));steer(match,e,target,dt,profile.speed*1.5);continue;}
+   const cadence=idlePatrolStep(e,match.time,playerPositions);if(!cadence)continue;
+   if(e.phase==='forage'&&match.time<e.forageUntil&&match.natureById.has(e.forageSite?.id)){e.moving=false;continue;}
+   if(e.phase==='forage'){e.lastForageSite=e.forageSite?.id;e.forageSite=null;e.phase='idle';}
+   if(e.forageSite&&!match.natureById.has(e.forageSite.id))e.forageSite=null;
+   if(!e.forageSite&&match.time>=(e.forageScanAt??0)){
+    e.forageScanAt=match.time+1600;
+    e.forageSite=chooseVolumeForageSite(match,e,{avoid:e.lastForageSite,territory:profile.territory,lineClear:(a,b)=>lineClearVolume(w,raised(a,12),raised(b,12))});
+   }
+   e.phase='idle';
+   if(e.forageSite){const target=e.forageSite.point;
+    if(distance(origin,target)<=37){const direction=tangentDirection(e.actor,target);if(vlength(direction)>.01)e.direction=direction;e.phase='forage';e.forageUntil=match.time+2000;e.forageStall=0;e.moving=false;}
+    else{steer(match,e,target,dt,profile.speed*.6*cadence);e.forageStall=e.moving?0:(e.forageStall??0)+dt*cadence;if(e.forageStall>=1000){e.lastForageSite=e.forageSite.id;e.forageSite=null;e.forageStall=0;e.forageScanAt=match.time+1600;}}
+   }else{const target=patrolPoint(e,match.time,profile);if(distance(origin,target)>10)steer(match,e,target,dt,profile.speed*.5*cadence);else e.moving=false;}
+   continue;
   }
   const target=selectTarget(match,e,e.cave?340:profile.aggro+50,sites);
   if(e.phase==='windup'){

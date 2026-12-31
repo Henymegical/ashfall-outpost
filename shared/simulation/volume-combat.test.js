@@ -73,7 +73,7 @@ test('native grazer flees nearby player and is not targeted by powered defenses'
  const d0=vlength(vsub(e.actor.position,p.volumeActor.position));
  // Test the actual shot selector with a turret guaranteed in clear range.
  for(let i=0;i<20;i++){m.time+=50;stepVolumeCombat(m,50,()=>{});for(const other of [...m.volumeCombat.enemies.values()])if(other!==e)m.volumeCombat.enemies.delete(other.id);}
- assert.ok(vlength(vsub(e.actor.position,p.volumeActor.position))>d0);assert.equal(e.phase,'idle');assert.equal(p.volumeActor.health,100);assert.equal(e.health,2);
+ assert.ok(vlength(vsub(e.actor.position,p.volumeActor.position))>d0);assert.ok(['idle','forage'].includes(e.phase),'after fleeing it can safely browse, but never attack');assert.equal(p.volumeActor.health,100);assert.equal(e.health,2);
  const cell=canonicalVolumeCell(e.actor.position),turret=Object.assign(unit('turret',cell.x,cell.y),{volumeGrid:true,powered:true});m.units.push(turret);m.unitsById.set('turret-test',turret);
  const origin=vadd(volumeUnitCenter(m.volumeWorld,turret),vscale(vnorm(volumeUnitCenter(m.volumeWorld,turret)),22)),enemyPoint=vadd(e.actor.position,vscale(vnorm(e.actor.position),9));
  assert.ok(vlength(vsub(enemyPoint,origin))<300&&lineClearVolume(m.volumeWorld,origin,enemyPoint),'turret has real line of sight');
