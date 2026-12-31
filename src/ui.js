@@ -110,7 +110,7 @@ function resourceIcon(key){
 export function setupUI(scene,{bag=soloBag,dispatch}={}){
   scene.stock ??= createStock();
   scene.selected=slots.includes('drill')?'drill':slots[0];
-  const available=k=>!scene.volumeMode||volumeBuildAvailable(k),recipeKinds=slots.filter(k=>recipes[k]&&available(k));
+  const available=k=>!scene.volumeMode||volumeBuildAvailable(k,(scene.snapshot?.research??scene.research)?.volume),present=k=>!scene.volumeMode||volumeBuildAvailable(k)||k==='feeder',recipeKinds=slots.filter(k=>recipes[k]&&present(k));
   let tab='bag',recipeKind=recipeKinds.includes('belt')?'belt':recipeKinds[0],batch=1,transferAmount=1;
   let filter='all',category='all',returnFocus=null;
   const icons=Object.fromEntries(slots.map(k=>[k,equipmentIcon(scene,unit(k,0,0))]));
@@ -146,17 +146,17 @@ export function setupUI(scene,{bag=soloBag,dispatch}={}){
   }
   for(const button of resourcePanel.querySelectorAll('[data-resource-filter]'))button.onclick=()=>{resourceFilter=button.dataset.resourceFilter;refreshResources();};
   el('slots').replaceChildren();el('cards').replaceChildren();
-  for(const id of ['slots','cards'])el(id).classList.toggle('many-buildings',slots.filter(available).length>8);
-  if(scene.volumeMode){el('build-kit').open=!matchMedia('(pointer:coarse)').matches;el('build-kit').querySelector('summary span').textContent='1–8';}
+  for(const id of ['slots','cards'])el(id).classList.toggle('many-buildings',slots.filter(present).length>8);
+  if(scene.volumeMode){el('build-kit').open=!matchMedia('(pointer:coarse)').matches;el('build-kit').querySelector('summary span').textContent='1–9';}
   const vital=(key,label,max)=>'<span class="vital vital-'+key+'"><span>'+label+'</span><strong data-vital="'+key+'">—</strong><i class="hud-meter"><b data-hud-meter="'+key+'"></b></i></span>';
   el('stats').innerHTML=vital('health','ЗДОРОВЬЕ',100)+vital('coreHealth','ЯДРО',150)
     +['ore','metal','crystal','fiber','stone','alloy','medgel'].map(k=>'<span class="vital vital-'+k+' hud-resource" '+(k==='medgel'?'hidden title="K — использовать биогель"':'title="'+resources[k]+'"')+'>'+image(resourceIcons[k])+'<strong data-vital="'+k+'">0</strong></span>').join('')+'<div id="hud-cargo-summary" hidden></div>';
   for(const [i,kind] of slots.entries()){
-    if(scene.volumeMode&&!available(kind))continue;
+    if(!present(kind))continue;
     for(const id of ['slots','cards']){
       const button=document.createElement('button');
       button.type='button';button.className='slot';button.dataset.item=kind;button.title=items[kind][0]+' — '+(available(kind)?buildingProfile(kind).description:'Пока недоступно · будущий этап');button.disabled=id==='slots'&&!available(kind);button.classList.toggle('deferred',!available(kind));
-      button.innerHTML=(i<10?'<kbd>'+((i+1)%10)+'</kbd>':'')+image(icons[kind])+'<small>'+items[kind][0]+'</small><b></b>';
+      button.innerHTML=(scene.volumeMode&&kind==='feeder'?'<kbd>9</kbd>':i<10?'<kbd>'+((i+1)%10)+'</kbd>':'')+image(icons[kind])+'<small>'+items[kind][0]+'</small><b></b>';
       button.onclick=()=>{
         scene.selected=kind;
         if(id==='slots'){scene.select(kind);button.blur();}
@@ -223,7 +223,7 @@ export function setupUI(scene,{bag=soloBag,dispatch}={}){
   }
   function refreshCraft(){
     const selectedKinds=recipeKinds.filter(k=>category==='all'||buildingProfile(k).category===category);
-    const possible=selectedKinds.filter(k=>craftLimit(k,bag)>0),visible=filter==='available'?possible:selectedKinds;
+    const possible=selectedKinds.filter(k=>available(k)&&craftLimit(k,bag)>0),visible=filter==='available'?possible:selectedKinds;
     setText(el('recipe-count'),possible.length+' из '+selectedKinds.length+' доступны');
     for(const button of el('recipe-filters').querySelectorAll('button')){
       button.classList.toggle('selected',button.dataset.filter===filter);
@@ -234,9 +234,9 @@ export function setupUI(scene,{bag=soloBag,dispatch}={}){
       const n=craftLimit(kind,bag);
       button.hidden=!visible.includes(kind);
       button.classList.toggle('selected',kind===recipeKind);
-      button.classList.toggle('unavailable',!n);
+      button.classList.toggle('unavailable',!n||!available(kind));button.classList.toggle('deferred',!available(kind));
       button.setAttribute('aria-pressed',String(kind===recipeKind));
-      setText(button.querySelector('.recipe-ready'),n?'×'+n:'Нет сырья');
+      setText(button.querySelector('.recipe-ready'),!available(kind)?'Подземная автоматизация':n?'×'+n:'Нет сырья');
     }
     el('recipe-empty').hidden=visible.length>0;el('recipe-detail').hidden=!visible.length;
     if(!el('craft'))return;
@@ -254,7 +254,7 @@ export function setupUI(scene,{bag=soloBag,dispatch}={}){
     el('craft').disabled=!state.canCraft||!available(recipeKind);
     setText(el('craft'),available(recipeKind)?'Изготовить ×'+state.count:'Пока недоступно');
     const missing=state.missing.filter(x=>x.missing).map(x=>resources[x.key]+' −'+x.missing);
-    setText(el('craft-hint'),!available(recipeKind)?'Отложено до следующего этапа':missing.length?'Не хватает: '+missing.join(' · '):'Доступно партий: '+state.max);
+    setText(el('craft-hint'),!available(recipeKind)?'Откроется после автоматической доставки 8 ед. сырья, в том числе 2 гематита':missing.length?'Не хватает: '+missing.join(' · '):'Доступно партий: '+state.max);
     el('craft-hint').classList.toggle('missing',missing.length>0);
   }
   for(const button of el('recipe-filters').querySelectorAll('button'))button.onclick=()=>{
@@ -304,7 +304,7 @@ export function setupUI(scene,{bag=soloBag,dispatch}={}){
     if(machine)el('modal-icon').src=icons[scene.openUnit.kind];
     setText(el('modal-kicker'),machine?'АВАНПОСТ / ОБСЛУЖИВАНИЕ':'ПОЛЕВОЙ ТЕРМИНАЛ');
     setText(el('modal-subtitle'),machine?buildingProfile(scene.openUnit.kind).role:'Личные ресурсы и оборудование');
-    setText(el('modal-footer'),machine?'T / Esc — закрыть · R — поворот корпуса · L — ремонт ближайшей вне окна · Мир продолжает работать':scene.volumeMode?'I / Esc — закрыть · 1–8 — быстрый выбор построек':'I / Esc — закрыть · 1–9, 0 — быстрый выбор построек вне меню');
+    setText(el('modal-footer'),machine?'T / Esc — закрыть · R — поворот корпуса · L — ремонт ближайшей вне окна · Мир продолжает работать':scene.volumeMode?'I / Esc — закрыть · 1–9 — быстрый выбор построек':'I / Esc — закрыть · 1–9, 0 — быстрый выбор построек вне меню');
     el('shade').hidden=false;el('inventory').scrollTop=0;
     el('bag').setAttribute('aria-expanded','true');
     feedback('');
@@ -569,7 +569,7 @@ export function setupUI(scene,{bag=soloBag,dispatch}={}){
     const summary=el('hud-cargo-summary');summary.hidden=!cargo.length;
     setText(summary,cargo.slice(0,3).map(k=>MATERIALS[k].short+' '+bag[k]).join(' · ')+(cargo.length>3?' · +'+(cargo.length-3):''));
     for(const button of document.querySelectorAll('.slot')){
-      const k=button.dataset.item,count=scene.stock[k]??0;
+      const k=button.dataset.item,count=scene.stock[k]??0;const unlocked=available(k);button.classList.toggle('deferred',!unlocked);if(button.parentElement?.id==='slots')button.disabled=!unlocked;button.title=items[k][0]+' — '+(unlocked?buildingProfile(k).description:'Откроется после подземной автоматизации');
       const selected=k===(scene.inBag&&!scene.openUnit?scene.selected:scene.building);
       button.classList.toggle('selected',selected);button.setAttribute('aria-pressed',String(selected));
       button.classList.toggle('empty',count===0);

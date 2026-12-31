@@ -1,5 +1,5 @@
 import {takeVolumeAutoWitness,addVolumeAutoWitness} from './volume-auto-witness.js';
-import {recordVolumeEvidence} from './volume-programme.js';
+import {recordVolumeEvidence,volumeFeederUnlocked} from './volume-programme.js';
 import {supplyVolumePower} from './volume-power.js';
 import {advanceVolumeDrill} from './volume-industry.js';
 import {volumeGridOutput,volumeFootprintCells,volumeGridNeighbor} from './volume-grid.js';
@@ -27,7 +27,7 @@ items.synth=['Силикатный синтезатор',7,'Перерабаты
 items.medbay=['Медстанция',5,'Загрузи волокно и подай питание. После подготовки восстанавливает до 40 здоровья рядом или упаковывает биогель (+25 HP в походе, K).'];
 items.repairbay=['Ремонтный узел',8,'Автоматически расходует 1 реголит за 5 секунд на восстановление до 15 HP в радиусе 224. Сначала ремонтирует ядро, затем самую повреждённую постройку. Принимает руду с конвейера.'];
 items.battery=['Резервный накопитель',8,'Заряжается от рабочего генератора. Запас 45 с питает сеть при отключении генератора, пока ядро включено.'];
-items.feeder=['Перегрузочный узел',4,'Забирает выбранный материал со склада с обратной стороны и подаёт на конвейер по одному за 0,9 с. T — выбрать фильтр, Z — направление.'];
+items.feeder=['Дозатор',4,'Забирает выбранный материал со склада с обратной стороны и подаёт на конвейер по одному за 0,9 с. T — выбрать фильтр, R — повернуть корпус.'];
 items.dampener=['Резонансный глушитель',9,'Кристалл даёт 18 секунд поля, которое замедляет враждебную фауну в радиусе 192. Работает только при нападении и питании.'];
 items.workbench=['Экспедиционный верстак',8,'Персональные модернизации костюма и резака. Нужны питание, установленный анализатор и материалы из экспедиций.'];
 items.fabricator=['Композитный реактор',10,'Перерабатывает графит, две единицы биополимерного сырья и силикатный композит в углеродный композит за 8 секунд. Материалы можно подать через конвейеры, готовая матрица нужна для высших модернизаций.'];
@@ -40,7 +40,7 @@ export const slots=Object.keys(items);
 // The planet's first factory slice intentionally exposes only the seven basic
 // machines plus the existing relay. Deferred equipment remains serializable.
 export const VOLUME_BASIC_BUILDINGS=Object.freeze(['drill','belt','furnace','crate','machine','turret','relay','lamp']);
-export const volumeBuildAvailable=kind=>VOLUME_BASIC_BUILDINGS.includes(kind);
+export const volumeBuildAvailable=(kind,programme)=>VOLUME_BASIC_BUILDINGS.includes(kind)||(kind==='feeder'&&volumeFeederUnlocked(programme));
 export const directions=[[1,0],[0,1],[-1,0],[0,-1]];
 export const outputs=['drill','belt','furnace','synth','feeder','fabricator','assembler','freight','dock'];
 export const footprints={belt:[1,1],crate:[2,1],drill:[2,2],furnace:[2,2],machine:[2,2],turret:[2,2],relay:[4,4],lamp:[1,1],synth:[2,2],medbay:[2,2],repairbay:[2,2],battery:[2,2],dampener:[2,2],feeder:[1,1],workbench:[2,2],fabricator:[2,2],beacon:[1,1],assembler:[2,2],freight:[2,2],caveprobe:[1,1],dock:[3,2]};
@@ -110,6 +110,7 @@ function topology(units){
   cache={layout:units.map(p=>({unit:p,kind:p.kind,x:p.x,y:p.y,w:p.w,h:p.h,dir:p.dir,lane:p.portLane??0,volumeGrid:Boolean(p.volumeGrid)})),destinations,headings,sources,arrivalDirs,incoming};
   networkTopology.set(units,cache);return cache;
 }
+export function feederConnection(p,units){const network=topology(units);return {source:network.sources.get(p),destination:network.destinations.get(p),arrivalDir:network.arrivalDirs.get(p)};}
 function applyHeadings(network){for(const [belt,dir] of network.headings)belt.inDir=dir;}
 export function connectBelts(units){applyHeadings(topology(units));}
 export function drillContact(p) {return {x:p.x+p.w/2,y:p.y+p.h/2};}

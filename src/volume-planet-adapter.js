@@ -220,6 +220,7 @@ export function attachVolumePlanet(scene,saved){
   if(p.kind==='relay')result.beacon=relayBeaconOn(p);
   else if(p.kind==='machine')result.phase=powered?(p.frame%40)*.32:0;
   else if(p.kind==='furnace'){result.active=powered&&Boolean(smeltingJob(p));result.phase=result.active?p.frame%3:0;}
+  else if(p.kind==='feeder'){result.active=powered&&totalCargo(p)>0;result.phase=result.active?Math.round(Math.min(1,p.elapsed/900)*8)/8:0;}
   else if(p.kind==='drill'){
    result.active=powered&&Boolean(p.process)&&totalCargo(p)===0;p.drillVisual=advanceDrillMotion(p.drillVisual,time,result.active);
    result.lift=Math.round(p.drillVisual.lift*2)/2;result.spin=Math.round(p.drillVisual.spin*8)/8;
@@ -327,7 +328,7 @@ export function attachVolumePlanet(scene,saved){
   if(!cell)return 'Выбери участок на поверхности';
   if(volumeDepth(world,actor.position)>24)return 'Наземная постройка требует поверхности';
   const p=scene.ghost;if(!p)return 'Выбери постройку';const {x,y}=cell,{w,h,kind}=p,placed={...p,x,y,volumeGrid:true};
-  if(kind==='freight'){if(!volumeHaulUnlocked(scene.snapshot?.research?.volume)||scene.units.some(p=>p.kind==='freight'&&p.hp>0))return 'Доступна одна линия после первой шахты';const h=scene.snapshot?.volumeHaul;if(h&&(h.x!==x||h.y!==y))return 'Восстанови лебёдку на прежней площадке';}else if(!volumeBuildAvailable(kind))return 'Отложено до следующего этапа разработки';
+  if(kind==='freight'){if(!volumeHaulUnlocked(scene.snapshot?.research?.volume)||scene.units.some(p=>p.kind==='freight'&&p.hp>0))return 'Доступна одна линия после первой шахты';const h=scene.snapshot?.volumeHaul;if(h&&(h.x!==x||h.y!==y))return 'Восстанови лебёдку на прежней площадке';}else if(!volumeBuildAvailable(kind,scene.snapshot?.research?.volume))return kind==='feeder'?'Сначала завершите подземную автоматизацию':'Отложено до следующего этапа разработки';
   if(vlength(vsub(volumeUnitCenter(world,placed),actor.position))>160)return 'Слишком далеко';
   const levelKey=[kind,x,y,w,h,state.worldEditRevision??0].join(':');state.placementLevelCache??=new Map();
   let level=state.placementLevelCache.get(levelKey);
@@ -340,7 +341,7 @@ export function attachVolumePlanet(scene,saved){
  };
  scene.drawProp=p=>{if(p.kind==='cave')return;createProp(scene,p,false);state.bindVolumeOre?.(p);positionProp(p);};
  scene.updateStatus=()=>{oldStatus();const depth=Math.round(volumeDepth(world,actor.position)),heat=Math.round(volumeTemperature(world,actor.position));document.getElementById('game-status').textContent=(depth>12?VOLUME_CAVE_BIOMES[caveBiomeAt(world,actor.position)].name+' · глубина '+depth:VOLUME_SURFACE_BIOMES[surfaceBiomeAt(world,actor.position)].name+' · высота '+Math.round(-depth))+' · '+heat+'°C · R '+world.radius;updateRaidNotice();};
- scene.select=(kind,force=false)=>{state.headPlacement=false;if(kind&&!volumeBuildAvailable(kind)&&!(kind==='freight'&&volumeHaulUnlocked(scene.snapshot?.research?.volume))){scene.message('Эта постройка пока недоступна');return;}state.levelMode=false;state.levelHeld=false;state.levelReference=null;oldSelect(kind,force);scene.grid.setVisible(false);};
+ scene.select=(kind,force=false)=>{state.headPlacement=false;if(kind&&!volumeBuildAvailable(kind,scene.snapshot?.research?.volume)&&!(kind==='freight'&&volumeHaulUnlocked(scene.snapshot?.research?.volume))){scene.message('Эта постройка пока недоступна');return;}state.levelMode=false;state.levelHeld=false;state.levelReference=null;oldSelect(kind,force);scene.grid.setVisible(false);};
  state.toggleLevel=(on=!state.levelMode)=>{
   if(scene.inBag)return;if(on&&volumeDepth(world,actor.position)>=30){scene.message('Выравнивание доступно на поверхности');return;}
   scene.select(false);state.levelMode=Boolean(on);state.levelRadius??=48;state.levelReference=null;state.levelHeld=false;scene.message(on?'Выравнивание · зажми ЛКМ на нужной высоте и веди кистью':'Выравнивание отключено');

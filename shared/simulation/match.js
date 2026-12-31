@@ -172,7 +172,7 @@ function build(match, player, command) {
   if(kind==='dock'&&match.rocketModules<DOCK_STAGE)return 'research-incomplete';
   if (!player.stock[kind]) return 'no-stock';
   const building = unit(kind, x, y, dir, portLane);
-  if(match.volumeWorld)building.volumeGrid=true;
+  if(match.volumeWorld){building.volumeGrid=true;if(kind==='feeder')building.filter='hematite';}
   const error = match.volumeWorld?
     (match.props.some(p=>p.kind!=='deposit'&&p.hp!==0&&volumeFootprintsOverlap(building,p))?'occupied':
       kind!=='belt'&&volumeDistanceToFootprint(player.volumeActor.position,building,match.volumeWorld.radius)<9?'player-blocking':''):

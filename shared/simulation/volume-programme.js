@@ -54,6 +54,7 @@ export function updateVolumeSurvey(programme,survey,position,depth,{discontinuit
 }
 const requirement=(p,key,needed,label)=>({label,value:p?.[key]??0,needed,done:(p?.[key]??0)>=needed});
 const station=(units,kind,label)=>({label,done:units.some(p=>p.kind===kind&&p.hp>0&&p.powered&&p.enabled!==false)});
+export const volumeFeederUnlocked=p=>!!p&&p.autoHauled>=8&&p.autoHematiteDelivered>=2;
 export function volumeProgrammeStages(programme,units=[],{powerOverride=false}={}){
  const q=(key,n,label)=>requirement(programme,key,n,label),s=(kind,label)=>station(units,kind,label);
  return [

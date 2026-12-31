@@ -123,3 +123,13 @@ test('spherical drill reports actual physical material and shows all tailings, n
  const f={...unit('furnace',3296,3136),volumeGrid:true,powered:true,stone:2};
  assert.equal(buildingStatus(f).title,'Отвод породы');assert.ok(buildingStatus(f).resourceList.includes('stone'));
 });
+
+test('doser inspection identifies real missing warehouse, blocked outlet and selected material',()=>{
+ const p={...unit('feeder',3200,2944,3),volumeGrid:true,powered:true,filter:'hematite'},src={...unit('crate',3200,2976,0),volumeGrid:true,powered:true,hematite:4},dest={...unit('belt',3200,2912,3),volumeGrid:true,powered:true};
+ assert.equal(buildingStatus(p,{units:[p]}).title,'Нужен склад за дозатором');
+ assert.equal(buildingStatus(p,{units:[p,src]}).title,'Загрузка из склада');p.hematite=1;
+ assert.equal(buildingStatus(p,{units:[p,src]}).title,'Подключите выход конвейером');
+ assert.equal(buildingStatus(p,{units:[p,src,dest]}).title,'Выдача материала');dest.powered=false;
+ assert.equal(buildingStatus(p,{units:[p,src,dest]}).title,'Выход без питания');dest.powered=true;dest.ore=1;
+ assert.equal(buildingStatus(p,{units:[p,src,dest]}).title,'Выход заполнен или не принимает груз');
+});

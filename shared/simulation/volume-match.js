@@ -162,12 +162,12 @@ export function volumeCommand(match,player,command){
  // physical counterpart has been migrated can reach the old district logic.
  if(command.type==='start-wave')return {error:startVolumeRaid(match,true)?null:'wave-unavailable'};
  if(command.type==='rocket-module'||command.type==='scanner')return {error:'unavailable'};
- if(command.type==='craft'&&!volumeBuildAvailable(command.kind))return {error:'unavailable'};
+ if(command.type==='craft'&&!volumeBuildAvailable(command.kind,match.research.volume))return {error:'unavailable'};
  if(INSTANCE_ACTIONS.has(command.type))return null;
  if(player.zone!=='surface'||!DISTRICT_ACTIONS.has(command.type))return {error:'wrong-zone'};
  if(command.type==='build'){
   const p=unit(command.kind,command.x,command.y,command.dir,command.portLane);
-  p.volumeGrid=true;if((p.kind!=='freight'&&!volumeBuildAvailable(p.kind))||!validVolumeFootprint(p))return {error:'unavailable'};
+  p.volumeGrid=true;if((p.kind!=='freight'&&!volumeBuildAvailable(p.kind,match.research.volume))||!validVolumeFootprint(p))return {error:'unavailable'};
   if(p.kind==='freight'){const error=volumeHaulBuildError(match,p);if(error)return {error};}
   if(!volumePlacementLevel(match.volumeWorld,p))return {error:'uneven-ground'};
   if(vlength(vsub(volumeUnitCenter(match.volumeWorld,p,{accurate:true}),player.volumeActor.position))>160)return {error:'too-far'};
@@ -177,7 +177,7 @@ export function volumeCommand(match,player,command){
   if(command.type==='demolish'&&p.kind==='freight'){const error=volumeHaulDemolishError(match,p);if(error)return {error};}
   if(command.type==='gear-upgrade')return upgradeVolumeFieldGear(match,player,p,command.kind);
   if(command.type==='rotate'&&command.body){
-   const turned=rotateBody({...p});if((p.kind!=='freight'&&!volumeBuildAvailable(p.kind))||!validVolumeFootprint(turned))return {error:'unavailable'};
+   const turned=rotateBody({...p});if((p.kind!=='freight'&&!volumeBuildAvailable(p.kind,match.research.volume))||!validVolumeFootprint(turned))return {error:'unavailable'};
    if(turned.w!==p.w||turned.h!==p.h){if(!volumeFootprintLevel(match.volumeWorld,turned,7))return {error:'uneven-ground'};if((match.volumeFootprintIndex??createVolumeFootprintIndex(match.props)).some(turned,q=>q!==p&&q.kind!=='deposit'&&q.hp!==0))return {error:'occupied'};if([...match.players.values()].some(q=>q.connected&&q.zone==='surface'&&q.volumeActor&&volumeDistanceToFootprint(q.volumeActor.position,turned,match.volumeWorld.radius)<9))return {error:'player-blocking'};}
   }
  }

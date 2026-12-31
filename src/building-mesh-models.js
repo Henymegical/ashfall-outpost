@@ -1,7 +1,7 @@
 import {beltTrackPoint} from './belt-track-geometry.js';
 // Rigid low-poly visual bodies. Coordinates are in the same world units as
 // the existing sprite artists; no simulation or placement fields are changed.
-export const MESH_KINDS=Object.freeze(['relay','drill','furnace','machine','turret','dock','belt','crate','lamp','freight']);
+export const MESH_KINDS=Object.freeze(['relay','drill','furnace','machine','turret','dock','belt','crate','lamp','freight','feeder']);
 export const isMeshKind=kind=>MESH_KINDS.includes(kind);
 // Design rule, not a list of arbitrary exceptions: a rigid modeled object
 // must occupy strictly more than four construction-grid cells.
@@ -137,6 +137,21 @@ class Model {
     this.beam([bx-7,by+2,34],[bx-7,by+2,47],1.6,C.steel);
     this.cylinder(bx-7,by+2,47,3,2,0xb7d2c3,0x6d8784,8);
   }
+  feeder(w,h){
+    // One-cell filtered transfer head: open intake to +X (adjacent crate),
+    // low delivery chute to -X, solid depth-tested machinery, no fake particles.
+    this.shade(w,h);this.box(-14,-13,28,26,0,4,[0x777079,0x514853,0x34323d]);
+    this.box(-13,-7,26,14,4,3,[0x464c50,0x343c47,0x262b35]);
+    for(const y of [-10,7])this.box(-14,y,28,3,7,3,[0xa8a194,0x746e6c,0x454451]);
+    for(const y of [-12,7])this.box(-3,y,13,5,4,12,[0xa9a292,0x686966,0x474b54]);
+    this.box(-3,-12,13,24,16,5,[0x899c91,0x516b68,0x3e4d54]);
+    this.box(-1,-9,9,18,21,2,[0x5b7976,0x43575d,0x36454f]);
+    for(let i=0;i<3;i++)this.box(0,-7+i*5,7,1,23,.5,[0x344c51,0x344c51,0x344c51]);
+    this.panels(-13,10.1,8,7,2,0xa37e60);this.panels(-1,12.1,10,8,6,0x304c52);
+    // Narrow steel intake mouth and safety bands, physically over the feed track.
+    for(const y of [-8,5])this.box(10,y,5,3,7,4,[0xb19c79,0x837057,0x574b47]);
+    for(let i=0;i<4;i++)this.box(-13+i*2,-6,1,12,7.02,.35,[0x706b6b,0x706b6b,0x706b6b]);
+  }
   freight(w,h){
     // Temporary cable winch: an open gantry, reinforced loading floor and real cable drum.
     this.chassis(w,h);this.box(-w*.39,-h*.35,w*.78,h*.7,6,6,[0x777e81,0x535f69,0x333e4b]);
@@ -241,6 +256,10 @@ export function buildingMechanismModel(kind,w,h,bodyDir=2,state={}){
  }else if(kind==='furnace'){
   for(let i=0;i<3;i++)m.panels(-10,25.9,20,10+i*5,2,active?(i===Math.floor(phase)%3?0xffdf8b:0xef7848):0x754443);
   lens(-20,25.2,23,4,4);
+ }else if(kind==='feeder'){
+  lens(0,12.6,9,7,3,on&&active?0x9fe5c2:amber);
+  const t=active?Math.max(0,Math.min(1,phase)):0;
+  m.box(5-t*12,-4,3.8,8,7.5,2,[on?0x95b6a6:0x647677,0x596d6a,0x3c474d]);
  }else if(kind==='freight'){
   lens(-5,h*.28+1,19,10,3);
  }else if(kind==='crate'){
