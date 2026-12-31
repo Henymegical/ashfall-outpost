@@ -1,3 +1,4 @@
+import {volumeLevelPlan,volumeLevelGuard} from '../shared/simulation/volume-leveling.js';
 import {volumeChartArtYaw,volumeGroundFootprint,projectVolumeFootprint,volumeChartScale,bodyQuarterTurn,volumeChartAxes,volumeChartPose} from './volume-chart-art.js';
 import {attachVolumeShadows} from './volume-shadows.js';
 import {attachVolumeTouchControls,volumeTouchAxes} from './volume-touch-controls.js';
@@ -19,7 +20,7 @@ import {attachVolumeCombatVisual} from './volume-combat-visual.js';
 import {attachVolumeSession,volumeSessionRequested} from './volume-session.js';
 import {createPlanetVolume,serializePlanetVolume,volumeDepth,volumeTemperature,excavateVolume,naturalMouth,volumeGeology,vlength,vsub,vnorm,vscale,vadd,vdot,sampleVolumeDensity} from '../shared/simulation/planet-volume.js';
 import {createVolumePlayer,stepVolumePlayer,serializeVolumePlayer,orientVolumePlayer} from '../shared/simulation/planet-volume-player.js';
-import {makePlanetCamera,projectPlanetPoint,planetScreenRay,constrainPlanetCamera,projectPlanetFacing} from '../shared/simulation/planet-camera.js';
+import {makePlanetCamera,projectPlanetPoint,planetScreenRay,constrainPlanetCamera,projectPlanetFacing,planetTangentBasis} from '../shared/simulation/planet-camera.js';
 import {radialToVolumeGrid,canonicalVolumeCell,gridFaceAt,volumeUnitCenter,volumeFootprintLevel,volumePlacementLevel,validVolumeFootprint,volumeDistanceToFootprint,createVolumeCollisionIndex,createVolumeFootprintIndex} from '../shared/simulation/volume-grid.js';
 import {volumeSurfaceProps,createVolumeStarterDeposits} from '../shared/simulation/volume-surface.js';
 import {volumeChunkKey} from '../shared/simulation/planet-volume.js';
@@ -64,7 +65,7 @@ export function attachVolumePlanet(scene,saved){
  scene.events.once('shutdown',()=>{if(fogButton)document.body.append(fogButton);dock.remove();});
  const coopLink=document.querySelector('.coop-entry');if(coopLink){coopLink.href='?world=volume&coop=online&seed='+scene.seed;coopLink.textContent='Кооп';}scene.journey={view:null,trackSurface:o=>o,save:()=>null};
  state.starterDeposits=createVolumeStarterDeposits(world);state.natural=new Map();state.naturalOverrides=new Map();state.natureRegion='';state.natureAnchor=null;state.pendingNature=[];state.natureWorker=null;state.natureToken=0;state.naturePrepareMs=0;state.natureRetiring=new Map();state.natureViews=new Set();state.natureQueueDrained=false;state.natureBusy=false;state.natureDirty=false;
- state.rebuildCollision=()=>{state.placementIndex=null;state.placementLevelCache?.clear();const pos=actor.position;world.collideActor=createVolumeCollisionIndex(world,scene.props.filter(p=>!p.volumeNatural||vlength(vsub(p.volumeApprox??=volumeUnitCenter(world,p),pos))<850));};state.rebuildCollision();
+ state.rebuildCollision=()=>{state.placementIndex=null;state.levelGuardCache=null;state.placementLevelCache?.clear();const pos=actor.position;world.collideActor=createVolumeCollisionIndex(world,scene.props.filter(p=>!p.volumeNatural||vlength(vsub(p.volumeApprox??=volumeUnitCenter(world,p),pos))<850));};state.rebuildCollision();
  const installNature=(props,key)=>{
   const next=new Map();
   for(const p of props){const id=propId(p);if(next.has(id))continue;let q=state.natural.get(id);
@@ -220,7 +221,29 @@ export function attachVolumePlanet(scene,saved){
  };
  scene.drawProp=p=>{if(p.kind==='cave')return;createProp(scene,p,false);positionProp(p);};
  scene.updateStatus=()=>{oldStatus();const depth=Math.round(volumeDepth(world,actor.position)),heat=Math.round(volumeTemperature(world,actor.position));document.getElementById('game-status').textContent=(depth>12?'Недра · глубина '+depth:'Сферическая поверхность · высота '+Math.round(-depth))+' · '+heat+'°C · R '+world.radius;};
- scene.select=(kind,force=false)=>{if(kind&&!volumeBuildAvailable(kind)){scene.message('Эта постройка пока недоступна');return;}oldSelect(kind,force);scene.grid.setVisible(false);};
+ scene.select=(kind,force=false)=>{if(kind&&!volumeBuildAvailable(kind)){scene.message('Эта постройка пока недоступна');return;}state.levelMode=false;oldSelect(kind,force);scene.grid.setVisible(false);};
+ state.toggleLevel=(on=!state.levelMode)=>{
+  if(scene.inBag)return;if(on&&volumeDepth(world,actor.position)>=30){scene.message('Выравнивание доступно на поверхности');return;}
+  scene.select(false);state.levelMode=Boolean(on);scene.message(on?'Выравнивание грунта · ЛКМ · Y/Esc — выйти':'Выравнивание отключено');
+ };
+ function currentLevelPlan(pointer){
+  const hit=surfaceTrace(pointer);if(!hit)return null;const cell=canonicalVolumeCell(hit.point),key=[cell.x,cell.y,state.worldEditRevision??0].join(':');
+  if(state.levelPlanKey!==key){state.levelPlanKey=key;state.levelPlan=volumeLevelPlan(world,hit.point);}
+  return state.levelPlan;
+ }
+ const currentLevelGuard=(plan,fresh=false)=>{
+  if(!plan)return 'no-target';const key=[plan.cell.x,plan.cell.y,state.worldEditRevision??0,...actor.position.map(v=>Math.round(v))].join(':');
+  if(!fresh&&state.levelGuardCache?.key===key)return state.levelGuardCache.reason;
+  let reason=volumeLevelGuard(world,plan,actor.position,scene.props);
+  if(!reason){const origin=vadd(actor.position,vscale(actor.frame.up,16)),hit=raycastVolume(world,origin,vnorm(vsub(plan.center,origin)),78),cell=hit&&canonicalVolumeCell(hit.point);if(!cell||cell.x!==plan.cell.x||cell.y!==plan.cell.y)reason='no-target';}
+  state.levelGuardCache={key,reason};return reason;
+ };
+ state.applyLevel=pointer=>{
+  if(!state.levelMode||!state.dispatch)return;const plan=currentLevelPlan(pointer),reason=currentLevelGuard(plan,true);
+  if(reason){scene.message(({ 'out-of-range':'Слишком далеко','player-blocking':'Отойди от площадки','protected-mouth':'Не трогаем природный вход','occupied':'Освободи площадку','already-level':'Площадка уже ровная','wrong-zone':'Только на поверхности'})[reason]??'Невозможно выровнять');return;}
+  const origin=vadd(actor.position,vscale(actor.frame.up,16));state.dispatch('volume-level',{direction:vnorm(vsub(plan.center,origin)),x:plan.cell.x,y:plan.cell.y},()=> 'Грунт выровнен');
+ };
+
  function miningTarget(){
   if(!state.camera)return null;const pointer=scene.input.activePointer;let hit;
   if(scene.pointerInGame){
@@ -238,7 +261,7 @@ export function attachVolumePlanet(scene,saved){
   const origin=vadd(actor.position,vscale(actor.frame.up,16)),direction=vnorm(vadd(actor.frame.forward,vscale(actor.frame.up,-.35)));
   hit=raycastVolume(world,origin,direction,68);return hit&&vlength(vsub(hit.point,actor.position))<75?hit:null;
  }
- scene.mine=()=>{if(scene.inBag||scene.building||state.mining)return;
+ scene.mine=()=>{if(scene.inBag||scene.building||state.mining||state.levelMode)return;
   const pointer=scene.input.activePointer,target=[...state.natural.values()].filter(p=>p.kind!=='deposit'&&p.view?.visible&&pointer.x>p.view.x-p.halfWidth&&pointer.x<p.view.x+p.halfWidth&&pointer.y>p.top&&pointer.y<p.front&&scene.near(p,65)).sort((a,b)=>b.front-a.front)[0];
   if(target&&state.dispatch){state.dispatch('volume-mine',{targetId:propId(target),direction:vnorm(vsub(anchor(target),actor.position))});return;}
   const hit=miningTarget();if(!hit){scene.message('Наведи на породу в пределах досягаемости');return;}if(state.dispatch){state.dispatch('volume-mine',{direction:vnorm(vsub(hit.point,vadd(actor.position,vscale(actor.frame.up,16))))});return;}state.mining={hit,elapsed:0};};
@@ -261,6 +284,11 @@ export function attachVolumePlanet(scene,saved){
  function outputOutline(p){if(outputs.includes(p.kind)){const cell=outputCell(p);outline({x:cell.x,y:cell.y,w:CELL,h:CELL},0xe9ba83,.7,1);}}
  scene.drawCellPreview=()=>{
   scene.cellPreview.clear();const hit=state.aim;state.previewFootprint=[];
+  if(state.levelMode){
+   const plan=scene.pointerInGame?currentLevelPlan(scene.input.activePointer):null;if(!plan)return;
+   const frame=planetTangentBasis(plan.center),points=Array.from({length:16},(_,i)=>{const a=i*Math.PI/8,point=vadd(plan.center,vadd(vscale(frame.right,Math.cos(a)*plan.radius),vscale(frame.forward,Math.sin(a)*plan.radius)));return projectPlanetPoint(state.camera,vscale(vnorm(point),vlength(plan.center)+1));});
+   if(points.every(Boolean)){scene.cellPreview.lineStyle(2,currentLevelGuard(plan)?0xef8676:0x9bdabc,.95).strokePoints(points,true,true);state.previewFootprint=points;}return;
+  }
   if(scene.building&&scene.ghost){
    const cell=scene.pointerInGame?scene.getCell(scene.input.activePointer):null,p=scene.ghost;if(!cell){p.view.setVisible(false);return;}
    const placed={...p,x:cell.x,y:cell.y,volumeGrid:true},q=projectPlanetPoint(state.camera,volumeUnitCenter(world,placed));if(!q){p.view.setVisible(false);return;}
@@ -311,10 +339,10 @@ export function attachVolumePlanet(scene,saved){
   for(const e of scene.enemies??[]){const point=volumeUnitCenter(world,{x:e.x,y:e.y,w:0,h:0,volumeGrid:true}),q=projectPlanetPoint(state.camera,point);if(e.view?.scene)e.view.setVisible(surface&&Boolean(q)).setPosition(q?.x??0,q?.y??0).setDepth(10000+state.camera.far-(q?.z??0));}
   state.drawPeers?.(time);state.drawCombat?.(time,dt);state.drawAtmosphere?.(time);state.drawVolumeLights?.(time);
   scene.effects?.setVisible(false);
-  if(scene.building){state.aim=null;state.hoverUnit=null;}
+  if(scene.building||state.levelMode){state.aim=null;state.hoverUnit=null;}
   else if(time-(state.lastAimAt??-Infinity)>60||state.lastAimPointerX!==scene.input.activePointer.x||state.lastAimPointerY!==scene.input.activePointer.y){state.lastAimAt=time;state.lastAimPointerX=scene.input.activePointer.x;state.lastAimPointerY=scene.input.activePointer.y;state.aim=miningTarget();state.hoverUnit=scene.pointerInGame&&state.cutaway<.25?scene.targetUnit(false):null;}
   scene.drawCellPreview();
-  if(time-state.lastUI>200){state.lastUI=time;scene.updateStatus();if(state.mining)document.getElementById('hint').textContent='Выработка породы · '+Math.round(state.mining.elapsed/gearMiningTime(scene.gear,1100)*100)+'%';else if(scene.building)document.getElementById('hint').textContent=scene.placementError(scene.getCell(scene.input.activePointer))||'ЛКМ — поставить · R — повернуть';else document.getElementById('hint').textContent=state.aim?'F — копать '+(MATERIALS[state.aim.material]?.short??'порода'):'WASD — ходьба · Space — прыжок · Q/E — камера · F — копать · R — поворот';}
+  if(time-state.lastUI>200){state.lastUI=time;scene.updateStatus();if(state.mining)document.getElementById('hint').textContent='Выработка породы · '+Math.round(state.mining.elapsed/gearMiningTime(scene.gear,1100)*100)+'%';else if(state.levelMode)document.getElementById('hint').textContent='ЛКМ — срезать неровность · Y/Esc — выйти';else if(scene.building)document.getElementById('hint').textContent=scene.placementError(scene.getCell(scene.input.activePointer))||'ЛКМ — поставить · R — повернуть';else document.getElementById('hint').textContent=state.aim?'F — копать '+(MATERIALS[state.aim.material]?.short??'порода'):'WASD — ходьба · Space — прыжок · Q/E — камера · F — копать · R — поворот';}
  };
  state.serialize=()=>({volumeWorld:serializePlanetVolume(world),volumePlayer:serializeVolumePlayer(actor)});
  updateCamera();renderer.render(state.camera,actor.position);scene.updateStatus();

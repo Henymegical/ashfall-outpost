@@ -15,6 +15,7 @@ import {canStand,propId} from './world.js';
 import {registerPropIndex} from './prop-index.js';
 import {unit} from './factory.js';
 import {BUILD_RANGE} from './actions.js';
+import {volumeLevelPlan,applyVolumeLevel,VOLUME_LEVEL_COOLDOWN} from './volume-leveling.js';
 
 // World-space authority extends the established Ashfall match (same bags,
 // construction, research, factory). No actor or rock edit is client-owned.
@@ -90,11 +91,12 @@ export function parseVolumeCommand(raw){
   if(!Number.isSafeInteger(raw.seq)||raw.seq<1||![-1,0,1].includes(raw.x)||![-1,0,1].includes(raw.y)||!Number.isFinite(raw.yaw)||Math.abs(raw.yaw)>Math.PI*10000)return null;
   return {type:raw.type,seq:raw.seq,x:raw.x,y:raw.y,yaw:raw.yaw%(Math.PI*2),jump:raw.jump===true};
  }
- if(!['volume-mine','volume-mine-stop','volume-mine-cancel','volume-fire'].includes(raw.type)||!Number.isSafeInteger(raw.id)||raw.id<1)return null;
- if(!['volume-mine','volume-fire'].includes(raw.type))return {type:raw.type,id:raw.id};
+ if(!['volume-mine','volume-mine-stop','volume-mine-cancel','volume-fire','volume-level'].includes(raw.type)||!Number.isSafeInteger(raw.id)||raw.id<1)return null;
+ if(!['volume-mine','volume-fire','volume-level'].includes(raw.type))return {type:raw.type,id:raw.id};
  if(raw.targetId!==undefined&&(typeof raw.targetId!=='string'||raw.targetId.length>64))return null;
  if(!Array.isArray(raw.direction)||raw.direction.length!==3||!raw.direction.every(Number.isFinite)||vlength(raw.direction)<.8||vlength(raw.direction)>1.2)return null;
- return {type:raw.type,id:raw.id,direction:vnorm(raw.direction),...(raw.targetId?{targetId:raw.targetId}:{})};
+ if(raw.type==='volume-level'&&(!Number.isSafeInteger(raw.x)||!Number.isSafeInteger(raw.y)||raw.x%32||raw.y%32||raw.x<0||raw.y<0||raw.x>32768||raw.y>32768))return null;
+ return {type:raw.type,id:raw.id,direction:vnorm(raw.direction),...(raw.targetId?{targetId:raw.targetId}:{}),...(raw.type==='volume-level'?{x:raw.x,y:raw.y}:{})};
 }
 export function volumeCommand(match,player,command){
  if(!player?.connected||!player.volumeActor)return {error:'wrong-zone'};
@@ -111,6 +113,20 @@ export function volumeCommand(match,player,command){
   if(command.id<=player.volumeLastAction)return {error:'stale-action'};
   player.volumeLastAction=command.id;
   if(command.type==='volume-fire')return fireVolumePlayer(match,player,command.direction);
+  if(command.type==='volume-level'){
+   if(player.zone!=='surface')return {error:'wrong-zone'};
+   if(match.time<(player.volumeLevelAt??0))return {error:'cooldown'};
+   const actor=player.volumeActor,hit=aimVolume(match.volumeWorld,actor,command.direction);
+   if(!hit)return {error:'no-target'};
+   const plan=volumeLevelPlan(match.volumeWorld,hit.point);if(!plan||plan.cell.x!==command.x||plan.cell.y!==command.y)return {error:'no-target'};
+   const others=[...match.players.values()].filter(p=>p!==player&&p.connected&&p.volumeActor).map(p=>p.volumeActor.position);
+   const result=applyVolumeLevel(match.volumeWorld,plan,actor.position,match.props,others);
+   if(result.error)return {error:result.error};
+   player.volumeMine=null;player.volumeLevelAt=match.time+VOLUME_LEVEL_COOLDOWN;
+   for(const [k,n] of Object.entries(result.reward))player.bag[k]=(player.bag[k]??0)+n;
+   for(const id of result.dirty)match.volumeUpdates.add(id);match.volumeRevision++;
+   return {error:null,moved:result.changed};
+  }
   if(command.type==='volume-mine-cancel'){player.volumeMine=null;return {error:null};}
   if(command.type==='volume-mine-stop'){if(player.volumeMine)player.volumeMine.held=false;return {error:null};}
   if(command.type!=='volume-mine')return {error:'unavailable'};

@@ -204,6 +204,28 @@ export function excavateVolume(world,center,radius=26,{player=null,reach=VOLUME_
  const reward={};for(const {id,p} of before)if(!world.mined.has(id)&&sampleVolumeDensity(world,p)<=0){world.mined.add(id);const material=volumeGeology(world,p);reward[material]=(reward[material]??0)+1;}
  return {error:changed?null:'empty',reward,dirty:[...dirty],changed};
 }
+// Cut-only surface grading. A capped radial plane removes high rock from
+// the central pad and feathers the rim; never fills caves or edits beds below
+// the pad. Existing monotonic density replication and mined-cell accounting
+// are retained exactly.
+export function gradeVolumeSurface(world,center,targetRadius,radius=48){
+ if(!Array.isArray(center)||center.length!==3||!center.every(Number.isFinite)||!Number.isFinite(targetRadius)||radius<32||radius>64||volumeDepth(world,center)>28||targetRadius<world.radius-140||targetRadius>world.radius+160)return {error:'invalid',reward:{},dirty:[]};
+ const up=vnorm(center),base=vlength(center),lo=center.map(v=>Math.floor((v-radius-32)/VOLUME_VOXEL)),hi=center.map(v=>Math.ceil((v+radius+32)/VOLUME_VOXEL)),before=[],dirty=new Set();let changed=0;
+ const patch=p=>{const r=vlength(p),along=vdot(vsub(p,center),up),off=vsub(vsub(p,center),vscale(up,along)),d=vlength(off);return {r,d};};
+ for(let z=lo[2];z<hi[2];z++)for(let y=lo[1];y<hi[1];y++)for(let x=lo[0];x<hi[0];x++){
+  const p=[(x+.5)*VOLUME_VOXEL,(y+.5)*VOLUME_VOXEL,(z+.5)*VOLUME_VOXEL],{r,d}=patch(p);
+  if(d<radius&&r>=targetRadius-8&&r<=base+28&&sampleVolumeDensity(world,p)>0)before.push({id:key(x,y,z),p});
+ }
+ for(let z=lo[2];z<=hi[2];z++)for(let y=lo[1];y<=hi[1];y++)for(let x=lo[0];x<=hi[0];x++){
+  const p=[x*VOLUME_VOXEL,y*VOLUME_VOXEL,z*VOLUME_VOXEL],{r,d}=patch(p);
+  if(d>radius||r<targetRadius-20||r>base+40||r<world.coreRadius+32)continue;
+  const blend=smooth((d-radius*.68)/(radius*.32)),original=planetSurfaceRadius(world,p),plane=targetRadius+Math.max(0,original-targetRadius+12)*blend,old=densityNode(world,x,y,z),next=Math.min(old,quantize(plane-r)),id=key(x,y,z);
+  if(next>=old||world.edits.size>=MAX_EDIT_NODES&&!world.edits.has(id))continue;
+  world.edits.set(id,next);changed++;invalidateVolumeNode(world,x,y,z,dirty);
+ }
+ const reward={};for(const {id,p} of before)if(!world.mined.has(id)&&sampleVolumeDensity(world,p)<=0){world.mined.add(id);const material=volumeGeology(world,p);reward[material]=(reward[material]??0)+1;}
+ return {error:changed?null:'already-level',reward,dirty:[...dirty],changed};
+}
 export function serializePlanetVolume(world){return {version:1,seed:world.seed,radius:world.radius,edits:[...world.edits],mined:[...world.mined]};}
 
 // The server sends only edited nodes belonging to a peer's actual nearby

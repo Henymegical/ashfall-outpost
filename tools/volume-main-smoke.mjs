@@ -1,12 +1,18 @@
+import {beginVolumeScreencast} from './volume-screencast.mjs';
+import {createMatch,addPlayer} from '../shared/simulation/match.js';
+import {serializeVolumeMatch,reconcileVolumeSurface} from '../shared/simulation/volume-match.js';
+import {createVolumePlayer} from '../shared/simulation/planet-volume-player.js';
+import {volumeLevelPlan,volumeLevelGuard} from '../shared/simulation/volume-leveling.js';
+import {raycastVolume} from '../shared/simulation/planet-volume-mesh.js';
 import {createServer} from 'node:http';
 import {readFile,mkdtemp,writeFile,mkdir,rm} from 'node:fs/promises';
 import {tmpdir} from 'node:os';
 import {join,resolve,extname,sep} from 'node:path';
 import {spawn} from 'node:child_process';
 import assert from 'node:assert/strict';
-import {projectPlanetPoint} from '../shared/simulation/planet-camera.js';
+import {projectPlanetPoint,planetTangentBasis} from '../shared/simulation/planet-camera.js';
 import {createPlanetVolume,naturalMouth,vdot,vsub,vnorm,vlength,vadd,vscale} from '../shared/simulation/planet-volume.js';
-import {physicalVolumeGridGround as volumeGridGround,VOLUME_GRID_SPAWN} from '../shared/simulation/volume-grid.js';
+import {physicalVolumeGridGround as volumeGridGround,VOLUME_GRID_SPAWN,canonicalVolumeCell} from '../shared/simulation/volume-grid.js';
 import {unit} from '../shared/simulation/factory.js';
 const root=resolve(process.argv[2]||'dist'),label=process.argv[3]||'current',out=resolve('.dot-reports/volume-main-'+label),chrome=process.env.CHROME_PATH;
 if(!chrome||!/^[-\w]+$/.test(label))throw Error('CHROME_PATH and safe label required');
@@ -34,10 +40,31 @@ try{
  const press=async(code,down=true)=>call('Input.dispatchKeyEvent',{type:down?'keyDown':'keyUp',code:code.length===1?'Key'+code:code,key:code.length===1?code.toLowerCase():code,windowsVirtualKeyCode:code.length===1?code.charCodeAt(0):code==='Escape'?27:0});
  const tap=async(code)=>{await press(code);await press(code,false);await wait(130);};
  const pointer=async(p,type='mouseMoved',extra={})=>call('Input.dispatchMouseEvent',{type,x:p.x,y:p.y,...extra});
- await call('Page.enable');await call('Runtime.enable');await call('Emulation.setDeviceMetricsOverride',{width:1280,height:800,deviceScaleFactor:1,mobile:false});await call('Page.navigate',{url:base+'/?world=volume&seed=7'});console.log('navigated');
+ await call('Page.enable');await call('Runtime.enable');await call('Emulation.setDeviceMetricsOverride',{width:1280,height:800,deviceScaleFactor:1,mobile:false});
+ let levelFixture=null;
+ if(process.env.VOLUME_LEVEL_QA==='1'){
+  const m=createMatch(0,7,{volume:true}),a=addPlayer(m,'local'),w=m.volumeWorld,plan=volumeLevelPlan(w,volumeGridGround(w,4464,1648,{accurate:true})),frame=planetTangentBasis(plan.center);
+  for(const d of [frame.right,frame.forward,vscale(frame.right,-1),vscale(frame.forward,-1)]){
+   const q=vadd(plan.center,vscale(d,68)),c=canonicalVolumeCell(q),floor=volumeGridGround(w,c.x+16,c.y+16,{accurate:true}),pos=vadd(floor,vscale(vnorm(floor),3));a.volumeActor=createVolumePlayer(w,{position:pos});a.zone='surface';reconcileVolumeSurface(m,true);
+   const origin=vadd(a.volumeActor.position,vscale(a.volumeActor.frame.up,16)),hit=raycastVolume(w,origin,vnorm(vsub(plan.center,origin)),78),cell=hit&&canonicalVolumeCell(hit.point);
+   if(!volumeLevelGuard(w,plan,a.volumeActor.position,m.props)&&cell?.x===plan.cell.x&&cell?.y===plan.cell.y){levelFixture={raw:serializeVolumeMatch(m),plan,position:a.volumeActor.position};break;}
+  }
+  assert.ok(levelFixture,'isolated real sloped terrain fixture');
+  await call('Page.addScriptToEvaluateOnNewDocument',{source:`if(!sessionStorage.getItem('levelFixture')){localStorage.setItem('ashfall.volume.v2.7',${JSON.stringify(JSON.stringify(levelFixture.raw))});sessionStorage.setItem('levelFixture','1');}`});
+ }
+ await call('Page.navigate',{url:base+'/?world=volume&seed=7'});console.log('navigated');
  let checks=0;const start=await until(async()=>{const p=await state();if(++checks%12===0)console.log('startup waiting',JSON.stringify({p:p?.metrics,session:await get('!!v.session'),body:(await evaluate('document.body.innerText')).slice(0,200)}));return p?.metrics?.chunks>=8&&await get("!!v.session&&s.snapshot?.worldMode==='volume'")&&p;},'actual Planet scene and 3D terrain');
  console.log('startup',JSON.stringify(await get("({worker:v.session?.worker,relay:s.units.find(p=>p.kind==='relay')?.view?.gpuMesh?true:false,units:s.units.length,metrics:v.renderer.metrics})")));assert.equal(start.mode,true);assert.ok(start.metrics.triangles>0);if(process.env.VOLUME_VISUAL_QA==='1'){await until(()=>get("v.session?.worker&&s.units.some(p=>p.kind==='relay'&&!!p.view?.gpuMesh)"),'actual background simulation and GPU large building');}await shot('01-ashfall-volume');console.log('start',JSON.stringify(start));
- if(process.env.VOLUME_POLISH_QA==='1'){
+ if(levelFixture){
+  await until(async()=>{const p=await state();return p&&vlength(vsub(p.position,levelFixture.position))<18;},'actual saved slope position reached');
+  await tap('Y');await until(()=>get('v.levelMode'),'level mode active');
+  const q=projectPlanetPoint(await get('v.camera'),levelFixture.plan.center);assert.ok(q);await pointer(q);
+  await until(()=>get('v.previewFootprint?.length===16&&v.levelGuardCache?.reason===null'),'actual green grading preview on selected slope');await shot('01a-level-before');
+  const stop=process.env.VOLUME_VIDEO_QA==='1'?await beginVolumeScreencast(socket,call,out,'leveling-in-motion',{seconds:12}):null;
+  await pointer(q,'mousePressed',{button:'left',clickCount:1});await pointer(q,'mouseReleased',{button:'left',clickCount:1});await until(()=>get('v.world.edits.size>0&&s.snapshot.volumeRevision>0'),'real authoritative terrain grading');await wait(850);await shot('01b-level-after');if(stop)await stop();
+  await tap('Y');const edits=await get('v.world.edits.size');await get('(s.saveProgress(),true)');await call('Page.reload');const restored=await until(async()=>{const p=await state();return p?.metrics?.chunks>=8&&p.edits===edits&&p;},'real grading persisted');
+  await shot('01c-level-restored');assert.deepEqual(errors,[]);console.log('VOLUME_LEVEL_BROWSER_PASS',JSON.stringify({edits,restored:restored.edits,cell:levelFixture.plan.cell,errors}));
+ }else if(process.env.VOLUME_POLISH_QA==='1'){
   await until(()=>get('v.mistMetrics?.visible>0&&s.children.list.some(o=>o.name==="volume-world-mist"&&o.visible&&o.mistQuad?.length===4)'),'physical world-oriented atmosphere');
   const before=await get("({world:v.actor.facingWorld,facing:s.player.lastFacing,yaw:v.camera.yaw,relay:s.units.find(p=>p.kind==='relay').view.gpuMesh.draws,visible:v.mistMetrics.visible})");
   await tap('Q');await until(()=>get('v.orbit.yaw===v.orbit.target'),'completed camera orbit');const rotated=await get("({world:v.actor.facingWorld,facing:s.player.lastFacing,yaw:v.camera.yaw,relay:s.units.find(p=>p.kind==='relay').view.gpuMesh.draws})");
@@ -62,7 +89,7 @@ try{
   for(let i=0;i<15;i++)await pointer({x:640,y:400},'mouseWheel',{deltaX:0,deltaY:-240});await until(()=>get('v.distance===300'),'zoom controls still respond');
  }
  await tap('I');await until(()=>evaluate("!document.querySelector('#shade').hidden&&document.querySelector('#cards')?.children.length>0"),'actual existing inventory');await shot('02-existing-inventory');await tap('Escape');
- if(process.env.VOLUME_INITIAL_ONLY==='1'){assert.deepEqual(errors,[]);console.log('VOLUME_INITIAL_PASS');}
+ if(process.env.VOLUME_INITIAL_ONLY==='1'||levelFixture){assert.deepEqual(errors,[]);console.log('VOLUME_INITIAL_PASS');}
  else{
   // Existing build system and hotkeys, real pointer mapped to the physical terrain.
   await call('Input.dispatchKeyEvent',{type:'keyDown',key:'5',code:'Digit5',windowsVirtualKeyCode:53});await call('Input.dispatchKeyEvent',{type:'keyUp',key:'5',code:'Digit5',windowsVirtualKeyCode:53});

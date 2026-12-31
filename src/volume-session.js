@@ -12,7 +12,7 @@ import {projectPlanetPoint} from '../shared/simulation/planet-camera.js';
 import {invalidatePropIndex} from '../shared/simulation/prop-index.js';
 import {createGear} from '../shared/simulation/expedition-gear.js';
 
-const ERRORS={'wrong-zone':'Действие здесь недоступно','no-target':'Нет цели','out-of-range':'Подойди ближе','too-far':'Слишком далеко','uneven-ground':'Нужна ровная площадка','materials':'Не хватает материалов','occupied':'Место занято','no-stock':'Нет в рюкзаке','core-heat':'Слишком горячо','unavailable':'Система ещё недоступна'};
+const ERRORS={'wrong-zone':'Действие здесь недоступно','no-target':'Нет цели','out-of-range':'Подойди ближе','too-far':'Слишком далеко','uneven-ground':'Нужна ровная площадка','materials':'Не хватает материалов','occupied':'Место занято','no-stock':'Нет в рюкзаке','core-heat':'Слишком горячо','unavailable':'Система ещё недоступна','already-level':'Площадка уже ровная','protected-mouth':'Природный вход нельзя срезать','player-blocking':'Отойди от площадки','cooldown':'Инструмент восстанавливается'};
 export const volumeSessionRequested=(search=location.search)=>new URLSearchParams(search).get('world')==='volume';
 export function attachVolumeSession(scene,state){
  const params=new URLSearchParams(location.search),solo=!params.has('coop'),local=solo||params.get('coop')==='local',world=state.world,actor=state.actor,peerViews=new Map(),commands=new Map();

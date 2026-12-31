@@ -159,7 +159,7 @@ class Planet extends Phaser.Scene {
     this.nextShot = 0;
 
 
-    this.keys = this.input.keyboard.addKeys('W,A,S,D,UP,LEFT,DOWN,RIGHT,G,R,L,T,F,B,N,ESC,SPACE,I,X,Z,C,V,H,K,ONE,TWO,THREE,FOUR,FIVE,SIX,SEVEN,EIGHT,NINE,ZERO');
+    this.keys = this.input.keyboard.addKeys('W,A,S,D,UP,LEFT,DOWN,RIGHT,G,R,L,Y,T,F,B,N,ESC,SPACE,I,X,Z,C,V,H,K,ONE,TWO,THREE,FOUR,FIVE,SIX,SEVEN,EIGHT,NINE,ZERO');
     this.input.keyboard.addCapture(['UP', 'LEFT', 'DOWN', 'RIGHT']);
     if(!this.volumeMode)bindOrbit(this);
     this.keys.G.on('down', (_, event) => {
@@ -204,6 +204,7 @@ class Planet extends Phaser.Scene {
     bind('ESC',()=>this.inBag?this.toggleBag(false):this.select(false));
     bind('R',()=>this.volumeMode?this.interact('R'):this.repair());
     bind('L',()=>{if(this.volumeMode)this.repair();});
+    bind('Y',()=>{if(this.volumeMode)this.volumePlanet?.toggleLevel?.();});
     bind('T',()=>{
       if(this.openUnit){this.toggleBag(false);return}
       if(!this.volumeMode&&canEnterSurfaceCave(this.position,caveMouth)){
@@ -235,6 +236,7 @@ class Planet extends Phaser.Scene {
     this.input.on('pointerdown',pointer=>{
       if(this.journey?.view)return;
       if(this.inBag)return;
+      if(this.volumePlanet?.levelMode){if(isSecondaryPress(pointer))this.volumePlanet.toggleLevel(false);else if(isPrimaryPress(pointer))this.volumePlanet.applyLevel(pointer);return;}
       if(isSecondaryPress(pointer)){
         if(this.building){this.select(false);return}
         const p=this.targetUnit();
