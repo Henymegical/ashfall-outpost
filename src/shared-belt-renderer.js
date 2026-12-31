@@ -2,7 +2,10 @@ import {beltTrack,beltCargoKey,paintBeltCargoArt} from './primitives.js';
 import {PixelBrush,pixelImage,PIXEL_SIZE} from './pixel-brush.js';
 import {beltTrackPoint} from './belt-track-geometry.js';
 import {withYaw,project,basis} from './projection.js';
-import {projectVolumeModelVertex,warpVolumeBeltPoint} from './volume-building-projection.js';
+import {projectVolumeModelVertex,warpVolumeBeltPoint,volumeModelPoint} from './volume-building-projection.js';
+
+import {projectPlanetPoint} from '../shared/simulation/planet-camera.js';
+import {bindVolumeSurfaceDepthSprite} from './volume-surface-depth.js';
 
 const caches=new WeakMap(),STEP=PIXEL_SIZE,OX=Math.ceil(38/STEP),OY=Math.ceil(34/STEP),WIDTH=OX*2,HEIGHT=OY*2;
 const shape=p=>p.dir+':'+(p.inDir??p.dir);
@@ -41,6 +44,13 @@ export function updateSharedBeltCargo(scene,p,yaw,factor=1,elapsed=p.elapsed,bas
  const cargo=beltCargoKey(p);if(!cargo){p.cargoView?.setVisible(false);return null;}
  let v=p.cargoView,key='belt-cargo-'+cargo;
  if(!v||v.texture.key!==key){v=p.cargoView=pixelImage(scene,key,0,0,-12,-12,12,12,g=>paintBeltCargoArt(g,cargo,{x:0,y:0}),v??null);}
- const offset=beltCargoOffset(p,yaw,elapsed,base?.gpuMesh?.pitch??null,base?.rotation??0,base?.gpuMesh?.physical??null);const [x,y]=warpVolumeBeltPoint(base?.volumeBeltWarp,offset.x,offset.y);
+ const direct=base?.volumeDirectBelt,state=scene.volumePlanet;
+ if(direct&&state?.camera){
+   const local=beltTrackPoint(p.dir,p.inDir??p.dir,Math.max(0,Math.min(1,elapsed/900)),0,8.30),point=volumeModelPoint(direct.point,direct.axes,local,1),q=projectPlanetPoint(state.camera,point);
+   if(q){v.setVisible(Boolean(base.visible)).setRotation(0).setPosition(q.x,q.y).setScale(STEP*q.scale).setDepth((base.depth??0)+.2).setAlpha(base.alpha??1);bindVolumeSurfaceDepthSprite(v,state,point,direct.axes.up,q);return v;}
+ }
+ if(v.volumeSurfaceDepthBound)v.volumeSurfaceDepthInput=null;
+ const physical=base?.gpuMesh?.physical??null;
+ const offset=beltCargoOffset(p,yaw,elapsed,base?.gpuMesh?.pitch??null,base?.rotation??0,physical);const [x,y]=warpVolumeBeltPoint(base?.volumeBeltWarp,offset.x,offset.y);
  v.setVisible(Boolean(base?.visible)).setRotation(base?.rotation??0).setPosition(base.x+x*factor,base.y+y*factor).setScale(STEP*factor).setDepth((base.depth??0)+.2).setAlpha(base.alpha??1);return v;
 }

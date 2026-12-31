@@ -73,6 +73,10 @@ export function attachVolumeSession(scene,state){
   resultPanel.hidden=s.phase!=='lost'&&s.phase!=='won';restartButton.disabled=!solo&&(!connected||restartPending)||Boolean(state.restarting);if(s.phase==='lost'){document.getElementById('result-text').textContent='Ядро уничтожено. Создай новую экспедицию.';}
   // Authoritative construction: preserve existing art instances and update
   // their ordinary machine fields, never manufacture client-side inventory.
+  // Select the factory render path before constructing thousands of views.
+  // Otherwise the first authoritative snapshot allocates a unique FBO for
+  // each belt before the regular frame has a chance to enable instancing.
+  state.directBeltFrame=state.beltBatch?.choose(Object.values(s.units))??false;
   const previous=createVolumeUnitMatcher(scene.units),next=[];let changed=false;
   for(const [id,data] of Object.entries(s.units)){
    let p=previous.take(id,data);
