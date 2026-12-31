@@ -1,3 +1,4 @@
+import {volumeFogAt,applyVolumeGraphicsFog} from './volume-distance-fog.js';
 import {createVolumeSaveLifecycle} from './volume-save-lifecycle.js';
 import {createVolumeUnitMatcher,removeVolumeUnitProps} from './volume-unit-matcher.js';
 import {volumeProgrammeStages} from '../shared/simulation/volume-programme.js';
@@ -111,7 +112,7 @@ export function attachVolumeSession(scene,state){
   for(const view of peerViews.values()){
    const p=view.volumePeer;view.volumeRender=vadd(view.volumeRender,vscale(vsub(p.position,view.volumeRender),1-Math.exp(-Math.max(1,Math.min(60,time-(view.volumeTime??time-16)))/65)));view.volumeTime=time;const q=projectPlanetPoint(state.camera,view.volumeRender),visible=q&&vlength(vsub(p.position,actor.position))<850;
    view.setVisible(Boolean(visible));if(!visible)continue;
-   const facing=p.facingWorld?projectPlanetFacing(state.camera,view.volumeRender,p.facingWorld):{x:p.facing[0],y:p.facing[1]};placeActor(view,{x:q.x,y:q.y},facing,false,{equipment:p.mining?'drill':'carbine',moving:p.moving,moveFacing:facing,mining:p.mining/1100,time});view.setScale(q.scale).setDepth(volumeRenderDepth(state.camera,q,.02));
+   applyVolumeGraphicsFog(view,volumeDepth(world,view.volumeRender)>40?0:volumeFogAt(state,view.volumeRender));const facing=p.facingWorld?projectPlanetFacing(state.camera,view.volumeRender,p.facingWorld):{x:p.facing[0],y:p.facing[1]};placeActor(view,{x:q.x,y:q.y},facing,false,{equipment:p.mining?'drill':'carbine',moving:p.moving,moveFacing:facing,mining:p.mining/1100,time});view.setScale(q.scale).setDepth(volumeRenderDepth(state.camera,q,.02));
   }
  };
  scene.startWave=()=>state.dispatch('start-wave');scene.repair=()=>state.dispatch('repair');scene.useFieldMedgel=()=>state.dispatch('medgel-use');scene.upgradeScanner=()=>state.dispatch('scanner');

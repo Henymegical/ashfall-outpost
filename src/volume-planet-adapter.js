@@ -1,3 +1,5 @@
+import {volumeFogAt,applyVolumeGraphicsFog} from './volume-distance-fog.js';
+import {applyVolumeImageFog} from './volume-fog-pipeline.js';
 import {volumeOutputGeometry,projectVolumeOutput} from './volume-output-visual.js';
 import {createVolumeGroundCache} from './volume-ground-cache.js';
 import {advanceDrillMotion} from './drill-motion.js';
@@ -220,7 +222,7 @@ export function attachVolumePlanet(scene,saved){
   if(!placed.volumeGrid||placed.kind==='belt'||!outputs.includes(placed.kind)||placed.kind==='dock'&&placed.routeTo){viewProp.portMarker?.setVisible(false);viewProp.volumePort=null;return;}
   const key=[placed.x,placed.y,placed.w,placed.h,placed.dir,placed.portLane,state.worldEditRevision??0].join(':');let geometry=portCache.get(key);
   if(!geometry){geometry=volumeOutputGeometry(world,placed);if(!geometry)return;portCache.set(key,geometry);if(portCache.size>512)portCache.delete(portCache.keys().next().value);}
-  const marker=viewProp.portMarker??=scene.add.graphics(),projection=projectVolumeOutput(state.camera,geometry);marker.clear();if(!projection){marker.setVisible(false);viewProp.volumePort=null;return;}
+  const marker=viewProp.portMarker??=scene.add.graphics(),projection=projectVolumeOutput(state.camera,geometry);marker.clear();applyVolumeGraphicsFog(marker,viewProp.volumeFog??0);if(!projection){marker.setVisible(false);viewProp.volumePort=null;return;}
   const {points,tip}=projection,s=Math.max(.65,Math.min(3,tip.scale));marker.setVisible(true).setPosition(0,0).setScale(1).setRotation(0).setDepth(18990).setAlpha(alpha);marker.lineStyle(Math.max(2,4*s),0x241e29,.95).strokePoints(points,false);marker.lineStyle(Math.max(1.3,1.8*s),placed.powered?0xffc483:0xa99a9c,1).strokePoints(points,false);
   viewProp.volumePort={cell:geometry.cell,dir:geometry.dir,lane:geometry.lane,tip:{x:tip.x,y:tip.y},destination:projection.destination};
  }
@@ -247,10 +249,10 @@ export function attachVolumePlanet(scene,saved){
   v.setPosition(proj.x,proj.y).setScale(p.volumeScale.x*factor,p.volumeScale.y*factor).setDepth(volumeRenderDepth(state.camera,proj,p.kind==='deposit'?-6000:p.kind==='belt'?-1:0));
   const horizonAlpha=volumeHorizonFade(horizon),born=p.volumeNatural&&p.volumeBorn!==undefined?volumeNatureOpacity(performance.now()-p.volumeBorn,distance,state.natureRange):volumeDistanceFade(distance,limit-540,limit-20);
   p.volumeOpacity=volumePropOpacity(p,scene.player,proj,factor,state.avatarProjection,dt);
-  v.setAlpha(born*p.volumeOpacity*horizonAlpha*surfaceAlpha);
-  if(p.kind==='belt'&&v.gpuMesh){const elapsed=Math.min(900,(p.elapsed??0)+(p.powered?Math.max(0,Math.min(80,performance.now()-(p.volumeCargoUpdatedAt??performance.now()))):0));updateSharedBeltCargo(scene,p,p.chartArtYaw??cameraSettings.yaw,factor,elapsed,v);}
+  v.setAlpha(born*p.volumeOpacity*horizonAlpha*surfaceAlpha);p.volumeFog=volumeFogAt(state,point);if(v.type==='Graphics')applyVolumeGraphicsFog(v,p.volumeFog);else applyVolumeImageFog(v,p.volumeFog);
+  if(p.kind==='belt'&&v.gpuMesh){const elapsed=Math.min(900,(p.elapsed??0)+(p.powered?Math.max(0,Math.min(80,performance.now()-(p.volumeCargoUpdatedAt??performance.now()))):0));const cargo=updateSharedBeltCargo(scene,p,p.chartArtYaw??cameraSettings.yaw,factor,elapsed,v);if(cargo)applyVolumeImageFog(cargo,p.volumeFog);}
   if(state.unitSet.has(p)&&(p.viewYaw!==oldYaw||time-(p.volumePaintAt??-Infinity)>33)&&!(p.kind==='belt'&&v.gpuMesh)){p.animTime=time;p.frame=Math.floor(time/90);p.volumePaintAt=time;const aim=state.turretVisuals?.get(p.id);if(aim&&!v.gpuMesh?.mechanism){const screen=projectPlanetFacing(state.camera,point,aim.direction);p.volumeVisualAngle=Math.atan2(screen.y,screen.x);p.volumeVisualShotAt=aim.time;}withYaw(p.viewYaw??cameraSettings.yaw,()=>paintEquipment(p,p.volumeVisualAngle??p.aimAngle));}
-  if(p.marker){p.marker.setVisible(!v.gpuMesh?.mechanism&&!(p.kind==='belt'&&v.gpuMesh)).setRotation(v.rotation??0).setPosition(proj.x,proj.y-(p.kind==='turret'?18*factor:0)).setScale(factor).setDepth(v.depth+.15).setAlpha(v.alpha);}
+  if(p.marker){if(p.marker.type==='Graphics')applyVolumeGraphicsFog(p.marker,p.volumeFog);else applyVolumeImageFog(p.marker,p.volumeFog);p.marker.setVisible(!v.gpuMesh?.mechanism&&!(p.kind==='belt'&&v.gpuMesh)).setRotation(v.rotation??0).setPosition(proj.x,proj.y-(p.kind==='turret'?18*factor:0)).setScale(factor).setDepth(v.depth+.15).setAlpha(v.alpha);}
   if(state.unitSet.has(p))drawPhysicalPort(p,p,v.alpha);
   p.front=proj.y+v.displayHeight*.2;p.top=proj.y-v.displayHeight*.75;p.halfWidth=v.displayWidth*.5;
  }

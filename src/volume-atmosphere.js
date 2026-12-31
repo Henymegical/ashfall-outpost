@@ -1,3 +1,4 @@
+import {volumeFogAt} from './volume-distance-fog.js';
 import {fogBankTexture,worldMistView} from './atmosphere.js';
 import {fogPreference} from './fog-settings.js';
 import {localPlanetCells,chartRadial,stablePlanetHash} from '../shared/simulation/planet-sphere.js';
@@ -80,7 +81,7 @@ export function attachVolumeAtmosphere(scene,state){
     const rangeFade=1-smooth((vlength(vsub(center,state.actor.position))-(b.cave?300:930))/(b.cave?230:450));
     // Two soft ellipsoid layers at different physical heights: rotation
     // and motion create actual parallax, never a camera-attached ground slab.
-    const phase=time*(.00036+b.seed*.00016)+b.seed*13+layer*2.63,opacity=(b.cave?.37:.34)*transition*fade*rangeFade*(layer?.55:1)*(.78+.22*Math.sin(phase*.83+b.seed*6));
+    const phase=time*(.00036+b.seed*.00016)+b.seed*13+layer*2.63,opacity=(b.cave?.37:.34)*transition*fade*rangeFade*(layer?.55:1)*(.78+.22*Math.sin(phase*.83+b.seed*6))*(b.cave?1:1-.65*volumeFogAt(state,center));
     v.mistQuad=ellipsoid.quad;v.setVisible(true).setPosition(q.x,q.y).setAlpha(opacity).setDepth(volumeRenderDepth(camera,q));visibleBanks.push({center,radius:b.width*.7,opacity});
    }
   }

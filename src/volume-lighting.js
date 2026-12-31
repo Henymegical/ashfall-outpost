@@ -1,3 +1,4 @@
+import {volumeFogAt} from './volume-distance-fog.js';
 import {relayBeaconIntensity} from './relay-visual.js';
 import {bodyQuarterTurn,volumeChartAxes} from './volume-chart-art.js';
 import {projectVolumeModelVertex,volumeModelPoint} from './volume-building-projection.js';
@@ -69,7 +70,7 @@ export function attachVolumeLighting(scene,state,anchor){
   refresh(time);const active=new Set(),camera=state.camera;
   for(const a of emitters){
    const {p,s,id,point}=a,v=p.view;if(!v?.scene||!v.visible||p.hp===0)continue;
-   const facing=volumeEmitterFacing(p,s,camera),off=p.kind==='relay'&&s.id.startsWith('beacon')?relayBeaconIntensity(p):1,alpha=a.intensity*facing*off*v.alpha;
+   const facing=volumeEmitterFacing(p,s,camera),off=p.kind==='relay'&&s.id.startsWith('beacon')?relayBeaconIntensity(p):1,alpha=a.intensity*facing*off*v.alpha*(1-volumeFogAt(state,point)*.72);
    if(alpha<.012)continue;const q=projectPlanetPoint(camera,point);if(!q)continue;
    active.add(id);let r=pool.get(id);if(!r){
     const source=lightPool(scene,0,0,s.width,s.height,s.color,0,0,'source').setName('volume-emitter-glow');
@@ -82,7 +83,7 @@ export function attachVolumeLighting(scene,state,anchor){
    const physical=v.gpuMesh?.physical,xy=physical?projectVolumeModelVertex(physical,volumeEmitterVertex(p,s)):null;
    const sx=v.x+(xy?xy[0]:(lx*Math.cos(roll)-ly*Math.sin(roll)))*factor,sy=v.y+(xy?xy[1]:(lx*Math.sin(roll)+ly*Math.cos(roll)))*factor;
    r.source.setVisible(true).setPosition(sx,sy).setDisplaySize(s.width*factor,s.height*factor).setDepth(v.depth+.22).setAlpha(alpha);
-   const fog=state.mistAt?.(point)??0,scattering=clamp(fog*alpha*1.15,0,.15);
+   const fog=state.mistAt?.(point)??0,scattering=clamp((fog+volumeFogAt(state,point)*.16)*alpha*1.15,0,.15);
    r.scatter.setVisible(scattering>.008).setPosition(q.x,q.y).setDisplaySize(s.width*q.scale*1.75,s.height*q.scale*1.48).setDepth(volumeRenderDepth(camera,q,.3)).setAlpha(scattering);
   }
   for(const [id,r] of pool)if(!active.has(id)){r.source.destroy();r.scatter.destroy();pool.delete(id);}

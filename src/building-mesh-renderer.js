@@ -180,7 +180,7 @@ export function setVolumeBeltWarp(view,warp){
   const corners=[[-m.ox,-m.oy,frame.u0,frame.v0],[-m.ox,m.height-m.oy,frame.u0,frame.v1],[m.width-m.ox,m.height-m.oy,frame.u1,frame.v1],[m.width-m.ox,-m.oy,frame.u1,frame.v0]].map(([u,v,tx,ty])=>{const [a,b]=warpVolumeBeltPoint(matrix,u*PIXEL_SIZE*f,v*PIXEL_SIZE*f);return [cm.getX(x+a,y+b),cm.getY(x+a,y+b),tx,ty];});
   const pipe=renderer.pipelines.set(src.pipeline,src);let unit=pipe.setGameObject(src);if(pipe.shouldFlush(6)){pipe.flush();unit=pipe.setGameObject(src);}
   const tint=(((Math.min(1,src.alpha*(camera.alpha??1))*255|0)<<24)|0xffffff)>>>0;
-  for(const i of [0,1,2,0,2,3]){const [a,b,u,v]=corners[i];pipe.batchVert(a,b,u,v,unit,0,tint);}camera.addToRenderList?.(src);
+  for(const i of [0,1,2,0,2,3]){const [a,b,u,v]=corners[i];pipe.batchVert(a,b,u,v,unit,src.volumeFog!==undefined?3+src.volumeFog:0,tint);}camera.addToRenderList?.(src);
  };
 }
 export function meshContainsScreenPoint(view,x,y){
