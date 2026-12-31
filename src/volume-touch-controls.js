@@ -21,7 +21,7 @@ export function attachVolumeTouchControls(scene,state,dock){
  const invoke=key=>{const k=scene.keys[key];k?.emit('down',k,{repeat:false,target:null});};
  function add(label,title,fn){const b=document.createElement('button');b.type='button';b.textContent=label;b.title=title;b.setAttribute('aria-label',title);b.addEventListener('pointerdown',e=>e.stopPropagation());b.addEventListener('click',e=>{e.preventDefault();fn();b.blur();});actions.append(b);}
  add('Q','Поворот камеры влево',()=>{if(!scene.inBag)state.orbit.turn(-1);});add('E','Поворот камеры вправо',()=>{if(!scene.inBag)state.orbit.turn(1);});
- add('−','Отдалить',()=>{if(!scene.inBag)state.distance=Math.min(1150,state.distance+130);});add('+','Приблизить',()=>{if(!scene.inBag)state.distance=Math.max(300,state.distance-130);});
+ add('−','Отдалить',()=>{if(!scene.inBag){if(state.levelMode)state.adjustBrush?.(1);else state.distance=Math.min(1150,state.distance+130);}});add('+','Приблизить',()=>{if(!scene.inBag){if(state.levelMode)state.adjustBrush?.(-1);else state.distance=Math.max(300,state.distance-130);}});
  add('F','Добыть выбранное',()=>invoke('F'));add('Y','Режим выравнивания грунта',()=>invoke('Y'));add('T','Открыть постройку',()=>invoke('T'));add('R','Повернуть постройку',()=>invoke('R'));add('X','Разобрать постройку',()=>invoke('X'));
  add('I','Инвентарь и строительство',()=>invoke('I'));add('↑','Прыжок',()=>invoke('SPACE'));add('H','Оружие',()=>invoke('H'));add('Esc','Отменить или закрыть',()=>invoke('ESC'));
  const clear=()=>reset();window.addEventListener('blur',clear);button.addEventListener('click',()=>{setEnabled(!enabled);button.blur();});

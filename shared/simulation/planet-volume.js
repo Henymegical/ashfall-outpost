@@ -146,12 +146,13 @@ export function volumeGeology(world,p){
  return 'stone';
 }
 export function createPlanetVolume(seed=10000,raw={}){
- const world={seed:Number(seed)>>>0,radius:VOLUME_RADIUS,coreRadius:VOLUME_CORE_RADIUS,edits:new Map(),mined:new Set(),features:new Map(),editChunks:new Map(),baseNodes:new Map(),chunks:new Map(),revisions:new Map()};
+ const world={seed:Number(seed)>>>0,radius:VOLUME_RADIUS,coreRadius:VOLUME_CORE_RADIUS,edits:new Map(),nodeVersions:new Map(),editSequence:0,mined:new Set(),filled:new Set(),features:new Map(),editChunks:new Map(),baseNodes:new Map(),chunks:new Map(),revisions:new Map()};
  world.entrances=generateVolumeEntrances(world);world.mouth=world.entrances[0];
  const validIndex=p=>p.length===3&&p.every(v=>Number.isSafeInteger(v)&&Math.abs(v)<Math.ceil((world.radius+220)/VOLUME_VOXEL));
- for(const [id,d] of Array.isArray(raw.edits)?raw.edits:[]){if(world.edits.size>=MAX_EDIT_NODES)break;const p=vec(String(id));if(validIndex(p)&&Number.isSafeInteger(d)&&d>=-1024&&d<=1024&&vlength(p.map(v=>v*VOLUME_VOXEL))>world.coreRadius+16)world.edits.set(id,d);}
+ for(const [id,d,version] of Array.isArray(raw.edits)?raw.edits:[]){if(world.edits.size>=MAX_EDIT_NODES)break;const p=vec(String(id));if(validIndex(p)&&Number.isSafeInteger(d)&&d>=-1024&&d<=1024&&vlength(p.map(v=>v*VOLUME_VOXEL))>world.coreRadius+16){world.edits.set(id,d);if(Number.isSafeInteger(version)&&version>0){world.nodeVersions.set(id,version);world.editSequence=Math.max(world.editSequence,version);}}}
  for(const id of world.edits.keys())invalidateVolumeNode(world,...vec(id),new Set());
  for(const id of Array.isArray(raw.mined)?raw.mined:[]){if(world.mined.size>=MAX_EDIT_NODES)break;if(typeof id==='string'&&validIndex(vec(id)))world.mined.add(id);}
+ for(const id of Array.isArray(raw.filled)?raw.filled:[]){if(world.filled.size>=MAX_EDIT_NODES)break;if(typeof id==='string'&&validIndex(vec(id)))world.filled.add(id);}
  return world;
 }
 export function densityNode(world,x,y,z,features=null){
@@ -185,6 +186,13 @@ export function invalidateVolumeNode(world,x,y,z,dirty){
  const a=[x,y,z].map(v=>Math.floor(v/VOLUME_CHUNK_CELLS)),xs=x%VOLUME_CHUNK_CELLS===0?[a[0]-1,a[0]]:[a[0]],ys=y%VOLUME_CHUNK_CELLS===0?[a[1]-1,a[1]]:[a[1]],zs=z%VOLUME_CHUNK_CELLS===0?[a[2]-1,a[2]]:[a[2]];
  for(const k of zs)for(const j of ys)for(const i of xs){const id=key(i,j,k);if(!world.editChunks.has(id))world.editChunks.set(id,new Set());world.editChunks.get(id).add(key(x,y,z));if(dirty.has(id))continue;dirty.add(id);world.revisions.set(id,(world.revisions.get(id)??0)+1);}
 }
+function writeVolumeEdit(world,id,next,dirty){
+ world.edits.set(id,next);world.nodeVersions.set(id,++world.editSequence);invalidateVolumeNode(world,...vec(id),dirty);
+}
+function rewardExcavatedCell(world,id,p,reward){
+ if(world.filled.delete(id)){world.mined.add(id);reward.stone=(reward.stone??0)+1;return;}
+ if(world.mined.has(id))return;world.mined.add(id);const material=volumeGeology(world,p);reward[material]=(reward[material]??0)+1;
+}
 export function excavateVolume(world,center,radius=26,{player=null,reach=VOLUME_DIG_REACH}={}){
  if(!Array.isArray(center)||center.length!==3||!center.every(Number.isFinite)||!Number.isFinite(radius)||radius<16||radius>42)return {error:'invalid',reward:{},dirty:[]};
  if(player&&vlength(vsub(center,player))>reach)return {error:'out-of-range',reward:{},dirty:[]};
@@ -199,9 +207,9 @@ export function excavateVolume(world,center,radius=26,{player=null,reach=VOLUME_
   if(d>0||vlength(p)<world.coreRadius+32)continue;
   const old=densityNode(world,x,y,z),next=Math.min(old,quantize(d));
   if(next>=old||world.edits.size>=MAX_EDIT_NODES&&!world.edits.has(key(x,y,z)))continue;
-  world.edits.set(key(x,y,z),next);changed++;invalidateVolumeNode(world,x,y,z,dirty);
+  writeVolumeEdit(world,key(x,y,z),next,dirty);changed++;
  }
- const reward={};for(const {id,p} of before)if(!world.mined.has(id)&&sampleVolumeDensity(world,p)<=0){world.mined.add(id);const material=volumeGeology(world,p);reward[material]=(reward[material]??0)+1;}
+ const reward={};for(const {id,p} of before)if(sampleVolumeDensity(world,p)<=0)rewardExcavatedCell(world,id,p,reward);
  return {error:changed?null:'empty',reward,dirty:[...dirty],changed};
 }
 // Cut-only surface grading. A capped radial plane removes high rock from
@@ -221,22 +229,63 @@ export function gradeVolumeSurface(world,center,targetRadius,radius=48){
   if(d>radius||r<targetRadius-20||r>base+40||r<world.coreRadius+32)continue;
   const blend=smooth((d-radius*.68)/(radius*.32)),original=planetSurfaceRadius(world,p),plane=targetRadius+Math.max(0,original-targetRadius+12)*blend,old=densityNode(world,x,y,z),next=Math.min(old,quantize(plane-r)),id=key(x,y,z);
   if(next>=old||world.edits.size>=MAX_EDIT_NODES&&!world.edits.has(id))continue;
-  world.edits.set(id,next);changed++;invalidateVolumeNode(world,x,y,z,dirty);
+  writeVolumeEdit(world,id,next,dirty);changed++;
  }
- const reward={};for(const {id,p} of before)if(!world.mined.has(id)&&sampleVolumeDensity(world,p)<=0){world.mined.add(id);const material=volumeGeology(world,p);reward[material]=(reward[material]??0)+1;}
+ const reward={};for(const {id,p} of before)if(sampleVolumeDensity(world,p)<=0)rewardExcavatedCell(world,id,p,reward);
  return {error:changed?null:'already-level',reward,dirty:[...dirty],changed};
 }
-export function serializePlanetVolume(world){return {version:1,seed:world.seed,radius:world.radius,edits:[...world.edits],mined:[...world.mined]};}
+// A held, gravity-aligned brush cuts and fills a shallow surface band toward
+// one fixed reference radius. All candidate edits are prepared before
+// mutation; storage expenditure and physical changes are atomic.
+export function terraformVolumeSurface(world,center,targetRadius,radius=36,stone=0){
+ const empty=error=>({error,reward:{},dirty:[],changed:0,spent:0,fillBlocked:false});
+ if(!Array.isArray(center)||center.length!==3||!center.every(Number.isFinite)||!Number.isFinite(targetRadius)||!Number.isFinite(stone)||radius<24||radius>56||volumeDepth(world,center)>28||targetRadius<world.radius-140||targetRadius>world.radius+160)return empty('invalid');
+ const up=vnorm(center),base=vlength(center);if(Math.abs(targetRadius-base)>60)return empty('height-range');
+ const extent=radius+48,lo=center.map(v=>Math.floor((v-extent)/VOLUME_VOXEL)),hi=center.map(v=>Math.ceil((v+extent)/VOLUME_VOXEL)),changes=new Map(),cells=[];
+ const patch=p=>{const off=vsub(p,center),along=vdot(off,up);return {r:vlength(p),d:vlength(vsub(off,vscale(up,along)))};};
+ // Only alter the natural shallow surface skin and at most 18 units of
+ // vertical progress per pulse. Do not fill separate enclosed cavities.
+ const localGround=new Map();function ground(p){const n=vnorm(p),k=n.map(v=>Math.round(v*world.radius/8)).join(':');if(localGround.has(k))return localGround.get(k);
+  const r=planetSurfaceRadius(world,n);let high=r+75,low=high-4,previous=sampleVolumeDensity(world,vscale(n,high));
+  if(previous>=0){localGround.set(k,null);return null;}
+  for(;low>=r-42;high=low,low-=4){const d=sampleVolumeDensity(world,vscale(n,low));if(d>=0&&previous<0){let a=low,b=high;for(let i=0;i<9;i++){const m=(a+b)*.5;if(sampleVolumeDensity(world,vscale(n,m))>=0)a=m;else b=m;}const value=(a+b)*.5;localGround.set(k,value);return value;}previous=d;}
+  localGround.set(k,null);return null;
+ }
+ for(let z=lo[2];z<=hi[2];z++)for(let y=lo[1];y<=hi[1];y++)for(let x=lo[0];x<=hi[0];x++){
+  const p=[x*VOLUME_VOXEL,y*VOLUME_VOXEL,z*VOLUME_VOXEL],{r,d}=patch(p);if(d>=radius||r<base-70||r>base+70)continue;const surface=ground(p);if(surface===null||r<surface-22||r>surface+34)continue;
+  const t=1-smooth((d-radius*.68)/(radius*.32)),height=surface+clamp(targetRadius-surface,-18,18)*t,old=densityNode(world,x,y,z),desired=quantize(height-r),id=key(x,y,z);
+  // Avoid changing deep positive density or disconnected air. Only nodes
+  // near the current surface/target crossing need to move.
+  const next=height>=surface?Math.max(old,desired):Math.min(old,desired);if(next===old||Math.abs(height-surface)<.5||world.edits.size+changes.size>=MAX_EDIT_NODES&&!world.edits.has(id))continue;
+  changes.set(id,{old,next});
+ }
+ if(!changes.size)return empty('already-level');
+ function sample(p,candidate){const q=p.map(v=>v/VOLUME_VOXEL),a=q.map(Math.floor),f=q.map((v,i)=>v-a[i]),order=[0,1,2].sort((i,j)=>f[j]-f[i]||i-j),v0=[...a],v1=[...a],v2=[...a],v3=a.map(v=>v+1);v1[order[0]]++;v2[order[0]]++;v2[order[1]]++;const [u,v,w]=order.map(i=>f[i]),node=a=>candidate.get(key(...a))?.next??densityNode(world,...a);return (node(v0)*(1-u)+node(v1)*(u-v)+node(v2)*(v-w)+node(v3)*w)/16;}
+ for(let z=lo[2]-1;z<=hi[2];z++)for(let y=lo[1]-1;y<=hi[1];y++)for(let x=lo[0]-1;x<=hi[0];x++){
+  const p=[(x+.5)*VOLUME_VOXEL,(y+.5)*VOLUME_VOXEL,(z+.5)*VOLUME_VOXEL],{r,d}=patch(p);if(d>radius+16||r<base-85||r>base+85)continue;const old=sampleVolumeDensity(world,p);cells.push({p,id:key(x,y,z),old});
+ }
+ function transitions(candidate){let filled=[],cut=[];for(const c of cells){const next=sample(c.p,candidate);if(c.old<=0&&next>0)filled.push(c);else if(c.old>0&&next<=0)cut.push(c);}return {filled,cut};}
+ let selected=changes,{filled,cut}=transitions(selected),paidCutStone=cut.filter(c=>world.filled.has(c.id)||!world.mined.has(c.id)&&volumeGeology(world,c.p)==='stone').length;
+ const adding=[...selected.values()].some(e=>e.next>e.old);let spent=adding?Math.max(1,filled.length):0,fillBlocked=false;
+ if(spent>Math.max(0,Math.floor(stone))+paidCutStone){fillBlocked=true;selected=new Map([...changes].filter(([,v])=>v.next<v.old));if(!selected.size)return {...empty('soil-needed'),fillBlocked:true};({filled,cut}=transitions(selected));spent=0;}
+ const dirty=new Set(),reward={};for(const [id,value] of selected)writeVolumeEdit(world,id,value.next,dirty);
+ for(const c of cut)rewardExcavatedCell(world,c.id,c.p,reward);for(const c of filled){world.mined.add(c.id);world.filled.add(c.id);}
+ return {error:null,reward,dirty:[...dirty],changed:selected.size,spent,fillBlocked,filled:filled.length,cut:cut.length};
+}
+const versionedEdit=(world,id)=>world.nodeVersions.has(id)?[id,world.edits.get(id),world.nodeVersions.get(id)]:[id,world.edits.get(id)];
+export function serializePlanetVolume(world){return {version:1,seed:world.seed,radius:world.radius,edits:[...world.edits.keys()].map(id=>versionedEdit(world,id)),mined:[...world.mined],filled:[...world.filled]};}
 
 // The server sends only edited nodes belonging to a peer's actual nearby
 // chunks. Immutable base geology is regenerated locally from the seed.
-export function volumeChunkEdits(world,id){return [...(world.editChunks.get(id)??[])].map(k=>[k,world.edits.get(k)]);}
+export function volumeChunkEdits(world,id){return [...(world.editChunks.get(id)??[])].map(k=>versionedEdit(world,k));}
 export function applyVolumeEdits(world,entries){
  const dirty=new Set();
- for(const [id,d] of entries??[]){
+ for(const [id,d,version] of entries??[]){
   const p=vec(String(id));if(p.length!==3||!p.every(Number.isSafeInteger)||!Number.isSafeInteger(d)||d< -1024||d>1024||vlength(p.map(v=>v*VOLUME_VOXEL))<world.coreRadius+32||p.some(v=>Math.abs(v)>Math.ceil((world.radius+220)/VOLUME_VOXEL)))continue;
-  const old=world.edits.get(id);if(old!==undefined&&old<=d)continue;
-  world.edits.set(id,d);invalidateVolumeNode(world,...p,dirty);
+  const old=world.edits.get(id),last=world.nodeVersions.get(id)??0,sequenced=Number.isSafeInteger(version)&&version>0;
+  if(sequenced){if(version<=last)continue;world.nodeVersions.set(id,version);world.editSequence=Math.max(world.editSequence,version);}
+  else if(last>0||old!==undefined&&old<=d)continue;
+  if(old===d)continue;world.edits.set(id,d);invalidateVolumeNode(world,...p,dirty);
  }
  return [...dirty];
 }

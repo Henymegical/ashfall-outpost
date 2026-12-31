@@ -3,7 +3,7 @@ import {volumeRenderDepth} from './volume-occlusion.js';
 import {createVolumeMotion,volumeMotionRebase,volumeMotionTick,renderVolumeMotion} from './volume-motion.js';
 import {createVolumePlayer,stepVolumePlayer} from '../shared/simulation/planet-volume-player.js';
 import {planetTangentBasis,projectPlanetFacing} from '../shared/simulation/planet-camera.js';
-import {applyVolumeEdits,vlength,vsub,vscale,vadd} from '../shared/simulation/planet-volume.js';
+import {applyVolumeEdits,volumeDepth,vlength,vsub,vscale,vadd} from '../shared/simulation/planet-volume.js';
 import {STEP_MS} from '../shared/simulation/match.js';
 import {gameState,propId} from './world.js';
 import {unit,rotateBody} from './factory.js';
@@ -12,7 +12,7 @@ import {projectPlanetPoint} from '../shared/simulation/planet-camera.js';
 import {invalidatePropIndex} from '../shared/simulation/prop-index.js';
 import {createGear} from '../shared/simulation/expedition-gear.js';
 
-const ERRORS={'wrong-zone':'Действие здесь недоступно','no-target':'Нет цели','out-of-range':'Подойди ближе','too-far':'Слишком далеко','uneven-ground':'Нужна ровная площадка','materials':'Не хватает материалов','occupied':'Место занято','no-stock':'Нет в рюкзаке','core-heat':'Слишком горячо','unavailable':'Система ещё недоступна','already-level':'Площадка уже ровная','protected-mouth':'Природный вход нельзя срезать','player-blocking':'Отойди от площадки','cooldown':'Инструмент восстанавливается'};
+const ERRORS={'wrong-zone':'Действие здесь недоступно','no-target':'Нет цели','out-of-range':'Подойди ближе','too-far':'Слишком далеко','uneven-ground':'Нужна ровная площадка','materials':'Не хватает материалов','occupied':'Место занято','no-stock':'Нет в рюкзаке','core-heat':'Слишком горячо','unavailable':'Система ещё недоступна','already-level':'Площадка уже ровная','protected-mouth':'Природный вход нельзя срезать','player-blocking':'Отойди от площадки','cooldown':'Инструмент восстанавливается','soil-needed':'Для засыпки нужен камень','sample-height':'Выбери новую опорную высоту','height-range':'Слишком большой перепад высоты'};
 export const volumeSessionRequested=(search=location.search)=>new URLSearchParams(search).get('world')==='volume';
 export function attachVolumeSession(scene,state){
  const params=new URLSearchParams(location.search),solo=!params.has('coop'),local=solo||params.get('coop')==='local',world=state.world,actor=state.actor,peerViews=new Map(),commands=new Map();
@@ -26,7 +26,7 @@ export function attachVolumeSession(scene,state){
   onStatus:setStatus,
   onResult:r=>{const c=commands.get(r.id);commands.delete(r.id);if(!c)return;if(r.error)feedback(ERRORS[r.error]??'Действие недоступно');else if(c.type==='build'){if(scene.building!=='belt')scene.select(false);}
    else if(c.label)feedback(c.label(r.moved??true));else if(r.moved)feedback('Перемещено: '+r.moved);},
-  onVolumeReset:r=>{if(r.seed!==world.seed){feedback('Номер мира не совпадает. Открой ссылку приглашения целиком.');return;}if(epoch!==-1&&epoch!==r.epoch){world.edits.clear();world.editChunks.clear();world.chunks.clear();world.revisions.clear();world.baseNodes.clear();state.worldEditRevision=(state.worldEditRevision??0)+1;state.anchors.clear();state.renderer.excavated([...world.revisions.keys()]);}epoch=r.epoch;},
+  onVolumeReset:r=>{if(r.seed!==world.seed){feedback('Номер мира не совпадает. Открой ссылку приглашения целиком.');return;}if(epoch!==-1&&epoch!==r.epoch){const dirty=[...world.revisions.keys()];world.edits.clear();world.nodeVersions.clear();world.editSequence=0;world.filled.clear();world.editChunks.clear();world.chunks.clear();world.revisions.clear();world.baseNodes.clear();state.worldEditRevision=(state.worldEditRevision??0)+1;state.anchors.clear();state.renderer.excavated(dirty);}epoch=r.epoch;},
   onVolumeChunk:r=>{if(epoch!==-1&&r.epoch!==epoch)return;const dirty=applyVolumeEdits(world,r.edits);if(dirty.length){state.worldEditRevision=(state.worldEditRevision??0)+1;state.renderer.excavated(dirty);state.anchors.clear();}},
   onSnapshot:s=>{latest=s;if(session)applySnapshot(s);},
  };
@@ -36,6 +36,7 @@ export function attachVolumeSession(scene,state){
   if(first){pending=[];sequence=raw.ack;initialized=true;}
   pending=pending.filter(p=>p.seq>raw.ack);
   Object.assign(actor,{position:[...raw.position],frame:planetTangentBasis(raw.position,raw.forward),health:raw.health,facingWorld:raw.facingWorld&&((scene.time.now-(state.shotAt??-Infinity))>VOLUME_PLAYER_AIM_HOLD||first)?[...raw.facingWorld]:actor.facingWorld,grounded:raw.grounded,vertical:raw.vertical,heat:raw.heat,jumpCooldown:raw.jumpCooldown,travel:raw.travel});
+  if(first){state.cutaway=Math.max(0,Math.min(1,(volumeDepth(world,actor.position)-12)/65));state.natureDirty=true;}
   for(const input of pending)stepVolumePlayer(world,actor,{...input,preserveFacing:scene.time.now-(state.shotAt??-Infinity)<VOLUME_PLAYER_AIM_HOLD},STEP_MS);
   const delta=vsub(prior,actor.position);if(first||vlength(delta)>1.5)volumeMotionRebase(motion,actor.position,first);
   scene.snapshot=s;scene.health=raw.health;scene.phase=s.phase;scene.wave=s.wave;scene.online=s.online;scene.powerOverride=s.powerOverride;scene.threatLevel=s.threatLevel;

@@ -1,5 +1,7 @@
+import {attachVolumeCaveNavigation} from './volume-cave-navigation.js';
+import {pickCaveRock} from './volume-cave-picking.js';
 import {VOLUME_SURFACE_BIOMES,VOLUME_CAVE_BIOMES,surfaceBiomeAt,caveBiomeAt} from '../shared/simulation/volume-biome.js';
-import {volumeLevelPlan,volumeLevelGuard} from '../shared/simulation/volume-leveling.js';
+import {volumeLevelPlan,volumeTerraformGuard,VOLUME_BRUSH_RADII,VOLUME_BRUSH_INTERVAL} from '../shared/simulation/volume-leveling.js';
 import {volumeChartArtYaw,volumeGroundFootprint,projectVolumeFootprint,volumeChartScale,bodyQuarterTurn,volumeChartAxes,volumeChartPose,volumeArtGroup} from './volume-chart-art.js';
 import {attachVolumeShadows} from './volume-shadows.js';
 import {attachVolumeTouchControls,volumeTouchAxes} from './volume-touch-controls.js';
@@ -19,7 +21,7 @@ import {propArtAngle,warmEquipmentArt} from './primitives.js';
 import {withYaw,Orbit} from './projection.js';
 import {attachVolumeCombatVisual} from './volume-combat-visual.js';
 import {attachVolumeSession,volumeSessionRequested} from './volume-session.js';
-import {createPlanetVolume,serializePlanetVolume,volumeDepth,volumeTemperature,excavateVolume,naturalMouth,volumeGeology,vlength,vsub,vnorm,vscale,vadd,vdot,sampleVolumeDensity} from '../shared/simulation/planet-volume.js';
+import {createPlanetVolume,serializePlanetVolume,planetSurfaceRadius,volumeDepth,volumeTemperature,excavateVolume,naturalMouth,volumeGeology,vlength,vsub,vnorm,vscale,vadd,vdot,sampleVolumeDensity} from '../shared/simulation/planet-volume.js';
 import {createVolumePlayer,stepVolumePlayer,serializeVolumePlayer,orientVolumePlayer} from '../shared/simulation/planet-volume-player.js';
 import {makePlanetCamera,projectPlanetPoint,planetScreenRay,constrainPlanetCamera,projectPlanetFacing,planetTangentBasis} from '../shared/simulation/planet-camera.js';
 import {radialToVolumeGrid,canonicalVolumeCell,gridFaceAt,volumeUnitCenter,volumeFootprintLevel,volumePlacementLevel,validVolumeFootprint,volumeDistanceToFootprint,createVolumeCollisionIndex,createVolumeFootprintIndex} from '../shared/simulation/volume-grid.js';
@@ -130,7 +132,7 @@ export function attachVolumePlanet(scene,saved){
   const pitch=Math.PI/4,dist=580;
   state.visualZoom+=(580/state.distance-state.visualZoom)*(1-Math.exp(-dt/105));
   const focus=updateVolumeCameraFollow(state.cameraFollow,state.renderPosition??actor.position,actor.frame.up,dt,scene.walking,graphicsSettings.enabled('cameraLock'));
-  state.camera=makePlanetCamera(focus,actor.frame,{yaw:state.yaw,distance:dist,pitch,perspective:.16,zoom:state.visualZoom,width:state.logicalWidth,height:state.logicalHeight});
+  state.camera=makePlanetCamera(focus,actor.frame,{yaw:state.yaw,distance:dist,pitch,perspective:.16,zoom:state.visualZoom*(1+.18*state.cutaway),width:state.logicalWidth,height:state.logicalHeight});
   state.camera.cutaway=state.cutaway;state.camera.fog=fogPreference.enabled;state.camera.grade=graphicsSettings.enabled('grade');state.camera.grain=graphicsSettings.enabled('grain');
   if(state.cutaway>.06){
    const feet=actor.position,epsilon=5,normal=vnorm([0,1,2].map(i=>{const a=[...feet],b=[...feet];a[i]-=epsilon;b[i]+=epsilon;return sampleVolumeDensity(world,a)-sampleVolumeDensity(world,b);}));
@@ -143,7 +145,7 @@ export function attachVolumePlanet(scene,saved){
  };
  const orbit=(key,sign)=>scene.input.keyboard.on('keydown-'+key,event=>{if(!event.repeat&&!scene.inBag)state.orbit.turn(sign);});
  orbit('Q',-1);orbit('E',1);
- scene.input.on('wheel',(_pointer,_objects,_dx,dy)=>{if(!scene.inBag)state.distance=Math.max(300,Math.min(1150,state.distance+Math.sign(dy)*65));});
+ scene.input.on('wheel',(_pointer,_objects,_dx,dy)=>{if(scene.inBag)return;if(state.levelMode){state.adjustBrush?.(Math.sign(dy));return;}state.distance=Math.max(300,Math.min(1150,state.distance+Math.sign(dy)*65));});
  function anchor(p){
   const k=p.kind+':'+p.x+':'+p.y+':'+p.w+':'+p.h;let point=state.anchors.get(k);
   if(!point){point=volumeUnitCenter(world,p,{accurate:true});state.anchors.set(k,point);if(state.anchors.size>3000)state.anchors.delete(state.anchors.keys().next().value);}
@@ -227,40 +229,43 @@ export function attachVolumePlanet(scene,saved){
  };
  scene.drawProp=p=>{if(p.kind==='cave')return;createProp(scene,p,false);positionProp(p);};
  scene.updateStatus=()=>{oldStatus();const depth=Math.round(volumeDepth(world,actor.position)),heat=Math.round(volumeTemperature(world,actor.position));document.getElementById('game-status').textContent=(depth>12?VOLUME_CAVE_BIOMES[caveBiomeAt(world,actor.position)].name+' · глубина '+depth:VOLUME_SURFACE_BIOMES[surfaceBiomeAt(world,actor.position)].name+' · высота '+Math.round(-depth))+' · '+heat+'°C · R '+world.radius;};
- scene.select=(kind,force=false)=>{if(kind&&!volumeBuildAvailable(kind)){scene.message('Эта постройка пока недоступна');return;}state.levelMode=false;oldSelect(kind,force);scene.grid.setVisible(false);};
+ scene.select=(kind,force=false)=>{if(kind&&!volumeBuildAvailable(kind)){scene.message('Эта постройка пока недоступна');return;}state.levelMode=false;state.levelHeld=false;state.levelReference=null;oldSelect(kind,force);scene.grid.setVisible(false);};
  state.toggleLevel=(on=!state.levelMode)=>{
   if(scene.inBag)return;if(on&&volumeDepth(world,actor.position)>=30){scene.message('Выравнивание доступно на поверхности');return;}
-  scene.select(false);state.levelMode=Boolean(on);scene.message(on?'Выравнивание грунта · ЛКМ · Y/Esc — выйти':'Выравнивание отключено');
+  scene.select(false);state.levelMode=Boolean(on);state.levelRadius??=36;state.levelReference=null;state.levelHeld=false;scene.message(on?'Выравнивание · нажми ЛКМ для опорной высоты, веди кистью · колесо — размер':'Выравнивание отключено');
  };
+ state.adjustBrush=sign=>{if(state.levelHeld)return;const i=VOLUME_BRUSH_RADII.indexOf(state.levelRadius??36);state.levelRadius=VOLUME_BRUSH_RADII[Math.max(0,Math.min(VOLUME_BRUSH_RADII.length-1,i+sign))];state.levelPlanKey=null;};
  function currentLevelPlan(pointer){
-  const hit=surfaceTrace(pointer);if(!hit)return null;const cell=canonicalVolumeCell(hit.point),key=[cell.x,cell.y,state.worldEditRevision??0].join(':');
-  if(state.levelPlanKey!==key){state.levelPlanKey=key;state.levelPlan=volumeLevelPlan(world,hit.point);}
+  const hit=surfaceTrace(pointer);if(!hit)return null;const cell=canonicalVolumeCell(hit.point),reference=state.levelReference,radius=state.levelRadius??36,key=[cell.x,cell.y,...hit.point.map(v=>Math.round(v/4)),state.worldEditRevision??0,radius,reference?.targetRadius??'sample'].join(':');
+  if(state.levelPlanKey!==key){state.levelPlanKey=key;const p=volumeLevelPlan(world,hit.point);state.levelPlan=p?{...p,center:hit.point,radius,targetRadius:reference?.targetRadius??vlength(hit.point),hitPoint:hit.point}:null;}
   return state.levelPlan;
  }
  const currentLevelGuard=(plan,fresh=false)=>{
-  if(!plan)return 'no-target';const key=[plan.cell.x,plan.cell.y,state.worldEditRevision??0,...actor.position.map(v=>Math.round(v))].join(':');
+  if(!plan)return 'no-target';const key=[plan.cell.x,plan.cell.y,state.worldEditRevision??0,plan.radius,plan.targetRadius,...actor.position.map(v=>Math.round(v))].join(':');
   if(!fresh&&state.levelGuardCache?.key===key)return state.levelGuardCache.reason;
-  let reason=volumeLevelGuard(world,plan,actor.position,scene.props);
-  if(!reason){const origin=vadd(actor.position,vscale(actor.frame.up,16)),hit=raycastVolume(world,origin,vnorm(vsub(plan.center,origin)),78),cell=hit&&canonicalVolumeCell(hit.point);if(!cell||cell.x!==plan.cell.x||cell.y!==plan.cell.y)reason='no-target';}
+  let reason=volumeTerraformGuard(world,plan,actor.position,scene.props);
+  if(!reason){const origin=vadd(actor.position,vscale(actor.frame.up,16)),hit=raycastVolume(world,origin,vnorm(vsub(plan.hitPoint,origin)),78),cell=hit&&canonicalVolumeCell(hit.point);if(!cell||cell.x!==plan.cell.x||cell.y!==plan.cell.y)reason='no-target';}
   state.levelGuardCache={key,reason};return reason;
  };
  state.applyLevel=pointer=>{
-  if(!state.levelMode||!state.dispatch)return;const plan=currentLevelPlan(pointer),reason=currentLevelGuard(plan,true);
-  if(reason){scene.message(({ 'out-of-range':'Слишком далеко','player-blocking':'Отойди от площадки','protected-mouth':'Не трогаем природный вход','occupied':'Освободи площадку','already-level':'Площадка уже ровная','wrong-zone':'Только на поверхности'})[reason]??'Невозможно выровнять');return;}
-  const origin=vadd(actor.position,vscale(actor.frame.up,16));state.dispatch('volume-level',{direction:vnorm(vsub(plan.center,origin)),x:plan.cell.x,y:plan.cell.y},()=> 'Грунт выровнен');
+  if(!state.levelMode||!state.dispatch)return;const plan=currentLevelPlan(pointer);if(!plan){scene.message('Выбери участок грунта');return;}
+  const origin=vadd(actor.position,vscale(actor.frame.up,16)),direction=vnorm(vsub(plan.hitPoint,origin));
+  state.levelStroke=(state.levelStroke??0)+1;state.levelReference={targetRadius:vlength(plan.hitPoint),anchor:[...plan.hitPoint]};state.levelPlanKey=null;state.levelHeld=true;state.levelPulseAt=scene.time.now+VOLUME_BRUSH_INTERVAL;
+  state.dispatch('volume-level',{direction,x:plan.cell.x,y:plan.cell.y,stroke:state.levelStroke,radius:state.levelRadius??36,sample:true},()=> 'Опорная высота выбрана');
  };
+ const finishLevel=()=>{state.levelHeld=false;state.levelReference=null;state.levelPlanKey=null;};scene.input.on('pointerup',finishLevel);scene.input.on('gameout',finishLevel);window.addEventListener('blur',finishLevel);scene.events.once('shutdown',()=>window.removeEventListener('blur',finishLevel));
+ function pulseLevel(time){
+  if(!state.levelHeld||!state.levelMode||scene.inBag||time<(state.levelPulseAt??0))return;state.levelPulseAt=time+VOLUME_BRUSH_INTERVAL+60;
+  const plan=currentLevelPlan(scene.input.activePointer),reason=currentLevelGuard(plan,true);if(reason)return;
+  const direction=vnorm(vsub(plan.hitPoint,vadd(actor.position,vscale(actor.frame.up,16))));state.dispatch('volume-level',{direction,x:plan.cell.x,y:plan.cell.y,stroke:state.levelStroke,radius:plan.radius,sample:false},()=> 'Выравнивание');
+ }
 
  function miningTarget(){
   if(!state.camera)return null;const pointer=scene.input.activePointer;let hit;
   if(scene.pointerInGame){
    const ray=planetScreenRay(state.camera,pointer.x,pointer.y);
    if(state.cutaway>.25){
-    // Project the pointer onto the actor's tangent plane, then trace from
-    // the real drill/head. This prevents a visual cutaway mining through walls.
-    const origin=vadd(actor.position,vscale(actor.frame.up,16)),denom=vdot(ray.direction,actor.frame.up);
-    if(Math.abs(denom)>.001){const t=vdot(vsub(origin,ray.origin),actor.frame.up)/denom;
-     if(t>0){const target=vadd(ray.origin,vscale(ray.direction,t)),direction=vsub(target,origin);if(vlength(direction)>3)hit=raycastVolume(world,origin,vnorm(vadd(direction,vscale(actor.frame.up,-12))),68);}
-    }
+    return pickCaveRock(world,actor,state.camera,pointer,renderer.activeCut,{isVisible:p=>renderer.isSectionVisible(p,state.camera)});
    }else hit=surfaceTrace(pointer);
   }
   if(hit&&vlength(vsub(hit.point,actor.position))<75)return {...hit,fromPointer:true};
@@ -270,7 +275,7 @@ export function attachVolumePlanet(scene,saved){
  scene.mine=()=>{if(scene.inBag||scene.building||state.mining||state.levelMode)return;
   const pointer=scene.input.activePointer,target=[...state.natural.values()].filter(p=>p.kind!=='deposit'&&p.view?.visible&&pointer.x>p.view.x-p.halfWidth&&pointer.x<p.view.x+p.halfWidth&&pointer.y>p.top&&pointer.y<p.front&&scene.near(p,65)).sort((a,b)=>b.front-a.front)[0];
   if(target&&state.dispatch){state.dispatch('volume-mine',{targetId:propId(target),direction:vnorm(vsub(anchor(target),actor.position))});return;}
-  const hit=miningTarget();if(!hit){scene.message('Наведи на породу в пределах досягаемости');return;}if(state.dispatch){state.dispatch('volume-mine',{direction:vnorm(vsub(hit.point,vadd(actor.position,vscale(actor.frame.up,16))))});return;}state.mining={hit,elapsed:0};};
+  const hit=miningTarget();if(!hit||hit.reachable===false){scene.message('Наведи на видимую породу в пределах досягаемости');return;}if(state.dispatch){state.dispatch('volume-mine',{direction:hit.direction??vnorm(vsub(hit.point,vadd(actor.position,vscale(actor.frame.up,16))))});return;}state.mining={hit,elapsed:0};};
  scene.firePlayer=pointer=>{
   if(!scene.equipped){scene.message('H — экипировать карабин');return;}
   if(!state.dispatch||!state.camera||scene.time.now<(state.nextShotAt??0))return;
@@ -292,8 +297,12 @@ export function attachVolumePlanet(scene,saved){
   scene.cellPreview.clear();const hit=state.aim;state.previewFootprint=[];
   if(state.levelMode){
    const plan=scene.pointerInGame?currentLevelPlan(scene.input.activePointer):null;if(!plan)return;
-   const frame=planetTangentBasis(plan.center),points=Array.from({length:16},(_,i)=>{const a=i*Math.PI/8,point=vadd(plan.center,vadd(vscale(frame.right,Math.cos(a)*plan.radius),vscale(frame.forward,Math.sin(a)*plan.radius)));return projectPlanetPoint(state.camera,vscale(vnorm(point),vlength(plan.center)+1));});
-   if(points.every(Boolean)){scene.cellPreview.lineStyle(2,currentLevelGuard(plan)?0xef8676:0x9bdabc,.95).strokePoints(points,true,true);state.previewFootprint=points;}return;
+   const frame=planetTangentBasis(plan.center),points=Array.from({length:16},(_,i)=>{const a=i*Math.PI/8,point=vadd(plan.center,vadd(vscale(frame.right,Math.cos(a)*plan.radius),vscale(frame.forward,Math.sin(a)*plan.radius)));return projectPlanetPoint(state.camera,vscale(vnorm(point),plan.targetRadius+1));});
+   if(points.every(Boolean)){const reason=currentLevelGuard(plan),delta=plan.targetRadius-vlength(plan.center),color=reason?0xef8676:delta>3?0x87bce8:delta< -3?0xe9ba83:0x9bdabc;scene.cellPreview.lineStyle(2,color,.95).strokePoints(points,true,true);state.previewFootprint=points;
+    if(!reason){const now=performance.now();if(state.levelPreviewKey!==state.levelPlanKey&&now-(state.levelPreviewAt??-Infinity)>80){state.levelPreviewKey=state.levelPlanKey;state.levelPreviewAt=now;state.levelPreview=[];for(let i=0;i<8;i++){const a=i*Math.PI/4,n=vnorm(vadd(plan.center,vadd(vscale(frame.right,Math.cos(a)*plan.radius*.7),vscale(frame.forward,Math.sin(a)*plan.radius*.7)))),r=planetSurfaceRadius(world,n),hit=raycastVolume(world,vscale(n,r+80),vscale(n,-1),140);if(hit)state.levelPreview.push({ground:hit.point,target:vscale(n,plan.targetRadius+1),delta:plan.targetRadius-vlength(hit.point)});}}
+     for(const sample of state.levelPreview??[]){if(Math.abs(sample.delta)<2)continue;const from=projectPlanetPoint(state.camera,sample.ground),to=projectPlanetPoint(state.camera,sample.target);if(!from||!to)continue;const shade=sample.delta>0?0x8ac8ec:0xf0af6d;scene.cellPreview.lineStyle(1.7,shade,.9).lineBetween(from.x,from.y,to.x,to.y);scene.cellPreview.fillStyle(shade,.85).fillRect(to.x-1.6,to.y-1.6,3.2,3.2);}
+    }
+   }return;
   }
   if(scene.building&&scene.ghost){
    const cell=scene.pointerInGame?scene.getCell(scene.input.activePointer):null,p=scene.ghost;if(!cell){p.view.setVisible(false);return;}
@@ -313,7 +322,7 @@ export function attachVolumePlanet(scene,saved){
     // the actual struck rock face, not an imaginary surface atlas cell.
     const n=vnorm(hit.normal),axis=Math.abs(n[2])>.94?[1,0,0]:[0,0,1],right=vnorm(vsub(axis,vscale(n,vdot(axis,n)))),up=vnorm([n[1]*right[2]-n[2]*right[1],n[2]*right[0]-n[0]*right[2],n[0]*right[1]-n[1]*right[0]]);
     const corners=[[-1,-1],[1,-1],[1,1],[-1,1]].map(([x,y])=>projectPlanetPoint(state.camera,vadd(vadd(hit.point,vscale(n,1.3)),vadd(vscale(right,8*x),vscale(up,8*y)))));
-    if(corners.every(Boolean)){scene.cellPreview.lineStyle(2,0xd7d1aa,.92).strokePoints(corners,true,true);state.previewFootprint=corners;}
+    if(corners.every(Boolean)){scene.cellPreview.lineStyle(2,hit.reachable===false?0xc8756d:0xf0d49b,.95).strokePoints(corners,true,true);state.previewFootprint=corners;}
    }
   }
  };
@@ -343,15 +352,15 @@ export function attachVolumePlanet(scene,saved){
   for(const p of scene.units)positionProp(p,dt,time);for(const p of state.natureViews){positionProp(p,dt,time);if(p.view?.visible)p.volumeLastVisible=performance.now();else if(performance.now()-(p.volumeLastVisible??0)>2500&&!naturePrepareVisible(p)){p.view?.destroy();p.crystalLight?.destroy();state.natureViews.delete(p);state.pendingNature.push(p);state.natureQueueSortDirty=true;state.natureQueueDrained=false;}}state.drawVolumeShadows?.(time);
   if(state.orbit.yaw===state.orbit.target&&!scene.inBag&&!scene.walking&&delta<21)warmEquipmentArt(scene);
   for(const e of scene.enemies??[]){const point=volumeUnitCenter(world,{x:e.x,y:e.y,w:0,h:0,volumeGrid:true}),q=projectPlanetPoint(state.camera,point);if(e.view?.scene)e.view.setVisible(surface&&Boolean(q)).setPosition(q?.x??0,q?.y??0).setDepth(10000+state.camera.far-(q?.z??0));}
-  state.drawPeers?.(time);state.drawCombat?.(time,dt);state.drawAtmosphere?.(time);state.drawVolumeLights?.(time);
+  state.drawPeers?.(time);state.drawCombat?.(time,dt);state.drawCaveNavigation?.(time);state.drawAtmosphere?.(time);state.drawVolumeLights?.(time);
   scene.effects?.setVisible(false);
   if(scene.building||state.levelMode){state.aim=null;state.hoverUnit=null;}
   else if(time-(state.lastAimAt??-Infinity)>60||state.lastAimPointerX!==scene.input.activePointer.x||state.lastAimPointerY!==scene.input.activePointer.y){state.lastAimAt=time;state.lastAimPointerX=scene.input.activePointer.x;state.lastAimPointerY=scene.input.activePointer.y;state.aim=miningTarget();state.hoverUnit=scene.pointerInGame&&state.cutaway<.25?scene.targetUnit(false):null;}
-  scene.drawCellPreview();
-  if(time-state.lastUI>200){state.lastUI=time;scene.updateStatus();if(state.mining)document.getElementById('hint').textContent='Выработка породы · '+Math.round(state.mining.elapsed/gearMiningTime(scene.gear,1100)*100)+'%';else if(state.levelMode)document.getElementById('hint').textContent='ЛКМ — срезать неровность · Y/Esc — выйти';else if(scene.building)document.getElementById('hint').textContent=scene.placementError(scene.getCell(scene.input.activePointer))||'ЛКМ — поставить · R — повернуть';else document.getElementById('hint').textContent=state.aim?'F — копать '+(MATERIALS[state.aim.material]?.short??'порода'):'WASD — ходьба · Space — прыжок · Q/E — камера · F — копать · R — поворот';}
+  if(state.levelMode)pulseLevel(time);scene.drawCellPreview();
+  if(time-state.lastUI>200){state.lastUI=time;scene.updateStatus();if(state.mining)document.getElementById('hint').textContent='Выработка породы · '+Math.round(state.mining.elapsed/gearMiningTime(scene.gear,1100)*100)+'%';else if(state.levelMode)document.getElementById('hint').textContent=(state.levelHeld?'Опорная высота '+Math.round(state.levelReference?.targetRadius-world.radius)+' · ':'ЛКМ — выбрать высоту и вести · ')+'Кисть '+(state.levelRadius??36)+' · камень '+(gameState.stone??0)+' · колесо меняет размер · Y/Esc';else if(scene.building)document.getElementById('hint').textContent=scene.placementError(scene.getCell(scene.input.activePointer))||'ЛКМ — поставить · R — повернуть';else document.getElementById('hint').textContent=state.aim?(state.aim.reachable===false?'Порода вне досягаемости: ':'F — копать ')+(MATERIALS[state.aim.material]?.short??'порода'):'WASD — ходьба · Space — прыжок · Q/E — камера · F — копать · R — поворот';}
  };
  state.serialize=()=>({volumeWorld:serializePlanetVolume(world),volumePlayer:serializeVolumePlayer(actor)});
  updateCamera();renderer.render(state.camera,actor.position);scene.updateStatus();
- attachVolumeCombatVisual(scene,state);attachVolumeCaveDecor(scene,state);attachVolumeAtmosphere(scene,state);attachVolumeLighting(scene,state,anchor);attachVolumeShadows(scene,state,anchor);if(volumeSessionRequested())attachVolumeSession(scene,state);
+ attachVolumeCombatVisual(scene,state);attachVolumeCaveDecor(scene,state);attachVolumeCaveNavigation(scene,state);attachVolumeAtmosphere(scene,state);attachVolumeLighting(scene,state,anchor);attachVolumeShadows(scene,state,anchor);if(volumeSessionRequested())attachVolumeSession(scene,state);
  return state;
 }

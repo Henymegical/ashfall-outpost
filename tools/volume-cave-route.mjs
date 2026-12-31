@@ -58,7 +58,7 @@ try{
  }
  if(process.env.VOLUME_MOUTH_FAR_QA==='1'){
   const initial=await state(),up=initial.frame.up,toward=vsub(mouth.surface,initial.position),away=vnorm(vscale(vsub(toward,vscale(up,vdot(toward,up))),-1)),goal=vscale(vnorm(vadd(initial.position,vscale(away,360))),world.radius);
-  await walk(goal,22);for(let i=0;i<10;i++)await pointer({x:640,y:400},'mouseWheel',{deltaX:0,deltaY:240});
+  await walk(goal,40);for(let i=0;i<10;i++)await pointer({x:640,y:400},'mouseWheel',{deltaX:0,deltaY:240});
   await until(()=>get('v.distance===1150&&Math.abs(v.visualZoom-580/1150)<.025'),'far zoom');
   const far=await until(()=>get('v.renderer.metrics.mouthCuts?.find(m=>m.cut>=180&&m.distance>420)'),'same actual mouth remains prepared from far away',600);
   console.log('VOLUME_MOUTH_FAR_PASS',JSON.stringify(far));await shot('01b-mouth-far-no-ring');
@@ -79,20 +79,21 @@ try{
  for(const [i,target] of mouth.tunnel.slice(1).entries()){
   const p=await walk(target,18);await keys('');await wait(400);const s=await state();samples.push(s);console.log('tunnel',i,s.position,s.depth);await shot('04-tunnel-'+i);if(i===1&&stopVideo)await stopVideo();
  }
- const deep=await until(async()=>{const p=await state();return p.depth>120&&p;},'natural descent into same physical volume',400);await shot('05-underground');assert.ok(deep.depth>120);
+ const deep=await until(async()=>{const p=await state();return p.depth>120&&p;},'natural descent into same physical volume',400);
+ if(process.env.VOLUME_MINING_OUTLINE_QA==='1'){const map=await until(()=>get('v.caveMapMetrics?.known&&v.caveMapMetrics.points>0&&v.caveMapMetrics.trail>3&&v.caveMapMetrics'),'actual connected cave map and walked breadcrumb route',400);console.log('VOLUME_CAVE_MAP_PASS',JSON.stringify(map));await tap('M');await until(()=>evaluate('document.querySelector("#volume-cave-map canvas").hidden'),'map toggle off');await tap('M');await until(()=>evaluate('!document.querySelector("#volume-cave-map canvas").hidden'),'map toggle on');}await shot('05-underground');assert.ok(deep.depth>120);
  if(process.env.VOLUME_SECTION_QA==='1'){const connected=await until(()=>get('v.renderer.metrics.sectionConnectivity?.reachable>0&&v.renderer.metrics.sectionConnectivity?.hiddenAir>0&&v.renderer.metrics.sectionConnectivity'),'connected physical cave section');console.log('VOLUME_SECTION_PASS',JSON.stringify(connected));await shot('05a-connected-cutaway');await tap('Q');await until(()=>get('v.orbit.yaw===v.orbit.target'),'cave orbit');await shot('05b-connected-orbit');await tap('E');await until(()=>get('v.orbit.yaw===v.orbit.target'),'return cave yaw');}
  // The player can mine freely along a naturally reachable cave wall using F.
  const before=await state();let picked=null;
  for(let dy=-100;dy<=100&&!picked;dy+=16)for(let dx=-100;dx<=100;dx+=16){
   const q={x:before.camera.width/2+dx,y:before.camera.height/2+dy};
-  const candidate=await get("(()=>{const v=s.volumePlanet,p="+JSON.stringify(q)+";return v.camera&&p})()");if(candidate){await pointer(q);await wait(50);if(await get(process.env.VOLUME_MINING_OUTLINE_QA==='1'?'v.aim?.fromPointer&&v.previewFootprint?.length===4':'!!v.aim')){picked=q;break;}}
+  const candidate=await get("(()=>{const v=s.volumePlanet,p="+JSON.stringify(q)+";return v.camera&&p})()");if(candidate){await pointer(q);await wait(50);if(await get(process.env.VOLUME_MINING_OUTLINE_QA==='1'?'v.aim?.fromPointer&&v.aim.reachable!==false&&v.previewFootprint?.length===4':'!!v.aim')){picked=q;break;}}
  }
- if(process.env.VOLUME_MINING_OUTLINE_QA==='1'){assert.ok(picked,'actual targeted cave rock has four point outline');await shot('05c-cave-mining-outline');console.log('VOLUME_MINING_OUTLINE_PASS');}
+ if(process.env.VOLUME_MINING_OUTLINE_QA==='1'){assert.ok(picked,'actual reachable targeted cave rock has four point outline');await shot('05c-cave-mining-outline');console.log('VOLUME_MINING_OUTLINE_PASS');}
  if(picked){await pointer(picked);await tap('F');await until(()=>get('v.world.edits.size>0'),'real cave excavation');}
  else{await tap('F');await until(()=>get('v.world.edits.size>0'),'real cave excavation fallback');}
  const mined=await state();assert.ok(mined.edits>0);assert.ok(mined.depth>120,'must remain underground after mining, not have respawned at base');await shot('06-excavation');
  let restored=mined;if(!mode){await get('(s.saveProgress(),true)');await call('Page.reload');restored=await until(async()=>{const p=await state();return p?.metrics?.chunks>=8&&await get('!!v.session&&!!s.snapshot')&&p;},'actual saved position underground');}
- assert.equal(restored.edits,mined.edits);assert.ok(restored.depth>120,'save restored player underground');assert.ok(vlength(vsub(restored.position,mined.position))<25);await shot('07-restored-cave');
+ assert.equal(restored.edits,mined.edits);assert.ok(restored.depth>120,'save restored player underground');assert.ok(vlength(vsub(restored.position,mined.position))<25);if(!mode&&process.env.VOLUME_MINING_OUTLINE_QA==='1'){await until(()=>get('v.caveMapMetrics?.known&&v.caveMapMetrics.points>0&&v.caveMapMetrics.trail>3'),'actual route map preserved across reload');console.log('VOLUME_CAVE_MAP_RESTORE_PASS');}await shot('07-restored-cave');
  for(const target of [...mouth.tunnel].reverse().slice(1))await walk(target,24);
  await walk(mouth.approach,24);await wait(400);const end=await state();assert.ok(end.depth<45,'returned to actual surface');await shot('08-return-surface');assert.deepEqual(errors,[]);
  console.log('VOLUME_CAVE_PASS',JSON.stringify({approach:{position:approach.position,depth:approach.depth},deep:{position:deep.position,depth:deep.depth},mined:{edits:mined.edits},restored:{position:restored.position,depth:restored.depth},end:{position:end.position,depth:end.depth},errors}));

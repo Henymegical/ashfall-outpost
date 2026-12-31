@@ -25,7 +25,7 @@ export function connectedSectionAir(side,layers,seed,sample){
 export function sectionApertureVisible(section,eye,point,requireOpening=false){
  if(!section?.mask)return true;
  const {base,center=[0,0,0],slope,rear=[0,0,0],side,step,n,radial,right,forward,mask}=section;
- const dot=(a,b)=>a[0]*b[0]+a[1]*b[1]+a[2]*b[2],height=p=>Math.hypot(...p)-dot(p,slope)+dot(center,slope)-base-Math.max(0,Math.min(100,dot(p,rear)-dot(center,rear)))*.36;
+ const dot=(a,b)=>a[0]*b[0]+a[1]*b[1]+a[2]*b[2],height=p=>Math.hypot(...p)-dot(p,slope)+dot(center,slope)-base-Math.max(0,Math.min(100,dot(p,rear)-dot(center,rear)))*.26;
  if(height(eye)<=0)return true;
  const at=t=>eye.map((v,i)=>v+(point[i]-v)*t);let lo=0,hi=1;
  // An above-roof sprite can otherwise float over a dark sealed pocket.

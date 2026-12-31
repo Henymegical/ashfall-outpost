@@ -1,3 +1,4 @@
+import {mouthAwareFarMesh} from './volume-mouth-lod.js';
 import {createVolumeClimateAtlas} from '../shared/simulation/volume-biome.js';
 import {sectionApertureVisible} from '../shared/simulation/volume-section-connectivity.js';
 import {createVolumeMaterialPixels} from './volume-material.js';
@@ -20,7 +21,7 @@ void main(){
   // without cutting the background into a black circle or revealing unrelated
   // deep geometry on the far side of the planet.
   layerBias=15.;
-  for(int j=0;j<2;j++){vec4 cut=uMouthCuts[j];if(cut.w>35.)layerBias=max(layerBias,15.+85.*(1.-smoothstep(cut.w*.45,cut.w+35.,distance(aPosition,cut.xyz))));}
+  for(int j=0;j<2;j++){vec4 cut=uMouthCuts[j];if(cut.w>35.)layerBias=max(layerBias,15.+24.*(1.-smoothstep(cut.w*.45,cut.w+35.,distance(aPosition,cut.xyz))));}
  }
  float depth=(2.0*(z+layerBias-near)/(uFarClip-near)-1.0)*w;
  gl_Position=vec4(dot(rel,uRight)*2.0*uScale/uSize.x,dot(rel,uUp)*2.0*uScale/uSize.y,depth,w);
@@ -52,12 +53,13 @@ void main(){
  for(int j=0;j<2;j++){vec4 cut=uMouthCuts[j];if(cut.w>35.)mouthCoverage=max(mouthCoverage,1.-smoothstep(cut.w-30.,cut.w+12.,distance(vWorld,cut.xyz)));}
  if(uMode>0.5&&uMode<1.5&&uCutaway>.92)discard;
  if(uMode<.5&&uCutaway>.65&&smoothstep(335.,505.,distance(vWorld,uPlayer))*smoothstep(.65,.97,uCutaway)>h(floor(vWorld/3.2)))discard;
+ if(uMode<.5&&uCutaway>.97&&distance(vWorld,uPlayer)>345.){gl_FragColor=vec4(floor(vec3(.054,.049,.075)*96.)/96.,1.);return;}
  if(uMode<.5&&uMeshFade<.999&&distance(vWorld,uPlayer)>190.0&&h(floor(vWorld/3.2))>uMeshFade)discard;
  vec3 n=normalize(vNormal),radial=normalize(vWorld);
  // In the same continuous camera the portion of the roof that would
  // cover the character is opened as a visual section, not as excavated rock.
  // Keep the rear and lower walls, so the passage is readable in all yaws.
- float height=length(vWorld)-length(uSectionCenter)-dot(vWorld-uSectionCenter,uCutSlope)-clamp(dot(vWorld-uSectionCenter,uCutRear),0.,100.)*.36;
+ float height=length(vWorld)-length(uSectionCenter)-dot(vWorld-uSectionCenter,uCutSlope)-clamp(dot(vWorld-uSectionCenter,uCutRear),0.,100.)*.26;
  float front=clamp(-dot(vWorld-uPlayer,uView)/100.0,0.0,1.0);
  float roof=uRoof;
  float fade=smoothstep(roof-4.0,roof+8.0,height)*smoothstep(.06,.68,uCutaway);
@@ -91,7 +93,7 @@ void main(){
  float speckle=smoothstep(.66,.93,h(floor(vWorld/7.0)));
  base=mix(base,vColor,(.025+.17*underground)*speckle);
  base+=underground*strata*vec3(.035,.025,.019);
- float lantern=underground>.01?exp(-distance(vWorld,uPlayer)/205.0):0.0;
+ float lantern=underground>.01?exp(-distance(vWorld,uPlayer)/275.0):0.0;
  vec3 color=base*shade*radialLight*mix(1.0,.58+.42*lantern,underground)+grain;
  // Exposed entrance strata follow the *actual* tunnel direction and normal,
  // not a detached doorway sprite or an arbitrary circular decal.
@@ -110,16 +112,17 @@ void main(){
   color=mix(color,vec3(.055,.051,.071)+grain*.12,inset*.83);
  }
  // Coloured micro-art remains crisp, but gentle in underground stone.
+ if(uMode>.5&&uMode<1.5){float inset=smoothstep(.43,.88,vColor.b);color=mix(color,vec3(.055,.051,.071)+grain*.12,inset*.83);}
  color+=(detail-vec3(detail.r))*(.51-.25*underground);
  float lowerShade=clamp((3072.0-length(vWorld))/54.0,-.8,1.0);
  color+=vec3(.016,.022,.028)*max(0.0,-lowerShade)*(1.0-underground);
- color+=underground*lantern*vec3(.12,.089,.056);
+ color+=underground*lantern*vec3(.14,.105,.068);
  float wall=1.-abs(dot(n,radial));
- color+=underground*lantern*wall*(.22+.78*strata)*vec3(.074,.05,.032);
+ color+=underground*lantern*wall*(.22+.78*strata)*vec3(.089,.062,.041);
  // Don't let unlit independent tunnels sparkle around the active passage.
  // Near physical walls remain textured; the hidden distance merges with sky.
  if(uMode<.5&&uCutaway>.50){
-  float unlit=max(smoothstep(185.,365.,distance(vWorld,uPlayer))*smoothstep(.32,.89,uCutaway),fade*.65);
+  float unlit=max(smoothstep(235.,420.,distance(vWorld,uPlayer))*smoothstep(.32,.89,uCutaway),fade*.65);
   color=mix(color,vec3(.054,.049,.075),unlit);
  }
  for(int i=0;i<8;i++){if(i>=uLightCount)break;float d=distance(vWorld,uLights[i])/max(1.0,uLightRadius[i]);float light=exp(-d*d*1.7)*uLightStrength[i];color+=light*uLightColor[i];}
@@ -131,7 +134,7 @@ void main(){
   // Retain a true textured stone rim at the opening, with taller rear walls.
   float lip=smoothstep(.02,.85,rim);
   vec3 dark=vec3(.054,.049,.075);
-  color=mix(dark,vec3(.195,.172,.177)+grain*.45,lip*.88);
+  color=mix(dark,vec3(.235,.207,.214)+grain*.55,lip*.92);
   color+=lip*strata*vec3(.025,.018,.012);
   color=mix(color,dark,edge);
   if(h(floor(vWorld/3.2))>smoothstep(.28,.90,uCutaway))discard;
@@ -152,14 +155,7 @@ void main(){
 const skyVertex=`attribute vec2 a;varying vec2 v;void main(){v=a;gl_Position=vec4(a,0.9999,1.0);}`;
 const skyFragment=`precision mediump float;varying vec2 v;uniform float underground;void main(){float y=(v.y+1.0)*.5;vec3 zenith=vec3(.085,.091,.133),horizon=vec3(.205,.172,.226);float haze=exp(-pow((y-.60)*4.0,2.0));vec3 c=mix(zenith,horizon,haze*.72);float d=smoothstep(.15,.95,underground);c=mix(c,vec3(.054,.049,.075),d);gl_FragColor=vec4(floor(c*96.0)/96.0,1.0);}`;
 function shader(gl,t,s){const a=gl.createShader(t);gl.shaderSource(a,s);gl.compileShader(a);if(!gl.getShaderParameter(a,gl.COMPILE_STATUS))throw Error(gl.getShaderInfoLog(a));return a;}
-export function farPlanetMesh(world,steps=56){
- const positions=[],normals=[],colors=[];
- for(const face of PLANET_FACES)for(let y=0;y<steps;y++)for(let x=0;x<steps;x++){
-  const p=[[x,y],[x+1,y],[x+1,y+1],[x,y+1]].map(([i,j])=>{const n=chartRadial(face.id,i,j,steps);return {n,p:vscale(n,planetSurfaceRadius(world,n)-8)};});
-  for(const i of [0,1,2,0,2,3]){positions.push(...p[i].p);normals.push(...p[i].n);colors.push(88,78,101);}
- }
- return {positions:Float32Array.from(positions),normals:Float32Array.from(normals),colors:Uint8Array.from(colors),triangles:positions.length/9};
-}
+export function farPlanetMesh(world,steps=56){return mouthAwareFarMesh(world,steps);}
 export function localVolumeChunkIds(position,radius=1){
  const center=position.map(v=>Math.floor(v/VOLUME_CHUNK)),ids=[];
  for(let z=-radius;z<=radius;z++)for(let y=-radius;y<=radius;y++)for(let x=-radius;x<=radius;x++){
@@ -201,7 +197,7 @@ export function createVolumeTerrainRenderer(canvas,world){
  const release=m=>{for(const b of m?.buffers??[])gl.deleteBuffer(b);};
  const draw=m=>{if(!m||!m.count)return;for(let i=0;i<3;i++){gl.bindBuffer(gl.ARRAY_BUFFER,m.buffers[i]);gl.enableVertexAttribArray(attrs[i]);gl.vertexAttribPointer(attrs[i],3,i===2?gl.UNSIGNED_BYTE:gl.FLOAT,i===2,0,0);}gl.drawArrays(gl.TRIANGLES,0,m.count);};
  gl.enable(gl.DEPTH_TEST);gl.depthFunc(gl.LEQUAL);gl.clearColor(.115,.125,.16,1);
- const far=upload(farPlanetMesh(world)),mesh=new Map(),desired=new Set();let worker=null,pending=null,token=0,epoch=0,closed=false,lastCenter='',serialized=serializePlanetVolume(world),requested=0,received=0,section=null,sectionPosition=null,sectionHeight=null,sectionEpoch=-1,sectionSlope=null,sectionRear=null,ready=new Map(),lastWorkerEpoch=-1,lastPosition=null,syncMeshes=0,uploadPeak=0,sectionWorker=null,sectionPending=null,sectionReady=null,sectionToken=0,sectionWorkerEpoch=-1,mouthPatches=[];
+ const far=upload(farPlanetMesh(world)),mesh=new Map(),desired=new Set();let activeCut=null;let worker=null,pending=null,token=0,epoch=0,closed=false,lastCenter='',serialized=serializePlanetVolume(world),requested=0,received=0,section=null,sectionPosition=null,sectionHeight=null,sectionEpoch=-1,sectionSlope=null,sectionRear=null,ready=new Map(),lastWorkerEpoch=-1,lastPosition=null,syncMeshes=0,uploadPeak=0,sectionWorker=null,sectionPending=null,sectionReady=null,sectionToken=0,sectionWorkerEpoch=-1,mouthPatches=[];
  function install(id,result,instant=false){release(mesh.get(id));const start=performance.now(),m=upload(result);uploadPeak=Math.max(uploadPeak,performance.now()-start);m.installedAt=instant?-Infinity:performance.now();m.center=id.split(':').map(n=>(Number(n)+.5)*VOLUME_CHUNK);mesh.set(id,m);}
  function start(){
   if(closed||pending||ready.size>=3)return;const id=[...desired].find(k=>!ready.has(k)&&(!mesh.has(k)||mesh.get(k).revision!==(world.revisions.get(k)??0)));if(!id)return;
@@ -257,7 +253,7 @@ export function createVolumeTerrainRenderer(canvas,world){
    lightPositions.fill(0);strengths.fill(0);lightColors.fill(0);lightRanges.fill(1);
    for(let i=0;i<Math.min(8,lights.length);i++){lightPositions.set(lights[i].position,i*3);strengths[i]=lights[i].strength;lightColors.set(lights[i].color??[.12,.078,.038],i*3);lightRanges[i]=lights[i].radius??75;}
    gl.uniform3fv(lightLocation,lightPositions);gl.uniform1fv(strengthLocation,strengths);gl.uniform3fv(colorLocation,lightColors);gl.uniform1fv(radiusLocation,lightRanges);gl.uniform1f(u.Grade,camera.grade?1:0);gl.uniform1f(u.Grain,camera.grain?1:0);gl.uniform1i(u.LightCount,Math.min(8,lights.length));gl.uniform1f(u.Fog,camera.fog===false?0:1);gl.uniform1f(u.Time,performance.now()/1000);gl.activeTexture(gl.TEXTURE0);gl.bindTexture(gl.TEXTURE_2D,materialTexture);gl.uniform1i(u.Material,0);gl.activeTexture(gl.TEXTURE1);gl.bindTexture(gl.TEXTURE_2D,climateTexture);gl.uniform1i(u.Climate,1);gl.uniform1f(u.ClimateSize,climateAtlas.size);gl.activeTexture(gl.TEXTURE0);gl.uniform1f(u.MeshFade,1);
-   const cut=camera.cutaway??0,desiredHeight=cut<.03?430:Math.max(40,(depth+60)*(1-cut)+40*cut);
+   const cut=camera.cutaway??0,desiredHeight=cut<.03?430:Math.max(26,(depth+60)*(1-cut)+26*cut);
    let nearest=null,nearestDistance=2200;for(const m of world.entrances){const d=vlength(vsub(m.surface,position));if(d<nearestDistance){nearest=m;nearestDistance=d;}}
    gl.uniform1f(u.MouthActive,nearest?1:0);
    if(nearest){const forward=vsub(nearest.tunnel[1],nearest.tunnel[0]),flat=vsub(forward,vscale(nearest.radial,vdot(forward,nearest.radial)));gl.uniform3fv(u.Mouth,nearest.surface);gl.uniform3fv(u.MouthForward,vnorm(flat));}
@@ -274,7 +270,7 @@ export function createVolumeTerrainRenderer(canvas,world){
      else{release(section);section=upload(meshVolumeSection(world,position,desiredHeight,{radius:512,step:16,slope:camera.cutSlope??[0,0,0],rear:camera.cutRear??[0,0,0]}));sectionPosition=[...position];sectionHeight=desiredHeight;sectionEpoch=epoch;sectionSlope=[...(camera.cutSlope??[0,0,0])];sectionRear=[...(camera.cutRear??[0,0,0])];}
     }
    }else if(section){release(section);section=null;}
-   const activeSection=section&&cut>.35;gl.uniform3fv(u.SectionCenter,activeSection?sectionPosition:position);gl.uniform1f(u.Roof,activeSection?sectionHeight:desiredHeight);gl.uniform3fv(u.CutSlope,activeSection?sectionSlope:(camera.cutSlope??[0,0,0]));gl.uniform3fv(u.CutRear,activeSection?(sectionRear??[0,0,0]):(camera.cutRear??[0,0,0]));
+   const activeSection=section&&cut>.35;activeCut={center:[...(activeSection?sectionPosition:position)],height:activeSection?sectionHeight:desiredHeight,slope:[...(activeSection?sectionSlope:(camera.cutSlope??[0,0,0]))],rear:[...(activeSection?(sectionRear??[0,0,0]):(camera.cutRear??[0,0,0]))]};gl.uniform3fv(u.SectionCenter,activeSection?sectionPosition:position);gl.uniform1f(u.Roof,activeSection?sectionHeight:desiredHeight);gl.uniform3fv(u.CutSlope,activeSection?sectionSlope:(camera.cutSlope??[0,0,0]));gl.uniform3fv(u.CutRear,activeSection?(sectionRear??[0,0,0]):(camera.cutRear??[0,0,0]));
    mouthCuts.fill(0);for(let i=0;i<mouthPatches.length;i++){const m=mouthPatches[i],cut=readyMouthCut(m.center,id=>mesh.has(id)&&performance.now()-mesh.get(id).installedAt>=400);m.cut=cut;mouthCuts.set([...m.center,cut],i*4);}gl.uniform4fv(mouthCutLoc,mouthCuts);
    if(depth<100){gl.uniform1f(u.Mode,1);gl.uniform1f(u.Cut,safeFarCut(position));gl.enable(gl.CULL_FACE);gl.cullFace(gl.BACK);
     // Continuous coarse depth behind the near shell; no circular aperture cut.
@@ -287,6 +283,8 @@ export function createVolumeTerrainRenderer(canvas,world){
    if(activeSection){gl.uniform1f(u.Mode,2);draw(section);}
 
   },
+  get activeCut(){return activeCut;},
+  get aperture(){return section?.aperture??null;},
   isSectionVisible(point,camera,requireOpening=false){return (camera.cutaway??0)<.70||!section?.aperture||sectionApertureVisible(section.aperture,camera.eye,point,requireOpening);},
   get metrics(){return {chunks:mesh.size,requested,received,syncMeshes,uploadPeak,sectionConnectivity:section?.connectivity??null,mouthCuts:mouthPatches.map(p=>({distance:p.distance,cut:p.cut??0})),triangles:[...mesh.values()].reduce((n,m)=>n+m.count/3,0),bytes:[...mesh.values()].reduce((n,m)=>n+m.bytes,far.bytes),gl:gl.getError()};},
   destroy(){closed=true;worker?.terminate();sectionWorker?.terminate();for(const m of mesh.values())release(m);release(far);release(section);gl.deleteTexture(materialTexture);gl.deleteTexture(climateTexture);gl.deleteBuffer(skyBuffer);gl.deleteProgram(sky);gl.deleteProgram(program);}

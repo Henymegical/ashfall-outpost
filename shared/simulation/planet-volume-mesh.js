@@ -64,8 +64,8 @@ export function meshVolumeSection(world,center,height,{radius=480,step=16,slope=
  const onSection=(direction,layerBase=base)=>{
   const d=vnorm(direction),den=1-vdot(d,slope),rearDot=vdot(d,rear),b=layerBase-centerSlope,flat=b/den;
   if(flat*rearDot-centerRear<=0)return vscale(d,flat);
-  const adjusted=(b-centerRear*.36)/Math.max(.4,den-rearDot*.36);
-  return vscale(d,adjusted*rearDot-centerRear<=100?adjusted:(b+36)/den);
+  const adjusted=(b-centerRear*.26)/Math.max(.4,den-rearDot*.26);
+  return vscale(d,adjusted*rearDot-centerRear<=100?adjusted:(b+26)/den);
  };
  const n=Math.ceil(radius/step),side=2*n+1,points=new Array(side*side),positions=[],normals=[],colors=[];
  const direction=(x,y)=>vadd(vscale(radial,base),vadd(vscale(right,(x-n)*step),vscale(forward,(y-n)*step)));
@@ -83,7 +83,7 @@ export function meshVolumeSection(world,center,height,{radius=480,step=16,slope=
  }
  const clip=triangle=>{
   const polygon=[];for(let i=0;i<3;i++){const a=triangle[i],b=triangle[(i+1)%3];if(a.d>=0)polygon.push(a);if((a.d>=0)!==(b.d>=0)){const t=a.d/(a.d-b.d);polygon.push({p:onSection(vadd(a.p,vscale(vsub(b.p,a.p),t))),d:0,rim:true});}}
-  for(let i=1;i<polygon.length-1;i++)for(const q of [polygon[0],polygon[i],polygon[i+1]]){positions.push(...q.p);normals.push(...vnorm(q.p));const rim=q.rim?Math.exp(-Math.abs(q.d)/7):0;colors.push(Math.round(255*rim),54,67);}
+  for(let i=1;i<polygon.length-1;i++)for(const q of [polygon[0],polygon[i],polygon[i+1]]){positions.push(...q.p);normals.push(...vnorm(q.p));const rim=q.rim?Math.exp(-Math.abs(q.d)/12):0;colors.push(Math.round(255*rim),54,67);}
  };
  for(let y=0;y<side-1;y++)for(let x=0;x<side-1;x++){
   const a=points[y*side+x],b=points[y*side+x+1],c=points[(y+1)*side+x+1],d=points[(y+1)*side+x];

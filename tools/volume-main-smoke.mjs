@@ -46,7 +46,7 @@ try{
  if(process.env.VOLUME_LEVEL_QA==='1'){
   const m=createMatch(0,7,{volume:true}),a=addPlayer(m,'local'),w=m.volumeWorld,plan=volumeLevelPlan(w,volumeGridGround(w,4464,1648,{accurate:true})),frame=planetTangentBasis(plan.center);
   for(const d of [frame.right,frame.forward,vscale(frame.right,-1),vscale(frame.forward,-1)]){
-   const q=vadd(plan.center,vscale(d,68)),c=canonicalVolumeCell(q),floor=volumeGridGround(w,c.x+16,c.y+16,{accurate:true}),pos=vadd(floor,vscale(vnorm(floor),3));a.volumeActor=createVolumePlayer(w,{position:pos});a.zone='surface';reconcileVolumeSurface(m,true);
+   const q=vadd(plan.center,vscale(d,68)),c=canonicalVolumeCell(q),floor=volumeGridGround(w,c.x+16,c.y+16,{accurate:true}),pos=vadd(floor,vscale(vnorm(floor),3));a.volumeActor=createVolumePlayer(w,{position:pos});a.zone='surface';a.bag.stone=80;reconcileVolumeSurface(m,true);
    const origin=vadd(a.volumeActor.position,vscale(a.volumeActor.frame.up,16)),hit=raycastVolume(w,origin,vnorm(vsub(plan.center,origin)),78),cell=hit&&canonicalVolumeCell(hit.point);
    if(!volumeLevelGuard(w,plan,a.volumeActor.position,m.props)&&cell?.x===plan.cell.x&&cell?.y===plan.cell.y){levelFixture={raw:serializeVolumeMatch(m),plan,position:a.volumeActor.position};break;}
   }
@@ -62,7 +62,7 @@ try{
   const q=projectPlanetPoint(await get('v.camera'),levelFixture.plan.center);assert.ok(q);await pointer(q);
   await until(()=>get('v.previewFootprint?.length===16&&v.levelGuardCache?.reason===null'),'actual green grading preview on selected slope');await shot('01a-level-before');
   const stop=process.env.VOLUME_VIDEO_QA==='1'?await beginVolumeScreencast(socket,call,out,'leveling-in-motion',{seconds:12}):null;
-  await pointer(q,'mousePressed',{button:'left',clickCount:1});await pointer(q,'mouseReleased',{button:'left',clickCount:1});await until(()=>get('v.world.edits.size>0&&s.snapshot.volumeRevision>0'),'real authoritative terrain grading');await wait(850);await shot('01b-level-after');if(stop)await stop();
+  await pointer(q,'mousePressed',{button:'left',buttons:1,clickCount:1});const reference=await until(()=>get('v.levelHeld&&v.levelReference?.targetRadius'),'locked reference height from actual pointer');await until(()=>get('v.world.edits.size>0&&s.snapshot.volumeRevision>0'),'held brush actually modifies authoritative terrain');await pointer({x:q.x+10,y:q.y+6},'mouseMoved',{buttons:1});await wait(700);assert.equal(await get('v.levelReference?.targetRadius'),reference);await pointer({x:q.x+10,y:q.y+6},'mouseReleased',{button:'left',buttons:0,clickCount:1});await until(()=>get('!v.levelHeld'),'brush released');await wait(850);await shot('01b-level-after');if(stop)await stop();
   await tap('Y');const edits=await get('v.world.edits.size');await get('(s.saveProgress(),true)');await call('Page.reload');const restored=await until(async()=>{const p=await state();return p?.metrics?.chunks>=8&&p.edits===edits&&p;},'real grading persisted');
   await shot('01c-level-restored');assert.deepEqual(errors,[]);console.log('VOLUME_LEVEL_BROWSER_PASS',JSON.stringify({edits,restored:restored.edits,cell:levelFixture.plan.cell,errors}));
  }else if(process.env.VOLUME_POLISH_QA==='1'){
