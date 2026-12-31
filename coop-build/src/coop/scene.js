@@ -1,3 +1,4 @@
+import {outpostEndpoint} from '../../../shared/protocol/endpoint.js';
 import {updateCaveGardenStream} from '../../../src/cave-garden-stream.js';
 import {transitionAtmosphere} from '../../../src/transition-atmosphere.js';
 import {captureSurfaceApron,attachSurfaceApron} from '../../../src/transition-apron.js';
@@ -250,7 +251,7 @@ export class Coop extends SurfaceView {
       const session = local
         ? (await import('./local-session.js')).connectLocal({...handlers,seed:Number(params.get("seed")??8237)>>>0,spawnCave})
         : await (await import('./colyseus-session.js')).connectColyseus({
-            endpoint: import.meta.env.VITE_OUTPOST_SERVER || `${location.protocol}//${location.hostname}:2567`,
+            endpoint: outpostEndpoint(import.meta.env.VITE_OUTPOST_SERVER),
             roomId: params.get('room'),spawnCave,
             ...handlers,
           });

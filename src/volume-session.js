@@ -1,3 +1,4 @@
+import {outpostEndpoint} from '../shared/protocol/endpoint.js';
 import {devCameraMovementYaw} from './volume-dev-camera.js';
 import {VOLUME_PLAYER_AIM_HOLD} from '../shared/simulation/volume-combat.js';
 import {volumeRenderDepth} from './volume-occlusion.js';
@@ -107,7 +108,7 @@ export function attachVolumeSession(scene,state){
    if(local){
     try{session=await(await import('./volume-local-session.js')).connectVolumeLocalWorker({...handlers,seed:scene.seed,raw});}
     catch(e){console.warn('Local worker fallback',e);session=(await import('../coop-build/src/coop/local-session.js')).connectLocal({...handlers,volume:true,seed:scene.seed,raw});}
-   }else session=await(await import('../coop-build/src/coop/colyseus-session.js')).connectColyseus({...handlers,volume:true,seed:scene.seed,roomId:params.get('room'),endpoint:import.meta.env.VITE_OUTPOST_SERVER||location.protocol+'//'+location.hostname+':2567'});
+   }else session=await(await import('../coop-build/src/coop/colyseus-session.js')).connectColyseus({...handlers,volume:true,seed:scene.seed,roomId:params.get('room'),endpoint:outpostEndpoint(import.meta.env.VITE_OUTPOST_SERVER)});
    if(ended){session.close();return;}
    state.session=session;setStatus('connected');if(latest)applySnapshot(latest);if(state.menuOpen&&solo)session.setPaused?.(true);
    if(session.roomId){const url=new URL(location.href);url.searchParams.set('seed',scene.seed);url.searchParams.set('room',session.roomId);invite.value=url.href;inviteRow.hidden=false;invite.onclick=()=>invite.select();}

@@ -1,3 +1,4 @@
+import {outpostEndpoint} from '../shared/protocol/endpoint.js';
 import {createSphereGroundRenderer,buildSphereGroundMesh,sphereStoneColor} from './spherical-ground-renderer.js';
 import {PLANET_RADIUS,PLANET_FACE_SIZE,PLANET_FACES,chartRadial,canonicalChart,chartCell,cellKey,localPlanetCells,stablePlanetHash,spherePoint,planetDistance,tangentFrame,walkSphere,sphericalRelief,dot3,add3,scale3,normalize3} from '../shared/simulation/planet-sphere.js';
 import {Client} from '@colyseus/sdk';
@@ -103,7 +104,7 @@ function tick(now){const dt=Math.min(quick?.12:.05,(now-last)/1000);last=now;yaw
 }
 async function connect(){
  try{
-  const client=new Client(import.meta.env.VITE_OUTPOST_SERVER||location.protocol+'//'+location.hostname+':2567'),opts={version:SPHERE_PROTOCOL,seed};
+  const client=new Client(outpostEndpoint(import.meta.env.VITE_OUTPOST_SERVER)),opts={version:SPHERE_PROTOCOL,seed};
   room=params.get('room')?await client.joinById(params.get('room'),opts):await client.create(SPHERE_ROOM_NAME,opts);
   const u=new URL(location.href);u.searchParams.set('room',room.roomId);history.replaceState(null,'',u);$('sphere-online-link').hidden=false;$('sphere-online-link').href=u.href;$('sphere-online-link').textContent='Комната '+room.roomId+' · копировать';$('sphere-online-link').onclick=event=>{if(navigator.clipboard?.writeText){event.preventDefault();navigator.clipboard.writeText(u.href).then(()=>{notice='Ссылка комнаты скопирована';setTimeout(()=>{notice='';},1600);}).catch(()=>{notice='Скопируй адрес из строки браузера';});}};
   player.id=room.sessionId;room.reconnection.minUptime=0;networkConnected=true;connection='Онлайн';

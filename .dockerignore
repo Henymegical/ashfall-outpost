@@ -1,0 +1,13 @@
+.git
+.gitignore
+.agents
+.codex
+.ashfall-notify
+.dot-reports
+node_modules
+dist
+dist-*
+*.log
+.env
+.env.*
+!.env.hosted

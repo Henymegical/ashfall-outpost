@@ -1,0 +1,12 @@
+services:
+  - type: web
+    name: ashfall-private-preview
+    runtime: docker
+    plan: free
+    autoDeployTrigger: "off"
+    healthCheckPath: /healthz
+    envVars:
+      - key: OUTPOST_ACCESS_KEY
+        sync: false
+      - key: OUTPOST_COOKIE_SECRET
+        generateValue: true

@@ -1,0 +1,34 @@
+import {createHostedPreview} from '../server/hosted.js';
+import {matchMaker} from '@colyseus/core';
+import {randomBytes} from 'node:crypto';
+import {mkdtemp,readFile,rm,mkdir,writeFile} from 'node:fs/promises';
+import {tmpdir} from 'node:os';
+import {join,resolve} from 'node:path';
+import {spawn} from 'node:child_process';
+import {setTimeout as wait} from 'node:timers/promises';
+import assert from 'node:assert/strict';
+const chrome=process.env.CHROME_PATH;if(!chrome)throw Error('CHROME_PATH required');
+const dist=resolve(process.argv[2]||'dist-hosted-test'),out=resolve('.dot-reports/hosted-browser');await mkdir(out,{recursive:true});
+const accessKey=randomBytes(24).toString('base64url'),secret=randomBytes(32).toString('base64url');
+const preview=createHostedPreview({accessKey,secret,secure:false,dist,gracefullyShutdown:false});await preview.listen(0,'127.0.0.1');const origin='http://127.0.0.1:'+preview.transport.server.address().port;
+const profiles=[],browsers=[],sockets=[];
+preview.transport.server.on('request',(req,res)=>{res.on('finish',()=>{if(req.method==='POST'||res.statusCode>=400&&req.url==='/')console.log('HTTP',req.method,req.url?.split('?')[0],res.statusCode,req.headers.origin??'absent');});});
+const until=async(fn,label,max=600)=>{for(let i=0;i<max;i++){const value=await fn();if(value)return value;await wait(150);}throw Error('Timeout '+label);};
+async function open(label,mobile=false){
+ const profile=await mkdtemp(join(tmpdir(),'ashfall-hosted-browser-'));profiles.push(profile);
+ const browser=spawn(chrome,['--headless=new','--remote-debugging-port=0','--remote-debugging-address=127.0.0.1','--no-first-run','--disable-extensions','--disable-background-networking','--user-data-dir='+profile,'--window-size=1280,800','about:blank'],{stdio:'ignore'});browsers.push(browser);
+ const port=await until(async()=>{try{return(await readFile(join(profile,'DevToolsActivePort'),'utf8')).split('\n')[0];}catch{return false;}},label+' Chrome',100);
+ const pages=await(await fetch('http://127.0.0.1:'+port+'/json/list')).json(),socket=new WebSocket(pages.find(x=>x.type==='page').webSocketDebuggerUrl);sockets.push(socket);await new Promise((r,j)=>{socket.addEventListener('open',r,{once:true});socket.addEventListener('error',j,{once:true});});
+ let seq=0;const pending=new Map(),errors=[],websockets=[];socket.addEventListener('message',e=>{const m=JSON.parse(e.data);if(m.id){const p=pending.get(m.id);pending.delete(m.id);m.error?p?.reject(m.error):p?.resolve(m.result);}else if(m.method==='Runtime.exceptionThrown'){errors.push(m.params.exceptionDetails.exception?.description??m.params.exceptionDetails.text);}else if(m.method==='Network.webSocketHandshakeResponseReceived'){websockets.push(m.params.response.status);}});
+ const call=(method,params={})=>new Promise((resolve,reject)=>{const id=++seq;pending.set(id,{resolve,reject});socket.send(JSON.stringify({id,method,params}));setTimeout(()=>{if(pending.delete(id))reject(Error('CDP timeout '+method));},60000).unref();});
+ const evaluate=async(expression)=>{const r=await call('Runtime.evaluate',{expression,returnByValue:true});if(r.exceptionDetails)throw Error(r.exceptionDetails.exception?.description??r.exceptionDetails.text);return r.result.value;};
+ await call('Page.enable');await call('Runtime.enable');await call('Network.enable');await call('Emulation.setDeviceMetricsOverride',{width:mobile?844:1280,height:mobile?390:800,deviceScaleFactor:1,mobile});if(mobile)await call('Emulation.setTouchEmulationEnabled',{enabled:true,maxTouchPoints:5});
+ return {call,evaluate,errors,websockets,async login(url){await call('Page.navigate',{url});await until(()=>evaluate('!!document.querySelector("#key")'),label+' unauthorized login');assert.equal(await evaluate('document.querySelector("#key").type'),'password');await evaluate('document.querySelector("#key").value='+JSON.stringify(accessKey)+';document.querySelector("form").requestSubmit()');console.log('LOGIN_SUBMIT',label);return until(async()=>{const v=await evaluate('({invite:document.querySelector("#coop-invite")?.value,status:document.querySelector("#coop-status")?.textContent,error:document.querySelector(".error")?.textContent})');if(v.error)throw Error(label+' '+v.error);if(v.status?.startsWith('Не удалось'))throw Error(label+' '+v.status);return v.invite||false;},label+' online invite');},async shot(name){const r=await call('Page.captureScreenshot',{format:'png'});await writeFile(join(out,name+'.png'),Buffer.from(r.data,'base64'));}};
+}
+try{
+ const a=await open('desktop');const invite=await a.login(origin+'/?world=volume&coop=online&seed=7');assert.equal(new URL(invite).origin,origin);const roomId=new URL(invite).searchParams.get('room');assert.ok(roomId);const room=matchMaker.getLocalRoomById(roomId);assert.ok(room);await until(()=>room.clients.length===1,'first real browser joined');
+ const b=await open('mobile',true);const second=await b.login(invite);assert.equal(new URL(second).searchParams.get('room'),roomId);await until(()=>room.clients.length===2&&room.state.volumeActors.size===2,'second device joined');assert.ok(a.websockets.includes(101)&&b.websockets.includes(101),'actual same-origin websocket handshake in browser');
+ const cookies=await a.call('Network.getCookies',{urls:[origin]});assert.ok(cookies.cookies.some(c=>c.name==='ashfall_preview'&&c.httpOnly&&c.sameSite==='Lax'));await until(()=>a.evaluate('!!document.querySelector("#game-status")?.textContent&&!!document.querySelector("canvas")'),'desktop game ready');await until(()=>b.evaluate('!!document.querySelector("#game-status")?.textContent&&!!document.querySelector("canvas")'),'mobile game ready');await wait(1000);
+ const player=room.match.players.get(room.clients[0].sessionId),actor=player.volumeActor,before=actor.travel;assert.ok(Number.isFinite(before));await a.call('Input.dispatchKeyEvent',{type:'keyDown',code:'KeyW',key:'w',windowsVirtualKeyCode:87});await until(()=>actor.travel>before+8,'hosted player authoritative movement',180);await a.call('Input.dispatchKeyEvent',{type:'keyUp',code:'KeyW',key:'w',windowsVirtualKeyCode:87});
+ await until(()=>JSON.parse(room.state.volumeActors.get(room.clients[0].sessionId)).travel>before+8,'movement replicated through schema');await a.shot('desktop-online');await b.shot('mobile-online');assert.deepEqual(a.errors,[]);assert.deepEqual(b.errors,[]);console.log('HOSTED_BROWSER_PASS',JSON.stringify({clients:room.clients.length,actors:room.state.volumeActors.size,desktopHandshake:a.websockets,mobileHandshake:b.websockets,moved:actor.travel-before}));
+}finally{for(const socket of sockets)socket.close();for(const browser of browsers)browser.kill();await preview.server.gracefullyShutdown(false);await wait(300);for(const profile of profiles)await rm(profile,{recursive:true,force:true}).catch(()=>{});}
