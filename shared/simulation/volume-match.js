@@ -1,3 +1,4 @@
+import {initializeVolumeHaul,serializeVolumeHaul,parseVolumeHaulCommand,commandVolumeHaul,stepVolumeHaulTrace,volumeHaulBuildError,volumeHaulDemolishError} from './volume-haul-match.js';
 import {recordVolumeCatalogue} from './volume-catalogue.js';
 import {retireVolumeMovement} from './volume-input.js';
 import {restoredVolumeIdentity} from './volume-save-state.js';
@@ -39,7 +40,7 @@ export function initializeVolumeMatch(match,raw={}){
  match.volumeUpdates=new Set();match.volumeRevision=0;match.volumeRegionKey='';match.volumeNatureDirty=false;match.volumeRaw=raw;
  match.research={...createGroundResearch(raw.research),volume:createVolumeProgramme(raw.research?.volume)};match.rocketModules=Math.max(0,Math.min(9,Number(raw.rocketModules)||0));
  match.powerOverride=Boolean(raw.powerOverride);match.online=supply(match.units,match.powerOverride);
- initializeVolumeCombat(match,raw.combat);if(match.phase==='wave'&&!match.volumeCombat.pendingRaids.size)match.phase='prepare';reconcileVolumeSurface(match,true);
+ initializeVolumeHaul(match,raw.haul);initializeVolumeCombat(match,raw.combat);if(match.phase==='wave'&&!match.volumeCombat.pendingRaids.size)match.phase='prepare';reconcileVolumeSurface(match,true);
  return match;
 }
 export function reconcileVolumeSurface(match,force=false){
@@ -91,6 +92,7 @@ function aimVolume(world,actor,direction,reach=VOLUME_DIG_REACH){
 }
 export function parseVolumeCommand(raw){
  if(!raw||typeof raw!=='object')return null;
+ if(raw.type==='volume-haul')return parseVolumeHaulCommand(raw);
  if(raw.type==='volume-move'){
   if(!Number.isSafeInteger(raw.seq)||raw.seq<1||![-1,0,1].includes(raw.x)||![-1,0,1].includes(raw.y)||!Number.isFinite(raw.yaw)||Math.abs(raw.yaw)>Math.PI*10000)return null;
   return {type:raw.type,seq:raw.seq,x:raw.x,y:raw.y,yaw:raw.yaw%(Math.PI*2),jump:raw.jump===true};
@@ -118,6 +120,7 @@ export function volumeCommand(match,player,command){
  if(command.type.startsWith('volume-')){
   if(command.id<=player.volumeLastAction)return {error:'stale-action'};
   player.volumeLastAction=command.id;
+  if(command.type==='volume-haul')return commandVolumeHaul(match,player,command);
   if(command.type==='volume-fire')return fireVolumePlayer(match,player,command.direction);
   if(command.type==='volume-level'){
    if(player.zone!=='surface')return {error:'wrong-zone'};
@@ -162,15 +165,17 @@ export function volumeCommand(match,player,command){
  if(player.zone!=='surface'||!DISTRICT_ACTIONS.has(command.type))return {error:'wrong-zone'};
  if(command.type==='build'){
   const p=unit(command.kind,command.x,command.y,command.dir,command.portLane);
-  p.volumeGrid=true;if(!volumeBuildAvailable(p.kind)||!validVolumeFootprint(p))return {error:'unavailable'};
+  p.volumeGrid=true;if((p.kind!=='freight'&&!volumeBuildAvailable(p.kind))||!validVolumeFootprint(p))return {error:'unavailable'};
+  if(p.kind==='freight'){const error=volumeHaulBuildError(match,p);if(error)return {error};}
   if(!volumePlacementLevel(match.volumeWorld,p))return {error:'uneven-ground'};
   if(vlength(vsub(volumeUnitCenter(match.volumeWorld,p,{accurate:true}),player.volumeActor.position))>160)return {error:'too-far'};
  }
  if(command.unitId){const p=match.unitsById.get(command.unitId);if(!p)return {error:'no-target'};
   if(volumeDistanceToFootprint(player.volumeActor.position,p,match.volumeWorld.radius)>BUILD_RANGE)return {error:'out-of-range'};
+  if(command.type==='demolish'&&p.kind==='freight'){const error=volumeHaulDemolishError(match,p);if(error)return {error};}
   if(command.type==='gear-upgrade')return upgradeVolumeFieldGear(match,player,p,command.kind);
   if(command.type==='rotate'&&command.body){
-   const turned=rotateBody({...p});if(!volumeBuildAvailable(p.kind)||!validVolumeFootprint(turned))return {error:'unavailable'};
+   const turned=rotateBody({...p});if((p.kind!=='freight'&&!volumeBuildAvailable(p.kind))||!validVolumeFootprint(turned))return {error:'unavailable'};
    if(turned.w!==p.w||turned.h!==p.h){if(!volumeFootprintLevel(match.volumeWorld,turned,7))return {error:'uneven-ground'};if((match.volumeFootprintIndex??createVolumeFootprintIndex(match.props)).some(turned,q=>q!==p&&q.kind!=='deposit'&&q.hp!==0))return {error:'occupied'};if([...match.players.values()].some(q=>q.connected&&q.zone==='surface'&&q.volumeActor&&volumeDistanceToFootprint(q.volumeActor.position,turned,match.volumeWorld.radius)<9))return {error:'player-blocking'};}
   }
  }
@@ -190,6 +195,7 @@ export function stepVolumeMatchActor(match,player,dt){
  if(actor.health<=0){
   const fresh=createVolumePlayer(match.volumeWorld);Object.assign(actor,fresh);clearVolumeActor(player);player.volumeSurvey=createVolumeSurvey({},actor.position);
  }
+ stepVolumeHaulTrace(match,player);
  const depth=syncVolumeCoordinates(match,player);updateVolumeSurvey(match.research.volume,player.volumeSurvey,actor.position,depth,{carried:player.bag});
  const mining=player.volumeMine;
  if(mining){
@@ -216,7 +222,7 @@ export function stepVolumeMatchActor(match,player,dt){
  }
 }
 export const projectVolumeActor=player=>({...serializeVolumePlayer(player.volumeActor),grounded:player.volumeActor.grounded,vertical:player.volumeActor.vertical,heat:player.volumeActor.heat,jumpCooldown:player.volumeActor.jumpCooldown??0,ack:player.volumeAck,moving:player.moving,connected:player.connected,facing:[player.facingX,player.facingY],mining:player.volumeMine?.elapsed??0,...(player.volumeMine&&!player.volumeMine.targetId?{miningDirection:player.volumeMine.direction}:{}),...(player.volumeMineResult?.impact?{miningImpact:player.volumeMineResult.impact}:{})});
-export const serializeVolumeMatch=match=>({version:2,seed:match.volumeWorld.seed,nextId:match.nextId,wave:match.wave,phase:match.phase,volumeWorld:serializePlanetVolume(match.volumeWorld),volumeActors:Object.fromEntries([...match.players].map(([id,p])=>[id,serializeVolumePlayer(p.volumeActor)])),units:[...match.unitsById].map(([id,p])=>({...p,id,deposit:undefined})),natural:[...match.volumeNaturalOverrides],research:match.research,rocketModules:match.rocketModules,coreHealth:match.coreHealth,powerOverride:match.powerOverride,combat:serializeVolumeCombat(match),players:Object.fromEntries([...match.players].map(([id,p])=>[id,{actor:serializeVolumePlayer(p.volumeActor),bag:p.bag,stock:p.stock,gear:p.gear,savedHp:p.savedHp,equipped:p.equipped,survey:p.volumeSurvey}]))});
+export const serializeVolumeMatch=match=>({version:2,seed:match.volumeWorld.seed,nextId:match.nextId,wave:match.wave,phase:match.phase,volumeWorld:serializePlanetVolume(match.volumeWorld),volumeActors:Object.fromEntries([...match.players].map(([id,p])=>[id,serializeVolumePlayer(p.volumeActor)])),units:[...match.unitsById].map(([id,p])=>({...p,id,deposit:undefined})),natural:[...match.volumeNaturalOverrides],research:match.research,rocketModules:match.rocketModules,coreHealth:match.coreHealth,powerOverride:match.powerOverride,combat:serializeVolumeCombat(match),haul:serializeVolumeHaul(match),players:Object.fromEntries([...match.players].map(([id,p])=>[id,{actor:serializeVolumePlayer(p.volumeActor),bag:p.bag,stock:p.stock,gear:p.gear,savedHp:p.savedHp,equipped:p.equipped,survey:p.volumeSurvey}]))});
 export function reconcileVolumeHealth(match,player){
  if(!player.volumeActor)return;player.volumeActor.health=player.health;syncVolumeCoordinates(match,player);
 }

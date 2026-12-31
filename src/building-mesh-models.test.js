@@ -34,7 +34,7 @@ test('planetary basic buildings have distinct reusable geometry and no natural m
  const {volumeBuildingMeshEligible}=await import('./building-mesh-models.js');
  const {VOLUME_BASIC_BUILDINGS}=await import('../shared/simulation/factory.js');
  const active=Object.entries(footprints).filter(([kind,[w,h]])=>volumeBuildingMeshEligible(kind,w*CELL,h*CELL)).map(([kind])=>kind);
- assert.deepEqual([...active].sort(),[...VOLUME_BASIC_BUILDINGS].sort());
+ assert.deepEqual([...active].sort(),[...VOLUME_BASIC_BUILDINGS,'freight'].sort());
  for(const kind of active){const [w,h]=footprints[kind],mesh=buildingMeshModel(kind,w*CELL,h*CELL);assert.ok(mesh.vertices.length>0&&mesh.lines.length>0);assert.ok(Object.values(mesh).every(v=>v.every(Number.isFinite)));}
  assert.equal(volumeBuildingMeshEligible('tree',128,128),false);assert.equal(volumeBuildingMeshEligible('crystal',128,128),false);
 });

@@ -173,7 +173,7 @@ export function tick(units,dt,oreCells=[],baseState=null,enemies=baseState?.enem
         }
       }
     }
-    if(p.kind==='freight')advanceFreight(p,dt,research);
+    if(p.kind==='freight'&&!p.volumeGrid)advanceFreight(p,dt,research);
     if(p.kind==='dock')p.elapsed=Math.min(DOCK_CHARGE_MS,p.elapsed+dt);
     if(p.kind==='assembler'){
       const state=assemblyState(p),job=state.recipe;

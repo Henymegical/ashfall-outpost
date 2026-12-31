@@ -5,8 +5,8 @@ import {MAX_CAVE_SECTOR} from '../simulation/cave-sector.js';
 import { slots } from '../simulation/factory.js';
 import { resourceKeys,conveyorResources } from '../simulation/inventory.js';
 
-// Starter cave base geometry changed; reject clients with the previous seed interpretation.
-export const PROTOCOL_VERSION = 41;
+// Physical mine cable geometry and capsule state are separate authoritative wire fields.
+export const PROTOCOL_VERSION = 42;
 export const ROOM_NAME = 'outpost';
 export const COMMAND_MESSAGE = 'command';
 export const RESULT_MESSAGE = 'command-result';
@@ -156,7 +156,9 @@ export function readSnapshot(state, playerId) {
     if(n<1)continue;const encoded=n===1?rawCave:typeof state.caveLevels?.[n]==='string'?JSON.parse(state.caveLevels[n]):levels?.[n];
     if(encoded)caveNeighbors[n]={excavated:encoded.excavated??[],veins:encoded.veins??[]};
   }
+  const haul=state.volumeHaul?JSON.parse(state.volumeHaul):null;
   return {
+    volumeHaul:haul?{...haul,points:JSON.parse(state.volumeHaulRoute||'[]')}:null,
     version: state.version,
     worldMode:state.worldMode??'legacy',volumeSeed:state.volumeSeed,volumeRevision:state.volumeRevision,volumeActors:Object.fromEntries(Object.entries(state.volumeActors??{}).map(([id,v])=>[id,typeof v==='string'?JSON.parse(v):v])),volumeEnemies:Object.fromEntries(Object.entries(state.volumeEnemies??{}).map(([id,v])=>[id,typeof v==='string'?JSON.parse(v):v])),volumeShots:Object.fromEntries(Object.entries(state.volumeShots??{}).map(([id,v])=>[id,typeof v==='string'?JSON.parse(v):v])),
     ...selectFields(state, matchFields),

@@ -1,7 +1,7 @@
 import {beltTrackPoint} from './belt-track-geometry.js';
 // Rigid low-poly visual bodies. Coordinates are in the same world units as
 // the existing sprite artists; no simulation or placement fields are changed.
-export const MESH_KINDS=Object.freeze(['relay','drill','furnace','machine','turret','dock','belt','crate','lamp']);
+export const MESH_KINDS=Object.freeze(['relay','drill','furnace','machine','turret','dock','belt','crate','lamp','freight']);
 export const isMeshKind=kind=>MESH_KINDS.includes(kind);
 // Design rule, not a list of arbitrary exceptions: a rigid modeled object
 // must occupy strictly more than four construction-grid cells.
@@ -137,6 +137,19 @@ class Model {
     this.beam([bx-7,by+2,34],[bx-7,by+2,47],1.6,C.steel);
     this.cylinder(bx-7,by+2,47,3,2,0xb7d2c3,0x6d8784,8);
   }
+  freight(w,h){
+    // Temporary cable winch: an open gantry, reinforced loading floor and real cable drum.
+    this.chassis(w,h);this.box(-w*.39,-h*.35,w*.78,h*.7,6,6,[0x777e81,0x535f69,0x333e4b]);
+    this.box(-w*.31,-h*.25,w*.62,h*.5,12,4,[0x4c575c,0x3e474e,0x242c38]);
+    for(const x of [-w*.36,w*.26])for(const y of [-h*.31,h*.21])this.box(x,y,6,6,12,37,[0xa48d76,0x68636a,0x46454e]);
+    for(const y of [-h*.31,h*.21])this.box(-w*.36,y,w*.72,6,49,6,[0xb19a83,0x756861,0x514b50]);
+    this.box(-10,-h*.32,20,h*.23,18,24,[0x9b8270,0x665a5d,0x363941]);
+    this.beam([-13,-h*.23,37],[13,-h*.23,37],6,0x83918e);
+    this.beam([-17,-h*.23,37],[-12,-h*.23,37],9,0x424e57);this.beam([12,-h*.23,37],[17,-h*.23,37],9,0x424e57);
+    for(let i=0;i<5;i++)this.beam([-10+i*5,-h*.23,37],[-9+i*5,-h*.23,37],6.3,0x9c9b8a);
+    for(const x of [-19,-7,5,17])this.box(x,h*.27,5,4,13,2,[0xe2ac72,0x81624e,0x464752]);
+    this.panels(-8,h*.27+.2,16,14,9,0x304951);
+  }
   belt(w,h,{dir=0,inDir=dir,bodyOnly=false}={}){
     const sample=(u,v,z)=>beltTrackPoint(dir,inDir,u,v,z),segments=dir===inDir?1:12;
     // Segmented low-profile steel carrier bed, continuous inner belt and
@@ -228,6 +241,8 @@ export function buildingMechanismModel(kind,w,h,bodyDir=2,state={}){
  }else if(kind==='furnace'){
   for(let i=0;i<3;i++)m.panels(-10,25.9,20,10+i*5,2,active?(i===Math.floor(phase)%3?0xffdf8b:0xef7848):0x754443);
   lens(-20,25.2,23,4,4);
+ }else if(kind==='freight'){
+  lens(-5,h*.28+1,19,10,3);
  }else if(kind==='crate'){
   lens(-4,h*.39+2.7,15,8,4);
  }else if(kind==='lamp'){

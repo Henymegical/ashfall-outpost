@@ -1,3 +1,4 @@
+import {advanceVolumeHaulMatch} from './volume-haul-match.js';
 import {VOLUME_DRILL_MATERIALS} from './materials.js';
 import {stepVolumeCombat} from './volume-combat.js';
 import {volumeFootprintsOverlap,volumeDistanceToFootprint} from './volume-grid.js';
@@ -572,6 +573,7 @@ function advance(match,dt){
   syncRemoteSurface(match);
   if(match.volumeWorld)reconcileVolumeSurface(match);
   if(match.units.some(u=>u.kind==='battery'))match.online=advanceEnergy(match.units,dt,match.powerOverride,match.research);
+  if(match.volumeWorld)advanceVolumeHaulMatch(match,dt);
   if (match.hasCore||match.powerOverride) tick(match.units, dt, match.oreCells,match);
   stepSurfaceTransport(match.units,match.surfaceTransport,dt,match.research);
   if(match.ecology){

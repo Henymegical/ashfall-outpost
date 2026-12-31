@@ -129,7 +129,7 @@ export function setupUI(scene,{bag=soloBag,dispatch}={}){
   const sampleStage=()=>expeditionUIProgress(scene).sampleStage;
   const statusOf=p=>buildingStatus(p,{coreHealth:bag.coreHealth,health:scene.health,scanner:scanner(),
     rocketModules:rocketModules(),sampleStage:sampleStage(),
-    units:scene.units??[],online:scene.snapshot?.online??scene.online,powerOverride:scene.powerOverride,surfaceTransport:scene.snapshot?.surfaceTransport??scene.surfaceTransport,volumeProgramme:(scene.snapshot?.research??scene.research)?.volume});
+    units:scene.units??[],online:scene.snapshot?.online??scene.online,powerOverride:scene.powerOverride,surfaceTransport:scene.snapshot?.surfaceTransport??scene.surfaceTransport,volumeProgramme:(scene.snapshot?.research??scene.research)?.volume,volumeHaul:scene.snapshot?.volumeHaul});
   let resourceFilter='owned';
   const groupedKeys=new Set(MATERIAL_GROUPS.flatMap(g=>g.keys));
   const groups=[...MATERIAL_GROUPS,...(resourceKeys.some(k=>!groupedKeys.has(k))?[{id:'other',name:'Другие материалы',keys:resourceKeys.filter(k=>!groupedKeys.has(k))}]:[])];
@@ -299,7 +299,7 @@ export function setupUI(scene,{bag=soloBag,dispatch}={}){
     el('menu-tabs').hidden=machine;el('resources').hidden=machine;
     el('machine-page').hidden=!machine;
     el('inventory').classList.toggle('inspection-mode',machine);
-    el('modal-title').textContent=machine?buildingProfile(scene.openUnit.kind).name:'Инвентарь';
+    el('modal-title').textContent=machine?(scene.openUnit.kind==='freight'&&scene.openUnit.volumeGrid?'Шахтная лебёдка':buildingProfile(scene.openUnit.kind).name):'Инвентарь';
     el('modal-icon').hidden=!machine;
     if(machine)el('modal-icon').src=icons[scene.openUnit.kind];
     setText(el('modal-kicker'),machine?'АВАНПОСТ / ОБСЛУЖИВАНИЕ':'ПОЛЕВОЙ ТЕРМИНАЛ');
@@ -327,7 +327,7 @@ export function setupUI(scene,{bag=soloBag,dispatch}={}){
     const p=scene.openUnit,profile=buildingProfile(p.kind);
     el('bag-page').hidden=true;el('craft-page').hidden=true;el('journal-page').hidden=true;
     transferAmount=1;
-    setText(el('machine-description'),profile.description);
+    setText(el('machine-description'),p.kind==='freight'&&p.volumeGrid?'Временная лебёдка: физический кабель и капсула между двумя площадками. Управление в полевом блоке рядом с линией.':profile.description);
     setText(el('machine-class'),profile.category+' · '+(p.w/CELL)+' × '+(p.h/CELL)+' кл.');
     el('machine-summary').innerHTML='<div class="machine-condition"><div class="machine-state"><div class="machine-state-line">'
       +'<span class="eyebrow">СОСТОЯНИЕ</span><span id="machine-power-state" class="status-badge"></span></div><strong id="machine-state"></strong><small id="machine-info"></small>'
@@ -337,7 +337,7 @@ export function setupUI(scene,{bag=soloBag,dispatch}={}){
       +(p.kind==='relay'?'<section id="research-checklist" class="research-checklist" hidden><header><span class="eyebrow">'+(scene.volumeMode?'ПОЛЕВЫЕ ИСПЫТАНИЯ · АВАНПОСТ':'НАЗЕМНАЯ ПРОГРАММА · ИСПЫТАНИЯ')+'</span><strong id="research-tally"></strong></header><div id="research-list"></div></section>':'')+'</div>'
       +'<div class="machine-actions"><span class="eyebrow">УПРАВЛЕНИЕ</span><button id="machine-power"></button>'
       +(outputs.includes(p.kind)?'<button id="machine-output"></button>':'')
-      +(p.kind==='freight'?'<button id="freight-upgrade" class="primary"></button><small id="freight-upgrade-hint" class="muted"></small>':'')
+      +(p.kind==='freight'&&!p.volumeGrid?'<button id="freight-upgrade" class="primary"></button><small id="freight-upgrade-hint" class="muted"></small>':'')
       +(p.kind==='assembler'?'<label class="machine-filter">Операция<select id="assembly-process">'+ASSEMBLY.map(r=>'<option value="'+r.id+'">'+r.name+'</option>').join('')+'</select></label><small class="muted">Выход и входы зависят от выбранной операции. Смена сбрасывает незавершённый цикл, но не материалы.</small>':'')
       +(p.kind==='feeder'?'<label class="machine-filter">Фильтр загрузки<select id="machine-filter">'+conveyorResources.map(k=>'<option value="'+k+'">'+resources[k]+'</option>').join('')+'</select></label>':'')
       +(p.kind==='drill'?'<label class="machine-filter">Сырьё под головкой<select id="machine-filter"><option value="auto">Авто · '+(p.volumeGrid?'ближайшая порода':'предпочтение минералу')+'</option>'+(p.volumeGrid?VOLUME_DRILL_MATERIALS:surfaceRawMaterials).map(k=>'<option value="'+k+'">'+resources[k]+'</option>').join('')+'</select></label><small class="muted">'+(p.volumeGrid?'Реальная порода под головкой, глубина до 176 м. Общий буфер 8 единиц.':'Выбор ограничен реальными клетками под буром. Буфер общий на 8 единиц.')+'</small>':'')

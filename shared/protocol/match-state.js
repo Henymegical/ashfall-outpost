@@ -1,3 +1,4 @@
+import {projectVolumeHaul} from '../simulation/volume-haul-match.js';
 import {projectVolumeEnemy,projectVolumeShot} from '../simulation/volume-combat.js';
 import {projectVolumeActor} from '../simulation/volume-match.js';
 import {surfaceOreKey} from '../simulation/surface-geology.js';
@@ -31,7 +32,10 @@ export function projectMatch(match,{includeUnits=true}={}) {
   // (including optional species-specific fields), but patch each creature and
   // each floor's transient combat and industry state separately.
   const activity=c=>({order:JSON.stringify(c.enemies.map(e=>String(e.id))),enemies:Object.fromEntries(c.enemies.map(e=>[String(e.id),JSON.stringify(e)])),events:JSON.stringify({spores:c.spores,shots:c.shots,roomTrial:trialSnapshot(c.roomTrial)}),industry:JSON.stringify(serializeCaveIndustry(c.industry))});
+  const haul=match.volumeWorld?projectVolumeHaul(match):null;
+  const {points:haulPoints=[],...haulState}=haul??{};
   return {
+    volumeHaulRoute:JSON.stringify(haulPoints),volumeHaul:haul?JSON.stringify(haulState):'null',
     version: PROTOCOL_VERSION,
     worldMode:match.volumeWorld?'volume':'legacy',volumeSeed:match.volumeWorld?.seed,volumeRevision:match.volumeRevision??0,volumeActors:match.volumeWorld?Object.fromEntries([...match.players].map(([id,p])=>[id,JSON.stringify(projectVolumeActor(p))])):{},
     volumeEnemies:match.volumeCombat?Object.fromEntries([...match.volumeCombat.enemies].map(([id,e])=>[id,JSON.stringify(projectVolumeEnemy(e))])):{},volumeShots:match.volumeCombat?Object.fromEntries([...match.volumeCombat.shots].map(([id,p])=>[id,JSON.stringify(projectVolumeShot(p))])):{},

@@ -7,10 +7,17 @@ import {join,resolve,extname,sep} from 'node:path';
 import {spawn} from 'node:child_process';
 import assert from 'node:assert/strict';
 import {projectPlanetPoint} from '../shared/simulation/planet-camera.js';
-import {createPlanetVolume,naturalMouth,starterGeologyBodies,vdot,vsub,vnorm,vlength,vadd,vscale} from '../shared/simulation/planet-volume.js';
+import {createPlanetVolume,naturalMouth,starterGeologyBodies,planetSurfaceRadius,vdot,vsub,vnorm,vlength,vadd,vscale} from '../shared/simulation/planet-volume.js';
 import {physicalVolumeGridGround as volumeGridGround} from '../shared/simulation/volume-grid.js';
 import {unit} from '../shared/simulation/factory.js';
 const mode=process.env.VOLUME_COOP;
+const resumeFile=process.env.VOLUME_HAUL_RESUME,resume=resumeFile?JSON.parse(await readFile(resumeFile,'utf8')):null;
+if(resume&&(!resume.research?.volume?.ironDelivered||resume.seed!==7||resume.version!==2||resume.haul))throw Error('Resume requires genuine pre-haul first-mine save');
+const shaftQA=process.env.VOLUME_SHAFT_QA==='1';
+if(shaftQA){assert.ok(resume&&!resume.units.some(u=>u.kind==='freight'),'shaft starts with actual pre-haul checkpoint');const w=createPlanetVolume(7,resume.volumeWorld),n=vnorm(starterGeologyBodies(w)[0].air),position=vscale(n,planetSurfaceRadius(w,n)+4);
+ // Explicit test-only initial exploration position. Keep the actual first-mine
+ // world, research, bag and stock intact; all subsequent cuts/motion/cargo are real.
+ resume.players.local.actor.position=position;resume.volumeActors.local.position=position;console.log('SHAFT_SURFACE_QA_FIXTURE',JSON.stringify({position,source:resumeFile}));}
 const root=resolve(process.argv[2]||'dist'),label=process.argv[3]||'current',out=resolve('.dot-reports/volume-first-mine-'+label),chrome=process.env.CHROME_PATH;
 if(!chrome||!/^[-\w]+$/.test(label))throw Error('CHROME_PATH and safe label required');
 await mkdir(out,{recursive:true});const profile=await mkdtemp(join(tmpdir(),'ashfall-volume-'));
@@ -30,7 +37,7 @@ try{
  await new Promise((r,j)=>{socket.addEventListener('open',r,{once:true});socket.addEventListener('error',j,{once:true});});let id=0;const pending=new Map(),errors=[];
  socket.addEventListener('message',e=>{const m=JSON.parse(e.data);if(m.id){const p=pending.get(m.id);pending.delete(m.id);m.error?p?.reject(m.error):p?.resolve(m.result);}else if(m.method==='Runtime.exceptionThrown'){errors.push(m.params.exceptionDetails.exception?.description??m.params.exceptionDetails.text);console.log('JSERROR',errors.at(-1));}});
  const call=(method,params={})=>new Promise((resolve,reject)=>{const i=++id;pending.set(i,{resolve,reject});socket.send(JSON.stringify({id:i,method,params}));setTimeout(()=>{if(pending.delete(i))reject(Error('CDP timeout '+method));},60000).unref();});
- const evaluate=async(expression)=>{const r=await call('Runtime.evaluate',{expression,returnByValue:true});if(r.exceptionDetails)throw Error(r.exceptionDetails.exception?.description??r.exceptionDetails.text);return r.result.value;};
+ const evaluate=async(expression)=>{const r=await call('Runtime.evaluate',{expression,returnByValue:true,awaitPromise:true});if(r.exceptionDetails)throw Error(r.exceptionDetails.exception?.description??r.exceptionDetails.text);return r.result.value;};
  const get=expression=>evaluate("(()=>{const s=window.__ashTestGame?.scene.getScenes(true)[0],v=s?.volumePlanet;if(!v)return null;return "+expression+"})()");
  const shot=async label=>{const r=await call('Page.captureScreenshot',{format:'png'});await writeFile(join(out,label+'.png'),Buffer.from(r.data,'base64'));};
  const state=()=>get("({position:v.actor.position,frame:v.actor.frame,depth:v.world.radius-Math.hypot(...v.actor.position),yaw:v.yaw,camera:v.camera,travel:v.actor.travel,edits:v.world.edits.size,phase:s.snapshot?.phase,core:s.snapshot?.coreHealth,health:v.actor.health,units:s.units.map(p=>({kind:p.kind,x:p.x,y:p.y,powered:p.powered})),metrics:v.renderer.metrics,mode:s.volumeMode,status:document.querySelector('#game-status').textContent})");
@@ -38,14 +45,20 @@ try{
  const press=async(code,down=true)=>call('Input.dispatchKeyEvent',{type:down?'keyDown':'keyUp',code:code.length===1?'Key'+code:code,key:code.length===1?code.toLowerCase():code,windowsVirtualKeyCode:code.length===1?code.charCodeAt(0):code==='Escape'?27:0});
  const tap=async(code)=>{await press(code);await press(code,false);await wait(130);};
  const pointer=async(p,type='mouseMoved',extra={})=>call('Input.dispatchMouseEvent',{type,x:p.x,y:p.y,...extra});
- await call('Page.enable');await call('Runtime.enable');await call('Emulation.setDeviceMetricsOverride',{width:1280,height:800,deviceScaleFactor:1,mobile:false});await call('Page.navigate',{url:base+'/?world=volume&seed=7'+(mode?'&coop='+mode:'')});
+ await call('Page.enable');await call('Runtime.enable');await call('Emulation.setDeviceMetricsOverride',{width:1280,height:800,deviceScaleFactor:1,mobile:false});let preload;if(resume)preload=await call('Page.addScriptToEvaluateOnNewDocument',{source:'if(location.origin==='+JSON.stringify(base)+')localStorage.setItem("ashfall.volume.v2.7",'+JSON.stringify(JSON.stringify(resume))+')'});await call('Page.navigate',{url:base+'/?world=volume&seed=7'+(mode?'&coop='+mode:'')});
  const start=await until(async()=>{const p=await state();return p?.metrics?.chunks>=8&&await get('!!v.session&&!!s.snapshot')&&p;},'actual Planet scene and 3D terrain');
- assert.equal(start.mode,true);assert.ok(start.metrics.triangles>0);await shot('01-ashfall-volume');console.log('start',JSON.stringify(start));
+ if(preload)await call('Page.removeScriptToEvaluateOnNewDocument',{identifier:preload.identifier});assert.equal(start.mode,true);assert.ok(start.metrics.triangles>0);await shot('01-ashfall-volume');console.log('start',JSON.stringify(start));
  if(process.env.VOLUME_MOUTH_QA==='1'){
   const ready=await until(()=>get('v.renderer.metrics.mouthCuts?.find(m=>m.cut>=180&&m.distance>180)'),'actual mouth LOD from a distance',500);
   console.log('VOLUME_MOUTH_PASS',JSON.stringify(ready));await shot('01a-mouth-at-distance');
  }
- await tap('I');await until(()=>evaluate("!document.querySelector('#shade').hidden&&document.querySelector('#cards')?.children.length>0"),'actual existing inventory');await shot('02-existing-inventory');await tap('Escape');
+ if(shaftQA){
+  // The actual remote wildlife can kill an undefended stationary explorer in
+  // seconds. Place the real powered defensive kit immediately, no invulnerability.
+  await get(`(()=>{for(const [kind,x,y] of [['machine',3072,2176],['turret',3200,2304],['turret',3136,2176],['turret',3264,2272]])v.dispatch('build',{kind,x,y,dir:0,portLane:0});return true})()`);
+  await until(()=>get("s.units.filter(p=>p.kind==='turret'&&p.powered).length>=3"),'actual powered shaft defenses',200);assert.ok((await state()).position[0]>500);console.log('SHAFT_DEFENDED');
+ }else{await tap('I');await until(()=>evaluate("!document.querySelector('#shade').hidden&&document.querySelector('#cards')?.children.length>0"),'actual existing inventory');await shot('02-existing-inventory');await tap('Escape');}
+
  const world=createPlanetVolume(7),mouth=naturalMouth(world),held=new Set(),samples=[start];
  async function keys(target){for(const k of [...held])if(!target.includes(k)){await press(k,false);held.delete(k);}for(const k of target)if(!held.has(k)){await press(k,true);held.add(k);}}
  let lastDefense=-Infinity,defenseShots=0,undergroundCheckpoint=false,returning=false;
@@ -61,7 +74,7 @@ try{
  async function walk(goal,tol=16,max=600){
   let best=Infinity,stall=0;
   for(let i=0;i<max;i++){
-   const p=await state(),d=vsub(goal,p.position),h=vsub(d,vscale(p.frame.up,vdot(d,p.frame.up))),distance=vlength(h);if(process.env.VOLUME_BRANCH_QA==='1'&&i>0&&i%100===0)console.log('branch walk progress',i,JSON.stringify({depth:p.depth,position:p.position,goal,distance,phase:p.phase,health:p.health,core:p.core}));
+   const p=await state(),d=vsub(goal,p.position),h=vsub(d,vscale(p.frame.up,vdot(d,p.frame.up))),distance=vlength(h);if((process.env.VOLUME_BRANCH_QA==='1'||process.env.VOLUME_HAUL_QA==='1')&&i>0&&i%100===0)console.log('walk progress',i,JSON.stringify({depth:p.depth,position:p.position,goal,distance,phase:p.phase,health:p.health,core:p.core}));
    if(process.env.VOLUME_BRANCH_QA==='1'&&p.phase==='lost')throw Error('actual base destroyed during expedition');if(undergroundCheckpoint&&!returning&&p.depth<15)throw Error('player died/left the cave before planned return');
    await defend(p);
    if(distance<tol){await keys('');return p;}
@@ -103,6 +116,7 @@ try{
   }
   assert.ok((await bag())[body.material]>=before[body.material]+needed);
  }
+ if(!resume){
  await walk(mouth.approach,17);let current=mouth.approach;
  for(const target of mouth.tunnel.slice(1,4)){await route(current,target);current=target;}
  await route(current,graphite.air);current=graphite.air;console.log('FIRST_MINE_GRAPHITE_POSITION',JSON.stringify((await state()).position));await mine(graphite,1);undergroundCheckpoint=true;
@@ -132,4 +146,63 @@ try{
  for(const [resource,quantity] of [['hematite',2],['resonite',1]])await get("(v.dispatch('transfer',"+JSON.stringify({unitId:furnace,resource,direction:'deposit',quantity})+"),true)");
  const delivered=await until(()=>get("s.units.some(p=>p.kind==='crate'&&p.x===3200&&p.iron>=1)&&s.snapshot.research.volume.ironProduced>=1&&s.snapshot.research.volume.ironDelivered>=1&&s.snapshot.research.volume"),'actual iron smelted and received over physical conveyor, without test power',500);
  assert.equal(await get('s.powerOverride'),false);await shot('06-first-iron-on-surface');assert.deepEqual(errors,[]);console.log('VOLUME_FIRST_MINE_PASS',JSON.stringify({carried,returned,delivered,errors}));
+ if(process.env.VOLUME_HAUL_QA==='1'){assert.equal(await get('s.saveProgressAsync()'),true);const raw=await evaluate("localStorage.getItem('ashfall.volume.v2.7')");const real=JSON.parse(raw);assert.ok(real.research.volume.ironDelivered>=1&&real.players.local.bag.hematite>=8);await writeFile(join(out,'actual-first-mine-save.json'),raw);console.log('HAUL_ACTUAL_SAVE',join(out,'actual-first-mine-save.json'));}
+ }else console.log('HAUL_ACTUAL_SAVE_RELOADED',JSON.stringify({iron:resume.research.volume.ironDelivered,hematite:resume.players.local.bag.hematite}));
+ if(shaftQA){
+  const n=vnorm(iron.air),initial=await state(),oldBag=await bag();assert.ok(initial.depth<15);
+  await until(()=>evaluate("!document.querySelector('#volume-haul-panel').hidden&&!document.querySelector('[data-haul-action=place]').hidden"),'shaft winch unlock');
+  await evaluate("document.querySelector('[data-haul-action=place]').click()");for(let i=0;i<4&&await get('s.dir!==0');i++)await tap('R');assert.equal(await get('s.dir'),0);if(await get('s.portLane!==0'))await tap('Z');assert.equal(await get('s.portLane'),0);
+  const ground=volumeGridGround(world,3216,2192,{accurate:true}),at=projectPlanetPoint((await state()).camera,ground);assert.ok(at);await pointer(at);await wait(250);console.log('SHAFT_PLACEMENT',JSON.stringify({at,actual:await get('({pointer:{x:s.input.activePointer.x,y:s.input.activePointer.y},camera:v.camera.target,position:v.actor.position,cell:s.getCell(s.input.activePointer),error:s.placementError(s.getCell(s.input.activePointer))})')}));await pointer(at,'mousePressed',{button:'left',clickCount:1});await pointer(at,'mouseReleased',{button:'left',clickCount:1});
+  await until(()=>get("s.units.some(p=>p.kind==='freight'&&p.x===3200&&p.y===2176&&p.dir===0)"),'real surface shaft winch',200);
+  for(const [kind,x,y,dir] of [['belt',3264,2176,0],['crate',3296,2176,0]]){await get(`(v.dispatch('build',{kind:'${kind}',x:${x},y:${y},dir:${dir},portLane:0}),true)`);await until(()=>get(`s.units.some(p=>p.kind==='${kind}'&&p.x===${x}&&p.y===${y}&&p.powered)`),'actual local shaft factory',200);}
+  await until(()=>evaluate("!document.querySelector('[data-haul-action=begin]').hidden"),'shaft upper landing');await evaluate("document.querySelector('[data-haul-action=begin]').click()");await until(()=>get("s.snapshot.volumeHaul?.mode==='trace'"),'shaft draft');await shot('shaft-01-surface-before');
+  // One normal excavation pulse at a time: cloud rendering can delay CDP
+  // polling substantially, so an indefinitely held drill may overshoot depth.
+  for(let cut=0;cut<14;cut++){const p=await state();if(p.depth>180&&p.edits>initial.edits+40)break;
+   await get(`(v.dispatch('volume-mine',{direction:${JSON.stringify(vscale(n,-1))}}),v.dispatch('volume-mine-stop'),true)`);
+   await until(async()=>{const next=await state();return next.edits>p.edits||next.depth>p.depth+20;},'one real shaft cut',300);
+   await until(()=>get('v.actor.grounded&&Math.abs(v.actor.vertical)<.01'),'settle after real shaft cut',300);}
+  const descended=await state();assert.ok(descended.depth>180&&descended.edits>initial.edits+40);await wait(400);
+  const mined=await bag();assert.ok(mined.hematite>oldBag.hematite);console.log('SHAFT_CUT',JSON.stringify({depth:(await state()).depth,edits:(await state()).edits-initial.edits,mined:mined.hematite-oldBag.hematite}));await shot('shaft-02-lower-cut');
+  await until(()=>evaluate("!document.querySelector('[data-haul-action=finish-shaft]').hidden"),'actual shaft option');await evaluate("document.querySelector('[data-haul-action=finish-shaft]').click()");const line=await until(()=>get("s.snapshot.volumeHaul?.routeType==='shaft'&&s.snapshot.volumeHaul"),'real shaft clearance checks',300);console.log('SHAFT_LINE',JSON.stringify({length:line.length,points:line.points.length,powered:line.powered}));assert.ok(line.length<700&&line.powered);assert.equal(await get('s.saveProgressAsync()'),true);await writeFile(join(out,'actual-shaft-line-save.json'),await evaluate("localStorage.getItem('ashfall.volume.v2.7')"));
+  await evaluate("document.querySelector('[data-haul-action=call]').click()");await until(()=>get("s.snapshot.volumeHaul?.mode==='lower'"),'capsule travels down excavated shaft',500);await shot('shaft-03-capsule');
+  await evaluate("document.querySelector('#volume-haul-panel select').value='hematite';document.querySelector('[data-haul-action=load]').click()");await until(()=>get('s.snapshot.volumeHaul?.cargo.hematite===8'),'shaft actual raw cargo');assert.equal((await bag()).hematite,mined.hematite-8);await evaluate("document.querySelector('[data-haul-action=send]').click()");await until(()=>get("s.snapshot.volumeHaul?.mode==='upper'&&s.units.some(p=>p.kind==='crate'&&p.x===3296&&p.y===2176&&p.hematite===8)"),'actual short shaft shipment via real belt to warehouse',600);assert.ok((await state()).depth>180);await shot('shaft-04-arrived');assert.deepEqual(errors,[]);console.log('VOLUME_SHAFT_PASS',JSON.stringify({length:line.length,depth:(await state()).depth,stored:8,errors}));
+ }
+ if(process.env.VOLUME_HAUL_QA==='1'&&!shaftQA){
+  const around=[[3312,2920],[3312,3040],[3290,3040]],stationSaved=resume?.units?.some(u=>u.kind==='freight');
+  if(!stationSaved){
+  for(const [x,y] of [[3296,3088],[3296,2912]])await walk(volumeGridGround(world,x,y,{accurate:true}),14);await walk(mouth.approach,15);await until(()=>evaluate("!document.querySelector('#volume-haul-panel').hidden&&!document.querySelector('[data-haul-action=place]').hidden"),'real first-mine haul unlock');
+  await evaluate("document.querySelector('[data-haul-action=place]').click()");await until(()=>get("s.building==='freight'"),'actual placement mode');for(let i=0;i<4&&await get('s.dir!==0');i++)await tap('R');assert.equal(await get('s.dir'),0);if(await get('s.portLane!==0'))await tap('Z');assert.equal(await get('s.portLane'),0);
+  const cell=volumeGridGround(world,3216,3024,{accurate:true}),at=projectPlanetPoint((await state()).camera,cell);assert.ok(at);await pointer(at);await wait(250);
+  console.log('HAUL_PLACEMENT',JSON.stringify(await get('({cell:s.getCell(s.input.activePointer),error:s.placementError(s.getCell(s.input.activePointer))})')));
+  await pointer(at,'mousePressed',{button:'left',clickCount:1});await pointer(at,'mouseReleased',{button:'left',clickCount:1});
+  const station=await until(()=>get("s.units.find(p=>p.kind==='freight')&&({x:s.units.find(p=>p.kind==='freight').x,y:s.units.find(p=>p.kind==='freight').y,dir:s.units.find(p=>p.kind==='freight').dir,portLane:s.units.find(p=>p.kind==='freight').portLane,id:s.units.find(p=>p.kind==='freight').id})"),'actual winch construction',400);console.log('HAUL_STATION',JSON.stringify(station));assert.deepEqual([station.x,station.y,station.dir,station.portLane],[3200,3008,0,0]);
+  for(const [x,y,dir] of [[3264,3008,3],[3264,2976,2]]){await get(`(v.dispatch('build',{kind:'belt',x:${x},y:${y},dir:${dir},portLane:0}),true)`);await until(()=>get(`s.units.some(p=>p.kind==='belt'&&p.x===${x}&&p.y===${y}&&p.dir===${dir})`),'actual haul output belt',200);}
+  for(const [x,y] of around)await walk(volumeGridGround(world,x,y,{accurate:true}),12);console.log('HAUL_UPPER_APPROACH',JSON.stringify((await state()).position));
+  assert.equal(await get('s.saveProgressAsync()'),true);await writeFile(join(out,'actual-haul-station-save.json'),await evaluate("localStorage.getItem('ashfall.volume.v2.7')"));console.log('HAUL_STATION_SAVE',join(out,'actual-haul-station-save.json'));
+  }else{assert.ok(await get("s.units.some(p=>p.kind==='freight'&&p.x===3200&&p.y===3008&&p.dir===0)"));if(await get("s.units.find(p=>p.kind==='freight').portLane!==0")){await get("(v.dispatch('rotate',{unitId:s.units.find(p=>p.kind==='freight').id}),true)");await until(()=>get("s.units.find(p=>p.kind==='freight').portLane===0"),'correct restored outlet lane');}console.log('HAUL_STATION_SAVE_RELOADED');}
+  await until(()=>get("s.units.some(p=>p.kind==='belt'&&p.x===3264&&p.y===3008&&p.inDir===0)&&s.units.some(p=>p.kind==='belt'&&p.x===3264&&p.y===2976&&p.inDir===3)"),'actual connected output lanes');
+  if(await get("s.units.filter(p=>p.kind==='turret'&&p.powered).length<3")){
+   // Actual early base must be protected during the underground cargo trip.
+   // Use real movement and normal stock/placement; do not mute raids or power.
+   for(const [x,y] of [[3312,3040],[3312,3200],[3040,3200]])await walk(volumeGridGround(world,x,y,{accurate:true}),14);
+   for(const [x,y] of [[3008,3072],[2944,3232],[3072,3104]]){await get(`(v.dispatch('build',{kind:'turret',x:${x},y:${y},dir:0,portLane:0}),true)`);await until(()=>get(`s.units.some(p=>p.kind==='turret'&&p.x===${x}&&p.y===${y}&&p.powered)`),'actual surface defense',200);}
+   for(const [x,y] of [[3312,3200],[3312,3040],[3290,3040]])await walk(volumeGridGround(world,x,y,{accurate:true}),14);
+   assert.equal(await get('s.saveProgressAsync()'),true);await writeFile(join(out,'actual-defended-station-save.json'),await evaluate("localStorage.getItem('ashfall.volume.v2.7')"));console.log('HAUL_DEFENDED_SAVE',join(out,'actual-defended-station-save.json'));
+  }
+
+  await until(()=>evaluate("!document.querySelector('#volume-haul-panel').hidden&&!document.querySelector('[data-haul-action=begin]').hidden"),'real surface landing');
+  await evaluate("document.querySelector('[data-haul-action=begin]').click()");await until(()=>get("s.snapshot.volumeHaul?.mode==='trace'"),'server starts cable trace');await shot('07-haul-begin');
+  undergroundCheckpoint=false;returning=false;for(const [x,y] of around.slice(0,-1).reverse())await walk(volumeGridGround(world,x,y,{accurate:true}),10);await walk(mouth.approach,12);let previous=mouth.approach;
+  for(const target of mouth.tunnel.slice(1,6)){await route(previous,target);previous=target;const h=await get('s.snapshot.volumeHaul');console.log('HAUL_TRACE',JSON.stringify({length:h.length,blocked:h.blocked,reason:h.reason,depth:(await state()).depth}));assert.ok(!h.blocked,'actual cable must fit the walked cave route');}
+  await route(previous,iron.air);await until(()=>evaluate("!document.querySelector('[data-haul-action=finish]').hidden"),'actual lower landing button');await evaluate("document.querySelector('[data-haul-action=finish]').click()");
+  const line=await until(()=>get("s.snapshot.volumeHaul?.mode==='upper'&&s.snapshot.volumeHaul"),'server finalizes actual cable',400);console.log('HAUL_LINE',JSON.stringify({length:line.length,points:line.points.length,powered:line.powered}));assert.ok(line.length>500&&line.powered);
+  await evaluate("document.querySelector('[data-haul-action=call]').click()");await until(()=>get("s.snapshot.volumeHaul?.mode==='lower'"),'physical capsule travels to lower landing',600);await shot('08-haul-lower');
+  const before=await bag();await evaluate("document.querySelector('#volume-haul-panel select').value='hematite';document.querySelector('[data-haul-action=load]').click()");await until(()=>get('s.snapshot.volumeHaul?.cargo.hematite===8'),'actual bag cargo loaded');assert.equal((await bag()).hematite,before.hematite-8);
+  await evaluate("document.querySelector('[data-haul-action=send]').click()");await until(()=>get("s.snapshot.volumeHaul?.mode==='up'&&s.snapshot.volumeHaul.distance<s.snapshot.volumeHaul.length-12"),'loaded capsule in motion');await shot('09-haul-up');
+  assert.equal(await get('s.saveProgressAsync()'),true);const rawMid=await evaluate("localStorage.getItem('ashfall.volume.v2.7')");await writeFile(join(out,'actual-capsule-mid-save.json'),rawMid);const mid=JSON.parse(rawMid);assert.equal(mid.haul.capsule.mode,'up');assert.equal(mid.haul.capsule.cargo.hematite,8);await call('Page.reload');
+  await until(async()=>{const p=await state();return p?.metrics?.chunks>=8&&await get('!!v.session&&!!s.snapshot?.volumeHaul')&&p;},'actual haul save reload');assert.ok((await state()).depth>180);assert.equal((await bag()).hematite,before.hematite-8);console.log('HAUL_RELOAD_PASS');
+  let checks=0;const unload=await until(async()=>{if(await get("s.snapshot.phase==='lost'"))throw Error('real base destroyed during haul test');if(++checks%80===0)console.log('HAUL_PROGRESS',JSON.stringify(await get("({haul:s.snapshot.volumeHaul,core:s.snapshot.coreHealth,phase:s.snapshot.phase,cargo:s.units.filter(p=>p.kind==='freight'||p.kind==='belt'||p.kind==='crate').map(p=>({kind:p.kind,x:p.x,y:p.y,dir:p.dir,inDir:p.inDir,portLane:p.portLane,powered:p.powered,hematite:p.hematite}))})")));return get("s.snapshot.volumeHaul?.mode==='upper'&&s.units.find(p=>p.kind==='crate'&&p.x===3200&&p.y===2976)?.hematite===8&&s.snapshot.volumeHaul");},'capsule arrives via two actual conveyor bends into storage while miner stays below',800);assert.ok((await state()).depth>180);await shot('10-haul-arrived');assert.deepEqual(errors,[]);console.log('VOLUME_HAUL_PASS',JSON.stringify({depth:(await state()).depth,length:unload.length,stored:await get("s.units.find(p=>p.kind==='crate'&&p.x===3200&&p.y===2976).hematite"),errors}));
+ }
+
 }finally{socket?.close();browser.kill();server.close();await wait(200);await rm(profile,{recursive:true,force:true}).catch(()=>{});}

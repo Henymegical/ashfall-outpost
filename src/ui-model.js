@@ -56,7 +56,7 @@ export function recipeState(kind,quantity,bag={},stock={}){
     })};
 }
 const clamp=v=>Math.max(0,Math.min(1,Number(v)||0));
-export function buildingStatus(p,{coreHealth,scanner,health=100,rocketModules,sampleStage,units=[],online,powerOverride,surfaceTransport=null,volumeProgramme=null}={}){
+export function buildingStatus(p,{coreHealth,scanner,health=100,rocketModules,sampleStage,units=[],online,powerOverride,surfaceTransport=null,volumeProgramme=null,volumeHaul=null}={}){
   const connected=Boolean(p.powered),switched=Boolean(p.enabled);
   const local=p.kind==='machine'||p.kind==='lamp';
   const powerText=!switched?'Отключено':!connected?'Нет питания':local?'Автономно':'В сети';
@@ -116,6 +116,7 @@ export function buildingStatus(p,{coreHealth,scanner,health=100,rocketModules,sa
       if(connected)title=p.matrix>=BUFFER_CAPACITY?'Выход заполнен':p.resonite>=1&&p.membrane>=2&&p.alloy>=1?'Формирование биоматрицы':'Ожидает материалы';
       progress=clamp(p.elapsed/8000);progressLabel='Цикл формования';break;
     case 'freight':
+      if(p.volumeGrid){const h=volumeHaul;detail=h?'Кабель '+Math.round(h.length)+' м · буфер '+cargo+'/8':'Проложи кабель к фактической нижней площадке';if(connected)title=h?({'trace':'Прокладка кабеля','upper':'Капсула вверху','down':'Капсула спускается','lower':'Капсула внизу','up':'Капсула поднимается'}[h.mode]??'Ожидает'):'Ожидает кабель';progress=h?.length&&['up','down'].includes(h.mode)?clamp(h.mode==='up'?1-h.distance/h.length:h.distance/h.length):null;progressLabel='Физический рейс';break;}
       detail='Глубина линии 1–'+freightReach(p)+' · '+freightCargoDescription(p);
       if(connected)title=p.freightCount>0?'Груз поднимается':'Ожидает загрузку';
       progress=p.freightCount>0?clamp((p.elapsed??0)/freightDuration(p.freightDepth)):0;progressLabel='Подъём груза';break;

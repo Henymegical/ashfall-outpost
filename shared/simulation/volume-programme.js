@@ -3,7 +3,7 @@ import {volumeDepth} from './planet-volume.js';
 // Evidence belongs to the physical spherical expedition, not the old flat
 // world technology tree. Counters are bounded and derived only from actual
 // server operations; no timer, duplicate unlock or transferred bag claim.
-const LIMITS=Object.freeze({handMined:12,drilled:16,smelted:8,factoryExported:8,storedByBelt:8,depth:400,returnedSurveys:2,turretKills:3,defendedWaves:2,deepHematiteReturned:60,deepGraphiteReturned:30,ironProduced:30,ironDelivered:30});
+const LIMITS=Object.freeze({handMined:12,drilled:16,smelted:8,factoryExported:8,storedByBelt:8,depth:400,returnedSurveys:2,turretKills:3,defendedWaves:2,deepHematiteReturned:60,deepGraphiteReturned:30,ironProduced:30,ironDelivered:30,haulMaterialDelivered:64});
 const bounded=(n,max)=>Math.max(0,Math.min(max,Number.isFinite(n)?Math.floor(n):0));
 export const createVolumeProgramme=(raw={})=>({...Object.fromEntries(Object.entries(LIMITS).map(([k,max])=>[k,bounded(raw?.[k],max)])),catalogue:createVolumeCatalogue(raw?.catalogue)});
 export function recordVolumeEvidence(programme,key,quantity=1){
@@ -62,6 +62,7 @@ export function volumeProgrammeStages(programme,units=[],{powerOverride=false}={
   {name:'Промышленная цепочка',requirements:[s('furnace','Рабочая плавильня'),q('smelted',4,'Произведено готовых материалов'),q('factoryExported',4,'Материалы вышли из производственного буфера'),q('storedByBelt',4,'Единицы груза прибыли по ленте на склад')]},
   {name:'Безопасный периметр',requirements:[s('turret','Подключённая турель'),q('turretKills',1,'Устранено угроз автоматической защитой'),q('defendedWaves',1,'Аванпост пережил атаку')]},
   {name:'Первая шахта',requirements:[q('deepHematiteReturned',2,'Гематит из глубины от 180 м доставлен наверх'),q('deepGraphiteReturned',1,'Графит из глубины от 100 м доставлен наверх'),q('ironProduced',1,'Изготовлено железо в рабочей печи'),q('ironDelivered',1,'Железо из печи прибыло по ленте на склад')]},
+  {name:'Грузовая линия',requirements:[{label:'Рабочая шахтная лебёдка с реальным питанием',done:!powerOverride&&units.some(p=>p.kind==='freight'&&p.hp>0&&p.powered&&p.enabled!==false)},q('haulMaterialDelivered',8,'Единицы сырья доставлены физической капсулой наверх')]},
 
  ].map(stage=>({...stage,done:stage.requirements.every(r=>r.done)}));
 }

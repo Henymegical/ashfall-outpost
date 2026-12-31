@@ -1,3 +1,5 @@
+import {attachVolumeHaulVisual} from './volume-haul-visual.js';
+import {volumeHaulUnlocked} from '../shared/simulation/volume-haul-match.js';
 import {attachVolumeParticles} from './volume-particle-effects.js';
 import {createVolumeBeltBatch} from './volume-belt-batch.js';
 import {createVolumeRigidBatch} from './volume-rigid-batch.js';
@@ -324,7 +326,7 @@ export function attachVolumePlanet(scene,saved){
   if(!cell)return 'Выбери участок на поверхности';
   if(volumeDepth(world,actor.position)>24)return 'Наземная постройка требует поверхности';
   const p=scene.ghost;if(!p)return 'Выбери постройку';const {x,y}=cell,{w,h,kind}=p,placed={...p,x,y,volumeGrid:true};
-  if(!volumeBuildAvailable(kind))return 'Отложено до следующего этапа разработки';
+  if(kind==='freight'){if(!volumeHaulUnlocked(scene.snapshot?.research?.volume)||scene.units.some(p=>p.kind==='freight'&&p.hp>0))return 'Доступна одна линия после первой шахты';const h=scene.snapshot?.volumeHaul;if(h&&(h.x!==x||h.y!==y))return 'Восстанови лебёдку на прежней площадке';}else if(!volumeBuildAvailable(kind))return 'Отложено до следующего этапа разработки';
   if(vlength(vsub(volumeUnitCenter(world,placed),actor.position))>160)return 'Слишком далеко';
   const levelKey=[kind,x,y,w,h,state.worldEditRevision??0].join(':');state.placementLevelCache??=new Map();
   let level=state.placementLevelCache.get(levelKey);
@@ -337,7 +339,7 @@ export function attachVolumePlanet(scene,saved){
  };
  scene.drawProp=p=>{if(p.kind==='cave')return;createProp(scene,p,false);state.bindVolumeOre?.(p);positionProp(p);};
  scene.updateStatus=()=>{oldStatus();const depth=Math.round(volumeDepth(world,actor.position)),heat=Math.round(volumeTemperature(world,actor.position));document.getElementById('game-status').textContent=(depth>12?VOLUME_CAVE_BIOMES[caveBiomeAt(world,actor.position)].name+' · глубина '+depth:VOLUME_SURFACE_BIOMES[surfaceBiomeAt(world,actor.position)].name+' · высота '+Math.round(-depth))+' · '+heat+'°C · R '+world.radius;updateRaidNotice();};
- scene.select=(kind,force=false)=>{if(kind&&!volumeBuildAvailable(kind)){scene.message('Эта постройка пока недоступна');return;}state.levelMode=false;state.levelHeld=false;state.levelReference=null;oldSelect(kind,force);scene.grid.setVisible(false);};
+ scene.select=(kind,force=false)=>{if(kind&&!volumeBuildAvailable(kind)&&!(kind==='freight'&&volumeHaulUnlocked(scene.snapshot?.research?.volume))){scene.message('Эта постройка пока недоступна');return;}state.levelMode=false;state.levelHeld=false;state.levelReference=null;oldSelect(kind,force);scene.grid.setVisible(false);};
  state.toggleLevel=(on=!state.levelMode)=>{
   if(scene.inBag)return;if(on&&volumeDepth(world,actor.position)>=30){scene.message('Выравнивание доступно на поверхности');return;}
   scene.select(false);state.levelMode=Boolean(on);state.levelRadius??=48;state.levelReference=null;state.levelHeld=false;scene.message(on?'Выравнивание · зажми ЛКМ на нужной высоте и веди кистью':'Выравнивание отключено');
@@ -473,7 +475,7 @@ export function attachVolumePlanet(scene,saved){
   state.directBeltFrame=state.beltBatch?.choose(scene.units)??false;state.beltBatch?.begin(time);state.rigidBatch?.begin();for(const p of scene.units)positionProp(p,dt,time);for(const p of state.natureViews){positionProp(p,dt,time);if(p.view?.visible)p.volumeLastVisible=performance.now();else if(performance.now()-(p.volumeLastVisible??0)>2500&&!naturePrepareVisible(p)){p.view?.destroy();p.crystalLight?.destroy();state.natureViews.delete(p);state.pendingNature.push(p);state.natureQueueSortDirty=true;state.natureQueueDrained=false;}}state.drawVolumeShadows?.(time);
   if(state.orbit.yaw===state.orbit.target&&!scene.inBag&&!scene.walking&&delta<21)warmEquipmentArt(scene);
   for(const e of scene.enemies??[]){const point=volumeUnitCenter(world,{x:e.x,y:e.y,w:0,h:0,volumeGrid:true}),q=projectPlanetPoint(state.camera,point);if(e.view?.scene)e.view.setVisible(surface&&Boolean(q)).setPosition(q?.x??0,q?.y??0).setDepth(10000+state.camera.far-(q?.z??0));}
-  state.drawPeers?.(time);state.drawCombat?.(time,dt);state.drawCaveNavigation?.(time);state.drawAtmosphere?.(time);state.drawVolumeLights?.(time);renderer.render(state.camera,actor.position,lights,state.caveBillboards??[],state.surfaceLightField??null,state.collectVolumeOre?.()??[],state.updateVolumeParticles?.(time,delta)??null);
+  state.drawPeers?.(time);state.drawCombat?.(time,dt);state.drawCaveNavigation?.(time);state.drawAtmosphere?.(time);state.drawVolumeLights?.(time);renderer.render(state.camera,actor.position,lights,state.caveBillboards??[],state.surfaceLightField??null,[...(state.collectVolumeOre?.()??[]),...(state.collectVolumeHaul?.()??[])],state.updateVolumeParticles?.(time,delta)??null);
   scene.effects?.setVisible(false);
   if(scene.building||state.levelMode){state.aim=null;state.hoverUnit=null;}
   else if(time-(state.lastAimAt??-Infinity)>60||state.lastAimPointerX!==scene.input.activePointer.x||state.lastAimPointerY!==scene.input.activePointer.y){state.lastAimAt=time;state.lastAimPointerX=scene.input.activePointer.x;state.lastAimPointerY=scene.input.activePointer.y;state.aim=miningTarget();state.hoverUnit=scene.pointerInGame&&state.cutaway<.25?scene.targetUnit(false):null;}
@@ -482,6 +484,6 @@ export function attachVolumePlanet(scene,saved){
  };
  state.serialize=()=>({volumeWorld:serializePlanetVolume(world),volumePlayer:serializeVolumePlayer(actor)});
  updateCamera();renderer.render(state.camera,actor.position);scene.updateStatus();
- createVolumeSurfaceDepthPass(scene,state);state.beltBatch=createVolumeBeltBatch(scene,state);state.rigidBatch=createVolumeRigidBatch(scene,state);attachVolumeOreStream(scene,state);attachVolumeCombatVisual(scene,state);attachVolumeCaveDecor(scene,state);attachVolumeCaveNavigation(scene,state);attachVolumeAtmosphere(scene,state,applyVolumeImageFog);attachVolumeLighting(scene,state,anchor);attachVolumeShadows(scene,state,anchor);attachVolumeParticles(scene,state);if(volumeSessionRequested())attachVolumeSession(scene,state);
+ createVolumeSurfaceDepthPass(scene,state);state.beltBatch=createVolumeBeltBatch(scene,state);state.rigidBatch=createVolumeRigidBatch(scene,state);attachVolumeOreStream(scene,state);attachVolumeHaulVisual(scene,state);attachVolumeCombatVisual(scene,state);attachVolumeCaveDecor(scene,state);attachVolumeCaveNavigation(scene,state);attachVolumeAtmosphere(scene,state,applyVolumeImageFog);attachVolumeLighting(scene,state,anchor);attachVolumeShadows(scene,state,anchor);attachVolumeParticles(scene,state);if(volumeSessionRequested())attachVolumeSession(scene,state);
  return state;
 }
