@@ -17,7 +17,7 @@ export function attachVolumeShadows(scene,state,anchor){
  }
  state.drawVolumeShadows=time=>{
   draw.clear();if((state.frameDepth??0)>40)return;prepare(time);let budget=MAX_NEW,visible=0;
-  for(const p of candidates){if(!p.view?.visible||p.hp===0)continue;const revision=state.worldEditRevision??0;let entry=cache.get(p);if(!entry||entry.rev!==revision){if(!budget)continue;budget--;const point=anchor(p);entry={rev:revision,shapes:volumeShadowGeometry(state.world,point,p.w,p.h,p.artHeight??30)};cache.set(p,entry);}
+  for(const p of candidates){if(!p.view?.visible||p.hp===0)continue;const revision=state.worldEditRevision??0;let entry=cache.get(p);if(!entry||entry.rev!==revision||entry.signature!==[p.x,p.y,p.w,p.h].join(':')){if(!budget)continue;budget--;const point=anchor(p);entry={rev:revision,signature:[p.x,p.y,p.w,p.h].join(':'),shapes:volumeShadowGeometry(state.world,point,p.w,p.h,p.artHeight??30)};cache.set(p,entry);}
    for(const shape of entry.shapes)polygon(shape,p.view.alpha);visible++;
   }
   state.shadowMetrics={visible,candidates:candidates.length};

@@ -96,14 +96,14 @@ function draw(c,m,yaw,phase=0){
  }
 }
 export function createBuildingMeshView(scene,kind,w,h,x,y,artHeight,options={},reuse=null){
- const c=context(scene),{gl,renderer}=c,key='gpu-building-inked-'+kind+'-'+w+'-'+h+(kind==='belt'?'-'+(options.dir??0)+'-'+(options.inDir??options.dir??0)+(options.bodyOnly?'-body':'')+(options.animated?'-animated':''):'');
+ const c=context(scene),{gl,renderer}=c,key='gpu-building-inked-'+kind+'-'+w+'-'+h+(kind==='belt'?'-'+(options.dir??0)+'-'+(options.inDir??options.dir??0)+(options.bodyOnly?'-body':'')+(options.animated?'-animated':''):'-bodydir-'+(options.bodyDir??2))+(options.variant?'-'+options.variant:'');
  let m=c.models.get(key);
  if(!m){
    const radius=Math.hypot(w,h)/2+18,dy=radius*Math.SQRT1_2+9;
    const ox=Math.ceil(radius/PIXEL_SIZE),oy=Math.ceil((dy+artHeight+18)/PIXEL_SIZE),width=2*ox,height=oy+Math.ceil((dy+18)/PIXEL_SIZE);
    const tex=renderer.createTexture2D(0,gl.NEAREST,gl.NEAREST,gl.CLAMP_TO_EDGE,gl.CLAMP_TO_EDGE,gl.RGBA,null,width,height,true,true,false);
    scene.textures.addGLTexture(key,tex);
-   m={model:buildingMeshModel(kind,w,h,{...options,bodyOnly:options.bodyOnly||options.animated}),tex,width,height,ox,oy,yaw:NaN,draws:0,animated:kind==='belt'&&Boolean(options.animated),dir:options.dir??0,inDir:options.inDir??options.dir??0,phase:-1};c.models.set(key,m);
+   m={model:buildingMeshModel(kind,w,h,{...options,bodyOnly:options.bodyOnly||options.animated}),tex,width,height,ox,oy,yaw:NaN,draws:0,animated:kind==='belt'&&Boolean(options.animated),dir:options.dir??0,inDir:options.inDir??options.dir??0,phase:-1,bodyDir:options.bodyDir??2,variant:options.variant??null};c.models.set(key,m);
  }
  draw(c,m,cameraSettings.yaw);
  const view=reuse??scene.add.image(x,y,key);if(view.texture?.key!==key)view.setTexture(key);if(!reuse)view.setScale(PIXEL_SIZE);view.setOrigin(m.ox/m.width,m.oy/m.height);

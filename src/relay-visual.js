@@ -27,3 +27,7 @@ export function paintRelayBeacon(g,p,on){
   g.fillStyle(on?0xe89e56:0x60404b).span(x+1,y+1,3,3);
   if(on)g.fillStyle(0xffe6ba).span(x+1,y+1,3);
 }
+
+// The colored LED and its world-space aura share the same simulation-art frame.
+export const relayBeaconOn=p=>Boolean(p.powered)&&((p.frame??0)%14)<5;
+export const relayBeaconIntensity=p=>relayBeaconOn(p)?1:.12;

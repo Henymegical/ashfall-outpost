@@ -18,16 +18,17 @@ void main(){
 }`;
 const fragment=`
 precision highp float;varying vec3 vWorld;varying vec3 vNormal;varying vec3 vColor;varying float vDistance;
-uniform vec3 uPlayer;uniform float uCut;uniform float uMode;uniform float uDepth;uniform float uCutaway;uniform vec3 uView;uniform vec3 uCutSlope;uniform vec3 uSectionCenter;uniform float uRoof;uniform vec3 uLights[8];uniform float uLightStrength[8];uniform vec3 uLightColor[8];uniform float uLightRadius[8];uniform int uLightCount;uniform float uFog;uniform float uTime;uniform float uGrade;uniform float uGrain;uniform sampler2D uMaterial;uniform float uMeshFade;
+uniform vec3 uPlayer;uniform float uCut;uniform float uMode;uniform float uDepth;uniform float uCutaway;uniform vec3 uView;uniform vec3 uCutSlope;uniform vec3 uCutRear;uniform vec3 uSectionCenter;uniform float uRoof;uniform vec3 uLights[8];uniform float uLightStrength[8];uniform vec3 uLightColor[8];uniform float uLightRadius[8];uniform int uLightCount;uniform float uFog;uniform float uTime;uniform float uGrade;uniform float uGrain;uniform sampler2D uMaterial;uniform float uMeshFade;
 float h(vec3 p){p=fract(p*0.1031);p+=dot(p,p.yzx+33.33);return fract((p.x+p.y)*p.z);}
 void main(){
- if(uMode>0.5&&uMode<1.5&&distance(vWorld,uPlayer)<uCut)discard;
+ if(uMode>0.5&&uMode<1.5&&(distance(vWorld,uPlayer)<uCut||h(floor(vWorld/3.2))<smoothstep(.20,.90,uCutaway)))discard;
+ if(uMode<.5&&uCutaway>.65&&smoothstep(335.,505.,distance(vWorld,uPlayer))*smoothstep(.65,.97,uCutaway)>h(floor(vWorld/3.2)))discard;
  if(uMode<.5&&uMeshFade<.999&&distance(vWorld,uPlayer)>190.0&&h(floor(vWorld/3.2))>uMeshFade)discard;
  vec3 n=normalize(vNormal),radial=normalize(vWorld);
  // In the same continuous camera the portion of the roof that would
  // cover the character is opened as a visual section, not as excavated rock.
  // Keep the rear and lower walls, so the passage is readable in all yaws.
- float height=length(vWorld)-length(uSectionCenter)-dot(vWorld-uSectionCenter,uCutSlope);
+ float height=length(vWorld)-length(uSectionCenter)-dot(vWorld-uSectionCenter,uCutSlope)-clamp(dot(vWorld-uSectionCenter,uCutRear),0.,100.)*.36;
  float front=clamp(-dot(vWorld-uPlayer,uView)/100.0,0.0,1.0);
  float roof=uRoof;
  float fade=smoothstep(roof-4.0,roof+8.0,height)*smoothstep(.06,.68,uCutaway);
@@ -62,22 +63,27 @@ void main(){
  float speckle=smoothstep(.66,.93,h(floor(vWorld/7.0)));
  base=mix(base,vColor,(.025+.17*underground)*speckle);
  base+=underground*strata*vec3(.035,.025,.019);
- float lantern=underground>.01?exp(-distance(vWorld,uPlayer)/155.0):0.0;
+ float lantern=underground>.01?exp(-distance(vWorld,uPlayer)/205.0):0.0;
  vec3 color=base*shade*radialLight*mix(1.0,.62+.38*lantern,underground)+grain;
  // Coloured micro-art remains crisp, but gentle in underground stone.
  color+=(detail-vec3(detail.r))*(.51-.25*underground);
  float lowerShade=clamp((3072.0-length(vWorld))/54.0,-.8,1.0);
  color+=vec3(.016,.022,.028)*max(0.0,-lowerShade)*(1.0-underground);
- color+=underground*lantern*vec3(.075,.049,.024);
+ color+=underground*lantern*vec3(.105,.078,.050);
+ float wall=1.-abs(dot(n,radial));color+=underground*lantern*wall*strata*vec3(.035,.027,.02);
  for(int i=0;i<8;i++){if(i>=uLightCount)break;float d=distance(vWorld,uLights[i])/max(1.0,uLightRadius[i]);float light=exp(-d*d*1.7)*uLightStrength[i];color+=light*uLightColor[i];}
  if(uMode>1.5){
   float edge=smoothstep(330.0,500.0,distance(vWorld,uPlayer));
   // Cut rock has a narrow, textured shale lip at true air/solid intersections.
   float rim=clamp(vColor.r,0.,1.);
-  color=mix(vec3(.085,.079,.102),vec3(.158,.148,.176),h(floor(vWorld/34.0))*.56)+grain*.65;
-  color+=rim*vec3(.085,.073,.064)*(0.72+.28*strata);
-  color*=mix(.72,1.0,exp(-distance(vWorld,uPlayer)/190.0));
-  color=mix(color,vec3(.054,.049,.075),edge);
+  // Solid beyond the readable wall lip is darkness, not a second fake floor.
+  // Retain a true textured stone rim at the opening, with taller rear walls.
+  float lip=smoothstep(.02,.85,rim);
+  vec3 dark=vec3(.054,.049,.075);
+  color=mix(dark,vec3(.175,.155,.169)+grain*.4,lip*.80);
+  color+=lip*strata*vec3(.025,.018,.012);
+  color=mix(color,dark,edge);
+  if(h(floor(vWorld/3.2))>smoothstep(.28,.90,uCutaway))discard;
  }
  float atmosphere=clamp((vDistance-500.0)/1900.0,0.0,0.64)*(1.0-underground)*uFog;
  // Low atmospheric wisps advect across the same global world, not a
@@ -114,7 +120,7 @@ export function createVolumeTerrainRenderer(canvas,world){
  const program=gl.createProgram(),v=shader(gl,gl.VERTEX_SHADER,vertex),f=shader(gl,gl.FRAGMENT_SHADER,fragment);gl.attachShader(program,v);gl.attachShader(program,f);gl.linkProgram(program);
  if(!gl.getProgramParameter(program,gl.LINK_STATUS))throw Error(gl.getProgramInfoLog(program));gl.deleteShader(v);gl.deleteShader(f);gl.useProgram(program);
  const sky=gl.createProgram(),sv=shader(gl,gl.VERTEX_SHADER,skyVertex),sf=shader(gl,gl.FRAGMENT_SHADER,skyFragment);gl.attachShader(sky,sv);gl.attachShader(sky,sf);gl.linkProgram(sky);gl.deleteShader(sv);gl.deleteShader(sf);const skyLoc=gl.getAttribLocation(sky,'a'),skyDepth=gl.getUniformLocation(sky,'underground'),skyBuffer=gl.createBuffer();gl.bindBuffer(gl.ARRAY_BUFFER,skyBuffer);gl.bufferData(gl.ARRAY_BUFFER,new Float32Array([-1,-1,3,-1,-1,3]),gl.STATIC_DRAW);
- const names=['Eye','View','Right','Up','Size','Scale','FarClip','Perspective','CameraDistance','Player','Cut','Mode','Depth','Cutaway','CutSlope','SectionCenter','Roof','Material','MeshFade','LightCount','Fog','Time','Grade','Grain'],u=Object.fromEntries(names.map(k=>[k,gl.getUniformLocation(program,'u'+k)]));
+ const names=['Eye','View','Right','Up','Size','Scale','FarClip','Perspective','CameraDistance','Player','Cut','Mode','Depth','Cutaway','CutSlope','CutRear','SectionCenter','Roof','Material','MeshFade','LightCount','Fog','Time','Grade','Grain'],u=Object.fromEntries(names.map(k=>[k,gl.getUniformLocation(program,'u'+k)]));
  const lightLocation=gl.getUniformLocation(program,'uLights[0]'),strengthLocation=gl.getUniformLocation(program,'uLightStrength[0]'),lightPositions=new Float32Array(24),strengths=new Float32Array(8),lightColors=new Float32Array(24),lightRanges=new Float32Array(8),colorLocation=gl.getUniformLocation(program,'uLightColor[0]'),radiusLocation=gl.getUniformLocation(program,'uLightRadius[0]');
  const materialTexture=gl.createTexture();gl.activeTexture(gl.TEXTURE0);gl.bindTexture(gl.TEXTURE_2D,materialTexture);gl.texImage2D(gl.TEXTURE_2D,0,gl.RGBA,256,256,0,gl.RGBA,gl.UNSIGNED_BYTE,createVolumeMaterialPixels(256,world.seed));gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MIN_FILTER,gl.NEAREST);gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MAG_FILTER,gl.NEAREST);gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_WRAP_S,gl.REPEAT);gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_WRAP_T,gl.REPEAT);
  const attrs=['Position','Normal','Color'].map(k=>gl.getAttribLocation(program,'a'+k));
@@ -123,7 +129,7 @@ export function createVolumeTerrainRenderer(canvas,world){
  const release=m=>{for(const b of m?.buffers??[])gl.deleteBuffer(b);};
  const draw=m=>{if(!m||!m.count)return;for(let i=0;i<3;i++){gl.bindBuffer(gl.ARRAY_BUFFER,m.buffers[i]);gl.enableVertexAttribArray(attrs[i]);gl.vertexAttribPointer(attrs[i],3,i===2?gl.UNSIGNED_BYTE:gl.FLOAT,i===2,0,0);}gl.drawArrays(gl.TRIANGLES,0,m.count);};
  gl.enable(gl.DEPTH_TEST);gl.depthFunc(gl.LEQUAL);gl.clearColor(.115,.125,.16,1);
- const far=upload(farPlanetMesh(world)),mesh=new Map(),desired=new Set();let worker=null,pending=null,token=0,epoch=0,closed=false,lastCenter='',serialized=serializePlanetVolume(world),requested=0,received=0,section=null,sectionPosition=null,sectionHeight=null,sectionEpoch=-1,sectionSlope=null,ready=new Map(),lastWorkerEpoch=-1,lastPosition=null,syncMeshes=0,uploadPeak=0,sectionWorker=null,sectionPending=null,sectionReady=null,sectionToken=0,sectionWorkerEpoch=-1;
+ const far=upload(farPlanetMesh(world)),mesh=new Map(),desired=new Set();let worker=null,pending=null,token=0,epoch=0,closed=false,lastCenter='',serialized=serializePlanetVolume(world),requested=0,received=0,section=null,sectionPosition=null,sectionHeight=null,sectionEpoch=-1,sectionSlope=null,sectionRear=null,ready=new Map(),lastWorkerEpoch=-1,lastPosition=null,syncMeshes=0,uploadPeak=0,sectionWorker=null,sectionPending=null,sectionReady=null,sectionToken=0,sectionWorkerEpoch=-1;
  function install(id,result,instant=false){release(mesh.get(id));const start=performance.now(),m=upload(result);uploadPeak=Math.max(uploadPeak,performance.now()-start);m.installedAt=instant?-Infinity:performance.now();m.center=id.split(':').map(n=>(Number(n)+.5)*VOLUME_CHUNK);mesh.set(id,m);}
  function start(){
   if(closed||pending||ready.size>=3)return;const id=[...desired].find(k=>!ready.has(k)&&(!mesh.has(k)||mesh.get(k).revision!==(world.revisions.get(k)??0)));if(!id)return;
@@ -171,25 +177,25 @@ export function createVolumeTerrainRenderer(canvas,world){
   render(camera,position,lights=[]){
    if(closed)return;gl.viewport(0,0,canvas.width,canvas.height);const depth=volumeDepth(world,position);
    gl.clearColor(depth>80?.055:.115,depth>80?.052:.125,depth>80?.078:.16,1);gl.clear(gl.COLOR_BUFFER_BIT|gl.DEPTH_BUFFER_BIT);gl.disable(gl.DEPTH_TEST);gl.useProgram(sky);gl.bindBuffer(gl.ARRAY_BUFFER,skyBuffer);gl.enableVertexAttribArray(skyLoc);gl.vertexAttribPointer(skyLoc,2,gl.FLOAT,false,0,0);gl.uniform1f(skyDepth,Math.max(0,Math.min(1,depth/100)));gl.drawArrays(gl.TRIANGLES,0,3);gl.enable(gl.DEPTH_TEST);gl.useProgram(program);
-   gl.uniform3fv(u.Eye,camera.eye);gl.uniform3fv(u.View,camera.view);gl.uniform3fv(u.Right,camera.right);gl.uniform3fv(u.Up,camera.up);gl.uniform2f(u.Size,camera.width,camera.height);gl.uniform1f(u.Scale,camera.scale);gl.uniform1f(u.FarClip,camera.far);gl.uniform1f(u.Perspective,camera.perspective??1);gl.uniform1f(u.CameraDistance,camera.distance);gl.uniform3fv(u.Player,position);gl.uniform1f(u.Depth,depth);gl.uniform1f(u.Cutaway,camera.cutaway??0);gl.uniform3fv(u.CutSlope,camera.cutSlope??[0,0,0]);
+   gl.uniform3fv(u.Eye,camera.eye);gl.uniform3fv(u.View,camera.view);gl.uniform3fv(u.Right,camera.right);gl.uniform3fv(u.Up,camera.up);gl.uniform2f(u.Size,camera.width,camera.height);gl.uniform1f(u.Scale,camera.scale);gl.uniform1f(u.FarClip,camera.far);gl.uniform1f(u.Perspective,camera.perspective??1);gl.uniform1f(u.CameraDistance,camera.distance);gl.uniform3fv(u.Player,position);gl.uniform1f(u.Depth,depth);gl.uniform1f(u.Cutaway,camera.cutaway??0);gl.uniform3fv(u.CutSlope,camera.cutSlope??[0,0,0]);gl.uniform3fv(u.CutRear,camera.cutRear??[0,0,0]);
    lightPositions.fill(0);strengths.fill(0);lightColors.fill(0);lightRanges.fill(1);
    for(let i=0;i<Math.min(8,lights.length);i++){lightPositions.set(lights[i].position,i*3);strengths[i]=lights[i].strength;lightColors.set(lights[i].color??[.12,.078,.038],i*3);lightRanges[i]=lights[i].radius??75;}
    gl.uniform3fv(lightLocation,lightPositions);gl.uniform1fv(strengthLocation,strengths);gl.uniform3fv(colorLocation,lightColors);gl.uniform1fv(radiusLocation,lightRanges);gl.uniform1f(u.Grade,camera.grade?1:0);gl.uniform1f(u.Grain,camera.grain?1:0);gl.uniform1i(u.LightCount,Math.min(8,lights.length));gl.uniform1f(u.Fog,camera.fog===false?0:1);gl.uniform1f(u.Time,performance.now()/1000);gl.activeTexture(gl.TEXTURE0);gl.bindTexture(gl.TEXTURE_2D,materialTexture);gl.uniform1i(u.Material,0);gl.uniform1f(u.MeshFade,1);
-   const cut=camera.cutaway??0,desiredHeight=430+(30-430)*cut;
+   const cut=camera.cutaway??0,desiredHeight=cut<.03?430:Math.max(32,(depth+60)*(1-cut)+32*cut);
    if(cut>.35){
-    if(sectionReady){const data=sectionReady;sectionReady=null;if(data.epoch===epoch){release(section);section=upload(data.mesh);sectionPosition=data.position;sectionHeight=data.height;sectionEpoch=data.epoch;sectionSlope=data.slope;}}
-    const needs=!section||sectionEpoch!==epoch||Math.abs(desiredHeight-sectionHeight)>7||vlength(vsub(sectionPosition,position))>24||vlength(vsub(sectionSlope,camera.cutSlope??[0,0,0]))>.075;
+    if(sectionReady){const data=sectionReady;sectionReady=null;if(data.epoch===epoch){release(section);section=upload(data.mesh);sectionPosition=data.position;sectionHeight=data.height;sectionEpoch=data.epoch;sectionSlope=data.slope;sectionRear=data.rear??[0,0,0];}}
+    const needs=!section||sectionEpoch!==epoch||Math.abs(desiredHeight-sectionHeight)>7||vlength(vsub(sectionPosition,position))>24||vlength(vsub(sectionSlope,camera.cutSlope??[0,0,0]))>.075||vlength(vsub(sectionRear??[0,0,0],camera.cutRear??[0,0,0]))>.23;
     if(needs&&!sectionPending){
      if(!sectionWorker&&typeof Worker!=='undefined')try{
       sectionWorker=new Worker(new URL('./volume-section-worker.js',import.meta.url),{type:'module'});
       sectionWorker.onmessage=({data})=>{if(data.token!==sectionPending)return;sectionPending=null;if(data.mesh)sectionReady=data;};
       sectionWorker.onerror=()=>{sectionWorker?.terminate();sectionWorker=null;sectionPending=null;sectionWorkerEpoch=-1;};
      }catch{}
-     if(sectionWorker){sectionPending=++sectionToken;sectionWorker.postMessage({token:sectionPending,epoch,seed:world.seed,position:[...position],height:desiredHeight,slope:camera.cutSlope??[0,0,0],...(sectionWorkerEpoch!==epoch?{raw:serialized}:{})});sectionWorkerEpoch=epoch;}
-     else{release(section);section=upload(meshVolumeSection(world,position,desiredHeight,{radius:512,step:16,slope:camera.cutSlope??[0,0,0]}));sectionPosition=[...position];sectionHeight=desiredHeight;sectionEpoch=epoch;sectionSlope=[...(camera.cutSlope??[0,0,0])];}
+     if(sectionWorker){sectionPending=++sectionToken;sectionWorker.postMessage({token:sectionPending,epoch,seed:world.seed,position:[...position],height:desiredHeight,slope:camera.cutSlope??[0,0,0],rear:camera.cutRear??[0,0,0],...(sectionWorkerEpoch!==epoch?{raw:serialized}:{})});sectionWorkerEpoch=epoch;}
+     else{release(section);section=upload(meshVolumeSection(world,position,desiredHeight,{radius:512,step:16,slope:camera.cutSlope??[0,0,0],rear:camera.cutRear??[0,0,0]}));sectionPosition=[...position];sectionHeight=desiredHeight;sectionEpoch=epoch;sectionSlope=[...(camera.cutSlope??[0,0,0])];sectionRear=[...(camera.cutRear??[0,0,0])];}
     }
    }else if(section){release(section);section=null;}
-   const activeSection=section&&cut>.70;gl.uniform3fv(u.SectionCenter,activeSection?sectionPosition:position);gl.uniform1f(u.Roof,activeSection?sectionHeight:desiredHeight);gl.uniform3fv(u.CutSlope,activeSection?sectionSlope:(camera.cutSlope??[0,0,0]));
+   const activeSection=section&&cut>.35;gl.uniform3fv(u.SectionCenter,activeSection?sectionPosition:position);gl.uniform1f(u.Roof,activeSection?sectionHeight:desiredHeight);gl.uniform3fv(u.CutSlope,activeSection?sectionSlope:(camera.cutSlope??[0,0,0]));gl.uniform3fv(u.CutRear,activeSection?(sectionRear??[0,0,0]):(camera.cutRear??[0,0,0]));
    if(depth<100){gl.uniform1f(u.Mode,1);gl.uniform1f(u.Cut,safeFarCut(position));gl.enable(gl.CULL_FACE);gl.cullFace(gl.BACK);draw(far);gl.disable(gl.CULL_FACE);}
    gl.uniform1f(u.Mode,0);for(const m of mesh.values()){
     const rel=vsub(m.center,camera.eye),z=vdot(rel,camera.view),r=VOLUME_CHUNK*.88,w=camera.distance*(1-(camera.perspective??1))+Math.max(3,z+r)*(camera.perspective??1);

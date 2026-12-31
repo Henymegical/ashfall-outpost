@@ -38,3 +38,6 @@ test('planetary basic buildings have distinct reusable geometry and no natural m
  for(const kind of active){const [w,h]=footprints[kind],mesh=buildingMeshModel(kind,w*CELL,h*CELL);assert.ok(mesh.vertices.length>0&&mesh.lines.length>0);assert.ok(Object.values(mesh).every(v=>v.every(Number.isFinite)));}
  assert.equal(volumeBuildingMeshEligible('tree',128,128),false);assert.equal(volumeBuildingMeshEligible('crystal',128,128),false);
 });
+test('body quarter-turn rotates the actual mesh without changing physical base dimensions',()=>{
+ const a=buildingMeshModel('crate',64,32,{bodyDir:2}),b=buildingMeshModel('crate',32,64,{bodyDir:3});assert.equal(a.vertices.length,b.vertices.length);for(let i=0;i<a.vertices.length;i+=7){assert.equal(b.vertices[i],-a.vertices[i+1]);assert.equal(b.vertices[i+1],a.vertices[i]);assert.equal(b.vertices[i+2],a.vertices[i+2]);}
+});

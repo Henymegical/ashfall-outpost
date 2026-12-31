@@ -12,7 +12,7 @@ import {CORE_HEALTH} from './world.js';
 
 const MAX_NATIVE=32,MAX_RAID=8,MAX_SHOTS=96,PLAYER_RANGE=370;
 export const VOLUME_PLAYER_SHOT_INTERVAL=420,VOLUME_PLAYER_AIM_HOLD=300;
-const SURFACE_WAKE=1500,SURFACE_SLEEP=1850;
+const SURFACE_WAKE=2200,SURFACE_SLEEP=2700;
 const clamp=(v,l,h)=>Math.max(l,Math.min(h,v)),distance=(a,b)=>vlength(vsub(a,b));
 const cross=(a,b)=>[a[1]*b[2]-a[2]*b[1],a[2]*b[0]-a[0]*b[2],a[0]*b[1]-a[1]*b[0]];
 const raised=(p,h=14)=>vadd(p,vscale(vnorm(p),h));
@@ -58,7 +58,7 @@ function spawnAround(match,center,kind,id,angle,reach,cave=false,raid=false){
 function habitatSources(world,position){
  const out=[],radial=vnorm(position),depth=volumeDepth(world,position);
  if(depth<45){
-  for(const a of localPlanetCells(radial,{cell:384,span:2200,size:VOLUME_GRID_SIZE})){
+  for(const a of localPlanetCells(radial,{cell:384,span:3300,size:VOLUME_GRID_SIZE})){
    const n=chartRadial(a.face,(a.i+.5)*384,(a.j+.5)*384,VOLUME_GRID_SIZE),point=vscale(n,planetSurfaceRadius(world,n));
    if(distance(point,position)>SURFACE_WAKE||distance(point,[0,0,world.radius])<420)continue;
    const h=stablePlanetHash(a,world.seed^0x7d11);if(h%3===0)continue;
@@ -72,14 +72,16 @@ function habitatSources(world,position){
 }
 function reconcileFauna(match){
  const w=match.volumeWorld,c=match.volumeCombat,players=[...match.players.values()].filter(p=>p.connected),anchors=players.map(p=>p.volumeActor.position);
- const core=match.units.find(p=>p.kind==='relay');if(core)anchors.push(volumeUnitCenter(w,core));
+ // Ordinary wildlife follows active exploration regions. Raids have their own
+ // budget and are never retired by this rule, so an idle base cannot pin
+ // the entire native population while the player explores.
  const typedAnchors=anchors.map(position=>({position,cave:volumeDepth(w,position)>45}));
  for(const [id,e] of c.enemies)if(!e.raid&&!typedAnchors.some(a=>a.cave===e.cave&&distance(a.position,e.actor.position)<(e.cave?1050:SURFACE_SLEEP))){
   c.sleeping.set(id,persistEnemy(e));c.enemies.delete(id);
  }
  let natives=[...c.enemies.values()].filter(e=>!e.raid).length,surfaceNatives=[...c.enemies.values()].filter(e=>!e.raid&&!e.cave).length;
  // Keep nearby habitat populations bounded and reserve capacity for caves.
- const surfaceBudget=Math.min(MAX_NATIVE-8,8*Math.max(1,players.filter(p=>volumeDepth(w,p.volumeActor.position)<45).length));
+ const surfaceBudget=Math.min(MAX_NATIVE-8,10*Math.max(1,players.filter(p=>volumeDepth(w,p.volumeActor.position)<45).length));
  for(const [id,s] of c.sleeping){if(natives>=MAX_NATIVE)break;if((!s.cave&&surfaceNatives>=surfaceBudget)||!typedAnchors.some(a=>a.cave===s.cave&&distance(a.position,s.position)<(s.cave?650:SURFACE_WAKE)))continue;
   const e=createEnemy(match,id,s.kind,s.position,s.cave,false,s);if(e){c.enemies.set(id,e);c.sleeping.delete(id);natives++;if(!s.cave)surfaceNatives++;}}
  const signature=players.map(p=>volumeChunkKey(p.volumeActor.position)).sort().join('|');if(signature===c.regions)return;c.regions=signature;

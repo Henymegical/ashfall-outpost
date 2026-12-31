@@ -53,6 +53,14 @@ try{
   await evaluate("document.querySelector('[data-effect=grade]').click();document.querySelector('[data-effect=bloom]').click();document.querySelector('[data-effect=grain]').click()");await until(()=>get("v.camera.grade&&v.camera.grain&&s.cameras.main.postPipelines.some(p=>p.ashfallVolumeFinish)"),'real post-processing for terrain and sprites');await shot('01c-finish');await evaluate("document.querySelector('[data-effect=grade]').click();document.querySelector('[data-effect=bloom]').click();document.querySelector('[data-effect=grain]').click()");await until(()=>get("!v.camera.grade&&!v.camera.grain&&!s.cameras.main.postPipelines.some(p=>p.ashfallVolumeFinish)"),'post-processing disabled');
   console.log('VOLUME_POLISH_PASS',JSON.stringify({before,rotated,oldZoom,newZoom,mist:await get('v.mistMetrics'),errors}));
  }
+ if(process.env.VOLUME_NATURE_QA==='1'){
+  await until(()=>get('v.natural.size>300&&!v.natureBusy&&v.natureRange?.preload>=2450'),'large predictive nature region');
+  const before=await get('({anchor:v.natureAnchor,range:v.natureRange,count:v.natural.size,prepare:v.naturePrepareMs,metrics:v.natureMetrics,fauna:v.combatMetrics})');
+  for(let i=0;i<10;i++)await pointer({x:640,y:400},'mouseWheel',{deltaX:0,deltaY:240});await until(()=>get('v.distance===1150&&Math.abs(v.visualZoom-580/1150)<.02'),'maximum zoom out');await shot('01d-far-nature');
+  const start=await get('v.actor.travel');await press('W');await until(()=>get('v.actor.travel>'+ (start+170)),'move rapidly through far streaming region',900);await press('W',false);await until(()=>get('!v.natureBusy&&v.natureAnchor&&Math.hypot(...v.natureAnchor.map((a,i)=>a-('+JSON.stringify(before.anchor)+')[i]))>120'),'predictive worker catches up while moving',600);
+  const after=await get('({anchor:v.natureAnchor,count:v.natural.size,prepare:v.naturePrepareMs,range:v.natureRange,metrics:v.natureMetrics,fauna:v.combatMetrics,farVisible:[...v.natural.values()].filter(p=>p.volumeNatural&&p.view?.visible&&Math.hypot(...p.volumeApprox.map((n,i)=>n-v.actor.position[i]))>=v.natureRange.fadeEnd).every(p=>p.view.alpha<.02)})');assert.ok(after.farVisible);assert.ok(after.metrics.views<after.metrics.generated*.8,'preloaded props do not all allocate render views');console.log('VOLUME_NATURE_PASS',JSON.stringify({before,after}));await shot('01e-moving-far-nature');
+  for(let i=0;i<15;i++)await pointer({x:640,y:400},'mouseWheel',{deltaX:0,deltaY:-240});await until(()=>get('v.distance===300'),'zoom controls still respond');
+ }
  await tap('I');await until(()=>evaluate("!document.querySelector('#shade').hidden&&document.querySelector('#cards')?.children.length>0"),'actual existing inventory');await shot('02-existing-inventory');await tap('Escape');
  if(process.env.VOLUME_INITIAL_ONLY==='1'){assert.deepEqual(errors,[]);console.log('VOLUME_INITIAL_PASS');}
  else{

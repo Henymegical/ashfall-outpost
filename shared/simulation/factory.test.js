@@ -133,3 +133,8 @@ test('cached topology reacts to rotation, moved cells, same-length replacement a
  fresh.enabled=false;supply(units,true);a.ore=1;tick(units,900);tick(units,900);assert.equal(fresh.ore,1);assert.equal(b.ore,1);
  fresh.enabled=true;supply(units,true);tick(units,50);assert.equal(fresh.ore,2);
 });
+import {rotateBody} from './factory.js';
+test('body quarter-turn preserves outlet relative to the chassis and turns a rectangular store',()=>{
+ const p=unit('furnace',0,0,0,0),old=outputCell(p);rotateBody(p);assert.equal(p.dir,1);assert.equal(p.portLane,1);assert.notDeepEqual(outputCell(p),old);
+ const crate=unit('crate',0,0,2);assert.deepEqual([crate.w,crate.h],[64,32]);rotateBody(crate);assert.deepEqual([crate.w,crate.h,crate.dir],[32,64,3]);rotateBody(crate);assert.deepEqual([crate.w,crate.h,crate.dir],[64,32,0]);
+});

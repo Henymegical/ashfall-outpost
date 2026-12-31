@@ -33,3 +33,8 @@ test('existing personal manufacturing and powered buildings still use the same a
  const deep=match.volumeWorld.mouth.tunnel.at(-1),actor=createVolumePlayer(match.volumeWorld,{position:deep});a.volumeActor=actor;stepMatch(match);assert.equal(a.zone,'volume');
  assert.equal(applyCommand(match,a,{type:'power-override',enabled:false,id:3}).error,'wrong-zone');
 });
+import {parseCommand} from '../protocol/index.js';
+test('R body rotation is an authoritative command even for a non-output structure',()=>{
+ const m=createMatch(0,7,{volume:true}),a=addPlayer(m,'a'),[id,p]=[...m.unitsById].find(([,u])=>u.kind==='relay'),old=p.dir;
+ const cmd=parseCommand({type:'rotate',unitId:id,id:1,body:true});assert.equal(cmd.body,true);assert.equal(applyCommand(m,a,cmd).error,null);assert.equal(p.dir,(old+1)%4);assert.equal(serializeVolumeMatch(m).units.find(u=>u.kind==='relay').dir,p.dir);
+});

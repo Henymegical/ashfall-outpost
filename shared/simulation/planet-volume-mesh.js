@@ -58,9 +58,9 @@ export function raycastVolume(world,origin,direction,maxDistance=2200){
 // A real cross-section of the solid rock used only by the camera. It is
 // generated from the same world density, never inserted into collision or edits.
 // The curved section lies at a constant radius, matching the shader's roof cut.
-export function meshVolumeSection(world,center,height,{radius=480,step=16,slope=[0,0,0],connected=true}={}){
+export function meshVolumeSection(world,center,height,{radius=480,step=16,slope=[0,0,0],rear=[0,0,0],connected=true}={}){
  const radial=vnorm(center),base=Math.hypot(...center)+height,axis=Math.abs(radial[2])>.94?[1,0,0]:[0,0,1],right=vnorm(cross(axis,radial)),forward=vnorm(cross(radial,right));
- const onSection=(direction,layerBase=base)=>{const d=vnorm(direction);return vscale(d,layerBase/(1-vdot(d,slope)));};
+ const onSection=(direction,layerBase=base)=>{const d=vnorm(direction),den=1-vdot(d,slope),rearDot=vdot(d,rear);if(rearDot<=0)return vscale(d,layerBase/den);const adjusted=layerBase/Math.max(.4,den-rearDot*.36);return vscale(d,adjusted*rearDot<=100?adjusted:(layerBase+36)/den);};
  const n=Math.ceil(radius/step),side=2*n+1,points=new Array(side*side),positions=[],normals=[],colors=[];
  const direction=(x,y)=>vadd(vscale(radial,base),vadd(vscale(right,(x-n)*step),vscale(forward,(y-n)*step)));
  let connectivity=null,hiddenAir=0;
@@ -73,15 +73,15 @@ export function meshVolumeSection(world,center,height,{radius=480,step=16,slope=
   const i=(y+n)*side+x+n,d=sampleVolumeDensity(world,p);
   // Fill visually sealed or disconnected air with the same cap material,
   // leaving the actual underlying geometry and editable rock untouched.
-  const hidden=connectivity&&d<0&&!connectivity.top[i];if(hidden)hiddenAir++;points[i]={p,d:hidden?Math.max(.5,-d):d};
+  const hidden=connectivity&&d<0&&!connectivity.top[i];if(hidden)hiddenAir++;const rim=!connectivity||[-side,side,-1,1,0].some(o=>{const j=i+o;return j>=0&&j<connectivity.top.length&&connectivity.top[j]&&Math.abs(j%side-i%side)<=1;});points[i]={p,d:hidden?Math.max(24,-d):d,rim};
  }
  const clip=triangle=>{
-  const polygon=[];for(let i=0;i<3;i++){const a=triangle[i],b=triangle[(i+1)%3];if(a.d>=0)polygon.push(a);if((a.d>=0)!==(b.d>=0)){const t=a.d/(a.d-b.d);polygon.push({p:onSection(vadd(a.p,vscale(vsub(b.p,a.p),t))),d:0});}}
-  for(let i=1;i<polygon.length-1;i++)for(const q of [polygon[0],polygon[i],polygon[i+1]]){positions.push(...q.p);normals.push(...vnorm(q.p));const rim=Math.exp(-Math.abs(q.d)/7);colors.push(Math.round(255*rim),54,67);}
+  const polygon=[];for(let i=0;i<3;i++){const a=triangle[i],b=triangle[(i+1)%3];if(a.d>=0)polygon.push(a);if((a.d>=0)!==(b.d>=0)){const t=a.d/(a.d-b.d);polygon.push({p:onSection(vadd(a.p,vscale(vsub(b.p,a.p),t))),d:0,rim:true});}}
+  for(let i=1;i<polygon.length-1;i++)for(const q of [polygon[0],polygon[i],polygon[i+1]]){positions.push(...q.p);normals.push(...vnorm(q.p));const rim=q.rim?Math.exp(-Math.abs(q.d)/7):0;colors.push(Math.round(255*rim),54,67);}
  };
  for(let y=0;y<side-1;y++)for(let x=0;x<side-1;x++){
   const a=points[y*side+x],b=points[y*side+x+1],c=points[(y+1)*side+x+1],d=points[(y+1)*side+x];
   clip([a,b,c]);clip([a,c,d]);
  }
- return {positions:Float32Array.from(positions),normals:Float32Array.from(normals),colors:Uint8Array.from(colors),triangles:positions.length/9,connectivity:{reachable:connectivity?.count??0,hiddenAir},aperture:connectivity?{base,slope,side,step,n,radial,right,forward,mask:connectivity.top.slice()}:null};
+ return {positions:Float32Array.from(positions),normals:Float32Array.from(normals),colors:Uint8Array.from(colors),triangles:positions.length/9,connectivity:{reachable:connectivity?.count??0,hiddenAir},aperture:connectivity?{base,slope,rear,side,step,n,radial,right,forward,mask:connectivity.top.slice()}:null};
 }

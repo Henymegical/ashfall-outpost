@@ -1,3 +1,5 @@
+import {relayBeaconIntensity} from './relay-visual.js';
+import {bodyQuarterTurn} from './volume-chart-art.js';
 import {equipmentLightSpecs,equipmentLightState,lightIntensity,emitterFacing} from './lighting-profiles.js';
 import {lightPool} from './atmosphere.js';
 import {graphicsSettings} from './graphics-settings.js';
@@ -14,8 +16,9 @@ function crystalColor(p){
  const v=Math.abs(Math.round(p.x*193+p.y*513)+Math.floor(p.x/32)*7+Math.floor(p.y/32)*13)%17;
  return [0xa7cfe9,0x82d2c4,0xb7d8f4,0xbc99e0,0x92d0c0,0xa6cbea][v%6];
 }
+function emitterOffset(p,s){const turn=bodyQuarterTurn(p.dir)*Math.PI/180,swap=p.kind==='crate'&&(p.dir??2)%2===1,w=swap?p.h:p.w,h=swap?p.w:p.h;return {x:s.x*w,y:s.y*h,rx:s.x*w*Math.cos(turn)-s.y*h*Math.sin(turn),ry:s.x*w*Math.sin(turn)+s.y*h*Math.cos(turn)};}
 function emitterWorld(w,p,s,ground){
- const face=gridFaceAt(p.x,p.y)?.face,n=face&&volumeGridToRadial(p.x+p.w/2+s.x*p.w,p.y+p.h/2+s.y*p.h,face);
+ const off=emitterOffset(p,s),face=gridFaceAt(p.x,p.y)?.face,n=face&&volumeGridToRadial(p.x+p.w/2+off.rx,p.y+p.h/2+off.ry,face);
  return n?vscale(n,planetSurfaceRadius(w,n)+(vlength(ground)-planetSurfaceRadius(w,ground))+(s.z??0)):raise(ground,s.z??0);
 }
 export function attachVolumeLighting(scene,state,anchor){
@@ -29,7 +32,7 @@ export function attachVolumeLighting(scene,state,anchor){
    if(s.layer==='source')candidates.push(descriptor);
    if(s.layer==='ground'||crystal||s.id==='beacon'||s.id==='bulb'){
     const color=rgb(s.color).map(n=>n*.19),radius=s.layer==='ground'?s.width*.43:crystal?38:52;
-    groundLights.push({position:point,strength:crystal?Math.max(.22,intensity*1.35):intensity*.78,color,radius,d:d+(crystal?70:0)});
+    groundLights.push({position:point,strength:crystal?Math.max(.22,intensity*1.35):intensity*.78,color,radius,d:d+(crystal?70:0),p,s});
    }
   };
   if(depth<40){
@@ -46,14 +49,14 @@ export function attachVolumeLighting(scene,state,anchor){
   terrain=groundLights.sort((a,b)=>a.d-b.d).slice(0,8);
  }
  state.collectVolumeLights=(time,cave=[])=>{
-  if(!graphicsSettings.enabled('lights'))return [];refresh(time);return [...cave,...terrain].slice(0,8);
+  if(!graphicsSettings.enabled('lights'))return [];refresh(time);return [...cave,...terrain.map(l=>({...l,strength:l.strength*(l.p?.kind==='relay'&&l.s?.id.startsWith('beacon')?relayBeaconIntensity(l.p):1)}))].slice(0,8);
  };
  state.drawVolumeLights=(time)=>{
   if(!graphicsSettings.enabled('lights')){for(const r of pool.values()){r.source.setVisible(false);r.scatter.setVisible(false);}return;}
   refresh(time);const active=new Set(),camera=state.camera;
   for(const a of emitters){
    const {p,s,id,point}=a,v=p.view;if(!v?.scene||!v.visible||p.hp===0)continue;
-   const facing=emitterFacing(s,p.viewYaw??cameraSettings.yaw),off=p.kind==='relay'&&s.id.startsWith('beacon')&&Math.floor(time/160)%14>=5?.28:1,alpha=a.intensity*facing*off*v.alpha;
+   const facing=emitterFacing(s,p.viewYaw??cameraSettings.yaw),off=p.kind==='relay'&&s.id.startsWith('beacon')?relayBeaconIntensity(p):1,alpha=a.intensity*facing*off*v.alpha;
    if(alpha<.012)continue;const q=projectPlanetPoint(camera,point);if(!q)continue;
    active.add(id);let r=pool.get(id);if(!r){
     const source=lightPool(scene,0,0,s.width,s.height,s.color,0,0,'source').setName('volume-emitter-glow');
@@ -61,7 +64,7 @@ export function attachVolumeLighting(scene,state,anchor){
    }
    // Source follows the same authored mesh/sprite local frame. The light
    // centre in the atmosphere/terrain remains its real global XYZ emitter.
-   const local=withYaw(p.viewYaw??cameraSettings.yaw,()=>project(s.x*p.w,s.y*p.h)),factor=p.volumeScale?v.scaleX/p.volumeScale.x:q.scale;
+   const offset=emitterOffset(p,s),local=withYaw(p.viewYaw??cameraSettings.yaw,()=>project(offset.x,offset.y)),factor=p.volumeScale?v.scaleX/p.volumeScale.x:q.scale;
    const sx=v.x+local.x*factor,sy=v.y+(local.y-(s.z??0))*factor;
    r.source.setVisible(true).setPosition(sx,sy).setDisplaySize(s.width*factor,s.height*factor).setDepth(v.depth+.22).setAlpha(alpha);
    const fog=state.mistAt?.(point)??0,scattering=clamp(fog*alpha*1.15,0,.15);

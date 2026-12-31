@@ -30,7 +30,7 @@ import {
 } from './combat.js';
 import { canMoveInFacility, FACILITY } from './facility.js';
 import { createCave, enterCave, ensureCave, startCaveMining, stepCaveMining, caveFire, stepCave } from './cave.js';
-import { createStartingUnits, createStock, drillOre, outputs, rotateOutput, supply, advanceEnergy, tick, unit } from './factory.js';
+import { createStartingUnits, createStock, drillOre, outputs, rotateOutput, rotateBody, supply, advanceEnergy, tick, unit } from './factory.js';
 import { craft, depositResource, machineResources, withdrawAll, withdrawResource, recoverCargoForDismantle, conveyorResources } from './inventory.js';
 import {caveDirection} from './cave-relief.js';
 import { project, unproject } from './projection.js';
@@ -186,11 +186,11 @@ function build(match, player, command) {
 function interact(match, player, command) {
   const building = match.unitsById.get(command.unitId);
   if (!building) return 'no-target';
-  if (distanceToProp(player, building) > BUILD_RANGE) return 'out-of-range';
+  if ((match.volumeWorld?volumeDistanceToFootprint(player.volumeActor.position,building,match.volumeWorld.radius):distanceToProp(player, building)) > BUILD_RANGE) return 'out-of-range';
   if (command.type === 'power') building.enabled = !building.enabled;
   if (command.type === 'rotate') {
-    if (!outputs.includes(building.kind)) return 'no-output';
-    rotateOutput(building);
+    if(match.volumeWorld&&command.body){const w=building.w,h=building.h;rotateBody(building);if(w!==building.w||h!==building.h){invalidatePropIndex(match.props);reconcileVolumeSurface(match,true);}}
+    else{if (!outputs.includes(building.kind)) return 'no-output';rotateOutput(building);}
   }
   if (command.type === 'demolish') {
     if (building.kind === 'relay' && match.phase === 'wave') return 'active-wave';

@@ -24,8 +24,8 @@ export function connectedSectionAir(side,layers,seed,sample){
 // rendered cutaway. Sample the *oblique camera ray*, not a flat radial point.
 export function sectionApertureVisible(section,eye,point){
  if(!section?.mask)return true;
- const {base,slope,side,step,n,radial,right,forward,mask}=section;
- const dot=(a,b)=>a[0]*b[0]+a[1]*b[1]+a[2]*b[2],height=p=>Math.hypot(...p)-dot(p,slope)-base;
+ const {base,slope,rear=[0,0,0],side,step,n,radial,right,forward,mask}=section;
+ const dot=(a,b)=>a[0]*b[0]+a[1]*b[1]+a[2]*b[2],height=p=>Math.hypot(...p)-dot(p,slope)-base-Math.max(0,Math.min(100,dot(p,rear)))*.36;
  if(height(point)>=-.5||height(eye)<=0)return true;
  const at=t=>eye.map((v,i)=>v+(point[i]-v)*t);let lo=0,hi=1;
  // A point below the cap intersects the radial cut once from the near eye.

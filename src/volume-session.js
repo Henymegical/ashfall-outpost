@@ -6,7 +6,7 @@ import {planetTangentBasis,projectPlanetFacing} from '../shared/simulation/plane
 import {applyVolumeEdits,vlength,vsub,vscale,vadd} from '../shared/simulation/planet-volume.js';
 import {STEP_MS} from '../shared/simulation/match.js';
 import {gameState,propId} from './world.js';
-import {unit} from './factory.js';
+import {unit,rotateBody} from './factory.js';
 import {paintEquipment,placeActor} from './primitives.js';
 import {projectPlanetPoint} from '../shared/simulation/planet-camera.js';
 import {invalidatePropIndex} from '../shared/simulation/prop-index.js';
@@ -52,7 +52,7 @@ export function attachVolumeSession(scene,state){
   const previous=new Map(scene.units.map(p=>[p.id??propId(p),p])),next=[];let changed=false;
   for(const [id,data] of Object.entries(s.units)){
    let p=previous.get(id)??[...previous.values()].find(q=>q.kind===data.kind&&q.x===data.x&&q.y===data.y);
-   if(p){for(const [k,q] of previous)if(q===p)previous.delete(k);Object.assign(p,data,{id});}
+   if(p){for(const [k,q] of previous)if(q===p)previous.delete(k);if(p.w!==data.w||p.h!==data.h||p.x!==data.x||p.y!==data.y){changed=true;delete p.volumeApprox;delete p.volumeChartScale;}Object.assign(p,data,{id});}
    else{changed=true;p=Object.assign(unit(data.kind,data.x,data.y,data.dir,data.portLane),data,{id});scene.props.push(p);scene.drawProp(p);}
    p.volumeCargoUpdatedAt=performance.now();next.push(p);if(!p.marker&&p.view?.scene&&!(p.kind==='belt'&&p.view.gpuMesh))paintEquipment(p);
   }
@@ -86,9 +86,10 @@ export function attachVolumeSession(scene,state){
  const power=document.getElementById('power');power.onclick=()=>{state.dispatch('power-all');power.blur();};
  scene.keys.F.on('up',()=>state.dispatch('volume-mine-stop'));
  const oldInteract=scene.interact.bind(scene);scene.interact=key=>{
+  if(scene.building&&key==='R'&&scene.ghost){const p=rotateBody(scene.ghost);scene.dir=p.dir;scene.portLane=p.portLane;return;}
   if(scene.building&&key==='Z')return oldInteract(key);
   const p=scene.openUnit??scene.targetUnit();if(!p?.id)return feedback('Наведи курсор на постройку');
-  if(key==='Z')state.dispatch('rotate',{unitId:p.id});else if(key==='X')state.dispatch('demolish',{unitId:p.id});else if(key==='C')state.dispatch('transfer',{unitId:p.id,resource:'all',direction:'withdraw',quantity:null});else if(key==='V')state.dispatch('transfer',{unitId:p.id,resource:'ore',direction:'deposit',quantity:1});
+  if(key==='R')state.dispatch('rotate',{unitId:p.id,body:true});else if(key==='Z')state.dispatch('rotate',{unitId:p.id});else if(key==='X')state.dispatch('demolish',{unitId:p.id});else if(key==='C')state.dispatch('transfer',{unitId:p.id,resource:'all',direction:'withdraw',quantity:null});else if(key==='V')state.dispatch('transfer',{unitId:p.id,resource:'ore',direction:'deposit',quantity:1});
  };
  const saveKey='ashfall.volume.v2.'+scene.seed;
  let raw=null;if(solo)try{const data=JSON.parse(localStorage.getItem(saveKey));if(data?.version===2&&data.seed===scene.seed)raw=data;}catch{}

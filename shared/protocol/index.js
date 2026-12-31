@@ -69,7 +69,7 @@ export function parseCommand(value) {
     case 'dock-route': return entityId(unitId)&&(targetId===''||entityId(targetId))?{type,id,unitId,targetId}:null;
     case 'dock-recover': return entityId(targetId)?{type,id,targetId}:null;
     case 'filter': return entityId(unitId)&&(resource==='auto'||conveyorResources.includes(resource))?{type,id,unitId,resource}:null;
-    case 'rotate':
+    case 'rotate': return entityId(unitId)?{type,id,unitId,...(value.body===true?{body:true}:{})}:null;
     case 'demolish':
     case 'power':
     case 'heal':

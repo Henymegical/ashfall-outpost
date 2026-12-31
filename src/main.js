@@ -159,7 +159,7 @@ class Planet extends Phaser.Scene {
     this.nextShot = 0;
 
 
-    this.keys = this.input.keyboard.addKeys('W,A,S,D,UP,LEFT,DOWN,RIGHT,G,R,T,F,B,N,ESC,SPACE,I,X,Z,C,V,H,K,ONE,TWO,THREE,FOUR,FIVE,SIX,SEVEN,EIGHT,NINE,ZERO');
+    this.keys = this.input.keyboard.addKeys('W,A,S,D,UP,LEFT,DOWN,RIGHT,G,R,L,T,F,B,N,ESC,SPACE,I,X,Z,C,V,H,K,ONE,TWO,THREE,FOUR,FIVE,SIX,SEVEN,EIGHT,NINE,ZERO');
     this.input.keyboard.addCapture(['UP', 'LEFT', 'DOWN', 'RIGHT']);
     if(!this.volumeMode)bindOrbit(this);
     this.keys.G.on('down', (_, event) => {
@@ -184,7 +184,7 @@ class Planet extends Phaser.Scene {
     if(!volumeSessionRequested())autosave(this);else this.saveProgress=()=>{};
     const bind=(key,fn)=>this.keys[key].on('down',(_,event)=>{
       if(this.journey?.view)return;
-      if(event.repeat || (event.target?.closest?.('input,textarea,[contenteditable=true]')) || (this.inBag && !['I','ESC'].includes(key) && !(this.openUnit&&['T','Z','C'].includes(key)) && !(this.openUnit?.kind==='relay'&&key==='J')))return;
+      if(event.repeat || (event.target?.closest?.('input,textarea,[contenteditable=true]')) || (this.inBag && !['I','ESC'].includes(key) && !(this.openUnit&&['T','R','Z','C'].includes(key)) && !(this.openUnit?.kind==='relay'&&key==='J')))return;
       fn();
     });
     this.keys.J=this.input.keyboard.addKey('J');
@@ -202,7 +202,8 @@ class Planet extends Phaser.Scene {
     bind('J',()=>this.upgradeScanner());
     bind('I',()=>this.toggleBag());
     bind('ESC',()=>this.inBag?this.toggleBag(false):this.select(false));
-    bind('R',()=>this.repair());
+    bind('R',()=>this.volumeMode?this.interact('R'):this.repair());
+    bind('L',()=>{if(this.volumeMode)this.repair();});
     bind('T',()=>{
       if(this.openUnit){this.toggleBag(false);return}
       if(!this.volumeMode&&canEnterSurfaceCave(this.position,caveMouth)){

@@ -294,7 +294,7 @@ export function setupUI(scene,{bag=soloBag,dispatch}={}){
     if(machine)el('modal-icon').src=icons[scene.openUnit.kind];
     setText(el('modal-kicker'),machine?'АВАНПОСТ / ОБСЛУЖИВАНИЕ':'ПОЛЕВОЙ ТЕРМИНАЛ');
     setText(el('modal-subtitle'),machine?buildingProfile(scene.openUnit.kind).role:'Личные ресурсы и оборудование');
-    setText(el('modal-footer'),machine?'T / Esc — закрыть · R — ремонт ближайшей вне окна · Мир продолжает работать':'I / Esc — закрыть · 1–9, 0 — быстрый выбор построек вне меню');
+    setText(el('modal-footer'),machine?'T / Esc — закрыть · R — поворот корпуса · L — ремонт ближайшей вне окна · Мир продолжает работать':'I / Esc — закрыть · 1–9, 0 — быстрый выбор построек вне меню');
     el('shade').hidden=false;el('inventory').scrollTop=0;
     el('bag').setAttribute('aria-expanded','true');
     feedback('');

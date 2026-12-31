@@ -1,11 +1,17 @@
-// Preload against the widest *allowed* zoom, not the current camera scale.
-// A generous guard covers the camera lead, worker latency and chart seams.
-export const VOLUME_NATURE_MIN_RADIUS=1850,VOLUME_NATURE_MAX_RADIUS=2800;
-export function volumeNatureRadius(width,height){
+// Reserve a fully generated band outside the widest zoom, with a second
+// guard band for moving/rotating camera and asynchronous worker latency.
+const smooth=t=>{t=Math.max(0,Math.min(1,t));return t*t*(3-2*t);};
+export const VOLUME_NATURE_MIN_RADIUS=2450,VOLUME_NATURE_MAX_RADIUS=3400;
+export function volumeNatureRange(width,height){
  const aspect=Math.max(1,Math.min(3.5,(width||1280)/(height||720))),halfHeight=1150*Math.tan(55*Math.PI/360);
  const diagonal=Math.hypot(halfHeight*aspect,halfHeight/Math.sin(Math.PI/4));
- return Math.min(VOLUME_NATURE_MAX_RADIUS,Math.max(VOLUME_NATURE_MIN_RADIUS,Math.ceil((diagonal*1.22+320)/100)*100));
+ const preload=Math.min(VOLUME_NATURE_MAX_RADIUS,Math.max(VOLUME_NATURE_MIN_RADIUS,Math.ceil((diagonal*1.22+850)/100)*100));
+ return {preload,fadeStart:preload-760,fadeEnd:preload-350,prepare:preload-150};
 }
-export function volumeNatureOpacity(age, distance){
- if(distance<120)return 1;const t=Math.max(0,Math.min(1,age/280));return t*t*(3-2*t);
+export function volumeNatureRadius(width,height){return volumeNatureRange(width,height).preload;}
+export function volumeHorizonFade(facing){return smooth((facing+20)/100);}
+export function volumeDistanceFade(distance,start,end){return 1-smooth((distance-start)/Math.max(1,end-start));}
+export function volumeNatureOpacity(age,distance,range=null){
+ if(distance<120)return 1;return smooth(age/480)*(range?volumeDistanceFade(distance,range.fadeStart,range.fadeEnd):1);
 }
+export function volumeEaseVisibility(current,target,dt){return current+(target-current)*(1-Math.exp(-Math.max(0,dt)/115));}

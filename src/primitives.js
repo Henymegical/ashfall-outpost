@@ -17,7 +17,7 @@ import {paintEquipmentLights} from './equipment-lighting.js';
 import {stoneContactShadow,anchoredShadowOffset} from './contact-shadow.js';
 import {drillForegroundSide,mergeRows,withDrillMask} from './drill-occlusion.js';
 import {meshEnabled,createBuildingMeshView} from './building-mesh-renderer.js';
-import {relayPodOrder,relayBaseSegments,paintRelayBeacon} from './relay-visual.js';
+import {relayPodOrder,relayBaseSegments,paintRelayBeacon,relayBeaconOn} from './relay-visual.js';
 import {explorerVisualState} from './actor-visual-state.js';
 import {isSurfaceBillboard,isSurfaceDecal} from './surface-billboard.js';
 import {groundDecal} from './ground-decal.js';
@@ -964,10 +964,10 @@ export function paintEquipment(prop,angle=prop.aimAngle||0) {
   if(outputs.includes(kind)&&kind!=='belt'){
     const indicator=prop.portMarker??=view.scene.add.graphics().setPosition(view.x,view.y).setDepth(view.depth>19000?19999:19000);
     if(!ghost)indicator.setVisible(view.visible&&!(kind==='dock'&&prop.routeTo));
-    const state=cameraSettings.yaw+':'+prop.dir+':'+prop.portLane+':'+prop.powered+':'+(prop.routeTo??'');
+    const state=(prop.chartArtYaw??cameraSettings.yaw)+':'+prop.dir+':'+prop.portLane+':'+prop.powered+':'+(prop.routeTo??'');
     if(prop.portState!==state){
       prop.portState=state;
-      outputIndicator(new PixelBrush(indicator.clear()),prop);
+      withYaw(prop.chartArtYaw??cameraSettings.yaw,()=>outputIndicator(new PixelBrush(indicator.clear()),prop));
     }
   }
 }
@@ -993,9 +993,9 @@ export function equipmentIcon(scene,p){
 }
 
 function drawMechanism(g,prop,angle){
-  const {kind,w,h}=prop;
+  const {kind}=prop,swapped=prop.volumeGrid&&kind==='crate'&&(prop.dir??2)%2===1,w=swapped?prop.h:prop.w,h=swapped?prop.w:prop.h;
   const t=prop.frame||0, on=prop.powered;
-  if(outputs.includes(kind)&&!(kind==='dock'&&prop.routeTo)&&!(kind==='belt'&&prop.volumeGrid&&prop.view?.gpuMesh)) transport(g,prop,t);
+  if(outputs.includes(kind)&&!(kind==='dock'&&prop.routeTo)&&!(kind==='belt'&&prop.volumeGrid&&prop.view?.gpuMesh)) withYaw(prop.chartArtYaw??cameraSettings.yaw,()=>transport(g,prop,t));
   if(kind==='lamp'){
     const p=point(0,0,35);
     ellipse(g,p.x,p.y,15,12,on?0xffbe75:0x493b48,false,on?.23:.3);
@@ -1011,7 +1011,7 @@ function drawMechanism(g,prop,angle){
       if(lit)poly(g,0xd7a36d,strip(3.2,4.6));
     }
     const beacon=point(-w*.23,h*.05,94);
-    paintRelayBeacon(g,beacon,on && t%14<5);
+    paintRelayBeacon(g,beacon,relayBeaconOn(prop));
     faceLamp(g,-11,h*.28+1.25,22,32,4,on,0xc68a55,0xffdb9c);
     lamp(g,point(-w*.23,h*.05,78),prop.powered,5,13,0xce9059,0xffd69f);
   }else if(kind==='synth'){

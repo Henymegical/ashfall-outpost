@@ -60,6 +60,13 @@ export function rotateOutput(p){
   }
   return p;
 }
+// R rotates the chassis (and its outlet) by a quarter turn. Z may still
+// enumerate individual outlet lanes in the old controls.
+export function rotateBody(p){
+ const old=p.dir??2,dir=(old+1)%4,[cols,rows]=footprints[p.kind]??[p.w/CELL,p.h/CELL];
+ const rotated=p.kind==='crate'&&dir%2===1,previousLane=laneOf(p);p.dir=dir;p.w=(rotated?rows:cols)*CELL;p.h=(rotated?cols:rows)*CELL;
+ p.portLane=Math.max(0,Math.min(outputLanes(p)-1,old%2===0?outputLanes(p)-1-previousLane:previousLane));return p;
+}
 export function outputPort(p){
   const {x,y}=outputCell(p),[dx,dy]=directions[p.dir];
   return {x:x+CELL/2-dx*CELL/2,y:y+CELL/2-dy*CELL/2};

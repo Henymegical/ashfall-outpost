@@ -181,4 +181,9 @@ class Model {
     // Keep the existing animated head art and effects above the base.
   }
 }
-export function buildingMeshModel(kind,w,h,options={}){if(!isMeshKind(kind))return null;const m=new Model();m[kind](w,h,options);return {vertices:new Float32Array(m.vertices),shadow:new Float32Array(m.shadow),lines:new Float32Array(m.lines)};}
+export function buildingMeshModel(kind,w,h,options={}){
+ if(!isMeshKind(kind))return null;const m=new Model(),dir=kind==='belt'?2:options.bodyDir??2,quarter=((dir-2)%4+4)%4,swap=quarter%2===1;
+ m[kind](swap?h:w,swap?w:h,options);
+ const rotate=data=>{const out=new Float32Array(data);if(quarter)for(let i=0;i<out.length;i+=7){const x=out[i],y=out[i+1];switch(quarter){case 1:out[i]=-y;out[i+1]=x;break;case 2:out[i]=-x;out[i+1]=-y;break;case 3:out[i]=y;out[i+1]=-x;break;}}return out;};
+ return {vertices:rotate(m.vertices),shadow:rotate(m.shadow),lines:rotate(m.lines)};
+}

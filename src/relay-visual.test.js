@@ -33,3 +33,7 @@ test('relay beacon has a complete one-pixel dark frame in every snapped position
   }
  }
 });
+import {relayBeaconOn,relayBeaconIntensity} from './relay-visual.js';
+test('beacon pixel visibility and glow use one animation phase',()=>{
+ for(let frame=0;frame<100;frame++){const p={powered:true,frame};assert.equal(relayBeaconOn(p),relayBeaconIntensity(p)===1);}assert.equal(relayBeaconOn({powered:false,frame:1}),false);
+});

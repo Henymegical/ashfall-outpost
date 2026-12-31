@@ -8,7 +8,7 @@ import {createGroundResearch} from './ground-research.js';
 import {createGear} from './expedition-gear.js';
 import {createSurfaceTransport} from './surface-transport.js';
 import {resourceKeys} from './inventory.js';
-import {slots,supply,volumeBuildAvailable} from './factory.js';
+import {slots,supply,volumeBuildAvailable,rotateBody} from './factory.js';
 import {raycastVolume} from './planet-volume-mesh.js';
 import {gearMiningTime} from './expedition-gear.js';
 import {canStand,propId} from './world.js';
@@ -131,6 +131,10 @@ export function volumeCommand(match,player,command){
  }
  if(command.unitId){const p=match.unitsById.get(command.unitId);if(!p)return {error:'no-target'};
   if(volumeDistanceToFootprint(player.volumeActor.position,p,match.volumeWorld.radius)>BUILD_RANGE)return {error:'out-of-range'};
+  if(command.type==='rotate'&&command.body){
+   const turned=rotateBody({...p});if(!volumeBuildAvailable(p.kind)||!validVolumeFootprint(turned))return {error:'unavailable'};
+   if(turned.w!==p.w||turned.h!==p.h){if(!volumeFootprintLevel(match.volumeWorld,turned,7))return {error:'uneven-ground'};if(match.props.some(q=>q!==p&&q.kind!=='deposit'&&q.hp!==0&&volumeFootprintsOverlap(q,turned)))return {error:'occupied'};if([...match.players.values()].some(q=>q.connected&&q.zone==='surface'&&q.volumeActor&&volumeDistanceToFootprint(q.volumeActor.position,turned,match.volumeWorld.radius)<9))return {error:'player-blocking'};}
+  }
  }
  return null;
 }
