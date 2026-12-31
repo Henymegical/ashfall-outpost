@@ -1,11 +1,36 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
-import {volumeCaveDecorCandidates} from './volume-cave-decor.js';
-import {createPlanetVolume,volumeDepth} from '../shared/simulation/planet-volume.js';
+import {volumeCaveDecorCandidates,paintVolumeCaveDecor} from './volume-cave-decor.js';
+import {createPlanetVolume,volumeDepth,volumeHabitats,vadd,vscale,vnorm,vdot} from '../shared/simulation/planet-volume.js';
 test('the actual starter mouth has prepared slope decor before the player descends',()=>{
  const world=createPlanetVolume(7),p=world.mouth.approach;
  assert.ok(volumeDepth(world,p)<20);
  const decor=volumeCaveDecorCandidates(world,p);
  assert.ok(decor.some(v=>v.id.startsWith(world.mouth.id+':arch:')&&v.type==='fungi'));
  assert.ok(decor.every(v=>volumeDepth(world,v.point)>=25));
+});
+
+import {VOLUME_CAVE_BIOMES,caveBiomeAt} from '../shared/simulation/volume-biome.js';
+import {raycastVolume} from '../shared/simulation/planet-volume-mesh.js';
+
+test('distinct cave communities follow real biome and supported rock, not an arbitrary depth palette',()=>{
+ const w=createPlanetVolume(7),locations=[w.mouth.approach,...w.mouth.tunnel,...volumeHabitats(w,[0,0,2400],620).slice(0,4).map(h=>h.center),...volumeHabitats(w,[500,0,2200],620).slice(0,4).map(h=>h.center)];
+ const types=new Set();
+ for(const p of locations){
+  const first=volumeCaveDecorCandidates(w,p);assert.deepEqual(first,volumeCaveDecorCandidates(w,p));
+  for(const d of first){
+   assert.equal(d.biome,caveBiomeAt(w,d.point));
+   if(['shale','mineral'].includes(d.type))continue;
+   assert.equal(d.type,VOLUME_CAVE_BIOMES[d.biome].flora);types.add(d.type);
+   const up=vnorm(d.point),hit=raycastVolume(w,vadd(d.point,vscale(up,12)),vscale(up,-1),24);
+   assert.ok(hit&&vdot(hit.normal,up)>.46,'attached to actual traversable rock');
+  }
+ }
+ assert.deepEqual([...types].sort(),['fan','fungi','mat','prism']);
+});
+test('four cave communities have differing deterministic pixel silhouettes and not just palette swaps',()=>{
+ const paint=type=>{let color=0,alpha=1;const cells=new Set();const view={fillStyle(c,a){color=c;alpha=a;},fillRect(x,y,w,h){if(alpha<.7)return;for(let j=y;j<y+h-.5;j+=1.6)for(let i=x;i<x+w-.5;i+=1.6)cells.add(Math.round(i/1.6)+','+Math.round(j/1.6));}};paintVolumeCaveDecor(view,{type,seed:.418,biome:'vein',mineral:'stone'});return [...cells].sort()};
+ const shapes=['fungi','fan','mat','prism'].map(paint);assert.ok(shapes.every(s=>s.length>20));
+ assert.equal(new Set(shapes.map(s=>s.join(';'))).size,4);
+ assert.deepEqual(paint('fan'),shapes[1]);
 });

@@ -1,14 +1,15 @@
 import {VOLUME_CAVE_BIOMES,caveBiomeAt} from '../shared/simulation/volume-biome.js';
-import {volumeRenderDepth} from './volume-occlusion.js';
+import {rasterCaveBillboard} from './volume-depth-billboards.js';
 import {lineClearVolume} from '../shared/simulation/volume-combat.js';
 import {PixelBrush} from './pixel-brush.js';
-import {projectPlanetPoint,planetTangentBasis,planetScreenRay} from '../shared/simulation/planet-camera.js';
-import {volumeHabitats,volumeDepth,volumeGeology,sampleVolumeDensity,vnorm,vlength,vsub,vscale,vadd} from '../shared/simulation/planet-volume.js';
+import {projectPlanetPoint,planetTangentBasis} from '../shared/simulation/planet-camera.js';
+import {volumeHabitats,volumeDepth,volumeGeology,sampleVolumeDensity,vnorm,vlength,vsub,vscale,vadd,vdot} from '../shared/simulation/planet-volume.js';
 import {raycastVolume} from '../shared/simulation/planet-volume-mesh.js';
+import {caveSectionCoordinates} from '../shared/simulation/volume-cave-walk-slice.js';
 import {volumeDistanceFade} from './volume-nature-stream.js';
 
 const hash=(text,seed)=>{let h=seed>>>0;for(let i=0;i<text.length;i++)h=Math.imul(h^text.charCodeAt(i),16777619);return (h>>>0)/4294967295;};
-function floor(world,p){if(sampleVolumeDensity(world,p)>-5)return null;return raycastVolume(world,p,vscale(vnorm(p),-1),160)?.point??null;}
+function floor(world,p){if(sampleVolumeDensity(world,p)>-5)return null;const up=vnorm(p),hit=raycastVolume(world,p,vscale(up,-1),160);return hit&&vdot(hit.normal,up)>.46?hit.point:null;}
 export function volumeCaveDecorCandidates(world,position){
  const out=[],depth=volumeDepth(world,position),preload=depth<45?900:580;
  const add=(id,center,extent,kindHint)=>{
@@ -20,14 +21,14 @@ export function volumeCaveDecorCandidates(world,position){
    if(!point||volumeDepth(world,point)<25||vlength(vsub(point,position))>preload-15)continue;
    const mineral=volumeGeology(world,vadd(point,vscale(vnorm(point),-3)));
    const biome=caveBiomeAt(world,point),profile=VOLUME_CAVE_BIOMES[biome],roll=hash(key,world.seed^0x11);
-   const type=kindHint??(roll>.27?profile.flora:mineral==='stone'||mineral==='ore'?'shale':'mineral');
+   const type=kindHint??(roll>.22?profile.flora:mineral==='stone'||mineral==='ore'?'shale':'mineral');
    out.push({id:key,point,type,mineral,biome,seed:r+i*.79});
   }
  };
  for(const mouth of world.entrances){
   if(depth<45&&vlength(vsub(mouth.surface,position))>preload+160)continue;
   for(let i=1;i<mouth.tunnel.length;i++){
-   const a=mouth.tunnel[i-1],b=mouth.tunnel[i],mid=vadd(a,vscale(vsub(b,a),.5));add(mouth.id+':arch:'+i,mid,36,i%2?'fungi':'shale');
+   const a=mouth.tunnel[i-1],b=mouth.tunnel[i],mid=vadd(a,vscale(vsub(b,a),.5));add(mouth.id+':arch:'+i,mid,36,i%2?undefined:'shale');
   }
   add(mouth.id+':chamber',mouth.chamber,75);
   for(let i=0;i<mouth.lobes.length;i++)add(mouth.id+':lobe:'+i,mouth.lobes[i].center,46);
@@ -35,13 +36,42 @@ export function volumeCaveDecorCandidates(world,position){
  if(depth>=20)for(const h of volumeHabitats(world,position,530))add(h.id,h.center,h.radius*.73);
  return out.sort((a,b)=>vlength(vsub(a.point,position))-vlength(vsub(b.point,position))).slice(0,80);
 }
-function paint(view,p){
- const g=new PixelBrush(view),r=p.seed,variant=Math.floor(r*49)%5;
+export function paintVolumeCaveDecor(view,p){
+ const g=new PixelBrush(view),r=p.seed;
  if(p.type==='fungi'){
   for(let i=0;i<3;i++){const x=(i-1)*7,y=i===1?-2:1,h=7+Math.floor((r*17+i*3)%7)+(i===1?4:0),w=8+(i===1?3:0);
    g.fillStyle(0x151820,.40).fillEllipse(x,y+1,w+5,4);
    g.fillStyle(0x332c38).fillRect(x-2,y-h,4,h+1);g.fillStyle(0xa6a59a,.82).fillRect(x-1,y-h,2,h);
    const profile=VOLUME_CAVE_BIOMES[p.biome],cap=profile?.cap??0x9d6d86;g.fillStyle(0x2d303f).fillEllipse(x,y-h,w+3,7);g.fillStyle(cap).fillEllipse(x,y-h-2,w,6);g.fillStyle(profile?.highlight??0xbe94ad,.85).fillRect(x-2,y-h-4,3,2);
+  }
+ }else if(p.type==='fan'){
+  // Sessile mineral-feeding organisms: wide scalloped fans with ribbed
+  // silhouettes and small anchoring feet, distinct from umbrella fungi.
+  for(let i=0;i<3;i++){const x=(i-1)*9,y=i===1?-3:2,h=9+Math.floor((r*17+i*4)%7);
+   g.fillStyle(0x171d24,.45).fillEllipse(x,y+2,15,5);
+   g.fillStyle(0x2b4947).fillRect(x-2,y-h+5,4,h-3);
+   const shape=[{x:x-8,y:y-h+4},{x:x-7,y:y-h},{x:x-3,y:y-h-3},{x:x+2,y:y-h-4},{x:x+7,y:y-h-1},{x:x+8,y:y-h+3},{x,y:y-3}];
+   g.fillStyle(0x304c4a).fillPoints(shape);g.fillStyle(0x638d82).fillPoints(shape.slice(1,-1).concat({x,y:y-4}));
+   for(const a of [-5,0,5])g.lineStyle(1.6,0xa5baa2,.78).lineBetween(x,y-5,x+a,y-h-1);
+   g.fillStyle(0xb9c7aa,.7).fillRect(x-2,y-h-3,3,2);
+  }
+ }else if(p.type==='mat'){
+  // Low sulfur-loving colonies, amber crust and pore-like openings; no
+  // dangerous-looking large glow or decorative fake resource node.
+  g.fillStyle(0x1d1b20,.5).fillEllipse(0,2,34,11);
+  for(let i=0;i<6;i++){const a=r*8+i*2.399963,x=Math.cos(a)*(5+i*1.6),y=Math.sin(a)*(3+i*.55),w=7+(i%3)*3;
+   g.fillStyle(0x473b2c).fillEllipse(x,y,w+4,w*.63+3);
+   g.fillStyle(i%2?0xa58048:0x85683f).fillEllipse(x,y-2,w,w*.6);
+   g.fillStyle(0x392c2c).fillRect(x-1,y-2,3,2);
+   g.fillStyle(0xd0b077,.85).fillRect(x-2,y-4,3,2);
+  }
+ }else if(p.type==='prism'){
+  // Tall deep quartz growths: faceted, narrow silhouettes and muted
+  // violet/cold highlights, with a rock base rather than a floating icon.
+  g.fillStyle(0x191927,.48).fillEllipse(0,3,34,8);
+  for(let i=0;i<4;i++){const x=(i-1.5)*7,y=i%2*4-1,h=12+Math.floor((r*23+i*7)%13),lean=(i-1.5)*2;
+   const a={x:x-3,y},b={x:x+lean-3,y:y-h+5},c={x:x+lean,y:y-h},d={x:x+lean+4,y:y-h+5},e={x:x+4,y:y+1},f={x:x+1,y:y-2};
+   g.fillStyle(0x3e3857).fillPoints([a,b,c,d,e]);g.fillStyle(0x8881a9).fillPoints([b,c,f,a]);g.fillStyle(0x645d88).fillPoints([c,d,e,f]);g.lineStyle(1.6,0xd1c7d9,.74).lineBetween(b.x,b.y,c.x,c.y);
   }
  }else{
   const palette=p.mineral==='sulfur'?[0x544731,0xb19a56,0xe0c582]:p.mineral==='hematite'?[0x4c3a42,0x93625d,0xc58b76]:p.mineral==='cuprite'?[0x493a39,0xb08359,0xe9b986]:p.mineral==='cassiterite'?[0x414951,0x909eaa,0xc8d7ce]:[0x393844,0x676875,0xa0a5b4];
@@ -55,34 +85,39 @@ export function attachVolumeCaveDecor(scene,state){
  const pool=new Map();let anchor=null,revision=-1,lastBand=null,lastDraw=performance.now();
  state.drawCaveDecor=()=>{
   const player=state.actor.position,depth=volumeDepth(state.world,player),now=performance.now(),dt=Math.max(0,Math.min(90,now-lastDraw));lastDraw=now;
-  const rev=state.world.edits.size,band=depth<20?0:depth<45?1:2;
+  const rev=state.worldEditRevision??state.world.edits.size,band=depth<20?0:depth<45?1:2;
   if(!anchor||vlength(vsub(player,anchor))>95||rev!==revision||band!==lastBand){
    anchor=[...player];revision=rev;lastBand=band;const next=new Map();
-   for(const p of volumeCaveDecorCandidates(state.world,player)){let old=pool.get(p.id);if(!old){p.view=scene.add.graphics();paint(p.view,p);p.opacity=0;next.set(p.id,p);}else{Object.assign(old,p);old.retiring=false;pool.delete(p.id);next.set(p.id,old);}}
+   for(const p of volumeCaveDecorCandidates(state.world,player)){const old=pool.get(p.id),artKey=[p.id,p.type,p.biome,p.mineral].join(':');if(!old){next.set(p.id,{...p,artKey,raster:rasterCaveBillboard(p,paintVolumeCaveDecor),opacity:0});}else{const artChanged=old.artKey!==artKey;Object.assign(old,p,{artKey,retiring:false});if(artChanged)old.raster=rasterCaveBillboard(p,paintVolumeCaveDecor);pool.delete(p.id);next.set(p.id,old);}}
    for(const [id,p] of pool){p.retiring=true;next.set(id,p);}pool.clear();for(const [id,p] of next)pool.set(id,p);
   }
-  const lights=[];let visibleCount=0,entranceVisible=0,maximumAlpha=0;
+  const lights=[],billboards=[];let visibleCount=0,entranceVisible=0,maximumAlpha=0;const types={};
   for(const [id,p] of pool){
    const q=projectPlanetPoint(state.camera,p.point),d=vlength(vsub(p.point,player)),shallow=state.camera.cutaway<.70;
    const nearScreen=q&&q.x>=-65&&q.x<=state.camera.width+65&&q.y>=-65&&q.y<=state.camera.height+65;
    const suitable=nearScreen&&!p.retiring&&d<850&&Math.abs(volumeDepth(state.world,p.point)-depth)<(shallow?155:110);
-   if(suitable&&now-(p.visibleAt??-Infinity)>180){
-    p.visibleAt=now;const head=vadd(p.point,vscale(vnorm(p.point),10));
-    // At the mouth, camera visibility rather than player-head LOS determines
-    // whether the visible slope decor is already present before descent.
-    if(shallow){const h=projectPlanetPoint(state.camera,head),ray=h&&planetScreenRay(state.camera,h.x,h.y);p.visible=Boolean(ray)&&lineClearVolume(state.world,ray.origin,head);}
-    else p.visible=lineClearVolume(state.world,vadd(player,vscale(state.actor.frame.up,16)),head);
+   // Reject only unrelated stacked chambers, not pieces behind walls.
+   // Terrain fragments in the same pass determine the actual silhouette.
+   const aperture=state.renderer.aperture,xy=aperture?.roof&&state.camera.cutaway>.75?caveSectionCoordinates(aperture,p.point):null;
+   let connected=true;
+   if(xy){const ix=Math.round(xy[0]),iy=Math.round(xy[1]);connected=false;
+    for(let dy=-1;dy<=1&&!connected;dy++)for(let dx=-1;dx<=1;dx++){const x=ix+dx,y=iy+dy,i=y*aperture.side+x;if(x>=0&&y>=0&&x<aperture.side&&y<aperture.side&&aperture.mask[i]&&Math.abs(aperture.floor[i]-vlength(p.point))<32){connected=true;break;}}
    }
-   const aperture=suitable&&state.renderer.isSectionVisible(p.point,state.camera,true),target=suitable&&p.visible&&aperture?volumeDistanceFade(d,shallow?500:330,shallow?800:520):0;
+   const target=suitable&&connected?volumeDistanceFade(d,shallow?500:330,shallow?800:520):0;
    p.opacity+=(target-p.opacity)*(1-Math.exp(-dt/(target>p.opacity?180:190)));
-   if(p.retiring&&p.opacity<.012){p.view.destroy();pool.delete(id);continue;}
-   if(!q||p.opacity<.012){p.view.setVisible(false);continue;}
-   p.view.setVisible(true).setAlpha(p.opacity).setPosition(q.x,q.y).setScale(q.scale).setDepth(volumeRenderDepth(state.camera,q));
-   visibleCount++;maximumAlpha=Math.max(maximumAlpha,p.opacity);if(id.includes(':arch:'))entranceVisible++;
-   if(p.type==='fungi'&&d<180)lights.push({position:vadd(p.point,vscale(vnorm(p.point),10)),strength:.20*p.opacity,color:VOLUME_CAVE_BIOMES[p.biome]?.light??[.07,.15,.13],radius:45,d});
+   if(p.retiring&&p.opacity<.012){pool.delete(id);continue;}
+   if(!q||p.opacity<.012)continue;
+   billboards.push(p);
+   visibleCount++;types[p.type]=(types[p.type]??0)+1;maximumAlpha=Math.max(maximumAlpha,p.opacity);if(id.includes(':arch:'))entranceVisible++;
+   if((p.type==='fungi'||p.type==='fan')&&d<180){
+    const head=vadd(p.point,vscale(vnorm(p.point),10));
+    if(now-(p.lightAt??-Infinity)>180){p.lightAt=now;p.lightVisible=state.renderer.isSectionVisible(p.point,state.camera,true)&&lineClearVolume(state.world,vadd(player,vscale(state.actor.frame.up,16)),head);}
+    if(p.lightVisible)lights.push({position:head,strength:(p.type==='fungi'?.20:.13)*p.opacity,color:VOLUME_CAVE_BIOMES[p.biome]?.light??[.07,.15,.13],radius:45,d});
+   }
   }
-  state.caveDecorMetrics={prepared:pool.size,visible:visibleCount,entranceVisible,maximumAlpha};
+  state.caveBillboards=billboards;
+  state.caveDecorMetrics={prepared:pool.size,visible:visibleCount,entranceVisible,maximumAlpha,types};
   return lights.sort((a,b)=>a.d-b.d).slice(0,5);
  };
- scene.events.once('shutdown',()=>{for(const p of pool.values())p.view.destroy();pool.clear();});
+ scene.events.once('shutdown',()=>{pool.clear();state.caveBillboards=[];});
 }
