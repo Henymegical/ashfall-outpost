@@ -12,3 +12,13 @@ test('fog mixes actual pixel colour toward air-light, not opacity or merely dark
  assert.equal(volumeFogColor(0x000000,1),VOLUME_FOG_COLOR);assert.equal(volumeFogColor(0xffffff,1),VOLUME_FOG_COLOR);assert.equal(volumeFogColor(0x123456,0),0x123456);assert.notEqual(volumeFogColor(0x000000,.5),0x000000);
  const calls=[],view={fillStyle(...a){calls.push(a);return this;},lineStyle(...a){calls.push(a);return this;}};applyVolumeGraphicsFog(view,.5);assert.equal(view.fillStyle(0xffffff,.7),view);assert.deepEqual(calls[0],[volumeFogColor(0xffffff,.5),.7]);applyVolumeGraphicsFog(view,0);view.lineStyle(2,0x123456,.9);assert.deepEqual(calls[1],[2,0x123456,.9]);assert.equal(calls.length,2);
 });
+test('moving continuous air density never depends on screen angle and is bounded across cell boundaries',async()=>{
+ const {volumeAtmosphereAmount,volumeMistDensity}=await import('./volume-distance-fog.js');
+ const origin=[0,0,3072],a=[700,400,2980],f=volumeAtmosphereAmount(origin,a,0,true,12);
+ assert.ok(f>=volumeFogAmount(Math.hypot(...a.map((v,i)=>v-origin[i]))));
+ assert.equal(volumeAtmosphereAmount(origin,a,0,false,12),0);
+ assert.equal(volumeAtmosphereAmount(origin,a,1,true,12),0);
+ assert.ok(Math.abs(volumeAtmosphereAmount(origin,a,0,true,12)-volumeAtmosphereAmount(origin,[700.1,400,2980],0,true,12))<.003);
+ assert.ok(Math.abs(volumeMistDensity(a,12)-volumeMistDensity([700.1,400,2980],12))<.005);
+ assert.notEqual(volumeMistDensity(a,12),volumeMistDensity(a,300));
+});

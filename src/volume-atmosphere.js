@@ -1,4 +1,4 @@
-import {volumeFogAt} from './volume-distance-fog.js';
+import {volumeFogAt,volumeMistDensity} from './volume-distance-fog.js';
 import {fogBankTexture,worldMistView} from './atmosphere.js';
 import {fogPreference} from './fog-settings.js';
 import {localPlanetCells,chartRadial,stablePlanetHash} from '../shared/simulation/planet-sphere.js';
@@ -54,11 +54,11 @@ export function volumeMistQuad(camera,bank,center,layer,time){
 }
 export function attachVolumeAtmosphere(scene,state){
  const pool=new Map(),world=state.world;let anchor=null,depthBefore=-1000,revision=-1,visibleBanks=[];
- for(const cave of [false,true])for(let variant=0;variant<3;variant++)fogBankTexture(scene,cave,variant);
+ for(const cave of [true])for(let variant=0;variant<3;variant++)fogBankTexture(scene,cave,variant);
  function install(time){
   const pos=state.actor.position,depth=volumeDepth(world,pos);if(anchor&&vlength(vsub(pos,anchor))<135&&Math.abs(depth-depthBefore)<45&&revision===(state.worldEditRevision??0))return;
   anchor=[...pos];depthBefore=depth;revision=state.worldEditRevision??0;
-  const descriptors=[...(depth<55?exteriorMistBanks(world,pos):[]),...(depth>12?interiorMistBanks(world,pos):[])],ids=new Set(descriptors.map(p=>p.id));
+  const descriptors=depth>12?interiorMistBanks(world,pos):[],ids=new Set(descriptors.map(p=>p.id));
   for(const p of descriptors){
    if(pool.has(p.id)){const existing=pool.get(p.id);existing.bank=p;existing.retire=false;continue;}
    const views=[0,1].map(layer=>{const v=scene.add.image(0,0,fogBankTexture(scene,Boolean(p.cave),(p.variant+layer)%3)).setVisible(false).setName('volume-world-mist');worldMistView(v);return v;});
@@ -66,10 +66,10 @@ export function attachVolumeAtmosphere(scene,state){
   }
   for(const [id,p] of pool)if(!ids.has(id)&&!p.retire)p.retire=time;
  }
- state.mistAt=position=>visibleBanks.reduce((best,b)=>Math.max(best,(1-smooth(vlength(vsub(b.center,position))/b.radius))*b.opacity),0);
+ state.mistAt=position=>Math.max(volumeMistDensity(position,state.camera?.atmosphereTime??0)*.25*(1-smooth((volumeDepth(world,position)-12)/65)),visibleBanks.reduce((best,b)=>Math.max(best,(1-smooth(vlength(vsub(b.center,position))/b.radius))*b.opacity),0));
  state.drawAtmosphere=(time)=>{
   visibleBanks=[];let losBudget=2;
-  if(!fogPreference.enabled){for(const p of pool.values())for(const v of p.views)v.setVisible(false);state.mistMetrics={banks:pool.size,visible:0};return;}
+  if(!fogPreference.enabled){for(const p of pool.values())for(const v of p.views)v.setVisible(false);state.mistMetrics={banks:pool.size,visible:0,continuous:false};return;}
   install(time);const depth=volumeDepth(world,state.actor.position),camera=state.camera;
   for(const [id,p] of pool){
    const b=p.bank,transition=b.cave?smooth((depth-10)/40):1-smooth((depth-16)/55),retire=p.retire?1-smooth((time-p.retire)/300):1,fade=smooth((time-p.born)/330)*retire;
@@ -85,7 +85,7 @@ export function attachVolumeAtmosphere(scene,state){
     v.mistQuad=ellipsoid.quad;v.setVisible(true).setPosition(q.x,q.y).setAlpha(opacity).setDepth(volumeRenderDepth(camera,q));visibleBanks.push({center,radius:b.width*.7,opacity});
    }
   }
-  state.mistMetrics={banks:pool.size,visible:[...pool.values()].reduce((n,p)=>n+p.views.filter(v=>v.visible).length,0)};
+  state.mistMetrics={banks:pool.size,visible:[...pool.values()].reduce((n,p)=>n+p.views.filter(v=>v.visible).length,0),continuous:depth<85};
  };
  scene.events.once('shutdown',()=>{for(const p of pool.values())p.views.forEach(v=>v.destroy());pool.clear();});
 }

@@ -1,3 +1,4 @@
+import {applyVolumeImageFog} from './volume-fog-pipeline.js';
 import {volumeFogAt} from './volume-distance-fog.js';
 import {relayBeaconIntensity} from './relay-visual.js';
 import {bodyQuarterTurn,volumeChartAxes} from './volume-chart-art.js';
@@ -94,18 +95,18 @@ export function attachVolumeLighting(scene,state,anchor){
    const fog=volumeFogAt(state,point),facing=volumeEmitterFacing(p,s,camera),off=p.kind==='relay'&&s.id.startsWith('beacon')?relayBeaconIntensity(p):1;
    // Extinction is continuous and shares the body's independent streaming
    // fade; there is no short-radius distance cutoff for an emissive pixel.
-   const alpha=(crystal?(p.kind==='tree'?.39:.78):a.intensity)*facing*off*v.alpha*(1-fog);
+   const alpha=(crystal?(p.kind==='tree'?.39:.78):a.intensity)*facing*off*v.alpha*Math.pow(1-fog,1.55);
    if(alpha<.004)continue;const q=projectPlanetPoint(camera,point);if(!q)continue;
    active.add(id);let r=pool.get(id);
    if(crystal){
     let art=templates.get(v.texture.key);if(!templates.has(v.texture.key)&&newBudget>0&&maskMs<4){newBudget--;art=template(v);}if(!art)continue;
-    if(!r||r.art!==art){r?.source.destroy();r?.scatter?.destroy();const source=scene.add.image(v.x,v.y,art.key).setBlendMode(1).setName('volume-emitter-glow');source.volumeEmitterId=id;source.volumeEmissionCentroid=art.centroid;r={source,art,born:time};pool.set(id,r);}
+    if(!r||r.art!==art){r?.source.destroy();r?.scatter?.destroy();const source=scene.add.image(v.x,v.y,art.key).setBlendMode(1).setName('volume-emitter-glow');applyVolumeImageFog(source,0);source.volumeEmitterId=id;source.volumeEmissionCentroid=art.centroid;r={source,art,born:time};pool.set(id,r);}
     const fade=Math.min(1,Math.max(0,(time-r.born)/180));
     // The mask is padded around the *same* authored pixels and origin, so
     // turns, zoom, asymmetric crystal clusters and even landmarks align.
     r.source.setVisible(true).setPosition(v.x,v.y).setOrigin((v.displayOriginX+art.pad)/art.width,(v.displayOriginY+art.pad)/art.height).setScale(v.scaleX,v.scaleY).setRotation(v.rotation??0).setDepth(v.depth+.22).setAlpha(alpha*fade);if(p.kind==='tree')flora++;else crystals++;sourceCount++;continue;
    }
-   if(!r){const source=lightPool(scene,0,0,s.width,s.height,s.color,0,0,'source').setName('volume-emitter-glow'),scatter=lightPool(scene,0,0,s.width,s.height,s.color,0,0,'field').setName('volume-fog-scatter');source.volumeEmitterId=id;scatter.volumeEmitterId=id;r={source,scatter,born:time};pool.set(id,r);}
+   if(!r){const source=lightPool(scene,0,0,s.width,s.height,s.color,0,0,'source').setName('volume-emitter-glow'),scatter=lightPool(scene,0,0,s.width,s.height,s.color,0,0,'field').setName('volume-fog-scatter');applyVolumeImageFog(source,0);applyVolumeImageFog(scatter,0);source.volumeEmitterId=id;scatter.volumeEmitterId=id;r={source,scatter,born:time};pool.set(id,r);}
    const offset=emitterOffset(p,s),yaw=(p.viewYaw??cameraSettings.yaw)*Math.PI/180,pitch=(v.gpuMesh?.pitch??cameraSettings.pitch)*Math.PI/180,roll=v.rotation??0,factor=p.volumeScale?v.scaleX/p.volumeScale.x:q.scale;
    const lx=offset.x*Math.cos(yaw)-offset.y*Math.sin(yaw),ly=(offset.x*Math.sin(yaw)+offset.y*Math.cos(yaw))*Math.sin(pitch)-(s.z??0)*Math.cos(pitch)/Math.SQRT1_2;
    const physical=v.gpuMesh?.physical,xy=physical?projectVolumeModelVertex(physical,volumeEmitterVertex(p,s)):null;

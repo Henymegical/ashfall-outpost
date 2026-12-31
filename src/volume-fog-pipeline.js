@@ -15,6 +15,9 @@ varying vec4 outTint;
 void main(){
  vec4 texture;
  %forloop%
+ // Never light or scatter through the transparent border of an atlas frame.
+ if(texture.a<=0.001||outTint.a<=0.001)discard;
+ texture.rgb=min(texture.rgb,vec3(texture.a));
  vec4 texel=vec4(outTint.bgr*outTint.a,outTint.a);
  vec4 color=texture*texel;
  if(outTintEffect>=3.){float haze=clamp(outTintEffect-3.,0.,1.);color.rgb=mix(color.rgb,${VOLUME_FOG_GLSL_COLOR}*color.a,haze);}
