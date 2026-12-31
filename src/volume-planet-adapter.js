@@ -1,3 +1,4 @@
+import {createVolumeSurfaceDepthPass,bindVolumeSurfaceDepthSprite,volumeSurfaceSupportNormal} from './volume-surface-depth.js';
 import {PixelBrush,PIXEL_SIZE} from './pixel-brush.js';
 import {attachVolumeOreStream} from './volume-ore-stream.js';
 import {volumeFogAt,applyVolumeGraphicsFog} from './volume-distance-fog.js';
@@ -253,6 +254,10 @@ export function attachVolumePlanet(scene,saved){
   const horizonAlpha=volumeHorizonFade(horizon),born=p.volumeNatural&&p.volumeBorn!==undefined?volumeNatureOpacity(performance.now()-p.volumeBorn,distance,state.natureRange):volumeDistanceFade(distance,limit-540,limit-20);
   p.volumeOpacity=volumePropOpacity(p,scene.player,proj,factor,state.avatarProjection,dt);
   v.setAlpha(born*p.volumeOpacity*horizonAlpha*surfaceAlpha);p.volumeFog=volumeFogAt(state,point);if(v.type==='Graphics')applyVolumeGraphicsFog(v,p.volumeFog);else applyVolumeImageFog(v,p.volumeFog);
+  if(p.kind==='tree'||p.kind==='rock'||p.kind==='crystal'){
+   if(p.volumeDepthNormalRevision!==(p.volumeGroundRevision??0)||!p.volumeDepthNormal){p.volumeDepthNormalRevision=p.volumeGroundRevision??0;p.volumeDepthNormal=volumeSurfaceSupportNormal(world,point);}
+   bindVolumeSurfaceDepthSprite(v,state,point,p.volumeDepthNormal,proj);
+  }
   if(p.kind==='belt'&&v.gpuMesh){const elapsed=Math.min(900,(p.elapsed??0)+(p.powered?Math.max(0,Math.min(80,performance.now()-(p.volumeCargoUpdatedAt??performance.now()))):0));const cargo=updateSharedBeltCargo(scene,p,p.chartArtYaw??cameraSettings.yaw,factor,elapsed,v);if(cargo)applyVolumeImageFog(cargo,p.volumeFog);}
   if(state.unitSet.has(p)&&(p.viewYaw!==oldYaw||time-(p.volumePaintAt??-Infinity)>33)&&!(p.kind==='belt'&&v.gpuMesh)){p.animTime=time;p.frame=Math.floor(time/90);p.volumePaintAt=time;const aim=state.turretVisuals?.get(p.id);if(aim&&!v.gpuMesh?.mechanism){const screen=projectPlanetFacing(state.camera,point,aim.direction);p.volumeVisualAngle=Math.atan2(screen.y,screen.x);p.volumeVisualShotAt=aim.time;}withYaw(p.viewYaw??cameraSettings.yaw,()=>paintEquipment(p,p.volumeVisualAngle??p.aimAngle));}
   if(p.marker){if(p.marker.type==='Graphics')applyVolumeGraphicsFog(p.marker,p.volumeFog);else applyVolumeImageFog(p.marker,p.volumeFog);p.marker.setVisible(!v.gpuMesh?.mechanism&&!(p.kind==='belt'&&v.gpuMesh)).setRotation(v.rotation??0).setPosition(proj.x,proj.y-(p.kind==='turret'?18*factor:0)).setScale(factor).setDepth(v.depth+.15).setAlpha(v.alpha);}
@@ -440,6 +445,6 @@ export function attachVolumePlanet(scene,saved){
  };
  state.serialize=()=>({volumeWorld:serializePlanetVolume(world),volumePlayer:serializeVolumePlayer(actor)});
  updateCamera();renderer.render(state.camera,actor.position);scene.updateStatus();
- attachVolumeOreStream(scene,state);attachVolumeCombatVisual(scene,state);attachVolumeCaveDecor(scene,state);attachVolumeCaveNavigation(scene,state);attachVolumeAtmosphere(scene,state);attachVolumeLighting(scene,state,anchor);attachVolumeShadows(scene,state,anchor);if(volumeSessionRequested())attachVolumeSession(scene,state);
+ createVolumeSurfaceDepthPass(scene,state);attachVolumeOreStream(scene,state);attachVolumeCombatVisual(scene,state);attachVolumeCaveDecor(scene,state);attachVolumeCaveNavigation(scene,state);attachVolumeAtmosphere(scene,state,applyVolumeImageFog);attachVolumeLighting(scene,state,anchor);attachVolumeShadows(scene,state,anchor);if(volumeSessionRequested())attachVolumeSession(scene,state);
  return state;
 }

@@ -1,4 +1,5 @@
-import {volumeFogAt,volumeMistDensity} from './volume-distance-fog.js';
+import {volumeFogAt} from './volume-distance-fog.js';
+import {encodeVolumeSpriteDepth} from './volume-surface-depth.js';
 import {fogBankTexture,worldMistView} from './atmosphere.js';
 import {fogPreference} from './fog-settings.js';
 import {localPlanetCells,chartRadial,stablePlanetHash} from '../shared/simulation/planet-sphere.js';
@@ -50,26 +51,36 @@ export function volumeMistQuad(camera,bank,center,layer,time){
  const [[ax,ay],[bx,by],[cx,cy]]=projected,xx=ax*ax+bx*bx+cx*cx,xy=ax*ay+bx*by+cx*cy,yy=ay*ay+by*by+cy*cy;
  const d=Math.hypot(xx-yy,2*xy),length=Math.sqrt(Math.max(1,(xx+yy+d)/2)),breadth=Math.max(length*(layer?.50:.44),Math.sqrt(Math.max(1,(xx+yy-d)/2)));
  const angle=.5*Math.atan2(2*xy,xx-yy);let u=Math.cos(angle),v=Math.sin(angle);if(u*ax+v*ay<0){u=-u;v=-v;}
- return {q,quad:[[0,0],[1,0],[0,1],[1,1]].map(([i,j])=>{const x=(i-.5)*2*length,y=(j-.5)*2*breadth;return {x:x*u-y*v,y:x*v+y*u,u:i,v:j};}),length,breadth};
+ // Conditional depth of the ellipsoid's central cross section, projected
+ // along the same physical axes as its footprint. The cloud is not a
+ // screen-aligned rectangle at a fixed depth; it has a tilted world plane.
+ const zAxes=[major,minor,vertical].map(axis=>vdot(axis,camera.view)),xz=ax*zAxes[0]+bx*zAxes[1]+cx*zAxes[2],yz=ay*zAxes[0]+by*zAxes[1]+cy*zAxes[2],det=Math.max(1,xx*yy-xy*xy);
+ const dzdx=(yy*xz-xy*yz)/det,dzdy=(xx*yz-xy*xz)/det,limit=Math.hypot(...zAxes);
+ return {q,quad:[[0,0],[1,0],[0,1],[1,1]].map(([i,j])=>{const a=(i-.5)*2*length,b=(j-.5)*2*breadth,x=a*u-b*v,y=a*v+b*u,z=Math.max(camera.near+.01,Math.min(camera.far-.01,q.z+Math.max(-limit,Math.min(limit,x*dzdx+y*dzdy))));return {x,y,z,u:i,v:j};}),length,breadth};
 }
-export function attachVolumeAtmosphere(scene,state){
+export function attachVolumeAtmosphere(scene,state,attachFogPipeline=null){
  const pool=new Map(),world=state.world;let anchor=null,depthBefore=-1000,revision=-1,visibleBanks=[];
- for(const cave of [true])for(let variant=0;variant<3;variant++)fogBankTexture(scene,cave,variant);
+ for(const cave of [false,true])for(let variant=0;variant<3;variant++)fogBankTexture(scene,cave,variant);
  function install(time){
   const pos=state.actor.position,depth=volumeDepth(world,pos);if(anchor&&vlength(vsub(pos,anchor))<135&&Math.abs(depth-depthBefore)<45&&revision===(state.worldEditRevision??0))return;
   anchor=[...pos];depthBefore=depth;revision=state.worldEditRevision??0;
-  const descriptors=depth>12?interiorMistBanks(world,pos):[],ids=new Set(descriptors.map(p=>p.id));
+  const descriptors=[...(depth<55?exteriorMistBanks(world,pos):[]),...(depth>12?interiorMistBanks(world,pos):[])],ids=new Set(descriptors.map(p=>p.id));
   for(const p of descriptors){
    if(pool.has(p.id)){const existing=pool.get(p.id);existing.bank=p;existing.retire=false;continue;}
-   const views=[0,1].map(layer=>{const v=scene.add.image(0,0,fogBankTexture(scene,Boolean(p.cave),(p.variant+layer)%3)).setVisible(false).setName('volume-world-mist');worldMistView(v);return v;});
+   const views=[0,1].map(layer=>{const v=scene.add.image(0,0,fogBankTexture(scene,Boolean(p.cave),(p.variant+layer)%3)).setVisible(false).setName('volume-world-mist');worldMistView(v);
+    // The alpha-correct fog pipeline clips every surface cloud texel against
+    // the actual terrain depth pass. It never writes depth itself, preserving
+    // translucent ordering and allowing other wisps to overlap.
+    if(!p.cave&&attachFogPipeline){attachFogPipeline(v,0);v.mistDepthFlag=q=>state.surfaceDepthReady?encodeVolumeSpriteDepth(state.camera,q.z,0):3;}
+    return v;});
    pool.set(p.id,{bank:p,views,born:time,retire:false,los:!p.cave,losAt:-Infinity});
   }
   for(const [id,p] of pool)if(!ids.has(id)&&!p.retire)p.retire=time;
  }
- state.mistAt=position=>Math.max(volumeMistDensity(position,state.camera?.atmosphereTime??0)*.25*(1-smooth((volumeDepth(world,position)-12)/65)),visibleBanks.reduce((best,b)=>Math.max(best,(1-smooth(vlength(vsub(b.center,position))/b.radius))*b.opacity),0));
+ state.mistAt=position=>visibleBanks.reduce((best,b)=>Math.max(best,(1-smooth(vlength(vsub(b.center,position))/b.radius))*b.opacity),0);
  state.drawAtmosphere=(time)=>{
   visibleBanks=[];let losBudget=2;
-  if(!fogPreference.enabled){for(const p of pool.values())for(const v of p.views)v.setVisible(false);state.mistMetrics={banks:pool.size,visible:0,continuous:false};return;}
+  if(!fogPreference.enabled){for(const p of pool.values())for(const v of p.views)v.setVisible(false);state.mistMetrics={banks:pool.size,visible:0,surfaceVisible:0,depthTested:0,continuous:false};return;}
   install(time);const depth=volumeDepth(world,state.actor.position),camera=state.camera;
   for(const [id,p] of pool){
    const b=p.bank,transition=b.cave?smooth((depth-10)/40):1-smooth((depth-16)/55),retire=p.retire?1-smooth((time-p.retire)/300):1,fade=smooth((time-p.born)/330)*retire;
@@ -81,11 +92,11 @@ export function attachVolumeAtmosphere(scene,state){
     const rangeFade=1-smooth((vlength(vsub(center,state.actor.position))-(b.cave?300:930))/(b.cave?230:450));
     // Two soft ellipsoid layers at different physical heights: rotation
     // and motion create actual parallax, never a camera-attached ground slab.
-    const phase=time*(.00036+b.seed*.00016)+b.seed*13+layer*2.63,opacity=(b.cave?.37:.34)*transition*fade*rangeFade*(layer?.55:1)*(.78+.22*Math.sin(phase*.83+b.seed*6))*(b.cave?1:1-.65*volumeFogAt(state,center));
+    const phase=time*(.00036+b.seed*.00016)+b.seed*13+layer*2.63,opacity=(b.cave?.37:.57)*transition*fade*rangeFade*(layer?(b.cave?.55:.68):1)*(.78+.22*Math.sin(phase*.83+b.seed*6))*(b.cave?1:1-.65*volumeFogAt(state,center));
     v.mistQuad=ellipsoid.quad;v.setVisible(true).setPosition(q.x,q.y).setAlpha(opacity).setDepth(volumeRenderDepth(camera,q));visibleBanks.push({center,radius:b.width*.7,opacity});
    }
   }
-  state.mistMetrics={banks:pool.size,visible:[...pool.values()].reduce((n,p)=>n+p.views.filter(v=>v.visible).length,0),continuous:depth<85};
+  state.mistMetrics={banks:pool.size,visible:[...pool.values()].reduce((n,p)=>n+p.views.filter(v=>v.visible).length,0),surfaceVisible:[...pool.values()].filter(p=>!p.bank.cave).reduce((n,p)=>n+p.views.filter(v=>v.visible).length,0),depthTested:[...pool.values()].filter(p=>!p.bank.cave).reduce((n,p)=>n+p.views.filter(v=>v.visible&&v.mistDepthFlag).length,0),continuous:depth<85};
  };
  scene.events.once('shutdown',()=>{for(const p of pool.values())p.views.forEach(v=>v.destroy());pool.clear();});
 }

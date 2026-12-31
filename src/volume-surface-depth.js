@@ -1,0 +1,105 @@
+import {vdot,vsub,vscale,vnorm,vlength,sampleVolumeDensity} from '../shared/simulation/planet-volume.js';
+// A depth-only rendering of the very triangles already presented by the
+// terrain canvas. This is a migration bridge: no physics ray per sprite,
+// no readPixels/canvas transfer, no depth based solely on distance to hero.
+// It runs in Phaser's current target after camera post-FX setup, so its
+// depth test works both with and without bloom/grade enabled.
+const vertex=`
+attribute vec3 aPosition;
+uniform vec3 uEye,uView,uRight,uUp;
+uniform vec2 uSize;uniform float uScale,uNear,uFar,uDistance,uPerspective,uMode;
+uniform vec4 uMouthCuts[2];
+varying vec3 vWorld;
+void main(){
+ vec3 r=aPosition-uEye;float z=dot(r,uView),w=mix(uDistance,z,uPerspective),bias=0.;
+ if(uMode>.5){bias=15.;for(int i=0;i<2;i++){vec4 cut=uMouthCuts[i];if(cut.w>35.)bias=max(bias,15.+24.*(1.-smoothstep(cut.w*.45,cut.w+35.,distance(aPosition,cut.xyz))));}}
+ gl_Position=vec4(dot(r,uRight)*2.*uScale/uSize.x,dot(r,uUp)*2.*uScale/uSize.y,(2.*(z+bias-uNear)/(uFar-uNear)-1.)*w,w);vWorld=aPosition;
+}`;
+const fragment=`
+precision highp float;varying vec3 vWorld;uniform vec3 uPlayer,uSectionCenter,uCutSlope,uCutRear;
+uniform float uMode,uMeshFade,uCut,uDepth,uCutaway,uRoof;
+uniform vec4 uMouthCuts[2];
+float h(vec3 p){p=fract(p*0.1031);p+=dot(p,p.yzx+33.33);return fract((p.x+p.y)*p.z);}
+void main(){
+ float mouthCoverage=0.;for(int j=0;j<2;j++){vec4 cut=uMouthCuts[j];if(cut.w>35.)mouthCoverage=max(mouthCoverage,1.-smoothstep(cut.w-30.,cut.w+12.,distance(vWorld,cut.xyz)));}
+ if(uMode<.5&&uMeshFade<.999&&distance(vWorld,uPlayer)>190.&&h(floor(vWorld/3.2))>uMeshFade)discard;
+ float height=length(vWorld)-length(uSectionCenter)-dot(vWorld-uSectionCenter,uCutSlope)-clamp(dot(vWorld-uSectionCenter,uCutRear),0.,100.)*.26;
+ float fade=smoothstep(uRoof-4.,uRoof+8.,height)*smoothstep(.06,.68,uCutaway);
+ if(fade>h(floor(vWorld/3.2)))discard;
+ float depth=max(0.,3072.-length(vWorld));
+ if(uMode<.5&&uDepth<18.&&depth<32.){float blend=smoothstep(uCut+140.,uCut+420.,distance(vWorld,uPlayer))*(1.-mouthCoverage);if(blend>h(floor(vWorld/3.2)))discard;}
+ gl_FragColor=vec4(0.);
+}`;
+function compile(gl,type,src){const s=gl.createShader(type);gl.shaderSource(s,src);gl.compileShader(s);if(!gl.getShaderParameter(s,gl.COMPILE_STATUS))throw Error(gl.getShaderInfoLog(s));return s;}
+export function createVolumeSurfaceDepthPass(scene,state){
+ const renderer=scene.game.renderer,gl=renderer.gl;if(!gl)return null;
+ const program=gl.createProgram(),vs=compile(gl,gl.VERTEX_SHADER,vertex),fs=compile(gl,gl.FRAGMENT_SHADER,fragment);gl.attachShader(program,vs);gl.attachShader(program,fs);gl.linkProgram(program);gl.deleteShader(vs);gl.deleteShader(fs);if(!gl.getProgramParameter(program,gl.LINK_STATUS))throw Error(gl.getProgramInfoLog(program));
+ const attr=gl.getAttribLocation(program,'aPosition'),u=Object.fromEntries(['Eye','View','Right','Up','Size','Scale','Near','Far','Distance','Perspective','Mode','MouthCuts','Player','MeshFade','Cut','Depth','Cutaway','Roof','SectionCenter','CutSlope','CutRear'].map(k=>[k,gl.getUniformLocation(program,k==='MouthCuts'?'uMouthCuts[0]':'u'+k)]));
+ const cache=new Map();let frame=0;
+ const pre=scene.add.graphics().setDepth(-20000).setName('volume-terrain-depth-prepass');
+ pre.renderWebGL=(r)=>{
+  state.surfaceDepthReady=false;if(state.surfaceDepthPipeline)state.surfaceDepthPipeline.surfaceDepthEnabled=false;const c=state.camera,g=state.renderer.surfaceDepthGeometry;if(!g||!c||c.cutaway>.35||r.contextLost){state.surfaceDepthMetrics={active:false,triangles:0,uploads:0};return;}
+  frame++;const start=performance.now();let uploads=0,triangles=0,drawCalls=0;
+  // Called as the first object of the scene, not during the terrain pass
+  // or before Phaser binds the camera's post-processing framebuffer.
+  r.pipelines.clear();
+  try{
+   gl.colorMask(false,false,false,false);gl.depthMask(true);gl.clearDepth(1);gl.clear(gl.DEPTH_BUFFER_BIT);gl.enable(gl.DEPTH_TEST);gl.depthFunc(gl.LEQUAL);gl.disable(gl.BLEND);
+   gl.useProgram(program);gl.uniform3fv(u.Eye,c.eye);gl.uniform3fv(u.View,c.view);gl.uniform3fv(u.Right,c.right);gl.uniform3fv(u.Up,c.up);gl.uniform2f(u.Size,c.width,c.height);gl.uniform1f(u.Scale,c.scale);gl.uniform1f(u.Near,c.near);gl.uniform1f(u.Far,c.far);gl.uniform1f(u.Distance,c.distance);gl.uniform1f(u.Perspective,c.perspective??1);
+   gl.uniform3fv(u.Player,state.actor.position);gl.uniform1f(u.Depth,g.depth);gl.uniform1f(u.Cut,g.cut);gl.uniform1f(u.Cutaway,c.cutaway??0);gl.uniform1f(u.Roof,g.roof);gl.uniform3fv(u.SectionCenter,g.center);gl.uniform3fv(u.CutSlope,g.slope);gl.uniform3fv(u.CutRear,g.rear);gl.uniform4fv(u.MouthCuts,g.mouthCuts);
+   for(const m of g.meshes){
+    if(!m.positions?.length)continue;let b=cache.get(m.positions);if(!b){b={buffer:gl.createBuffer(),frame};gl.bindBuffer(gl.ARRAY_BUFFER,b.buffer);gl.bufferData(gl.ARRAY_BUFFER,m.positions,gl.STATIC_DRAW);cache.set(m.positions,b);uploads++;}b.frame=frame;
+    gl.bindBuffer(gl.ARRAY_BUFFER,b.buffer);gl.enableVertexAttribArray(attr);gl.vertexAttribPointer(attr,3,gl.FLOAT,false,0,0);gl.uniform1f(u.Mode,m.mode);gl.uniform1f(u.MeshFade,m.fade);
+    if(m.mode>.5){gl.enable(gl.CULL_FACE);gl.cullFace(gl.BACK);}else gl.disable(gl.CULL_FACE);
+    gl.drawArrays(gl.TRIANGLES,0,m.positions.length/3);triangles+=m.positions.length/9;drawCalls++;
+   }
+   for(const [data,b] of cache)if(frame-b.frame>180){gl.deleteBuffer(b.buffer);cache.delete(data);}
+   state.surfaceDepthReady=drawCalls>0;if(state.surfaceDepthPipeline)state.surfaceDepthPipeline.surfaceDepthEnabled=state.surfaceDepthReady;
+  }finally{gl.disableVertexAttribArray(attr);gl.disable(gl.CULL_FACE);gl.colorMask(true,true,true,true);gl.depthMask(false);gl.disable(gl.DEPTH_TEST);gl.enable(gl.BLEND);r.pipelines.rebind();gl.depthMask(true);}
+  state.surfaceDepthMetrics={active:state.surfaceDepthReady,triangles,uploads,drawCalls,buffers:cache.size,ms:performance.now()-start};
+ };
+ scene.events.once('shutdown',()=>{pre.destroy();for(const b of cache.values())gl.deleteBuffer(b.buffer);cache.clear();gl.deleteProgram(program);});
+ return pre;
+}
+// Measured support normal once per actual ground revision, not every frame.
+export function volumeSurfaceSupportNormal(world,point){
+ const e=3.2,n=vnorm([0,1,2].map(i=>{const a=[...point],b=[...point];a[i]-=e;b[i]+=e;return sampleVolumeDensity(world,a)-sampleVolumeDensity(world,b);}));
+ return vlength(n)>.5&&vdot(n,vnorm(point))>.1?n:vnorm(point);
+}
+// Same screen plane as the authored billboard. Only camera-space depth is
+// pushed to the visible side of its local support, bounded to its contact
+// footprint. A separate ridge still defeats each pixel in the depth test.
+export function volumeSurfaceSpriteDepth(camera,point,normal,x,y){
+ const relative=vsub(point,camera.eye),z=vdot(relative,camera.view),w=camera.distance*(1-(camera.perspective??1))+z*(camera.perspective??1),radial=vnorm(point);
+ const n=normal??radial,rn=vdot(camera.right,n),un=vdot(camera.up,n),vn=vdot(camera.view,n),x0=vdot(relative,camera.right),y0=vdot(relative,camera.up),blend=(camera.perspective??1)/Math.max(1,w);
+ const signed=1.5*vdot(radial,n)+x*rn-y*un,den=vn+blend*((x0+x)*rn+(y0-y)*un),need=1.8-signed;
+ const bias=den<-.15&&need>0?Math.min(14,need/-den):0;
+ return Math.max(camera.near+.01,z-1.6-bias);
+}
+export function encodeVolumeSpriteDepth(camera,z,fog){
+ // 8 bits of haze and a normalized depth fraction, independently decoded
+ // in the vertex shader. 32-bit vertex precision preserves <0.1 world unit.
+ return 16+Math.round(Math.max(0,Math.min(1,fog))*255)+Math.max(.00002,Math.min(.99998,(z-camera.near)/(camera.far-camera.near)));
+}
+
+// Preserve original screen-facing pixel art and its real texture alpha;
+// assign a depth to each vertex only while the matching terrain pass exists.
+export function bindVolumeSurfaceDepthSprite(view,state,point,normal,projection){
+ if(!view?.scene||!projection)return;view.volumeSurfaceDepthInput={point,normal,projection};
+ if(view.volumeSurfaceDepthBound)return;view.volumeSurfaceDepthBound=true;
+ const original=view.renderWebGL;
+ view.renderWebGL=(renderer,src,camera,parentMatrix)=>{
+  const input=src.volumeSurfaceDepthInput,c=state.camera;
+  if(!state.surfaceDepthReady||!input||!c||src.alpha<=0||src.pipeline?.name!=='AshfallVolumeDistanceFog')return original.call(src,renderer,src,camera,parentMatrix);
+  const texture=src.frame,originX=src.displayOriginX,originY=src.displayOriginY,width=texture.cutWidth,height=texture.cutHeight,alpha=Math.max(0,Math.min(1,src.alpha*(camera.alpha??1)));
+  const tint=(((alpha*255|0)<<24)|0xffffff)>>>0,m=camera.matrix,r=src.rotation??0,cos=Math.cos(r),sin=Math.sin(r),scale=Math.max(.001,input.projection.scale),ox=src.x-camera.scrollX*(src.scrollFactorX??1),oy=src.y-camera.scrollY*(src.scrollFactorY??1);
+  const pts=[[0,0],[1,0],[0,1],[1,1]].map(([u,v])=>{
+   const dx=(u*width-originX)*src.scaleX,dy=(v*height-originY)*src.scaleY,x=dx*cos-dy*sin,y=dx*sin+dy*cos,z=volumeSurfaceSpriteDepth(c,input.point,input.normal,x/scale,y/scale);
+   return {x:m.getX(ox+x,oy+y),y:m.getY(ox+x,oy+y),u:u?texture.u1:texture.u0,v:v?texture.v1:texture.v0,flag:encodeVolumeSpriteDepth(c,z,src.volumeFog??0)};
+  });
+  const pipe=renderer.pipelines.set(src.pipeline,src);let unit=pipe.setGameObject(src);
+  if(pipe.shouldFlush(6)){pipe.flush();unit=pipe.setGameObject(src);}
+  for(const i of [0,2,1,1,2,3]){const p=pts[i];pipe.batchVert(p.x,p.y,p.u,p.v,unit,p.flag,tint);}
+  camera.addToRenderList?.(src);
+ };
+}

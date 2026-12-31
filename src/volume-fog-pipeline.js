@@ -5,6 +5,21 @@ const NAME='AshfallVolumeDistanceFog';
 // effect. Values 3..4 encode this material's per-vertex scattering amount,
 // without a new uniform/flush for every plant or machine. Alpha and texture
 // coverage remain untouched. This is additive in-scattering, not dark tint.
+const vertex=`
+precision highp float;
+uniform mat4 uProjectionMatrix;
+attribute vec2 inPosition,inTexCoord;
+attribute float inTexId,inTintEffect;
+attribute vec4 inTint;
+varying vec2 outTexCoord;
+varying float outTexId,outTintEffect;
+varying vec4 outTint;
+void main(){
+ gl_Position=uProjectionMatrix*vec4(inPosition,1.,1.);
+ if(inTintEffect>=16.){gl_Position.z=(fract(inTintEffect)*2.-1.)*gl_Position.w;outTintEffect=3.+(floor(inTintEffect)-16.)/255.;}
+ else {gl_Position.z=-gl_Position.w;outTintEffect=inTintEffect;}
+ outTexCoord=inTexCoord;outTexId=inTexId;outTint=inTint;
+}`;
 const fragment=`
 precision mediump float;
 uniform sampler2D uMainSampler[%count%];
@@ -25,10 +40,15 @@ void main(){
  else if(outTintEffect==2.)color=texel;
  gl_FragColor=color;
 }`;
+class VolumeFogPipeline extends Phaser.Renderer.WebGL.Pipelines.MultiPipeline{
+ constructor(game){super({game,vertShader:vertex,fragShader:fragment});this.surfaceDepthEnabled=false;}
+ onBeforeFlush(){if(this.surfaceDepthEnabled){const gl=this.gl;gl.enable(gl.DEPTH_TEST);gl.depthFunc(gl.LEQUAL);gl.depthMask(false);}}
+ onAfterFlush(){const gl=this.gl;gl.disable(gl.DEPTH_TEST);gl.depthMask(true);}
+}
 export function applyVolumeImageFog(view,amount){
  if(!view?.scene)return;view.volumeFog=amount;const manager=view.scene.game.renderer?.pipelines;if(!manager||!view.setPipeline)return;
- if(!manager.has(NAME))manager.add(NAME,new Phaser.Renderer.WebGL.Pipelines.MultiPipeline({game:view.scene.game,fragShader:fragment}));
- if(view.pipeline?.name!==NAME)view.setPipeline(NAME);
+ if(!manager.has(NAME))manager.add(NAME,new VolumeFogPipeline(view.scene.game));
+ if(view.pipeline?.name!==NAME)view.setPipeline(NAME);if(view.scene.volumePlanet)view.scene.volumePlanet.surfaceDepthPipeline=manager.get(NAME);
  // No mix when disabled; retain the pipeline and its batching identity.
  view.tintFill=3+Math.max(0,Math.min(1,amount));
 }

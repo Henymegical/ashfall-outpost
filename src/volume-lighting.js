@@ -1,3 +1,4 @@
+import {bindVolumeSurfaceDepthSprite} from './volume-surface-depth.js';
 import {applyVolumeImageFog} from './volume-fog-pipeline.js';
 import {volumeFogAt} from './volume-distance-fog.js';
 import {relayBeaconIntensity} from './relay-visual.js';
@@ -104,7 +105,7 @@ export function attachVolumeLighting(scene,state,anchor){
     const fade=Math.min(1,Math.max(0,(time-r.born)/180));
     // The mask is padded around the *same* authored pixels and origin, so
     // turns, zoom, asymmetric crystal clusters and even landmarks align.
-    r.source.setVisible(true).setPosition(v.x,v.y).setOrigin((v.displayOriginX+art.pad)/art.width,(v.displayOriginY+art.pad)/art.height).setScale(v.scaleX,v.scaleY).setRotation(v.rotation??0).setDepth(v.depth+.22).setAlpha(alpha*fade);if(p.kind==='tree')flora++;else crystals++;sourceCount++;continue;
+    r.source.setVisible(true).setPosition(v.x,v.y).setOrigin((v.displayOriginX+art.pad)/art.width,(v.displayOriginY+art.pad)/art.height).setScale(v.scaleX,v.scaleY).setRotation(v.rotation??0).setDepth(v.depth+.22).setAlpha(alpha*fade);if(v.volumeSurfaceDepthInput)bindVolumeSurfaceDepthSprite(r.source,state,v.volumeSurfaceDepthInput.point,v.volumeSurfaceDepthInput.normal,v.volumeSurfaceDepthInput.projection);if(p.kind==='tree')flora++;else crystals++;sourceCount++;continue;
    }
    if(!r){const source=lightPool(scene,0,0,s.width,s.height,s.color,0,0,'source').setName('volume-emitter-glow'),scatter=lightPool(scene,0,0,s.width,s.height,s.color,0,0,'field').setName('volume-fog-scatter');applyVolumeImageFog(source,0);applyVolumeImageFog(scatter,0);source.volumeEmitterId=id;scatter.volumeEmitterId=id;r={source,scatter,born:time};pool.set(id,r);}
    const offset=emitterOffset(p,s),yaw=(p.viewYaw??cameraSettings.yaw)*Math.PI/180,pitch=(v.gpuMesh?.pitch??cameraSettings.pitch)*Math.PI/180,roll=v.rotation??0,factor=p.volumeScale?v.scaleX/p.volumeScale.x:q.scale;

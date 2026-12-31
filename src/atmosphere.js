@@ -111,7 +111,7 @@ export function fogBankTexture(scene,underground,variant){
     const d=field.data,c=field.cols;return (d[k]*(1-s)+d[k+1]*s)*(1-t)+(d[k+c]*(1-s)+d[k+c+1]*s)*t;
   }
   const lobes=Array.from({length:7},(_,i)=>({x:-.66+i*.22+(random()-.5)*.31,y:(random()-.5)*.96,rx:.25+random()*.34,ry:.25+random()*.37}));
-  const color=underground?[121,142,146]:[158,141,148];
+  const color=underground?[121,142,146]:[141,151,160];
   for(let y=0;y<h;y++)for(let x=0;x<w;x++){
     const u=(x+.5)/w,v=(y+.5)/h,a=u*2-1,b=v*2-1;
     const coarse=sample(fields[0],u,v),detail=sample(fields[1],u,v),fine=sample(fields[2],u,v);
@@ -121,7 +121,7 @@ export function fogBankTexture(scene,underground,variant){
     const interior=smooth((body-.055)/.72),edge=smooth((.94-Math.abs(a))*4)*smooth((.94-Math.abs(b))*4);
     const density=interior*edge*smooth((coarse*.45+detail*.44+fine*.11-.14)/.68);
     const i=(y*w+x)*4;
-    pixels.data[i]=color[0];pixels.data[i+1]=color[1];pixels.data[i+2]=color[2];pixels.data[i+3]=Math.round(density*99);
+    pixels.data[i]=color[0];pixels.data[i+1]=color[1];pixels.data[i+2]=color[2];pixels.data[i+3]=Math.round(density*(underground?99:132));
   }
   ctx.putImageData(pixels,0,0);texture.refresh();texture.setFilter(0);return key;
 }
@@ -132,7 +132,7 @@ export function worldMistView(view){
   const vertices=[[0,1,3],[0,3,2]];
   const screen=(src,camera,quad)=>{
     const m=camera.matrix,x=src.x-camera.scrollX,y=src.y-camera.scrollY;
-    return quad?.map(p=>({x:m.getX(x+p.x,y+p.y),y:m.getY(x+p.x,y+p.y),u:p.u,v:p.v}));
+    return quad?.map(p=>({x:m.getX(x+p.x,y+p.y),y:m.getY(x+p.x,y+p.y),u:p.u,v:p.v,z:p.z}));
   };
   const sheets=src=>[[src.mistQuad,1]];
   view.renderWebGL=(renderer,src,camera)=>{
@@ -142,7 +142,7 @@ export function worldMistView(view){
       const points=screen(src,camera,quad);if(!points)continue;
       const tint=(((Math.min(1,src.alpha*weight*(camera.alpha??1))*255|0)<<24)|0xffffff)>>>0;
       if(pipe.shouldFlush(6)){pipe.flush();unit=pipe.setGameObject(src);}
-      for(const face of vertices)for(const i of face){const p=points[i];pipe.batchVert(p.x,p.y,p.u,p.v,unit,0,tint);}
+      for(const face of vertices)for(const i of face){const p=points[i];pipe.batchVert(p.x,p.y,p.u,p.v,unit,src.mistDepthFlag?.(p)??0,tint);}
     }
     camera.addToRenderList?.(src);
   };
