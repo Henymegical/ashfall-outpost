@@ -5,11 +5,13 @@ const MAX_MESHES=48;
 const vertex=`
 attribute vec3 aPosition;attribute vec3 aNormal;attribute vec3 aColor;
 uniform vec3 uEye;uniform vec3 uView;uniform vec3 uRight;uniform vec3 uUp;
-uniform vec2 uSize;uniform float uScale;uniform float uFarClip;
+uniform vec2 uSize;uniform float uScale;uniform float uFarClip;uniform float uPerspective;uniform float uCameraDistance;
 varying vec3 vWorld;varying vec3 vNormal;varying vec3 vColor;varying float vDistance;
 void main(){
  vec3 rel=aPosition-uEye;float z=dot(rel,uView),near=3.0;
- gl_Position=vec4(dot(rel,uRight)*2.0*uScale/uSize.x,dot(rel,uUp)*2.0*uScale/uSize.y,(uFarClip+near)/(uFarClip-near)*z-2.0*uFarClip*near/(uFarClip-near),z);
+ float w=mix(uCameraDistance,z,uPerspective);
+ float depth=(2.0*(z-near)/(uFarClip-near)-1.0)*w;
+ gl_Position=vec4(dot(rel,uRight)*2.0*uScale/uSize.x,dot(rel,uUp)*2.0*uScale/uSize.y,depth,w);
  vWorld=aPosition;vNormal=aNormal;vColor=aColor;vDistance=z;
 }`;
 const fragment=`
@@ -71,7 +73,7 @@ export function createVolumeTerrainRenderer(canvas,world){
  const program=gl.createProgram(),v=shader(gl,gl.VERTEX_SHADER,vertex),f=shader(gl,gl.FRAGMENT_SHADER,fragment);gl.attachShader(program,v);gl.attachShader(program,f);gl.linkProgram(program);
  if(!gl.getProgramParameter(program,gl.LINK_STATUS))throw Error(gl.getProgramInfoLog(program));gl.deleteShader(v);gl.deleteShader(f);gl.useProgram(program);
  const sky=gl.createProgram(),sv=shader(gl,gl.VERTEX_SHADER,skyVertex),sf=shader(gl,gl.FRAGMENT_SHADER,skyFragment);gl.attachShader(sky,sv);gl.attachShader(sky,sf);gl.linkProgram(sky);gl.deleteShader(sv);gl.deleteShader(sf);const skyLoc=gl.getAttribLocation(sky,'a'),skyDepth=gl.getUniformLocation(sky,'underground'),skyBuffer=gl.createBuffer();gl.bindBuffer(gl.ARRAY_BUFFER,skyBuffer);gl.bufferData(gl.ARRAY_BUFFER,new Float32Array([-1,-1,3,-1,-1,3]),gl.STATIC_DRAW);
- const names=['Eye','View','Right','Up','Size','Scale','FarClip','Player','Cut','Mode','Depth','Cutaway','CutSlope'],u=Object.fromEntries(names.map(k=>[k,gl.getUniformLocation(program,'u'+k)]));
+ const names=['Eye','View','Right','Up','Size','Scale','FarClip','Perspective','CameraDistance','Player','Cut','Mode','Depth','Cutaway','CutSlope'],u=Object.fromEntries(names.map(k=>[k,gl.getUniformLocation(program,'u'+k)]));
  const attrs=['Position','Normal','Color'].map(k=>gl.getAttribLocation(program,'a'+k));
  const buffer=(data)=>{const b=gl.createBuffer();gl.bindBuffer(gl.ARRAY_BUFFER,b);gl.bufferData(gl.ARRAY_BUFFER,data,gl.STATIC_DRAW);return b;};
  const upload=m=>({count:m.positions.length/3,bytes:m.positions.byteLength+m.normals.byteLength+m.colors.byteLength,buffers:[buffer(m.positions),buffer(m.normals),buffer(m.colors)],revision:m.revision??0});
@@ -85,6 +87,18 @@ export function createVolumeTerrainRenderer(canvas,world){
   if(typeof Worker==='undefined'){install(id,meshVolumeChunk(world,id));return;}
   if(!worker){try{worker=new Worker(new URL('./planet-volume-worker.js',import.meta.url),{type:'module'});worker.onmessage=({data})=>{if(!pending||data.token!==pending.token)return;const old=pending;pending=null;if(data.mesh&&old.epoch===epoch&&desired.has(data.id)){data.mesh.revision=world.revisions.get(data.id)??0;install(data.id,data.mesh);received++;}else if(data.error)console.warn('Volume chunk preparation',data.error);start();};worker.onerror=()=>{worker?.terminate();worker=null;pending=null;};}catch{install(id,meshVolumeChunk(world,id));return;}}
   pending={id,token:++token,epoch};requested++;worker.postMessage({token,epoch,id,seed:world.seed,raw:serialized});
+ }
+ function safeFarCut(position){
+  const center=position.map(v=>Math.floor(v/VOLUME_CHUNK));let radius=230;
+  // A circular hole in the far LOD was previously larger than the fully
+  // loaded near volume. Clip only inside a proven fully covered ball.
+  for(let dz=-2;dz<=2;dz++)for(let dy=-2;dy<=2;dy++)for(let dx=-2;dx<=2;dx++){
+   const cell=[center[0]+dx,center[1]+dy,center[2]+dz],id=cell.join(':');
+   if(mesh.has(id))continue;
+   const d=Math.hypot(...cell.map((n,i)=>Math.max(0,n*VOLUME_CHUNK-position[i],position[i]-(n+1)*VOLUME_CHUNK)));
+   radius=Math.min(radius,Math.max(0,d-12));
+  }
+  return radius;
  }
  function update(position){
   const center=volumeChunkKey(position);
@@ -106,8 +120,8 @@ export function createVolumeTerrainRenderer(canvas,world){
   render(camera,position){
    if(closed)return;gl.viewport(0,0,canvas.width,canvas.height);const depth=volumeDepth(world,position);
    gl.clearColor(depth>80?.055:.115,depth>80?.052:.125,depth>80?.078:.16,1);gl.clear(gl.COLOR_BUFFER_BIT|gl.DEPTH_BUFFER_BIT);gl.disable(gl.DEPTH_TEST);gl.useProgram(sky);gl.bindBuffer(gl.ARRAY_BUFFER,skyBuffer);gl.enableVertexAttribArray(skyLoc);gl.vertexAttribPointer(skyLoc,2,gl.FLOAT,false,0,0);gl.uniform1f(skyDepth,Math.max(0,Math.min(1,depth/100)));gl.drawArrays(gl.TRIANGLES,0,3);gl.enable(gl.DEPTH_TEST);gl.useProgram(program);
-   gl.uniform3fv(u.Eye,camera.eye);gl.uniform3fv(u.View,camera.view);gl.uniform3fv(u.Right,camera.right);gl.uniform3fv(u.Up,camera.up);gl.uniform2f(u.Size,camera.width,camera.height);gl.uniform1f(u.Scale,camera.scale);gl.uniform1f(u.FarClip,camera.far);gl.uniform3fv(u.Player,position);gl.uniform1f(u.Depth,depth);gl.uniform1f(u.Cutaway,camera.cutaway??0);gl.uniform3fv(u.CutSlope,camera.cutSlope??[0,0,0]);
-   if(depth<100){gl.uniform1f(u.Mode,1);gl.uniform1f(u.Cut,mesh.size>=desired.size?310:mesh.size>=8?130:0);draw(far);}
+   gl.uniform3fv(u.Eye,camera.eye);gl.uniform3fv(u.View,camera.view);gl.uniform3fv(u.Right,camera.right);gl.uniform3fv(u.Up,camera.up);gl.uniform2f(u.Size,camera.width,camera.height);gl.uniform1f(u.Scale,camera.scale);gl.uniform1f(u.FarClip,camera.far);gl.uniform1f(u.Perspective,camera.perspective??1);gl.uniform1f(u.CameraDistance,camera.distance);gl.uniform3fv(u.Player,position);gl.uniform1f(u.Depth,depth);gl.uniform1f(u.Cutaway,camera.cutaway??0);gl.uniform3fv(u.CutSlope,camera.cutSlope??[0,0,0]);
+   if(depth<100){gl.uniform1f(u.Mode,1);gl.uniform1f(u.Cut,safeFarCut(position));draw(far);}
    gl.uniform1f(u.Mode,0);for(const m of mesh.values())draw(m);
    const cut=camera.cutaway??0;
    if(cut>.70){
