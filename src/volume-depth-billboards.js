@@ -1,4 +1,4 @@
-import {vdot,vnorm,vsub,vscale,vadd,vlength} from '../shared/simulation/planet-volume.js';
+import {vnorm,vscale,vadd} from '../shared/simulation/planet-volume.js';
 import {projectPlanetPoint} from '../shared/simulation/planet-camera.js';
 
 // Every flora pixel uses the same depth buffer as the actual stone, including
@@ -6,12 +6,12 @@ import {projectPlanetPoint} from '../shared/simulation/planet-camera.js';
 // terrain in front wins the depth comparison even through the middle of art.
 export const CAVE_ART_BOUNDS=Object.freeze({left:-26,right:26,top:-34,bottom:9});
 export function volumeBillboardQuad(camera,p,bounds=CAVE_ART_BOUNDS){
- const radial=vnorm(p),side0=vsub(camera.right,vscale(radial,vdot(camera.right,radial))),side=vlength(side0)>.01?vnorm(side0):camera.right;
- // Keep the authored vertical silhouette readable, while the quad remains
- // physically upright. The oblique projection foreshortens the radial axis.
- const up=vscale(radial,1/Math.max(.45,Math.abs(vdot(radial,camera.up))));
- const anchor=vadd(p,vscale(radial,1.8));
- const at=(x,y)=>vadd(anchor,vadd(vscale(side,x),vscale(up,-y)));
+ const radial=vnorm(p),anchor=vadd(p,vscale(radial,1.8));
+ // A TRUE billboard is camera-facing in both axes, including the free
+ // camera's almost overhead view. Keep the point of contact in the world
+ // and keep depth testing against real rock, but never turn art edge-on
+ // like a rigid upright picture.
+ const at=(x,y)=>vadd(anchor,vadd(vscale(camera.right,x),vscale(camera.up,-y)));
  const a=at(bounds.left,bounds.top),b=at(bounds.right,bounds.top),c=at(bounds.left,bounds.bottom),d=at(bounds.right,bounds.bottom);
  return new Float32Array([...a,0,0,...c,0,1,...b,1,0,...b,1,0,...c,0,1,...d,1,1]);
 }
