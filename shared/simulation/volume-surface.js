@@ -15,6 +15,10 @@ export function volumeSurfaceBiome(radial,seed){
 // overrides and actual edited density still decide whether each prop exists.
 const cellCaches=new WeakMap(),MAX_CACHED_SURFACE_CELLS=8192;
 export const invalidateVolumeSurfaceCache=world=>cellCaches.delete(world);
+// The same immutable base anchor and support sample used by the cache,
+// authoritative collision index and client invalidation after excavation.
+export function volumeSurfaceSupportPoint(world,p,ground=p.volumeApprox??volumeUnitCenter(world,p)){return ground?vscale(vnorm(ground),vlength(ground)-16):null;}
+
 function surfaceCell(world,a){
  let cache=cellCaches.get(world);if(!cache){cache=new Map();cellCaches.set(world,cache);}
  const index=a.face+':'+a.i+':'+a.j,old=cache.get(index);if(old){cache.delete(index);cache.set(index,old);return old;}
@@ -30,7 +34,7 @@ function surfaceEntries(world,a,cell){
   const rand=h(world.seed^Math.imul(k+1,0x2a88f),a.face,a.i,a.j),innerX=(a.i*3+(rand%3)+.5)*VOLUME_GRID_CELL,innerY=(a.j*3+((rand>>>5)%3)+.5)*VOLUME_GRID_CELL,cell=canonicalVolumeCell(chartRadial(a.face,innerX,innerY,VOLUME_GRID_SIZE));
   const kind=biome==='garden'?(rand%5<4?'tree':'rock'):biome==='crystal'?(rand%4<3?'crystal':'rock'):biome==='salts'?(rand%5<2?'crystal':rand%2?'tree':'rock'):(rand%5<3?'rock':rand%2?'tree':'crystal');
   const p={kind,x:cell.x,y:cell.y,...kinds[kind],volumeGrid:true,volumeNatural:true,biome},ground=volumeUnitCenter(world,p);if(!ground)continue;
-  const sample=vscale(vnorm(ground),vlength(ground)-16);entries.push({key:id(p),p,sample,chunk:volumeChunkKey(sample),revision:-1,solid:false});
+  const sample=volumeSurfaceSupportPoint(world,p,ground);entries.push({key:id(p),p,sample,chunk:volumeChunkKey(sample),revision:-1,solid:false});
  }
  if(seed%8===0){const cell=canonicalVolumeCell(n),center=physicalVolumeGridGround(world,cell.x+16,cell.y+16);if(center){const material=volumeGeology(world,vscale(vnorm(center),vlength(center)-18));if(material!=='ore'&&material!=='stone'){const p={kind:'deposit',x:cell.x,y:cell.y,w:32,h:32,volumeGrid:true,volumeNatural:true,material,reserve:48,biome};entries.push({key:id(p),p});}}}
  return entries;

@@ -301,14 +301,14 @@ export function serializePlanetVolume(world){return {version:1,seed:world.seed,r
 // The server sends only edited nodes belonging to a peer's actual nearby
 // chunks. Immutable base geology is regenerated locally from the seed.
 export function volumeChunkEdits(world,id){return [...(world.editChunks.get(id)??[])].map(k=>versionedEdit(world,k));}
-export function applyVolumeEdits(world,entries){
+export function applyVolumeEdits(world,entries,changedNodes=null){
  const dirty=new Set();
  for(const [id,d,version] of entries??[]){
   const p=vec(String(id));if(p.length!==3||!p.every(Number.isSafeInteger)||!Number.isSafeInteger(d)||d< -1024||d>1024||vlength(p.map(v=>v*VOLUME_VOXEL))<world.coreRadius+32||p.some(v=>Math.abs(v)>Math.ceil((world.radius+220)/VOLUME_VOXEL)))continue;
   const old=world.edits.get(id),last=world.nodeVersions.get(id)??0,sequenced=Number.isSafeInteger(version)&&version>0;
   if(sequenced){if(version<=last)continue;world.nodeVersions.set(id,version);world.editSequence=Math.max(world.editSequence,version);}
   else if(last>0||old!==undefined&&old<=d)continue;
-  if(old===d)continue;world.edits.set(id,d);invalidateVolumeNode(world,...p,dirty);
+  if(old===d)continue;world.edits.set(id,d);changedNodes?.push(p);invalidateVolumeNode(world,...p,dirty);
  }
  return [...dirty];
 }

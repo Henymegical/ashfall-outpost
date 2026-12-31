@@ -31,8 +31,8 @@ export function attachVolumeSession(scene,state){
   onStatus:setStatus,
   onResult:r=>{const c=commands.get(r.id);commands.delete(r.id);if(!c)return;if(r.error)feedback(ERRORS[r.error]??'Действие недоступно');else if(c.type==='build'){if(scene.building!=='belt')scene.select(false);}
    else if(c.label)feedback(c.label(r.moved??true));else if(r.moved)feedback('Перемещено: '+r.moved);},
-  onVolumeReset:r=>{if(r.seed!==world.seed){feedback('Номер мира не совпадает. Открой ссылку приглашения целиком.');return;}if(epoch!==-1&&epoch!==r.epoch){const dirty=[...world.revisions.keys()];world.edits.clear();world.nodeVersions.clear();world.editSequence=0;world.filled.clear();world.editChunks.clear();world.chunks.clear();world.revisions.clear();world.baseNodes.clear();invalidateVolumeSurfaceCache(world);state.worldEditRevision=(state.worldEditRevision??0)+1;state.anchors.clear();state.renderer.excavated(dirty);}epoch=r.epoch;},
-  onVolumeChunk:r=>{if(epoch!==-1&&r.epoch!==epoch)return;const dirty=applyVolumeEdits(world,r.edits);if(dirty.length){state.worldEditRevision=(state.worldEditRevision??0)+1;state.renderer.excavated(dirty);state.anchors.clear();}},
+  onVolumeReset:r=>{if(r.seed!==world.seed){feedback('Номер мира не совпадает. Открой ссылку приглашения целиком.');return;}if(epoch!==-1&&epoch!==r.epoch){const dirty=[...world.revisions.keys()];world.edits.clear();world.nodeVersions.clear();world.editSequence=0;world.filled.clear();world.editChunks.clear();world.chunks.clear();world.revisions.clear();world.baseNodes.clear();invalidateVolumeSurfaceCache(world);state.resetNatureGeometry?.();state.worldEditRevision=(state.worldEditRevision??0)+1;state.anchors.clear();state.renderer.excavated(dirty);}epoch=r.epoch;},
+  onVolumeChunk:r=>{if(epoch!==-1&&r.epoch!==epoch)return;const nodes=[],dirty=applyVolumeEdits(world,r.edits,nodes);if(dirty.length){state.worldEditRevision=(state.worldEditRevision??0)+1;state.renderer.excavated(dirty);state.invalidateNatureGeometry?.(dirty,nodes);state.anchors.clear();}},
   onSnapshot:s=>{latest=s;if(session)applySnapshot(s);},
  };
  function applySnapshot(s){
@@ -64,7 +64,7 @@ export function attachVolumeSession(scene,state){
   }
   for(const p of previous.values()){changed=true;if(scene.openUnit===p)scene.toggleBag(false);p.view?.destroy();p.marker?.destroy();p.portMarker?.destroy();p.cargoView?.destroy();const i=scene.props.indexOf(p);if(i>=0)scene.props.splice(i,1);}
   const sameOrder=scene.units.length===next.length&&scene.units.every((p,i)=>p===next[i]);
-  if(!sameOrder){scene.units=next;state.unitSet=new Set(next);}if(changed){invalidatePropIndex(scene.props);state.rebuildCollision?.();}
+  if(!sameOrder){scene.units=next;state.unitSet=new Set(next);}if(changed){invalidatePropIndex(scene.props);state.natureDirty=true;state.rebuildCollision?.();}
   // Check the small field programme on the authoritative snapshot, not
   // on a speculative local craft action. Announce each stage at most once
   // per session, including power toggles or returning from menus.

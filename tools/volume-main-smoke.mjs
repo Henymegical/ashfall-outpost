@@ -3,7 +3,7 @@ import {beginVolumeScreencast} from './volume-screencast.mjs';
 import {createMatch,addPlayer} from '../shared/simulation/match.js';
 import {serializeVolumeMatch,reconcileVolumeSurface} from '../shared/simulation/volume-match.js';
 import {createVolumePlayer} from '../shared/simulation/planet-volume-player.js';
-import {volumeLevelPlan,volumeLevelGuard} from '../shared/simulation/volume-leveling.js';
+import {volumeLevelPlan,volumeLevelGuard,volumeTerraformGuard,volumeTerraformMask} from '../shared/simulation/volume-leveling.js';
 import {raycastVolume} from '../shared/simulation/planet-volume-mesh.js';
 import {createServer} from 'node:http';
 import {readFile,mkdtemp,writeFile,mkdir,rm} from 'node:fs/promises';
@@ -12,9 +12,11 @@ import {join,resolve,extname,sep} from 'node:path';
 import {spawn} from 'node:child_process';
 import assert from 'node:assert/strict';
 import {projectPlanetPoint,planetTangentBasis} from '../shared/simulation/planet-camera.js';
-import {createPlanetVolume,naturalMouth,vdot,vsub,vnorm,vlength,vadd,vscale} from '../shared/simulation/planet-volume.js';
+import {createPlanetVolume,naturalMouth,vdot,vsub,vnorm,vlength,vadd,vscale,terraformVolumeSurface,sampleVolumeDensity,planetSurfaceRadius} from '../shared/simulation/planet-volume.js';
 import {physicalVolumeGridGround as volumeGridGround,VOLUME_GRID_SPAWN,canonicalVolumeCell} from '../shared/simulation/volume-grid.js';
 import {unit} from '../shared/simulation/factory.js';
+import {volumeSurfaceSupportPoint} from '../shared/simulation/volume-surface.js';
+import {propId} from '../shared/simulation/world.js';
 const root=resolve(process.argv[2]||'dist'),label=process.argv[3]||'current',out=resolve('.dot-reports/volume-main-'+label),chrome=process.env.CHROME_PATH;
 if(!chrome||!/^[-\w]+$/.test(label))throw Error('CHROME_PATH and safe label required');
 await mkdir(out,{recursive:true});const profile=await mkdtemp(join(tmpdir(),'ashfall-volume-'));
@@ -42,7 +44,14 @@ try{
  const tap=async(code)=>{await press(code);await press(code,false);await wait(130);};
  const pointer=async(p,type='mouseMoved',extra={})=>call('Input.dispatchMouseEvent',{type,x:p.x,y:p.y,...extra});
  await call('Page.enable');await call('Runtime.enable');await call('Emulation.setDeviceMetricsOverride',{width:1280,height:800,deviceScaleFactor:1,mobile:false});
- let levelFixture=null;
+ let levelFixture=null,natureFixture=null;
+ if(process.env.VOLUME_NATURE_EDIT_QA==='1'){
+  const m=createMatch(0,7,{volume:true}),a=addPlayer(m,'local'),w=m.volumeWorld,player=[1127.6017699171757,897.7449802539446,2664.4129350384146],point=[1119.4073334190036,836.0130717939396,2720.5849116006166],ref=[1046.4615563881466,904.800906515416,2686.9279527157];
+  a.volumeActor=createVolumePlayer(w,{position:player});a.zone='surface';a.bag.stone=80;reconcileVolumeSurface(m,true);const target=m.natureById.get('tree:4000,1792');assert.ok(target);
+  const sample=volumeSurfaceSupportPoint(w,target),dry=createPlanetVolume(7),plan={center:point,targetRadius:vlength(ref),radius:48};assert.ok(sampleVolumeDensity(w,sample)>0);assert.equal(volumeTerraformGuard(dry,plan,player,m.props),null);const result=terraformVolumeSurface(dry,point,plan.targetRadius,48,80,{canEdit:volumeTerraformMask(dry,plan,player,m.props),regolith:true});assert.equal(result.error,null);assert.ok(sampleVolumeDensity(dry,sample)<0);
+  natureFixture={raw:serializeVolumeMatch(m),id:propId(target),player,point,ref};
+  await call('Page.addScriptToEvaluateOnNewDocument',{source:`if(!sessionStorage.getItem('natureFixture')){localStorage.setItem('ashfall.volume.v2.7',${JSON.stringify(JSON.stringify(natureFixture.raw))});sessionStorage.setItem('natureFixture','1');}`});
+ }
  if(process.env.VOLUME_LEVEL_QA==='1'){
   const m=createMatch(0,7,{volume:true}),a=addPlayer(m,'local'),w=m.volumeWorld,plan=volumeLevelPlan(w,volumeGridGround(w,4464,1648,{accurate:true})),frame=planetTangentBasis(plan.center);
   for(const d of [frame.right,frame.forward,vscale(frame.right,-1),vscale(frame.forward,-1)]){
@@ -56,7 +65,22 @@ try{
  await call('Page.navigate',{url:base+'/?world=volume&seed=7'});console.log('navigated');
  let checks=0;const start=await until(async()=>{const p=await state();if(++checks%12===0)console.log('startup waiting',JSON.stringify({p:p?.metrics,session:await get('!!v.session'),body:(await evaluate('document.body.innerText')).slice(0,200)}));return p?.metrics?.chunks>=8&&await get("!!v.session&&s.snapshot?.worldMode==='volume'")&&p;},'actual Planet scene and 3D terrain');
  console.log('startup',JSON.stringify(await get("({worker:v.session?.worker,relay:s.units.find(p=>p.kind==='relay')?.view?.gpuMesh?true:false,units:s.units.length,metrics:v.renderer.metrics})")));assert.equal(start.mode,true);assert.ok(start.metrics.triangles>0);if(process.env.VOLUME_VISUAL_QA==='1'){await until(()=>get("v.session?.worker&&s.units.some(p=>p.kind==='relay'&&!!p.view?.gpuMesh)"),'actual background simulation and GPU large building');}await shot('01-ashfall-volume');console.log('start',JSON.stringify(start));
- if(levelFixture){
+ if(natureFixture){
+  const id=JSON.stringify(natureFixture.id);
+  await until(()=>get('v.natural.get('+id+')?.view?.visible&&v.natural.get('+id+').view.alpha>.2'),'real living prop on untouched hill');
+  const before=await get('({revision:v.natureGeometryRevision,anchor:v.natural.get('+id+').volumeLastPoint,position:v.actor.position,installed:v.natureInstalledRevision})');
+  await shot('01a-supported-nature');await tap('Y');await until(()=>get('v.levelMode'),'nature brush active');
+  const ref=projectPlanetPoint(await get('v.camera'),natureFixture.ref);assert.ok(ref);await pointer(ref);
+  await until(()=>get('v.levelPlan&&v.levelGuardCache?.reason===null'),'actual lower reference preview');await pointer(ref,'mousePressed',{button:'left',buttons:1,clickCount:1});
+  const locked=await until(()=>get('v.levelHeld&&v.levelReference?.targetRadius'),'real reference height');assert.ok(vlength(natureFixture.point)-locked>22,'reference is below the natural support');
+  const q=projectPlanetPoint(await get('v.camera'),natureFixture.point);assert.ok(q);await pointer(q,'mouseMoved',{buttons:1});
+  const after=await until(()=>get('v.natureGeometryRevision>'+before.revision+'&&!v.natural.has('+id+')&&v.natureInstalledRevision===v.natureGeometryRevision&&({revision:v.natureGeometryRevision,installed:v.natureInstalledRevision,position:v.actor.position,edits:v.world.edits.size,override:v.naturalOverrides.has('+id+'),collision:s.props.some(p=>p.kind==="tree"&&p.x===4000&&p.y===1792)})'),'shallow cut reconciles stationary flora');
+  await pointer(q,'mouseReleased',{button:'left',buttons:0,clickCount:1});await until(()=>get('!v.levelHeld'),'brush released');
+  assert.ok(after.edits>0&&vlength(vsub(before.position,after.position))<15);assert.equal(after.override,false);assert.equal(after.collision,false);
+  await until(()=>get('!v.natureRetiring.has('+id+')'),'unsupported prop visual fade completed');await shot('01b-unsupported-nature');
+  const edits=after.edits;await get('(s.saveProgress(),true)');await call('Page.reload');await until(()=>get('v.world.edits.size>= '+edits+'&&v.natureInstalledRevision>=0&&!v.natural.has('+id+')'),'physical removal persisted after reload');await shot('01c-nature-restored');
+  console.log('VOLUME_NATURE_EDIT_PASS',JSON.stringify({before,after}));
+ }else if(levelFixture){
   await until(async()=>{const p=await state();return p&&vlength(vsub(p.position,levelFixture.position))<18;},'actual saved slope position reached');
   await tap('Y');await until(()=>get('v.levelMode'),'level mode active');
   const q=projectPlanetPoint(await get('v.camera'),levelFixture.plan.center);assert.ok(q);await pointer(q);
@@ -90,7 +114,7 @@ try{
   for(let i=0;i<15;i++)await pointer({x:640,y:400},'mouseWheel',{deltaX:0,deltaY:-240});await until(()=>get('v.distance===300&&Math.abs(v.visualZoom-580/300)<.035'),'zoom controls still respond and settle');
  }
  await tap('I');await until(()=>evaluate("!document.querySelector('#shade').hidden&&document.querySelector('#cards')?.children.length>0"),'actual existing inventory');await shot('02-existing-inventory');await tap('Escape');
- if(process.env.VOLUME_INITIAL_ONLY==='1'||levelFixture){assert.deepEqual(errors,[]);console.log('VOLUME_INITIAL_PASS');}
+ if(process.env.VOLUME_INITIAL_ONLY==='1'||levelFixture||natureFixture){assert.deepEqual(errors,[]);console.log('VOLUME_INITIAL_PASS');}
  else{
   // Existing build system and hotkeys, real pointer mapped to the physical terrain.
   await call('Input.dispatchKeyEvent',{type:'keyDown',key:'5',code:'Digit5',windowsVirtualKeyCode:53});await call('Input.dispatchKeyEvent',{type:'keyUp',key:'5',code:'Digit5',windowsVirtualKeyCode:53});
@@ -112,8 +136,18 @@ try{
   }
   await shot('03-existing-build');
   // Dig material directly into the original Ashfall inventory.
-  const before=await state(),ground=projectPlanetPoint(before.camera,vadd(before.position,vscale(before.frame.forward,45)));
-  assert.ok(ground);await pointer(ground);await tap('F');await until(()=>get('v.world.edits.size>0'),'actual volume excavation',500);await shot('04-real-excavation');
+  const before=await state();let ground=null;
+  // Aiming at the original forward vector can hit a newly built machine
+  // or a natural crystal instead of a voxel. Inspect the live aim and
+  // choose a genuinely reachable patch of unoccupied physical terrain.
+  for(const distance of [46,58,66]){for(let i=0;i<16&&!ground;i++){
+   const a=i*Math.PI/8,p=vadd(before.position,vadd(vscale(before.frame.forward,Math.cos(a)*distance),vscale(before.frame.right,Math.sin(a)*distance))),n=vnorm(p),r=planetSurfaceRadius(w,n),hit=raycastVolume(w,vscale(n,r+80),vscale(n,-1),140),q=hit&&projectPlanetPoint(before.camera,hit.point);
+   if(!q||q.x<30||q.x>1250||q.y<30||q.y>770)continue;await pointer(q);await wait(150);
+   const clear=await get('(()=>{const q=s.input.activePointer,h=v.aim;if(!h?.fromPointer||h.reachable===false||v.hoverUnit)return false;return ![...v.natural.values()].some(p=>p.kind!=="deposit"&&p.view?.visible&&q.x>p.view.x-p.halfWidth&&q.x<p.view.x+p.halfWidth&&q.y>p.top&&q.y<p.front&&s.near(p,65))})()');
+   if(clear)ground=q;
+  }if(ground)break;}
+  assert.ok(ground,'actual clear physical rock under cursor');await pointer(ground);await press('F');await wait(120);await press('F',false);
+  try{await until(()=>get('v.world.edits.size>0'),'actual volume excavation',500);}catch(error){console.log('VOLUME_MINE_DIAGNOSTIC',JSON.stringify(await get('({position:v.actor.position,aim:v.aim,mining:v.serverMining,health:v.actor.health,travel:v.actor.travel,editCount:v.world.edits.size})')));await shot('04-mining-diagnostic');throw error;}await shot('04-real-excavation');
   const mined=await state();assert.ok(mined.edits>0);
   // The freshly built generator or crate may obstruct a cardinal direction.
   // Choose a passable ordinary walking direction rather than teleporting.
