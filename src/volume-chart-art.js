@@ -27,9 +27,14 @@ const cross=(a,b)=>[a[1]*b[2]-a[2]*b[1],a[2]*b[0]-a[0]*b[2],a[0]*b[1]-a[1]*b[0]]
 export function volumeChartAxes(world,p,point,{terrain=false,accurate=false}={}){
  const face=gridFaceAt(p.x,p.y)?.face;if(!face)return null;
  const x=p.x+p.w/2,y=p.y+p.h/2,at=(a,b)=>physicalVolumeGridGround(world,a,b,{accurate,faceHint:face});
- const east=vnorm(vsub(at(x+8,y),at(x-8,y))),south=vnorm(vsub(at(x,y+8),at(x,y-8))),radial=vnorm(point);
- let up=terrain?vnorm(cross(east,south)):radial;if(vdot(up,radial)<0)up=vscale(up,-1);
- return {east:vnorm(vsub(east,vscale(up,vdot(east,up)))),up};
+ // The same corners used by placement define the plane of a short belt.
+ // Fit the two chart derivatives to opposite edges, preserving chart
+ // handedness, anisotropy at seams and the real height of both ends.
+ let chartX,chartY;const radial=vnorm(point);
+ if(terrain){const [a,b,c,d]=[[p.x,p.y],[p.x+p.w,p.y],[p.x+p.w,p.y+p.h],[p.x,p.y+p.h]].map(([u,v])=>at(u,v));chartX=vscale(vadd(vsub(b,a),vsub(c,d)),.5/p.w);chartY=vscale(vadd(vsub(d,a),vsub(c,b)),.5/p.h);}
+ else {chartX=vscale(vsub(at(x+8,y),at(x-8,y)),1/16);chartY=vscale(vsub(at(x,y+8),at(x,y-8)),1/16);chartX=vsub(chartX,vscale(radial,vdot(chartX,radial)));chartY=vsub(chartY,vscale(radial,vdot(chartY,radial)));}
+ let up=terrain?vnorm(cross(chartX,chartY)):radial;if(vdot(up,radial)<0)up=vscale(up,-1);
+ return {east:vnorm(chartX),south:vnorm(chartY),up,chartX,chartY};
 }
 export function volumeChartPose(camera,point,axes,baseYaw){
  const q=projectPlanetPoint(camera,point);if(!q||!axes)return {yaw:baseYaw,pitch:45,roll:0,offset:0};

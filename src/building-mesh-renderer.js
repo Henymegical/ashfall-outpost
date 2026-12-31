@@ -4,6 +4,7 @@ import {buildingMeshModel,buildingMechanismModel,buildingMeshEligible,volumeBuil
 import {basis,cameraSettings} from './projection.js';
 import {PIXEL_SIZE} from './pixel-brush.js';
 import {CELL} from '../shared/simulation/world.js';
+import {projectVolumeModelVertex,sameVolumeBuildingProjection,warpVolumeBeltPoint,unwarpVolumeBeltPoint} from './volume-building-projection.js';
 
 // Experimental hybrid: render the rigid mesh directly on the game's GPU into
 // a single small texture per type. Phaser composites that texture at the normal
@@ -15,6 +16,7 @@ export function meshEnabled(scene,kind,w,h){
 }
 const V=`precision highp float;
 attribute vec3 aPosition;attribute vec4 aColor;
+uniform float uPhysical;uniform vec3 uPhysicalX;uniform vec3 uPhysicalY;uniform vec3 uPhysicalDepth;uniform vec3 uPhysicalW;
 uniform vec2 uAxis;uniform float uTilt;uniform float uVertical;uniform vec2 uDepthAxis;uniform vec2 uExtent;uniform vec2 uOrigin;uniform float uDepthBias;
 varying vec4 vColor;
 void main(){
@@ -22,7 +24,13 @@ void main(){
  vec2 p=vec2(aPosition.x*uAxis.x-aPosition.y*uAxis.y,d*uTilt-aPosition.z*uVertical);
  // WebGL texture UV v=0 corresponds to the bottom row; store the image
  // top there so Phaser can sample it using the ordinary sprite orientation.
- gl_Position=vec4((p+uOrigin)/uExtent*2.0-1.0,-dot(vec2(d,aPosition.z),uDepthAxis)/212.132034-uDepthBias,1.0);
+ if(uPhysical>.5){
+  float w=1.0+dot(aPosition,uPhysicalW);
+  vec2 offset=vec2(dot(aPosition,uPhysicalX),dot(aPosition,uPhysicalY));
+  // The numerator and clip W come from the *same* planet camera as the
+  // ground projection. Interpolation respects the physical depth axis.
+  gl_Position=vec4((offset+uOrigin*w)/uExtent*2.0-w,dot(aPosition,uPhysicalDepth)/212.132034-uDepthBias*w,w);
+ }else gl_Position=vec4((p+uOrigin)/uExtent*2.0-1.0,-dot(vec2(d,aPosition.z),uDepthAxis)/212.132034-uDepthBias,1.0);
  vColor=aColor;
 }`;
 const F=`precision mediump float;varying vec4 vColor;void main(){gl_FragColor=vec4(vColor.rgb*vColor.a,vColor.a);}`;
@@ -35,7 +43,7 @@ function program(gl){
  }
  gl.bindAttribLocation(p,0,'aPosition');gl.bindAttribLocation(p,1,'aColor');gl.linkProgram(p);
  if(!gl.getProgramParameter(p,gl.LINK_STATUS))throw Error(gl.getProgramInfoLog(p));
- return {p,axis:gl.getUniformLocation(p,'uAxis'),tilt:gl.getUniformLocation(p,'uTilt'),vertical:gl.getUniformLocation(p,'uVertical'),depthAxis:gl.getUniformLocation(p,'uDepthAxis'),extent:gl.getUniformLocation(p,'uExtent'),origin:gl.getUniformLocation(p,'uOrigin'),bias:gl.getUniformLocation(p,'uDepthBias')};
+ return {p,physical:gl.getUniformLocation(p,'uPhysical'),physicalX:gl.getUniformLocation(p,'uPhysicalX'),physicalY:gl.getUniformLocation(p,'uPhysicalY'),physicalDepth:gl.getUniformLocation(p,'uPhysicalDepth'),physicalW:gl.getUniformLocation(p,'uPhysicalW'),axis:gl.getUniformLocation(p,'uAxis'),tilt:gl.getUniformLocation(p,'uTilt'),vertical:gl.getUniformLocation(p,'uVertical'),depthAxis:gl.getUniformLocation(p,'uDepthAxis'),extent:gl.getUniformLocation(p,'uExtent'),origin:gl.getUniformLocation(p,'uOrigin'),bias:gl.getUniformLocation(p,'uDepthBias')};
 }
 function context(scene){
  const renderer=scene.game.renderer,gl=renderer.gl;let c=cache.get(renderer);
@@ -65,10 +73,10 @@ function allocate(c,m){
  gl.bindRenderbuffer(gl.RENDERBUFFER,m.depth);gl.renderbufferStorage(gl.RENDERBUFFER,gl.DEPTH_COMPONENT16,m.width,m.height);gl.framebufferRenderbuffer(gl.FRAMEBUFFER,gl.DEPTH_ATTACHMENT,gl.RENDERBUFFER,m.depth);
  if(gl.checkFramebufferStatus(gl.FRAMEBUFFER)!==gl.FRAMEBUFFER_COMPLETE)throw Error('Building mesh framebuffer incomplete');
 }
-function draw(c,m,yaw,phase=0,pitchValue=m.pitch??cameraSettings.pitch,mechanismState=m.mechanismState){
+function draw(c,m,yaw,phase=0,pitchValue=m.pitch??cameraSettings.pitch,mechanismState=m.mechanismState,physical=m.physical??null){
  const mechanismKey=m.mechanism?JSON.stringify(mechanismState??{}):null;
  const epsilon=m.dynamicPitch?.015:0;
- if(m.fbo&&Math.abs(m.yaw-yaw)<=epsilon&&Math.abs((m.pitch??45)-pitchValue)<=epsilon&&(!m.animated||m.phase===phase)&&mechanismKey===m.mechanismKey)return;
+ if(m.fbo&&Math.abs(m.yaw-yaw)<=epsilon&&Math.abs((m.pitch??45)-pitchValue)<=epsilon&&(!m.animated||m.phase===phase)&&mechanismKey===m.mechanismKey&&sameVolumeBuildingProjection(m.physical??null,physical))return;
  const {gl,renderer}=c;if(renderer.contextLost)return;
  // Called exclusively from scene create/update, never from an active draw.
  // Flush Phaser first, restore its state and never touch its camera target.
@@ -84,6 +92,7 @@ function draw(c,m,yaw,phase=0,pitchValue=m.pitch??cameraSettings.pitch,mechanism
   gl.disable(gl.SCISSOR_TEST);gl.disable(gl.STENCIL_TEST);gl.disable(gl.CULL_FACE);gl.colorMask(true,true,true,true);
   gl.depthMask(true);gl.clearColor(0,0,0,0);gl.clearDepth(1);gl.clear(gl.COLOR_BUFFER_BIT|gl.DEPTH_BUFFER_BIT);
   gl.useProgram(shader.p);gl.uniform2f(shader.axis,a.c,a.s);gl.uniform1f(shader.tilt,Math.sin(pitch));gl.uniform1f(shader.vertical,Math.cos(pitch)/Math.SQRT1_2);gl.uniform2f(shader.depthAxis,Math.cos(pitch),Math.sin(pitch));gl.uniform2f(shader.extent,m.width*PIXEL_SIZE,m.height*PIXEL_SIZE);gl.uniform2f(shader.origin,m.ox*PIXEL_SIZE,m.oy*PIXEL_SIZE);
+  gl.uniform1f(shader.physical,physical?1:0);if(physical){gl.uniform3fv(shader.physicalX,physical.x);gl.uniform3fv(shader.physicalY,physical.y);gl.uniform3fv(shader.physicalDepth,physical.depth);gl.uniform3fv(shader.physicalW,physical.w);}
   gl.uniform1f(shader.bias,0);
   const pass=(b,count,mode=gl.TRIANGLES)=>{gl.bindBuffer(gl.ARRAY_BUFFER,b);gl.enableVertexAttribArray(0);gl.vertexAttribPointer(0,3,gl.FLOAT,false,28,0);gl.enableVertexAttribArray(1);gl.vertexAttribPointer(1,4,gl.FLOAT,false,28,12);gl.drawArrays(mode,0,count/7);};
   gl.disable(gl.DEPTH_TEST);gl.depthMask(false);gl.enable(gl.BLEND);gl.blendFunc(gl.ONE,gl.ONE_MINUS_SRC_ALPHA);pass(m.shadowBuffer,m.model.shadow.length);
@@ -102,7 +111,7 @@ function draw(c,m,yaw,phase=0,pitchValue=m.pitch??cameraSettings.pitch,mechanism
   gl.enable(gl.BLEND);gl.blendFunc(gl.ONE,gl.ONE_MINUS_SRC_ALPHA);gl.depthMask(false);gl.uniform1f(shader.bias,.0015);gl.lineWidth(1);pass(m.lineBuffer,m.model.lines.length,gl.LINES);if(m.mechanismLineCount)pass(m.mechanismLineBuffer,m.mechanismLineCount,gl.LINES);
   if(m.animated){if(m.phase!==phase){fillBeltSlatVertices(m.dir,m.inDir,phase,m.motionData);gl.bindBuffer(gl.ARRAY_BUFFER,m.motionBuffer);gl.bufferSubData(gl.ARRAY_BUFFER,0,m.motionData);m.phase=phase;}pass(m.motionBuffer,m.motionData.length,gl.LINES);}
   gl.disableVertexAttribArray(0);gl.disableVertexAttribArray(1);
-  m.yaw=yaw;m.pitch=pitchValue;m.projected=null;m.draws++;c.draws++;
+  m.yaw=yaw;m.pitch=pitchValue;m.physical=physical;m.projected=null;m.draws++;c.draws++;
  }finally{
   gl.bindFramebuffer(gl.FRAMEBUFFER,previous?.webGLFramebuffer??null);gl.depthMask(true);gl.disable(gl.DEPTH_TEST);gl.enable(gl.BLEND);
   renderer.pipelines.rebind();gl.viewport(0,0,vw,vh);renderer.resetScissor();
@@ -112,13 +121,13 @@ export function createBuildingMeshView(scene,kind,w,h,x,y,artHeight,options={},r
  const c=context(scene),{gl,renderer}=c,key='gpu-building-inked-'+kind+'-'+w+'-'+h+(kind==='belt'?'-'+(options.dir??0)+'-'+(options.inDir??options.dir??0)+(options.bodyOnly?'-body':'')+(options.animated?'-animated':''):'-bodydir-'+(options.bodyDir??2))+(options.variant?'-'+options.variant:'')+(options.mechanism?'-mechanism':'');
  let m=c.models.get(key);
  if(!m){
-   const radius=Math.hypot(w,h)/2+18,pitch=(options.pitch??cameraSettings.pitch)*Math.PI/180,dy=radius*(options.dynamicPitch?1:Math.max(Math.SQRT1_2,Math.sin(pitch)))+9,vertical=options.dynamicPitch?Math.SQRT2:Math.max(1,Math.cos(pitch)/Math.SQRT1_2);
+   const radius=(Math.hypot(w,h)/2+18)*(options.physical?1.32:1),pitch=(options.pitch??cameraSettings.pitch)*Math.PI/180,dy=radius*(options.dynamicPitch?1:Math.max(Math.SQRT1_2,Math.sin(pitch)))+9,vertical=options.dynamicPitch?Math.SQRT2:Math.max(1,Math.cos(pitch)/Math.SQRT1_2);
    const ox=Math.ceil(radius/PIXEL_SIZE),oy=Math.ceil((dy+artHeight*vertical+18)/PIXEL_SIZE),width=2*ox,height=oy+Math.ceil((dy+18)/PIXEL_SIZE);
    const tex=renderer.createTexture2D(0,gl.NEAREST,gl.NEAREST,gl.CLAMP_TO_EDGE,gl.CLAMP_TO_EDGE,gl.RGBA,null,width,height,true,true,false);
    scene.textures.addGLTexture(key,tex);
    m={kind,w,h,users:new Set(),lastUsed:performance.now(),mechanism:Boolean(options.mechanism),mechanismKey:null,mechanismState:null,model:buildingMeshModel(kind,w,h,{...options,bodyOnly:options.bodyOnly||options.animated}),tex,width,height,ox,oy,yaw:NaN,draws:0,animated:kind==='belt'&&Boolean(options.animated),dir:options.dir??0,inDir:options.inDir??options.dir??0,phase:-1,bodyDir:options.bodyDir??2,variant:options.variant??null,pitch:options.pitch??cameraSettings.pitch,dynamicPitch:Boolean(options.dynamicPitch)};c.models.set(key,m);
  }
- draw(c,m,cameraSettings.yaw,0,options.pitch??m.pitch);
+ draw(c,m,cameraSettings.yaw,0,options.pitch??m.pitch,m.mechanismState,options.physical??null);
  const view=reuse??scene.add.image(x,y,key);if(view.texture?.key!==key)view.setTexture(key);if(!reuse)view.setScale(PIXEL_SIZE);view.setOrigin(m.ox/m.width,m.oy/m.height);
  if(view.gpuMesh!==m){view.gpuMesh?.users?.delete(view);m.users.add(view);view.gpuMesh=m;}
  m.lastUsed=performance.now();
@@ -131,12 +140,12 @@ export function createBuildingMeshView(scene,kind,w,h,x,y,artHeight,options={},r
  }}
  return view;
 }
-export function updateBuildingMeshView(view,yaw,time=0,pitch=null,mechanismState=null){const m=view.gpuMesh;m.lastUsed=performance.now();draw(context(view.scene),m,yaw,m.animated?(Math.floor(Math.max(0,time)/33)*33/900)%1:0,pitch??m.pitch,mechanismState??m.mechanismState);}
+export function updateBuildingMeshView(view,yaw,time=0,pitch=null,mechanismState=null,physical=null){const m=view.gpuMesh;m.lastUsed=performance.now();draw(context(view.scene),m,yaw,m.animated?(Math.floor(Math.max(0,time)/33)*33/900)%1:0,pitch??m.pitch,mechanismState??m.mechanismState,physical);}
 function projected(m){
  if(m.projected)return m.projected;
  const {c,s}=basis(m.yaw),pitch=(m.pitch??cameraSettings.pitch)*Math.PI/180,tilt=Math.sin(pitch),height=Math.cos(pitch)/Math.SQRT1_2,out=[];
  for(const v of [m.model.vertices,m.mechanismVertices??[]])for(let i=0;i<v.length;i+=21){
-   const p=[];for(let j=i;j<i+21;j+=7)p.push([v[j]*c-v[j+1]*s,(v[j]*s+v[j+1]*c)*tilt-v[j+2]*height]);
+   const p=[];for(let j=i;j<i+21;j+=7)p.push(m.physical?projectVolumeModelVertex(m.physical,[v[j],v[j+1],v[j+2]]):[v[j]*c-v[j+1]*s,(v[j]*s+v[j+1]*c)*tilt-v[j+2]*height]);
    const xs=p.map(q=>q[0]),ys=p.map(q=>q[1]);out.push({p,l:Math.min(...xs),r:Math.max(...xs),t:Math.min(...ys),b:Math.max(...ys)});
  }return m.projected=out;
 }
@@ -158,10 +167,27 @@ export function meshActorCoverage(view,actor){
 }
 export const meshCoversActor=(view,actor)=>meshActorCoverage(view,actor)>.10;
 // Hit the actual projected solid, excluding transparent texture margins and shadow.
+// A shallow belt uses a shared texture but its precise local ground-plane
+// matrix. The custom quad is still batched through Phaser's ordinary image
+// pipeline, preserving alpha, depth order, pixel sampling and draw counts.
+export function setVolumeBeltWarp(view,warp){
+ view.volumeBeltWarp=warp;
+ if(view.volumeBeltRenderBound)return;
+ view.volumeBeltRenderBound=true;const original=view.renderWebGL;
+ view.renderWebGL=(renderer,src,camera,parentMatrix)=>{
+  const m=src.gpuMesh,matrix=src.volumeBeltWarp;if(!m||!matrix||parentMatrix){original.call(src,renderer,src,camera,parentMatrix);return;}
+  const f=src.scaleX/PIXEL_SIZE,frame=src.frame,cm=camera.matrix,x=src.x-camera.scrollX,y=src.y-camera.scrollY;
+  const corners=[[-m.ox,-m.oy,frame.u0,frame.v0],[-m.ox,m.height-m.oy,frame.u0,frame.v1],[m.width-m.ox,m.height-m.oy,frame.u1,frame.v1],[m.width-m.ox,-m.oy,frame.u1,frame.v0]].map(([u,v,tx,ty])=>{const [a,b]=warpVolumeBeltPoint(matrix,u*PIXEL_SIZE*f,v*PIXEL_SIZE*f);return [cm.getX(x+a,y+b),cm.getY(x+a,y+b),tx,ty];});
+  const pipe=renderer.pipelines.set(src.pipeline,src);let unit=pipe.setGameObject(src);if(pipe.shouldFlush(6)){pipe.flush();unit=pipe.setGameObject(src);}
+  const tint=(((Math.min(1,src.alpha*(camera.alpha??1))*255|0)<<24)|0xffffff)>>>0;
+  for(const i of [0,1,2,0,2,3]){const [a,b,u,v]=corners[i];pipe.batchVert(a,b,u,v,unit,0,tint);}camera.addToRenderList?.(src);
+ };
+}
 export function meshContainsScreenPoint(view,x,y){
  if(!view?.gpuMesh||!view.visible)return false;
  const scale=view.scaleX/PIXEL_SIZE;if(!(scale>0))return false;
  const dx=(x-view.x)/scale,dy=(y-view.y)/scale,c=Math.cos(view.rotation??0),s=Math.sin(view.rotation??0);x=dx*c+dy*s;y=-dx*s+dy*c;
+ [x,y]=unwarpVolumeBeltPoint(view.volumeBeltWarp,x,y);
  const m=view.gpuMesh;if(x< -m.ox*PIXEL_SIZE||x>(m.width-m.ox)*PIXEL_SIZE||y< -m.oy*PIXEL_SIZE||y>(m.height-m.oy)*PIXEL_SIZE)return false;
  const cross=(a,b)=>(b[0]-a[0])*(y-a[1])-(b[1]-a[1])*(x-a[0]);
  for(const {p,l,r,t,b} of projected(view.gpuMesh)){
