@@ -1,3 +1,4 @@
+import {recordVolumeEvidence} from './volume-programme.js';
 import {supplyVolumePower} from './volume-power.js';
 import {advanceVolumeDrill} from './volume-industry.js';
 import {volumeGridOutput,volumeFootprintCells,volumeGridNeighbor} from './volume-grid.js';
@@ -165,7 +166,7 @@ export function tick(units,dt,oreCells=[],baseState=null,enemies=baseState?.enem
         p.elapsed+=dt;
         if(p.elapsed>=job.ms){
           for(const [key,n] of Object.entries(job.input))p[key]-=n;
-          p[job.output]++;recordResearch(research,job.output);p.elapsed-=job.ms;p.pulse=6;
+          p[job.output]++;recordResearch(research,job.output);if(p.volumeGrid&&!baseState?.powerOverride)recordVolumeEvidence(research?.volume,'smelted');p.elapsed-=job.ms;p.pulse=6;
         }
       }
     }
@@ -204,7 +205,8 @@ export function tick(units,dt,oreCells=[],baseState=null,enemies=baseState?.enem
       dest[cargo]++;
       // These outputs cannot be manually deposited back into the producing
       // station; switching assembler recipes must not recycle a witness.
-      if(['furnace','synth','fabricator'].includes(p.kind)&&!(p.kind==='furnace'&&VOLUME_FURNACE_BYPASS.includes(cargo)))recordResearch(research,'exported');
+      if(['furnace','synth','fabricator'].includes(p.kind)&&!(p.kind==='furnace'&&VOLUME_FURNACE_BYPASS.includes(cargo))){recordResearch(research,'exported');if(p.volumeGrid&&!baseState?.powerOverride)recordVolumeEvidence(research?.volume,'factoryExported');}
+      if(p.volumeGrid&&p.kind==='belt'&&dest.kind==='crate'&&!baseState?.powerOverride)recordVolumeEvidence(research?.volume,'storedByBelt');
       if(['belt','feeder'].includes(p.kind)) p.elapsed=0;
       dest.pulse=6;
     }

@@ -93,10 +93,12 @@ try{
  if(picked){await pointer(picked);await tap('F');await until(()=>get('v.world.edits.size>0'),'real cave excavation');}
  else{await tap('F');await until(()=>get('v.world.edits.size>0'),'real cave excavation fallback');}
  const mined=await state();assert.ok(mined.edits>0);assert.ok(mined.depth>120,'must remain underground after mining, not have respawned at base');await shot('06-excavation');
+ if(process.env.VOLUME_PROGRAMME_QA==='1'){const evidence=await until(()=>get('s.snapshot.research?.volume?.handMined>0&&s.snapshot.research.volume'),'real mining evidence');assert.equal(evidence.returnedSurveys,0);assert.ok(evidence.depth>=120);}
  let restored=mined;if(!mode){await get('(s.saveProgress(),true)');await call('Page.reload');restored=await until(async()=>{const p=await state();return p?.metrics?.chunks>=8&&await get('!!v.session&&!!s.snapshot')&&p;},'actual saved position underground');}
  assert.equal(restored.edits,mined.edits);assert.ok(restored.depth>120,'save restored player underground');assert.ok(vlength(vsub(restored.position,mined.position))<25);if(!mode&&process.env.VOLUME_MINING_OUTLINE_QA==='1'){await until(()=>get('v.caveMapMetrics?.known&&v.caveMapMetrics.points>0&&v.caveMapMetrics.trail>3'),'actual route map preserved across reload');console.log('VOLUME_CAVE_MAP_RESTORE_PASS');}await shot('07-restored-cave');
  for(const target of [...mouth.tunnel].reverse().slice(1))await walk(target,24);
- await walk(mouth.approach,24);await wait(400);const end=await state();assert.ok(end.depth<45,'returned to actual surface');await shot('08-return-surface');assert.deepEqual(errors,[]);
+ await walk(mouth.approach,24);await wait(400);const end=await state();assert.ok(end.depth<45,'returned to actual surface');await shot('08-return-surface');
+ if(process.env.VOLUME_PROGRAMME_QA==='1'){const evidence=await until(()=>get('s.snapshot.research?.volume?.returnedSurveys===1&&s.snapshot.research.volume'),'actual physical survey with saved mining and return',200);assert.ok(evidence.handMined>=4&&evidence.depth>=120);console.log('VOLUME_PROGRAMME_SURVEY_PASS',JSON.stringify(evidence));}assert.deepEqual(errors,[]);
  console.log('VOLUME_CAVE_PASS',JSON.stringify({approach:{position:approach.position,depth:approach.depth},deep:{position:deep.position,depth:deep.depth},mined:{edits:mined.edits},restored:{position:restored.position,depth:restored.depth},end:{position:end.position,depth:end.depth},errors}));
 
 }finally{socket?.close();browser.kill();server.close();await wait(200);await rm(profile,{recursive:true,force:true}).catch(()=>{});}

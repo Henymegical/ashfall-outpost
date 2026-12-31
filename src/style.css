@@ -522,3 +522,15 @@ body.volume-world{overflow:hidden}body.volume-world #game{position:relative;over
 .volume-cave-map-toggle{padding:3px 4px;font:inherit;text-align:left;background:#263743;border:1px solid #48636a;color:#c6ddd6;cursor:pointer}
 .volume-cave-map-caption{font-size:10px;color:#edc89b;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 @media (max-width:650px){#volume-cave-map{right:6px;top:46px;width:128px;padding:3px}#volume-cave-map canvas{width:120px;height:95px}.volume-cave-map-caption{font-size:8px}}
+
+/* The spherical field programme stays compact even on a small terminal. */
+.volume-world .research-stage{border:1px solid #536a6f;background:#202e36}
+.volume-world .research-stage summary{display:flex;align-items:center;gap:8px;cursor:pointer;padding:7px 8px;list-style:none;background:#2c3c43}
+.volume-world .research-stage summary::-webkit-details-marker{display:none}
+.volume-world .research-stage summary::before{content:'›';color:#b4c6b8;font:16px/1 Consolas,monospace}
+.volume-world .research-stage[open] summary::before{content:'⌄'}
+.volume-world .research-stage summary h4{margin:0;flex:1}
+.volume-world .research-stage summary b{font:12px Consolas,monospace;color:#d9c2a0}
+.volume-world .research-stage.complete summary{background:#30483f}
+.volume-world .research-stage.complete summary::before{content:'✓';color:#a7dfbd}
+.volume-world .research-stage .research-requirement{margin:3px 4px}

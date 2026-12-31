@@ -1,3 +1,4 @@
+import {recordVolumeEvidence,createVolumeSurvey} from './volume-programme.js';
 import {VOLUME_SURFACE_BIOMES,surfaceBiomeAt,surfaceBiomeFauna,caveBiomeFauna} from './volume-biome.js';
 import {orientVolumePlayer} from './planet-volume-player.js';
 import {createVolumePlayer,stepVolumePlayer,volumeCanOccupy} from './planet-volume-player.js';
@@ -185,7 +186,7 @@ function pursuitPoint(e,point,dist,reach){
 }
 function harmPlayer(match,p,amount){
  const actor=p.volumeActor,hp=Math.max(0,actor.health-gearDamage(p.gear,amount));
- if(!hp){const fresh=createVolumePlayer(match.volumeWorld);Object.assign(actor,fresh);p.health=100;p.volumeMine=null;p.volumeQueue.length=0;}else{p.health=hp;actor.health=hp;}
+ if(!hp){const fresh=createVolumePlayer(match.volumeWorld);Object.assign(actor,fresh);p.health=100;p.volumeMine=null;p.volumeQueue.length=0;p.volumeSurvey=createVolumeSurvey({},actor.position);}else{p.health=hp;actor.health=hp;}
  p.flashUntil=match.time+220;
 }
 function harmUnit(match,p,amount,destroy){
@@ -193,10 +194,10 @@ function harmUnit(match,p,amount,destroy){
  p.hp=Math.max(0,p.hp-amount);p.flashUntil=match.time+180;if(!p.hp)destroy(p);
 }
 function enemyDamage(match,e,amount,owner=null){
- e.health-=amount;e.flashUntil=match.time+180;if(e.health>0)return;
+ e.health-=amount;e.flashUntil=match.time+180;if(e.health>0)return false;
  const c=match.volumeCombat;c.enemies.delete(e.id);if(!e.raid)c.killed.add(e.id);
  if(owner){const loot=e.cave?{crystal:caveCreatureReward({species:e.kind}),membrane:caveCreatureMembrane({species:e.kind}),stone:1}:surfaceLoot(e);
-  for(const [k,n] of Object.entries(loot))if(n)owner.bag[k]=(owner.bag[k]??0)+n;}
+  for(const [k,n] of Object.entries(loot))if(n)owner.bag[k]=(owner.bag[k]??0)+n;}return true;
 }
 function segmentHit(a,b,c,r){
  const d=vsub(b,a),v=vsub(c,a),l=vdot(d,d),t=l?clamp(vdot(v,d)/l,0,1):0;return distance(vadd(a,vscale(d,t)),c)<=r?t:null;
@@ -253,7 +254,7 @@ function stepShots(match,dt){
    hitPosition=vadd(a,vscale(delta,fraction));visual.push(hitPosition);used+=length/(path.points.length-1)*fraction;
    if(hit){impact=hit;break;}if(wall<=1){wallHit=true;break;}
   }
-  if(impact){if(s.source==='enemy')harmPlayer(match,impact,s.damage);else enemyDamage(match,impact,s.damage*(impact.cave?caveCreatureShotDamage({species:impact.kind,exposedUntil:impact.exposedUntil},match.time):1),match.players.get(s.ownerId));}
+  if(impact){if(s.source==='enemy')harmPlayer(match,impact,s.damage);else if(enemyDamage(match,impact,s.damage*(impact.cave?caveCreatureShotDamage({species:impact.kind,exposedUntil:impact.exposedUntil},match.time):1),match.players.get(s.ownerId))&&s.source==='turret'&&!match.powerOverride)recordVolumeEvidence(match.research?.volume,'turretKills');}
   s.prev=origin;s.position=hitPosition??origin;s.remaining-=used;s.direction=path.direction;s.path=s.surface?visual:undefined;
   if(impact||wallHit||s.remaining<=.001)c.shots.delete(id);
  }
@@ -320,7 +321,7 @@ export function stepVolumeCombat(match,dt,destroy){
   if(enemy){p.volumeShotAt=match.time+550;shot(match,origin,vsub(raised(enemy.actor.position,9),origin),'turret',{ownerId:unitId,range:310,speed:780});}
  }
  stepShots(match,dt);
- if(match.phase==='wave'&&![...c.enemies.values()].some(e=>e.raid))match.phase='prepare';
+ if(match.phase==='wave'&&![...c.enemies.values()].some(e=>e.raid)){match.phase='prepare';if(!match.powerOverride&&match.coreHealth>0)recordVolumeEvidence(match.research?.volume,'defendedWaves');}
 }
 // Realtime visual coordinates need sub-pixel precision, not 17-digit
 // floats. Authoritative actor positions and the saved habitat are untouched.

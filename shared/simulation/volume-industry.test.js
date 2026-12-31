@@ -45,6 +45,7 @@ test('starter can legally build a complete powered line on existing real ground 
  assert.equal(m.powerOverride,false);assert.ok(m.online);assert.ok(m.units.every(p=>p.powered));
  for(let i=0;i<1300;i++)tick(m.units,50,[],m);
  assert.equal(m.units.find(p=>p.kind==='crate'&&p.x===3200).metal,2);assert.equal(a.stock.drill,4);assert.equal(a.stock.belt,3);
+ assert.equal(m.research.volume.drilled,Math.min(16,w.mined.size));assert.equal(m.research.volume.smelted,2);assert.equal(m.research.volume.factoryExported,2);assert.equal(m.research.volume.storedByBelt,Math.min(8,totalCargo(m.units.find(p=>p.kind==='crate'&&p.x===3200))));
 });
 
 test('actual storage transfer across a spherical chart seam does not measure atlas padding',async()=>{

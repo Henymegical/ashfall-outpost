@@ -59,10 +59,32 @@ try{
 
  await evaluate('document.querySelector("#bag").click()');await until(()=>evaluate('!document.querySelector("#shade").hidden&&document.querySelectorAll("#cards .slot").length===8'),'actual inventory');await shot('02-terminal-inventory');
  await evaluate('document.querySelector("#craft-tab").click()');await until(()=>evaluate('!document.querySelector("#craft-page").hidden&&document.querySelectorAll("#recipe-list button").length>0'),'actual recipe catalog');await shot('03-terminal-crafting');
- await evaluate('document.querySelector("#journal-tab").click()');await until(()=>evaluate('!document.querySelector("#journal-page").hidden'),'actual journal');await shot('04-terminal-journal');await evaluate('document.querySelector("#close").click()');
+ await evaluate('document.querySelector("#journal-tab").click()');await until(()=>evaluate('!document.querySelector("#journal-page").hidden'),'actual journal');if(process.env.VOLUME_PROGRAMME_QA==='1'){
+  assert.equal(await evaluate('document.querySelectorAll("#journal-goals .journal-goal").length'),4);
+  assert.ok(await evaluate('document.querySelector("#journal-goals").textContent.includes("Геологоразведка")&&!document.querySelector("#journal-goals").textContent.includes("подъёмник")'));
+ }await shot('04-terminal-journal');await evaluate('document.querySelector("#close").click()');
  const crate=await get('(()=>{const p=s.units.find(p=>p.kind==="crate");return {x:p.view.x,y:p.view.y};})()');let target=null;
  for(const [dx,dy] of [[0,-8],[0,-15],[0,-22],[0,-28],[-8,-12],[8,-12],[0,0]]){const pos={x:crate.x+dx,y:crate.y+dy};await call('Input.dispatchMouseEvent',{type:'mouseMoved',...pos});await wait(180);if(await get('s.targetUnit()?.kind==="crate"')){target=pos;break;}}
  assert.ok(target,'true crate collision visible');await call('Input.dispatchMouseEvent',{type:'mousePressed',...target,button:'right',buttons:2,clickCount:1});await call('Input.dispatchMouseEvent',{type:'mouseReleased',...target,button:'right',buttons:0,clickCount:1});await until(()=>evaluate('!document.querySelector("#machine-page").hidden&&!document.querySelector("#shade").hidden'),'actual storage inspection');await shot('04a-terminal-machine');await evaluate('document.querySelector("#close").click()');
+ if(process.env.VOLUME_PROGRAMME_QA==='1'){
+  // Reach the physical starter relay by ordinary movement before opening it.
+  const goal=await get('(()=>{const p=s.units.find(p=>p.kind==="relay");return p.volumeApprox})()');assert.ok(goal);
+  const held=new Set(),press=async(k,down)=>call('Input.dispatchKeyEvent',{type:down?'keyDown':'keyUp',code:'Key'+k,key:k.toLowerCase(),windowsVirtualKeyCode:k.charCodeAt(0)}),keys=async(next)=>{for(const k of [...held])if(!next.includes(k)){await press(k,false);held.delete(k);}for(const k of next)if(!held.has(k)){await press(k,true);held.add(k);}};
+  const dot=(a,b)=>a.reduce((n,x,i)=>n+x*b[i],0);let reached=false;
+  for(let i=0;i<180;i++){const p=await state(),d=vsub(goal,p.position),h=vsub(d,vscale(p.frame.up,dot(d,p.frame.up)));if(vlength(h)<80){reached=true;break;}const c=Math.cos(p.yaw),r=Math.sin(p.yaw),right=vadd(vscale(p.frame.right,c),vscale(p.frame.forward,r)),forward=vadd(vscale(p.frame.forward,c),vscale(p.frame.right,-r)),x=dot(h,right),y=dot(h,forward);await keys((Math.abs(x)>.42*Math.abs(y)?(x<0?'A':'D'):'')+(Math.abs(y)>.42*Math.abs(x)?(y<0?'S':'W'):''));await wait(80);}
+  await keys('');assert.ok(reached,'approached actual relay');
+  const relay=await get('(()=>{const p=s.units.find(p=>p.kind==="relay");return {x:p.view.x,y:p.view.y};})()');let point=null;
+  for(const [dx,dy] of [[0,-10],[0,-25],[0,-40],[0,-55],[-20,-20],[20,-20],[0,0]]){const pos={x:relay.x+dx,y:relay.y+dy};await call('Input.dispatchMouseEvent',{type:'mouseMoved',...pos});await wait(180);if(await get('s.targetUnit()?.kind==="relay"')){point=pos;break;}}
+  assert.ok(point,'physical relay picked under cursor');await call('Input.dispatchMouseEvent',{type:'mousePressed',...point,button:'right',buttons:2,clickCount:1});await call('Input.dispatchMouseEvent',{type:'mouseReleased',...point,button:'right',buttons:0,clickCount:1});
+  await until(()=>evaluate('!document.querySelector("#research-checklist")?.hidden&&document.querySelectorAll("#research-list h4").length===4'),'real relay programme');
+  assert.equal(await evaluate('!!document.querySelector("#machine-rocket")||!!document.querySelector("#machine-scanner")'),false);
+  assert.ok(await evaluate('!document.querySelector("#machine-action-hint").textContent.includes("Сканер")&&document.querySelectorAll("#research-list details[open]").length===1'));
+  await evaluate('document.querySelectorAll("#research-list details")[1].querySelector("summary").click()');assert.equal(await evaluate('document.querySelectorAll("#research-list details[open]").length'),2);
+  await evaluate('document.querySelectorAll("#research-list details")[1].querySelector("summary").click()');
+
+  await shot('04b-field-programme');await evaluate('document.querySelector("#close").click()');console.log('VOLUME_FIELD_PROGRAMME_UI_PASS');
+ }
+
  await evaluate('document.querySelector("#ashfall-menu-toggle").click()');await until(()=>get('v.menuOpen&&s.snapshot'),'pause open');await wait(300);const frozen=await get('s.snapshot.time');await wait(400);assert.equal(await get('s.snapshot.time'),frozen,'authoritative solo clock is actually paused');await shot('05-terminal-pause');await evaluate('document.querySelector("#terminal-save").click()');await until(()=>evaluate('document.querySelector("#pause-notice").textContent==="Сохранено локально"'),'confirmed worker save');
  await evaluate('document.querySelector("[data-menu-page=graphics]").click()');await until(()=>evaluate('!document.querySelector("[data-menu-content=graphics]").hidden'),'graphics panel');await evaluate('document.querySelector("[data-effect=grade]").click()');await until(()=>get('v.camera.grade'),'real graphics toggle');await shot('06-terminal-settings');await evaluate('document.querySelector("#terminal-graphics-reset").click()');await until(()=>get('!v.camera.grade'),'graphics reset');
  await evaluate('document.querySelector("[data-menu-page=controls]").click()');await until(()=>evaluate('!document.querySelector("[data-menu-content=controls]").hidden'),'controls panel');await shot('07-terminal-controls');await evaluate('document.querySelector("#pause-close").click()');await until(()=>get('!v.menuOpen&&s.snapshot.time>'+frozen),'resume authoritative game');

@@ -17,7 +17,7 @@ test('two actual SDK peers receive paid terrain fill and cannot regress with a s
  const {server,transport}=createServer({gracefullyShutdown:false});await server.listen(0,'127.0.0.1');t.after(()=>server.gracefullyShutdown(false));
  const endpoint='http://127.0.0.1:'+transport.server.address().port,opts={version:PROTOCOL_VERSION,seed:7,world:'volume'},a=await new Client(endpoint).create(ROOM_NAME,opts),b=await new Client(endpoint).joinById(a.roomId,opts),room=matchMaker.getLocalRoomById(a.roomId),match=room.match,w=match.volumeWorld,replicas=new Map([[a,createPlanetVolume(7)],[b,createPlanetVolume(7)]]),received=new Map([[a,[]],[b,[]]]),results=[];
  for(const c of [a,b]){c.onMessage('volume-reset',()=>{});c.onMessage('volume-chunk',msg=>{received.get(c).push(msg.edits);applyVolumeEdits(replicas.get(c),msg.edits);});c.onMessage(RESULT_MESSAGE,r=>results.push(r));c.send('volume-ready',{});}
- await until(()=>a.state.volumeActors.size===2&&b.state.volumeActors.size===2,'peers');
+ await until(()=>a.state?.volumeActors?.size===2&&b.state?.volumeActors?.size===2,'peers');
  const pa=match.players.get(a.sessionId),pb=match.players.get(b.sessionId),at=(x,y)=>physicalVolumeGridGround(w,x,y,{accurate:true}),low0=at(4464,1648),high=at(4528,1648),cut=terraformVolumeSurface(w,low0,vlength(low0)-8,36,0);assert.equal(cut.error,null);for(const id of cut.dirty)match.volumeUpdates.add(id);match.volumeRevision++;
  const low=at(4464,1648),remote=at(4464,1792);pb.volumeActor=createVolumePlayer(w,{position:vadd(remote,vscale(vnorm(remote),3))});pb.zone='surface';let fixture;
  for(let y=-2;y<=2&&!fixture;y++)for(let x=-2;x<=2&&!fixture;x++){

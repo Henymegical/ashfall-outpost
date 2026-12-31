@@ -1,3 +1,4 @@
+import {volumeProgrammeStages} from '../shared/simulation/volume-programme.js';
 import {VOLUME_POWER_RADIUS,volumePowerInRange} from '../shared/simulation/volume-power.js';
 import {DOCK_BUFFER,DOCK_CHARGE_MS,dockKey,activeDockCarrier} from '../shared/simulation/surface-transport.js';
 import {surfaceOreName,surfaceRawMaterials} from '../shared/simulation/surface-geology.js';
@@ -55,7 +56,7 @@ export function recipeState(kind,quantity,bag={},stock={}){
     })};
 }
 const clamp=v=>Math.max(0,Math.min(1,Number(v)||0));
-export function buildingStatus(p,{coreHealth,scanner,health=100,rocketModules,sampleStage,units=[],online,powerOverride,surfaceTransport=null}={}){
+export function buildingStatus(p,{coreHealth,scanner,health=100,rocketModules,sampleStage,units=[],online,powerOverride,surfaceTransport=null,volumeProgramme=null}={}){
   const connected=Boolean(p.powered),switched=Boolean(p.enabled);
   const local=p.kind==='machine'||p.kind==='lamp';
   const powerText=!switched?'Отключено':!connected?'Нет питания':local?'Автономно':'В сети';
@@ -171,7 +172,9 @@ export function buildingStatus(p,{coreHealth,scanner,health=100,rocketModules,sa
       detail='Автоматический огонь · радиус 300 ед.';
       break;
     case 'relay':
-      title='Управление аванпостом';detail='Сканер: '+(scanner??0)+' / 3';
+      title='Управление аванпостом';
+      if(p.volumeGrid){const stages=volumeProgrammeStages(volumeProgramme,units,{powerOverride}),done=stages.filter(s=>s.done).length;detail='Подтверждённые полевые испытания · '+done+' / '+stages.length;progress=clamp(done/stages.length);progressLabel='Готовность аванпоста';break;}
+      detail='Сканер: '+(scanner??0)+' / 3';
       if(Number.isFinite(rocketModules)){
         detail+=' · '+(sampleStage==='open'?'Свободная геологоразведка':sampleStage==='installed'?'Образец установлен':sampleStage==='delivered'?'Образец доставлен · установи анализатор':sampleStage==='carried'?'Образец ещё в экспедиции':'Нужен образец из пещеры');
         progress=clamp(rocketModules/ROCKET_MODULES);progressLabel='Наземная подготовка '+rocketModules+' / '+ROCKET_MODULES;

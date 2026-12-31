@@ -1,3 +1,4 @@
+import {volumeProgrammeStages} from '../shared/simulation/volume-programme.js';
 import {VOLUME_DRILL_MATERIALS} from '../shared/simulation/materials.js';
 import {dockKey,dockRange,dockMaterials,configureDockRoute,DOCK_STAGE} from '../shared/simulation/surface-transport.js';
 import {surfaceRawMaterials} from '../shared/simulation/surface-geology.js';
@@ -127,7 +128,7 @@ export function setupUI(scene,{bag=soloBag,dispatch}={}){
   const sampleStage=()=>expeditionUIProgress(scene).sampleStage;
   const statusOf=p=>buildingStatus(p,{coreHealth:bag.coreHealth,health:scene.health,scanner:scanner(),
     rocketModules:rocketModules(),sampleStage:sampleStage(),
-    units:scene.units??[],online:scene.snapshot?.online??scene.online,powerOverride:scene.powerOverride,surfaceTransport:scene.snapshot?.surfaceTransport??scene.surfaceTransport});
+    units:scene.units??[],online:scene.snapshot?.online??scene.online,powerOverride:scene.powerOverride,surfaceTransport:scene.snapshot?.surfaceTransport??scene.surfaceTransport,volumeProgramme:(scene.snapshot?.research??scene.research)?.volume});
   let resourceFilter='owned';
   const groupedKeys=new Set(MATERIAL_GROUPS.flatMap(g=>g.keys));
   const groups=[...MATERIAL_GROUPS,...(resourceKeys.some(k=>!groupedKeys.has(k))?[{id:'other',name:'Другие материалы',keys:resourceKeys.filter(k=>!groupedKeys.has(k))}]:[])];
@@ -262,7 +263,7 @@ export function setupUI(scene,{bag=soloBag,dispatch}={}){
   let lastJournalKey='';
   function refreshJournal(){
     const data=journalState(scene),key=JSON.stringify(data);if(lastJournalKey===key)return;lastJournalKey=key;
-    el('journal-summary').innerHTML='<div class="journal-brief"><span>КАРТА ЭКСПЕДИЦИИ</span><strong>Глубина '+data.depth+'/'+MAX_CAVE_SECTOR+'</strong><small>Находки камер '+data.roomClaims+'</small></div><div class="journal-brief"><span>ПОВЕРХНОСТЬ</span><strong>'+data.finds+'/'+data.sites+' находок</strong><small>Большая карта • M</small></div><div class="journal-brief"><span>СНАРЯЖЕНИЕ</span><strong>Костюм '+data.gear.suit+'/'+MAX_GEAR_LEVEL+'</strong><small>Резак '+data.gear.cutter+'/'+MAX_GEAR_LEVEL+'</small></div>';
+    el('journal-summary').innerHTML=data.volume?'<div class="journal-brief"><span>НЕДРА</span><strong>Глубина '+data.depth+(data.depth>=400?'+':'')+' м</strong><small>Возвраты с добычей '+data.returned+'</small></div><div class="journal-brief"><span>ПОЛЕВАЯ ПРОГРАММА</span><strong>'+data.stagesDone+'/'+data.stageCount+' испытаний</strong><small>Реальные операции, не таймер</small></div><div class="journal-brief"><span>ДАЛЬНЯЯ ЦЕЛЬ</span><strong>Стабильный аванпост</strong><small>Ракета — поздний этап</small></div>':'<div class="journal-brief"><span>КАРТА ЭКСПЕДИЦИИ</span><strong>Глубина '+data.depth+'/'+MAX_CAVE_SECTOR+'</strong><small>Находки камер '+data.roomClaims+'</small></div><div class="journal-brief"><span>ПОВЕРХНОСТЬ</span><strong>'+data.finds+'/'+data.sites+' находок</strong><small>Большая карта • M</small></div><div class="journal-brief"><span>СНАРЯЖЕНИЕ</span><strong>Костюм '+data.gear.suit+'/'+MAX_GEAR_LEVEL+'</strong><small>Резак '+data.gear.cutter+'/'+MAX_GEAR_LEVEL+'</small></div>';
     el('journal-goals').innerHTML=data.goals.map((goal,i)=>'<div class="journal-goal '+(goal.done?'done':'')+'"><b>'+String(i+1).padStart(2,'0')+'</b><div><strong>'+goal.title+'</strong><small>'+goal.description+'</small></div><span>'+ (goal.done?'Выполнено':'В работе')+'</span></div>').join('');
   }
   function showTab(next,{focus=false}={}){
@@ -327,7 +328,7 @@ export function setupUI(scene,{bag=soloBag,dispatch}={}){
       +'<div class="meter-block" id="machine-cycle"><div class="meter-label"><span id="machine-progress-label"></span><span id="machine-progress-value"></span></div><div class="progress-track"><div id="machine-progress"></div></div></div>'
       +'<div class="meter-block"><div class="meter-label"><span>Прочность</span><span id="machine-health-value"></span></div><div class="progress-track health-progress"><div id="machine-health"></div></div></div></div>'
       +(p.kind==='furnace'?'<section class="smelting-plan"><span class="eyebrow">РЕЦЕПТЫ ПЕЧИ</span>'+SMELTING.map(r=>'<div class="smelting-row" data-smelting="'+r.id+'"><span></span><small></small></div>').join('')+'</section>':'')
-      +(p.kind==='relay'?'<section id="research-checklist" class="research-checklist" hidden><header><span class="eyebrow">НАЗЕМНАЯ ПРОГРАММА · ИСПЫТАНИЯ</span><strong id="research-tally"></strong></header><div id="research-list"></div></section>':'')+'</div>'
+      +(p.kind==='relay'?'<section id="research-checklist" class="research-checklist" hidden><header><span class="eyebrow">'+(scene.volumeMode?'ПОЛЕВЫЕ ИСПЫТАНИЯ · АВАНПОСТ':'НАЗЕМНАЯ ПРОГРАММА · ИСПЫТАНИЯ')+'</span><strong id="research-tally"></strong></header><div id="research-list"></div></section>':'')+'</div>'
       +'<div class="machine-actions"><span class="eyebrow">УПРАВЛЕНИЕ</span><button id="machine-power"></button>'
       +(outputs.includes(p.kind)?'<button id="machine-output"></button>':'')
       +(p.kind==='freight'?'<button id="freight-upgrade" class="primary"></button><small id="freight-upgrade-hint" class="muted"></small>':'')
@@ -335,8 +336,8 @@ export function setupUI(scene,{bag=soloBag,dispatch}={}){
       +(p.kind==='feeder'?'<label class="machine-filter">Фильтр загрузки<select id="machine-filter">'+conveyorResources.map(k=>'<option value="'+k+'">'+resources[k]+'</option>').join('')+'</select></label>':'')
       +(p.kind==='drill'?'<label class="machine-filter">Сырьё под головкой<select id="machine-filter"><option value="auto">Авто · '+(p.volumeGrid?'ближайшая порода':'предпочтение минералу')+'</option>'+(p.volumeGrid?VOLUME_DRILL_MATERIALS:surfaceRawMaterials).map(k=>'<option value="'+k+'">'+resources[k]+'</option>').join('')+'</select></label><small class="muted">'+(p.volumeGrid?'Реальная порода под головкой, глубина до 176 м. Общий буфер 8 единиц.':'Выбор ограничен реальными клетками под буром. Буфер общий на 8 единиц.')+'</small>':'')
       +(p.kind==='dock'?'<label class="machine-filter">Получатель<select id="dock-route"></select></label><label class="machine-filter">Материал отправки<select id="machine-filter">'+dockMaterials.map(k=>'<option value="'+k+'">'+resources[k]+'</option>').join('')+'</select></label><small id="dock-route-hint" class="muted"></small>':'')
-      +(p.kind==='relay'&&(dispatch||scene.upgradeScanner)?'<button id="machine-scanner" class="scanner-action">Сканер / находка · J</button>':'')
-      +(p.kind==='relay'&&Number.isFinite(rocketModules())&&(dispatch||scene.assembleRocketCore)?'<button id="machine-rocket" class="scanner-action">Подготовка будущей экспедиции</button><small id="rocket-hint" class="muted"></small>':'')
+      +(p.kind==='relay'&&!scene.volumeMode&&(dispatch||scene.upgradeScanner)?'<button id="machine-scanner" class="scanner-action">Сканер / находка · J</button>':'')
+      +(p.kind==='relay'&&!scene.volumeMode&&Number.isFinite(rocketModules())&&(dispatch||scene.assembleRocketCore)?'<button id="machine-rocket" class="scanner-action">Подготовка будущей экспедиции</button><small id="rocket-hint" class="muted"></small>':'')
       +(p.kind==='medbay'&&(dispatch||scene.healAt)?'<button id="machine-heal" class="primary">Лечиться · +40 HP</button>':'')
       +(p.kind==='medbay'&&(dispatch||scene.packFieldMedgel)?'<button id="machine-pack">Упаковать биогель · K</button>':'')
       +(p.kind==='workbench'?Object.keys(GEAR_UPGRADES).map(k=>'<div class="gear-upgrade"><button class="primary" data-gear="'+k+'"></button><small class="muted" data-gear-detail="'+k+'"></small></div>').join(''):'')
@@ -452,6 +453,17 @@ export function setupUI(scene,{bag=soloBag,dispatch}={}){
       el('machine-scanner').disabled=!onCore||!scannerReady;
       setText(el('machine-scanner'),delivered?'Установить анализатор · J':scannerComplete?'Сканер полностью настроен':'Улучшить сканер · J');
     }
+    if(scene.volumeMode&&p.kind==='relay'&&el('research-checklist')){
+      const stages=volumeProgrammeStages((scene.snapshot?.research??scene.research)?.volume,scene.units??[],{powerOverride:scene.powerOverride}),checklist=el('research-checklist');
+      checklist.hidden=false;setText(el('research-tally'),stages.filter(s=>s.done).length+' / '+stages.length);
+      const key=JSON.stringify(stages);if(checklist.dataset.key!==key){
+       const list=el('research-list'),current=stages.findIndex(stage=>!stage.done),oldCurrent=Number(checklist.dataset.current??-1),openStages=new Set([...list.querySelectorAll('details[open]')].map(e=>Number(e.dataset.stage)));
+       if(!list.children.length&&current>=0)openStages.add(current);
+       else if(current!==oldCurrent&&openStages.has(oldCurrent)){openStages.delete(oldCurrent);if(current>=0)openStages.add(current);}
+       checklist.dataset.key=key;checklist.dataset.current=current;
+       list.innerHTML=stages.map((stage,i)=>'<details class="research-stage '+(stage.done?'complete':'')+'" data-stage="'+i+'"'+(openStages.has(i)?' open':'')+'><summary><h4 class="eyebrow">'+stage.name+'</h4><b>'+stage.requirements.filter(r=>r.done).length+'/'+stage.requirements.length+'</b></summary>'+stage.requirements.map(r=>'<div class="research-requirement '+(r.done?'complete':'')+'"><i>'+(r.done?'✓':'○')+'</i><span>'+r.label+'</span><b>'+(r.needed!==undefined?Math.min(r.value,r.needed)+' / '+r.needed:r.done?'Готово':'Нужно')+'</b>'+(r.needed!==undefined?'<div class="research-meter"><i style="width:'+Math.min(100,r.value/r.needed*100)+'%"></i></div>':'')+'</div>').join('')+'</details>').join('');
+      }
+    }
     if(el('machine-rocket')){
       const modules=rocketModules(),complete=modules>=ROCKET_MODULES,hasSample=['installed','open'].includes(sampleStage());
       const recipe=rocketModuleRecipe(modules),hasMaterials=Boolean(recipe)&&Object.entries(recipe.cost).every(([k,n])=>(bag[k]??0)>=n);
@@ -487,7 +499,7 @@ export function setupUI(scene,{bag=soloBag,dispatch}={}){
         setText(detail,recipe?recipe.effect+' · '+Object.entries(recipe.cost).map(([k,n])=>resources[k]+' '+(bag[k]??0)+'/'+n).join(' · '):'Все модификации установлены');
       }
     }
-    setText(el('machine-action-hint'),p.kind==='relay'?(!onCore?'Подойди ближе для обслуживания ядра':delivered?'Образец на базе · установка бесплатна':scannerComplete?'Сканер полностью настроен':
+    setText(el('machine-action-hint'),p.kind==='relay'?(scene.volumeMode?(onCore?'Журнал I — полевые цели и ход испытаний':'Подойди ближе для обслуживания ядра'):!onCore?'Подойди ближе для обслуживания ядра':delivered?'Образец на базе · установка бесплатна':scannerComplete?'Сканер полностью настроен':
       'Сканер: кварц '+(bag.crystal??0)+'/4 · керамика '+(bag.metal??0)+'/2'):s.powerState);
     setText(el('cargo-capacity'),s.cargoCapacity?s.cargo+' / '+s.cargoCapacity+' ед.':'');
     for(const row of el('transfer-table').querySelectorAll('.transfer-row')){

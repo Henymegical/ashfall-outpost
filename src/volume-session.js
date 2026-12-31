@@ -1,3 +1,4 @@
+import {volumeProgrammeStages} from '../shared/simulation/volume-programme.js';
 import {outpostEndpoint} from '../shared/protocol/endpoint.js';
 import {invalidateVolumeSurfaceCache} from '../shared/simulation/volume-surface.js';
 import {devCameraMovementYaw} from './volume-dev-camera.js';
@@ -64,6 +65,15 @@ export function attachVolumeSession(scene,state){
   for(const p of previous.values()){changed=true;if(scene.openUnit===p)scene.toggleBag(false);p.view?.destroy();p.marker?.destroy();p.portMarker?.destroy();p.cargoView?.destroy();const i=scene.props.indexOf(p);if(i>=0)scene.props.splice(i,1);}
   const sameOrder=scene.units.length===next.length&&scene.units.every((p,i)=>p===next[i]);
   if(!sameOrder){scene.units=next;state.unitSet=new Set(next);}if(changed){invalidatePropIndex(scene.props);state.rebuildCollision?.();}
+  // Check the small field programme on the authoritative snapshot, not
+  // on a speculative local craft action. Announce each stage at most once
+  // per session, including power toggles or returning from menus.
+  if(s.research?.volume&&(first||s.time-(state.programmeAt??-Infinity)>=500)){
+   state.programmeAt=s.time;state.programmeAnnounced??=new Set();
+   const finished=volumeProgrammeStages(s.research.volume,next,{powerOverride:s.powerOverride}).filter(stage=>stage.done&&!state.programmeAnnounced.has(stage.name));
+   for(const stage of finished)state.programmeAnnounced.add(stage.name);
+   if(!first&&finished.length)feedback('Полевые испытания: '+finished.map(stage=>stage.name).join(' · ')+' — подтверждены');
+  }
   const power=document.getElementById('power');power.textContent=(s.powerOverride?'● Тест-питание':s.online?'● Поле сети':'○ Нет питания')+'  '+next.filter(p=>p.powered).length+'/'+next.length;
   const ids=new Set(Object.keys(s.volumeActors));
   for(const [id,view] of peerViews)if(!ids.has(id)){view.destroy();peerViews.delete(id);}
@@ -89,7 +99,7 @@ export function attachVolumeSession(scene,state){
   }
  };
  scene.startWave=()=>state.dispatch('start-wave');scene.repair=()=>state.dispatch('repair');scene.useFieldMedgel=()=>state.dispatch('medgel-use');scene.upgradeScanner=()=>state.dispatch('scanner');
- const power=document.getElementById('power');power.onclick=()=>{state.dispatch('power-all');power.blur();};
+  const power=document.getElementById('power');power.onclick=()=>{state.dispatch('power-all');power.blur();};
  scene.keys.F.on('up',()=>state.dispatch('volume-mine-stop'));
  const oldInteract=scene.interact.bind(scene);scene.interact=key=>{
   if(scene.building&&key==='R'&&scene.ghost){const p=rotateBody(scene.ghost);scene.dir=p.dir;scene.portLane=p.portLane;return;}

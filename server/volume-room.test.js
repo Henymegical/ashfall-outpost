@@ -23,9 +23,10 @@ test('actual SDK peers run Ashfall match on one authoritative volume and receive
  const now=actor(b,a.sessionId).position;assert.ok(vlength(vsub(now,before))>150&&vlength(vsub(now,before))<300);
  const privateBefore=b.state.bags.get(b.sessionId).ore;
  const direction=vscale(vnorm(now),-1);
- a.send(COMMAND_MESSAGE,{type:'volume-mine',id:1,direction});a.send(COMMAND_MESSAGE,{type:'volume-mine-stop',id:2});
+ a.send(COMMAND_MESSAGE,{type:'volume-mine',id:1,direction,research:{volume:{handMined:999,returnedSurveys:999}}});a.send(COMMAND_MESSAGE,{type:'volume-mine-stop',id:2});
  await until(()=>replicas.get(a).edits.size>0&&replicas.get(b).edits.size>0,'streamed edits');
- assert.deepEqual([...replicas.get(a).edits].sort(),[...replicas.get(b).edits].sort());assert.deepEqual([...replicas.get(a).edits].sort(),[...local.match.volumeWorld.edits].sort());
+ assert.deepEqual([...replicas.get(a).edits].sort(),[...replicas.get(b).edits].sort());
+ await until(()=>JSON.parse(a.state.research).volume?.handMined>0&&JSON.parse(b.state.research).volume?.handMined>0,'authoritative programme replicated');assert.deepEqual(JSON.parse(a.state.research).volume,JSON.parse(b.state.research).volume);assert.equal(JSON.parse(a.state.research).volume.returnedSurveys,0);assert.ok(JSON.parse(a.state.research).volume.handMined<=12);assert.deepEqual([...replicas.get(a).edits].sort(),[...local.match.volumeWorld.edits].sort());
  assert.equal(b.state.bags.get(b.sessionId).ore,privateBefore);assert.deepEqual([...a.state.bags.keys()],[a.sessionId]);assert.deepEqual([...b.state.bags.keys()],[b.sessionId]);
  const c=await new Client(endpoint).joinById(a.roomId,opts);const cWorld=createPlanetVolume(7);c.onMessage('volume-reset',()=>{});c.onMessage('volume-chunk',msg=>applyVolumeEdits(cWorld,msg.edits));c.onMessage(RESULT_MESSAGE,()=>{});c.send('volume-ready',{});
  await until(()=>cWorld.edits.size>0,'late join receives edited terrain');assert.deepEqual([...cWorld.edits].sort(),[...replicas.get(a).edits].sort());

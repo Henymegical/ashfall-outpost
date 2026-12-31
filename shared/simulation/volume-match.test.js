@@ -22,6 +22,7 @@ test('the established match has a single authoritative volume, fixed input, real
  const saved=serializeVolumeMatch(match),world=createPlanetVolume(7,saved.volumeWorld);
  assert.deepEqual([...world.edits],[...match.volumeWorld.edits]);
  assert.deepEqual(saved.volumeActors.a.position,a.volumeActor.position);
+ assert.ok(saved.research.volume.handMined>0);assert.equal(saved.research.volume.returnedSurveys,0);assert.ok(saved.players.a.survey.started);const loaded=createMatch(0,7,{volume:true,raw:saved});addPlayer(loaded,'a');assert.deepEqual(loaded.research.volume,saved.research.volume);
  assert.ok(parseVolumeCommand({type:'volume-mine',id:4,direction:[NaN,0,1]})===null);
 });
 test('existing personal manufacturing and powered buildings still use the same authoritative match',()=>{
@@ -54,4 +55,9 @@ test('the authoritative build command places a conveyor on a real moderately til
   assert.equal(result.error,null);placed=p;
  }
  assert.ok(placed,'actual slope fixture found');assert.ok(m.units.some(p=>p.kind==='belt'&&p.x===placed.x&&p.y===placed.y));
+});
+test('obsolete flat-world scanner and rocket commands do not bypass the spherical field programme',()=>{
+ const m=createMatch(0,7,{volume:true}),a=addPlayer(m,'a');const stock={...a.bag};
+ for(const type of ['scanner','rocket-module'])assert.equal(applyCommand(m,a,{type,id:1}).error,'unavailable');
+ assert.deepEqual(a.bag,stock);assert.equal(m.rocketModules,0);
 });
