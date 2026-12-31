@@ -21,7 +21,8 @@ export function attachVolumeSession(scene,state){
  panel.hidden=solo;panel.querySelector('.mode-link').href='/?world=volume&seed='+scene.seed;
  const setStatus=value=>{connected=value==='connected';status.textContent=value==='connected'?(local?'Локальная сессия · планета':'Кооператив · планета'):value==='reconnecting'?'Переподключение…':value==='closed'?'Соединение закрыто':'Подключение…';if(!connected){pending=[];accumulator=0;}};
  const feedback=message=>{if(scene.inBag)document.getElementById('modal-feedback').textContent=message;else scene.message(message);};
- state.dispatch=(type,fields={},label)=>{if(!connected||!session){feedback('Подключение к миру…');return;}const id=++action;commands.set(id,{type,label});session.send({type,id,...fields});};
+ state.dispatch=(type,fields={},label)=>{if(state.menuOpen)return;if(!connected||!session){feedback('Подключение к миру…');return;}const id=++action;commands.set(id,{type,label});session.send({type,id,...fields});};
+ state.setMenuPause=value=>{if(solo){pending=[];accumulator=0;session?.setPaused?.(value);if(value)scene.saveProgressAsync?.();}else if(value&&connected&&session){session.send({type:'volume-mine-cancel',id:++action});}};
  const handlers={
   onStatus:setStatus,
   onResult:r=>{const c=commands.get(r.id);commands.delete(r.id);if(!c)return;if(r.error)feedback(ERRORS[r.error]??'Действие недоступно');else if(c.type==='build'){if(scene.building!=='belt')scene.select(false);}
@@ -68,7 +69,7 @@ export function attachVolumeSession(scene,state){
   }
  }
  state.sessionStep=(dt,x,y)=>{
-  if(!connected||!initialized)return 0;
+  if(!connected||!initialized||solo&&state.menuOpen)return 0;
   accumulator+=dt;let traveled=0;
   while(accumulator>=STEP_MS){accumulator-=STEP_MS;
    const cmd={type:'volume-move',seq:++sequence,x,y,yaw:state.yaw,jump:!!state.jumpPending};state.jumpPending=false;session.send(cmd);pending.push(cmd);
@@ -97,6 +98,7 @@ export function attachVolumeSession(scene,state){
  let raw=null;if(solo)try{const data=JSON.parse(localStorage.getItem(saveKey));if(data?.version===2&&data.seed===scene.seed)raw=data;}catch{}
  const save=()=>{if(!solo||!session?.save)return;try{localStorage.setItem(saveKey,JSON.stringify(session.save()));}catch{scene.message('Не удалось записать сохранение');}};
  scene.saveProgress=save;
+ scene.saveProgressAsync=async()=>{if(!solo||!session?.save)return false;try{const data=session.saveAsync?await session.saveAsync():session.save();if(!data)return false;localStorage.setItem(saveKey,JSON.stringify(data));return true;}catch{return false;}};
  if(solo){scene.time.addEvent({delay:5000,loop:true,callback:save});window.addEventListener('pagehide',save);document.getElementById('restart').onclick=()=>{localStorage.removeItem(saveKey);location.reload();};}
  scene.events.once('shutdown',()=>{save();ended=true;session?.close();window.removeEventListener('pagehide',save);for(const view of peerViews.values())view.destroy();});
  (async()=>{
@@ -106,7 +108,7 @@ export function attachVolumeSession(scene,state){
     catch(e){console.warn('Local worker fallback',e);session=(await import('../coop-build/src/coop/local-session.js')).connectLocal({...handlers,volume:true,seed:scene.seed,raw});}
    }else session=await(await import('../coop-build/src/coop/colyseus-session.js')).connectColyseus({...handlers,volume:true,seed:scene.seed,roomId:params.get('room'),endpoint:import.meta.env.VITE_OUTPOST_SERVER||location.protocol+'//'+location.hostname+':2567'});
    if(ended){session.close();return;}
-   state.session=session;setStatus('connected');if(latest)applySnapshot(latest);
+   state.session=session;setStatus('connected');if(latest)applySnapshot(latest);if(state.menuOpen&&solo)session.setPaused?.(true);
    if(session.roomId){const url=new URL(location.href);url.searchParams.set('seed',scene.seed);url.searchParams.set('room',session.roomId);invite.value=url.href;inviteRow.hidden=false;invite.onclick=()=>invite.select();}
   }catch(e){status.textContent='Не удалось подключиться: '+e.message;console.warn('Volume session',e);}
  })();

@@ -62,6 +62,7 @@ import { ground, createProp, paintEquipment, placeActor } from './primitives.js'
 import { carbine, drawRounds } from './projectiles.js';
 import { PixelBrush } from './pixel-brush.js';
 import './style.css';
+import './ashfall-terminal.css';
 
 const surfaceReturn = { x: 1728, y: 785 };
 const BUILD_RANGE = 280;
@@ -184,7 +185,7 @@ class Planet extends Phaser.Scene {
     if(!volumeSessionRequested())autosave(this);else this.saveProgress=()=>{};
     const bind=(key,fn)=>this.keys[key].on('down',(_,event)=>{
       if(this.journey?.view)return;
-      if(event.repeat || (event.target?.closest?.('input,textarea,[contenteditable=true]')) || (this.inBag && !['I','ESC'].includes(key) && !(this.openUnit&&['T','R','Z','C'].includes(key)) && !(this.openUnit?.kind==='relay'&&key==='J')))return;
+      if(event.repeat || (this.volumePlanet?.menuOpen&&key!=='ESC') || (event.target?.closest?.('input,textarea,[contenteditable=true]')) || (this.inBag && !['I','ESC'].includes(key) && !(this.openUnit&&['T','R','Z','C'].includes(key)) && !(this.openUnit?.kind==='relay'&&key==='J')))return;
       fn();
     });
     this.keys.J=this.input.keyboard.addKey('J');
@@ -201,7 +202,7 @@ class Planet extends Phaser.Scene {
     };
     bind('J',()=>this.upgradeScanner());
     bind('I',()=>this.toggleBag());
-    bind('ESC',()=>this.inBag?this.toggleBag(false):this.select(false));
+    bind('ESC',()=>{if(this.volumePlanet?.menuOpen){this.volumePlanet.closePauseMenu?.();return;}if(this.inBag){this.toggleBag(false);return;}if(this.building||this.volumePlanet?.levelMode||!this.volumeMode){this.select(false);return;}this.volumePlanet?.togglePauseMenu?.();});
     bind('R',()=>this.volumeMode?this.interact('R'):this.repair());
     bind('L',()=>{if(this.volumeMode)this.repair();});
     bind('Y',()=>{if(this.volumeMode)this.volumePlanet?.toggleLevel?.();});
@@ -235,7 +236,7 @@ class Planet extends Phaser.Scene {
     for(const key of ['X','Z','C','V']) bind(key,()=>this.interact(key));
     this.input.on('pointerdown',pointer=>{
       if(this.journey?.view)return;
-      if(this.inBag)return;
+      if(this.inBag||this.volumePlanet?.menuOpen)return;
       if(this.volumePlanet?.levelMode){if(isSecondaryPress(pointer))this.volumePlanet.toggleLevel(false);else if(isPrimaryPress(pointer))this.volumePlanet.applyLevel(pointer);return;}
       if(isSecondaryPress(pointer)){
         if(this.building){this.select(false);return}

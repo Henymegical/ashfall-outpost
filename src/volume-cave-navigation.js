@@ -33,10 +33,10 @@ export function attachVolumeCaveNavigation(scene,state){
  if(solo)try{const raw=JSON.parse(localStorage.getItem(key));if(raw&&Array.isArray(raw.points)&&raw.points.length<=CAVE_TRAIL_LIMIT&&raw.points.every(p=>Array.isArray(p)&&p.length===3&&p.every(Number.isFinite)))trail=raw;}catch{}
  const saveTrail=()=>{if(solo&&state.session&&scene.snapshot?.worldMode==='volume')try{localStorage.setItem(key,JSON.stringify(trail));}catch{}};window.addEventListener('pagehide',saveTrail);
  function toggle(){if(panel.hidden)return;open=!open;map.hidden=!open;description.hidden=!open;button.setAttribute('aria-expanded',String(open));button.blur();}
- button.addEventListener('click',toggle);scene.input.keyboard.on('keydown-M',e=>{if(!e.repeat&&!scene.inBag)toggle();});
+ button.addEventListener('click',toggle);scene.input.keyboard.on('keydown-M',e=>{if(!e.repeat&&!scene.inBag&&!state.menuOpen)toggle();});
  state.drawCaveNavigation=time=>{
   if(!state.session||scene.snapshot?.worldMode!=='volume'||!scene.snapshot?.volumeActors?.[state.session.playerId])return;
-  const actor=state.actor,position=actor.position,depth=volumeDepth(state.world,position);trail=recordCaveTrail(trail,position,depth,(a,b)=>lineClearVolume(state.world,vadd(a,vscale(vnorm(a),14)),vadd(b,vscale(vnorm(b),14))));panel.hidden=depth<22||scene.inBag;
+  const actor=state.actor,position=actor.position,depth=volumeDepth(state.world,position);trail=recordCaveTrail(trail,position,depth,(a,b)=>lineClearVolume(state.world,vadd(a,vscale(vnorm(a),14)),vadd(b,vscale(vnorm(b),14))));panel.hidden=depth<22||scene.inBag||state.menuOpen;
   if(solo&&time-lastSave>2000){lastSave=time;saveTrail();}
   if(panel.hidden||!open||time-lastDraw<125||!ctx)return;lastDraw=time;
   const cut=state.renderer.aperture;if(cut!==aperture){aperture=cut;points=apertureMapPoints(cut);}

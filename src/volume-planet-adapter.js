@@ -1,3 +1,4 @@
+import {attachVolumePauseMenu} from './volume-pause-menu.js';
 import {attachVolumeCaveNavigation} from './volume-cave-navigation.js';
 import {pickCaveRock} from './volume-cave-picking.js';
 import {VOLUME_SURFACE_BIOMES,VOLUME_CAVE_BIOMES,surfaceBiomeAt,caveBiomeAt} from '../shared/simulation/volume-biome.js';
@@ -64,7 +65,7 @@ export function attachVolumePlanet(scene,saved){
  attachVolumeFinish(scene,grid);const fogButton=document.querySelector('#fog-toggle');if(fogButton)grid.append(fogButton);
  const lock=document.createElement('button');lock.type='button';lock.id='camera-lock-toggle';lock.className='panel';lock.dataset.effect='cameraLock';lock.textContent='Фиксация камеры';lock.title='Строго держать героя в центре вместо мягкого следования';
  lock.onclick=()=>{graphicsSettings.set('cameraLock',!graphicsSettings.enabled('cameraLock'));lock.blur();};const unsubscribeLock=graphicsSettings.subscribe(s=>lock.setAttribute('aria-pressed',String(s.cameraLock)));scene.events.once('shutdown',unsubscribeLock);
- dock.append(lock,details);document.body.append(dock);attachVolumeTouchControls(scene,state,dock);
+ dock.append(lock,details);document.body.append(dock);attachVolumeTouchControls(scene,state,dock);attachVolumePauseMenu(scene,state,details);
  scene.events.once('shutdown',()=>{if(fogButton)document.body.append(fogButton);dock.remove();});
  const coopLink=document.querySelector('.coop-entry');if(coopLink){coopLink.href='?world=volume&coop=online&seed='+scene.seed;coopLink.textContent='Кооп';}scene.journey={view:null,trackSurface:o=>o,save:()=>null};
  state.starterDeposits=createVolumeStarterDeposits(world);state.natural=new Map();state.naturalOverrides=new Map();state.natureRegion='';state.natureAnchor=null;state.pendingNature=[];state.natureWorker=null;state.natureToken=0;state.naturePrepareMs=0;state.natureRetiring=new Map();state.natureViews=new Set();state.natureQueueDrained=false;state.natureBusy=false;state.natureDirty=false;
@@ -143,9 +144,9 @@ export function attachVolumePlanet(scene,saved){
   state.camera.cutSlope=state.cutSlope;const rear=vsub(state.camera.view,vscale(actor.frame.up,vdot(state.camera.view,actor.frame.up)));state.camera.cutRear=state.cutaway>.12?vnorm(rear):[0,0,0];state.chartYaws=new Map();state.artGroupPoses=new Map();
   return state.camera;
  };
- const orbit=(key,sign)=>scene.input.keyboard.on('keydown-'+key,event=>{if(!event.repeat&&!scene.inBag)state.orbit.turn(sign);});
+ const orbit=(key,sign)=>scene.input.keyboard.on('keydown-'+key,event=>{if(!event.repeat&&!scene.inBag&&!state.menuOpen)state.orbit.turn(sign);});
  orbit('Q',-1);orbit('E',1);
- scene.input.on('wheel',(_pointer,_objects,_dx,dy)=>{if(scene.inBag)return;if(state.levelMode){state.adjustBrush?.(Math.sign(dy));return;}state.distance=Math.max(300,Math.min(1150,state.distance+Math.sign(dy)*65));});
+ scene.input.on('wheel',(_pointer,_objects,_dx,dy)=>{if(scene.inBag||state.menuOpen)return;if(state.levelMode){state.adjustBrush?.(Math.sign(dy));return;}state.distance=Math.max(300,Math.min(1150,state.distance+Math.sign(dy)*65));});
  function anchor(p){
   const k=p.kind+':'+p.x+':'+p.y+':'+p.w+':'+p.h;let point=state.anchors.get(k);
   if(!point){point=volumeUnitCenter(world,p,{accurate:true});state.anchors.set(k,point);if(state.anchors.size>3000)state.anchors.delete(state.anchors.keys().next().value);}
@@ -327,7 +328,7 @@ export function attachVolumePlanet(scene,saved){
   }
  };
  state.update=(time,delta)=>{
-  const dt=Math.min(delta,50),keys=scene.keys,touch=volumeTouchAxes(state.touchMove??{x:0,y:0}),x=scene.inBag?0:(Number(keys.D.isDown||keys.RIGHT.isDown)-Number(keys.A.isDown||keys.LEFT.isDown)||touch.x),y=scene.inBag?0:(Number(keys.W.isDown||keys.UP.isDown)-Number(keys.S.isDown||keys.DOWN.isDown)||-touch.y),moving=Math.hypot(x,y)>0;
+  const dt=Math.min(delta,50),keys=scene.keys,touch=volumeTouchAxes(state.touchMove??{x:0,y:0}),x=scene.inBag||state.menuOpen?0:(Number(keys.D.isDown||keys.RIGHT.isDown)-Number(keys.A.isDown||keys.LEFT.isDown)||touch.x),y=scene.inBag||state.menuOpen?0:(Number(keys.W.isDown||keys.UP.isDown)-Number(keys.S.isDown||keys.DOWN.isDown)||-touch.y),moving=Math.hypot(x,y)>0;
   // Canonical radial actor, not a 2D map boundary or teleport.
   const priorActor=[...actor.position];const traveled=state.sessionStep?state.sessionStep(dt,x,y):stepVolumePlayer(world,actor,{x,y,yaw:state.yaw},dt);scene.walking=state.sessionStep?Boolean(state.renderMoving):moving&&traveled>.1;scene.health=actor.health;
   const movementDelta=vsub(actor.position,priorActor);if(vlength(movementDelta)>.05&&moving)state.moveFacingWorld=vnorm(movementDelta);const p=radialToVolumeGrid(actor.position);scene.position=p;state.syncNature();
@@ -357,7 +358,7 @@ export function attachVolumePlanet(scene,saved){
   if(scene.building||state.levelMode){state.aim=null;state.hoverUnit=null;}
   else if(time-(state.lastAimAt??-Infinity)>60||state.lastAimPointerX!==scene.input.activePointer.x||state.lastAimPointerY!==scene.input.activePointer.y){state.lastAimAt=time;state.lastAimPointerX=scene.input.activePointer.x;state.lastAimPointerY=scene.input.activePointer.y;state.aim=miningTarget();state.hoverUnit=scene.pointerInGame&&state.cutaway<.25?scene.targetUnit(false):null;}
   if(state.levelMode)pulseLevel(time);scene.drawCellPreview();
-  if(time-state.lastUI>200){state.lastUI=time;scene.updateStatus();if(state.mining)document.getElementById('hint').textContent='Выработка породы · '+Math.round(state.mining.elapsed/gearMiningTime(scene.gear,1100)*100)+'%';else if(state.levelMode)document.getElementById('hint').textContent=(state.levelHeld?'Опорная высота '+Math.round(state.levelReference?.targetRadius-world.radius)+' · ':'ЛКМ — выбрать высоту и вести · ')+'Кисть '+(state.levelRadius??36)+' · камень '+(gameState.stone??0)+' · колесо меняет размер · Y/Esc';else if(scene.building)document.getElementById('hint').textContent=scene.placementError(scene.getCell(scene.input.activePointer))||'ЛКМ — поставить · R — повернуть';else document.getElementById('hint').textContent=state.aim?(state.aim.reachable===false?'Порода вне досягаемости: ':'F — копать ')+(MATERIALS[state.aim.material]?.short??'порода'):'WASD — ходьба · Space — прыжок · Q/E — камера · F — копать · R — поворот';}
+  if(time-state.lastUI>200){state.lastUI=time;scene.updateStatus();const modeLabel=document.getElementById('terminal-mode');if(modeLabel){modeLabel.textContent=state.levelMode?'ТЕРРАФОРМ':scene.building?'СТРОИТЕЛЬСТВО':state.frameDepth>25?'ЭКСПЕДИЦИЯ':scene.equipped?'КАРАБИН':'ПОЛЕВОЙ РЕЖИМ';modeLabel.dataset.mode=state.levelMode?'terraform':scene.building?'build':state.frameDepth>25?'cave':'surface';}if(state.mining)document.getElementById('hint').textContent='Выработка породы · '+Math.round(state.mining.elapsed/gearMiningTime(scene.gear,1100)*100)+'%';else if(state.levelMode)document.getElementById('hint').textContent=(state.levelHeld?'Опорная высота '+Math.round(state.levelReference?.targetRadius-world.radius)+' · ':'ЛКМ — выбрать высоту и вести · ')+'Кисть '+(state.levelRadius??36)+' · камень '+(gameState.stone??0)+' · колесо меняет размер · Y/Esc';else if(scene.building)document.getElementById('hint').textContent=scene.placementError(scene.getCell(scene.input.activePointer))||'ЛКМ — поставить · R — повернуть';else document.getElementById('hint').textContent=state.aim?(state.aim.reachable===false?'Порода вне досягаемости: ':'F — копать ')+(MATERIALS[state.aim.material]?.short??'порода'):'WASD — ходьба · Space — прыжок · Q/E — камера · F — копать · R — поворот';}
  };
  state.serialize=()=>({volumeWorld:serializePlanetVolume(world),volumePlayer:serializeVolumePlayer(actor)});
  updateCamera();renderer.render(state.camera,actor.position);scene.updateStatus();

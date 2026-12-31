@@ -11,16 +11,16 @@ export function attachVolumeTouchControls(scene,state,dock){
  const panel=document.createElement('div');panel.id='volume-touch-controls';panel.hidden=true;panel.setAttribute('aria-label','Сенсорное управление');
  const stick=document.createElement('div');stick.className='volume-touch-stick';stick.setAttribute('role','group');stick.setAttribute('aria-label','Джойстик движения');const knob=document.createElement('span');stick.append(knob);panel.append(stick);
  const actions=document.createElement('div');actions.className='volume-touch-actions';panel.append(actions);
- let active=null,enabled=false;
+ let active=null,enabled=false,previousBuildOpen=false;
  function reset(){active=null;state.touchMove={x:0,y:0};knob.style.transform='translate(-50%, -50%)';}
- function setEnabled(on){enabled=Boolean(on);panel.hidden=!enabled;state.touchEnabled=enabled;button.setAttribute('aria-pressed',String(enabled));document.body.classList.toggle('volume-touch-mode',enabled);if(!enabled)reset();try{localStorage.setItem('ashfall-touch-controls',String(enabled));}catch{}}
+ function setEnabled(on){const kit=document.querySelector('#build-kit'),next=Boolean(on);if(next&&!enabled&&kit){previousBuildOpen=kit.open;kit.open=false;}else if(!next&&enabled&&kit)kit.open=previousBuildOpen;enabled=next;panel.hidden=!enabled;state.touchEnabled=enabled;button.setAttribute('aria-pressed',String(enabled));document.body.classList.toggle('volume-touch-mode',enabled);if(!enabled)reset();try{localStorage.setItem('ashfall-touch-controls',String(enabled));}catch{}}
  function move(e){const r=stick.getBoundingClientRect(),dx=e.clientX-r.left-r.width/2,dy=e.clientY-r.top-r.height/2,radius=Math.max(16,Math.min(r.width,r.height)*.32),v=volumeTouchVector(dx,dy,radius);state.touchMove=v;knob.style.transform=`translate(calc(-50% + ${v.x*radius}px),calc(-50% + ${v.y*radius}px))`;}
- stick.addEventListener('pointerdown',e=>{if(active!==null||scene.inBag)return;e.preventDefault();e.stopPropagation();active=e.pointerId;stick.setPointerCapture(e.pointerId);move(e);});
+ stick.addEventListener('pointerdown',e=>{if(active!==null||scene.inBag||state.menuOpen)return;e.preventDefault();e.stopPropagation();active=e.pointerId;stick.setPointerCapture(e.pointerId);move(e);});
  stick.addEventListener('pointermove',e=>{if(e.pointerId===active)move(e);});
  for(const name of ['pointerup','pointercancel','lostpointercapture'])stick.addEventListener(name,e=>{if(e.pointerId===active)reset();});
  const invoke=key=>{const k=scene.keys[key];k?.emit('down',k,{repeat:false,target:null});};
  function add(label,title,fn){const b=document.createElement('button');b.type='button';b.textContent=label;b.title=title;b.setAttribute('aria-label',title);b.addEventListener('pointerdown',e=>e.stopPropagation());b.addEventListener('click',e=>{e.preventDefault();fn();b.blur();});actions.append(b);}
- add('Q','Поворот камеры влево',()=>{if(!scene.inBag)state.orbit.turn(-1);});add('E','Поворот камеры вправо',()=>{if(!scene.inBag)state.orbit.turn(1);});
+ add('Q','Поворот камеры влево',()=>{if(!scene.inBag&&!state.menuOpen)state.orbit.turn(-1);});add('E','Поворот камеры вправо',()=>{if(!scene.inBag&&!state.menuOpen)state.orbit.turn(1);});
  add('−','Отдалить',()=>{if(!scene.inBag){if(state.levelMode)state.adjustBrush?.(1);else state.distance=Math.min(1150,state.distance+130);}});add('+','Приблизить',()=>{if(!scene.inBag){if(state.levelMode)state.adjustBrush?.(-1);else state.distance=Math.max(300,state.distance-130);}});
  add('F','Добыть выбранное',()=>invoke('F'));add('Y','Режим выравнивания грунта',()=>invoke('Y'));add('T','Открыть постройку',()=>invoke('T'));add('R','Повернуть постройку',()=>invoke('R'));add('X','Разобрать постройку',()=>invoke('X'));
  add('I','Инвентарь и строительство',()=>invoke('I'));add('↑','Прыжок',()=>invoke('SPACE'));add('H','Оружие',()=>invoke('H'));add('Esc','Отменить или закрыть',()=>invoke('ESC'));

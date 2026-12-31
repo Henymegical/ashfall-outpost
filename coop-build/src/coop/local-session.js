@@ -12,7 +12,7 @@ export function connectLocal({ onSnapshot, onResult, seed=null,spawnCave=false,v
   const playerId = 'local';
   const player=addPlayer(match, playerId);
   if(spawnCave&&!volume){Object.assign(player,match.terrain.entry);enterCave(match,player);}
-  let closed = false;
+  let closed = false,paused=false;
   let commands = [],volumeEpoch=-1,volumeChunks=new Map();
   const stream=()=>{
    if(!volume)return;
@@ -25,6 +25,7 @@ export function connectLocal({ onSnapshot, onResult, seed=null,spawnCave=false,v
   const publish = () => onSnapshot(readSnapshot(projectMatch(match), playerId));
 
   const timer = setInterval(() => {
+    if(paused)return;
     const pending=commands;commands=[];
     const deferred=withYaw(BASE_YAW,()=>processQueuedActions(match,pending,
       ()=>match.players.get(playerId),(_,result)=>onResult(result)));
@@ -41,11 +42,12 @@ export function connectLocal({ onSnapshot, onResult, seed=null,spawnCave=false,v
     roomId: null,
     send(payload) {
       const command = volume?(parseVolumeCommand(payload)??parseCommand(payload)):parseCommand(payload);
-      if (closed || !command) return;
+      if (closed || paused || !command) return;
       if (command.type === MOVE||command.type==='volume-move') applyCommand(match, match.players.get(playerId), command);
       else commands.push({command});
     },
     save:()=>volume?serializeVolumeMatch(match):null,
+    setPaused(value){paused=Boolean(value);if(paused&&volume){const actor=match.players.get(playerId);if(actor){actor.volumeMove={...actor.volumeMove,x:0,y:0,jump:false,received:-Infinity};actor.volumeQueue.length=0;actor.volumeMine=null;}}return paused;},
     close() {
       closed = true;
       clearInterval(timer);

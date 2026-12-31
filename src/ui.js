@@ -107,7 +107,7 @@ function resourceIcon(key){
 export function setupUI(scene,{bag=soloBag,dispatch}={}){
   scene.stock ??= createStock();
   scene.selected=slots.includes('drill')?'drill':slots[0];
-  const recipeKinds=slots.filter(k=>recipes[k]),available=k=>!scene.volumeMode||volumeBuildAvailable(k);
+  const available=k=>!scene.volumeMode||volumeBuildAvailable(k),recipeKinds=slots.filter(k=>recipes[k]&&available(k));
   let tab='bag',recipeKind=recipeKinds.includes('belt')?'belt':recipeKinds[0],batch=1,transferAmount=1;
   let filter='all',category='all',returnFocus=null;
   const icons=Object.fromEntries(slots.map(k=>[k,equipmentIcon(scene,unit(k,0,0))]));
@@ -143,11 +143,13 @@ export function setupUI(scene,{bag=soloBag,dispatch}={}){
   }
   for(const button of resourcePanel.querySelectorAll('[data-resource-filter]'))button.onclick=()=>{resourceFilter=button.dataset.resourceFilter;refreshResources();};
   el('slots').replaceChildren();el('cards').replaceChildren();
-  for(const id of ['slots','cards'])el(id).classList.toggle('many-buildings',slots.length>8);
+  for(const id of ['slots','cards'])el(id).classList.toggle('many-buildings',slots.filter(available).length>8);
+  if(scene.volumeMode){el('build-kit').open=!matchMedia('(pointer:coarse)').matches;el('build-kit').querySelector('summary span').textContent='1–8';}
   const vital=(key,label,max)=>'<span class="vital vital-'+key+'"><span>'+label+'</span><strong data-vital="'+key+'">—</strong><i class="hud-meter"><b data-hud-meter="'+key+'"></b></i></span>';
   el('stats').innerHTML=vital('health','ЗДОРОВЬЕ',100)+vital('coreHealth','ЯДРО',150)
     +['ore','metal','crystal','fiber','stone','alloy','medgel'].map(k=>'<span class="vital vital-'+k+' hud-resource" '+(k==='medgel'?'hidden title="K — использовать биогель"':'title="'+resources[k]+'"')+'>'+image(resourceIcons[k])+'<strong data-vital="'+k+'">0</strong></span>').join('')+'<div id="hud-cargo-summary" hidden></div>';
   for(const [i,kind] of slots.entries()){
+    if(scene.volumeMode&&!available(kind))continue;
     for(const id of ['slots','cards']){
       const button=document.createElement('button');
       button.type='button';button.className='slot';button.dataset.item=kind;button.title=items[kind][0]+' — '+(available(kind)?buildingProfile(kind).description:'Пока недоступно · будущий этап');button.disabled=id==='slots'&&!available(kind);button.classList.toggle('deferred',!available(kind));
@@ -294,7 +296,7 @@ export function setupUI(scene,{bag=soloBag,dispatch}={}){
     if(machine)el('modal-icon').src=icons[scene.openUnit.kind];
     setText(el('modal-kicker'),machine?'АВАНПОСТ / ОБСЛУЖИВАНИЕ':'ПОЛЕВОЙ ТЕРМИНАЛ');
     setText(el('modal-subtitle'),machine?buildingProfile(scene.openUnit.kind).role:'Личные ресурсы и оборудование');
-    setText(el('modal-footer'),machine?'T / Esc — закрыть · R — поворот корпуса · L — ремонт ближайшей вне окна · Мир продолжает работать':'I / Esc — закрыть · 1–9, 0 — быстрый выбор построек вне меню');
+    setText(el('modal-footer'),machine?'T / Esc — закрыть · R — поворот корпуса · L — ремонт ближайшей вне окна · Мир продолжает работать':scene.volumeMode?'I / Esc — закрыть · 1–8 — быстрый выбор построек':'I / Esc — закрыть · 1–9, 0 — быстрый выбор построек вне меню');
     el('shade').hidden=false;el('inventory').scrollTop=0;
     el('bag').setAttribute('aria-expanded','true');
     feedback('');

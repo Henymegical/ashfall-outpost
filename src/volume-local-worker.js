@@ -11,6 +11,8 @@ self.onmessage=({data})=>{
     onResult:r=>{send('result',r);save(true);},onVolumeReset:r=>send('reset',r),onVolumeChunk:r=>send('chunk',r)});
    send('ready',{playerId:session.playerId,roomId:null});save(true);
   }else if(data.kind==='command')session?.send(data.payload);
+  else if(data.kind==='pause'){session?.setPaused?.(Boolean(data.value));save(true);}
+  else if(data.kind==='save-confirm'&&session?.save)send('save-confirm',{id:data.id,save:session.save()});
   else if(data.kind==='save')save(true);
   else if(data.kind==='close'){save(true);session?.close();self.close();}
  }catch(error){send('error',String(error?.stack??error));}
