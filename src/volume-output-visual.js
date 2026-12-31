@@ -14,6 +14,9 @@ export function volumeOutputGeometry(world,p){
  const x=p.x+(dx>0?p.w:dx<0?0:offset),y=p.y+(dy>0?p.h:dy<0?0:offset),cell=outputCell(p);
  const at=(u,v)=>{const ground=physicalVolumeGridGround(world,x+dx*u-dy*v,y+dy*u+dx*v,{accurate:true,faceHint:face});return vadd(ground,vscale(vnorm(ground),1.7));};
  const dest=physicalVolumeGridGround(world,cell.x+CELL*.5,cell.y+CELL*.5,{accurate:true});
- return {cell,dir,lane,port:at(0,0),tip:at(13,0),points:[at(4,-5),at(13,0),at(4,5)],destination:dest};
+ // Same filled chevron proportions as the conveyor's inked mesh: two
+ // broad tapered wings, an actual outer tip and a recessed inner apex.
+ const chevron=[[3,-6.5],[7,-6.5],[13,0],[7,6.5],[3,6.5],[9,0]].map(([u,v])=>at(u,v));
+ return {cell,dir,lane,port:at(0,0),tip:at(13,0),points:[at(4,-5),at(13,0),at(4,5)],chevron,destination:dest};
 }
-export function projectVolumeOutput(camera,geometry){if(!geometry)return null;const points=geometry.points.map(p=>projectPlanetPoint(camera,p));return points.every(Boolean)?{points,tip:points[1],destination:projectPlanetPoint(camera,geometry.destination)}:null;}
+export function projectVolumeOutput(camera,geometry){if(!geometry)return null;const points=geometry.points.map(p=>projectPlanetPoint(camera,p)),chevron=geometry.chevron.map(p=>projectPlanetPoint(camera,p));return points.every(Boolean)&&chevron.every(Boolean)?{points,chevron,tip:points[1],destination:projectPlanetPoint(camera,geometry.destination)}:null;}

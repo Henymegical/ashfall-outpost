@@ -1,3 +1,4 @@
+import {PixelBrush,PIXEL_SIZE} from './pixel-brush.js';
 import {volumeFogAt,applyVolumeGraphicsFog} from './volume-distance-fog.js';
 import {applyVolumeImageFog} from './volume-fog-pipeline.js';
 import {volumeOutputGeometry,projectVolumeOutput} from './volume-output-visual.js';
@@ -223,7 +224,8 @@ export function attachVolumePlanet(scene,saved){
   const key=[placed.x,placed.y,placed.w,placed.h,placed.dir,placed.portLane,state.worldEditRevision??0].join(':');let geometry=portCache.get(key);
   if(!geometry){geometry=volumeOutputGeometry(world,placed);if(!geometry)return;portCache.set(key,geometry);if(portCache.size>512)portCache.delete(portCache.keys().next().value);}
   const marker=viewProp.portMarker??=scene.add.graphics(),projection=projectVolumeOutput(state.camera,geometry);marker.clear();applyVolumeGraphicsFog(marker,viewProp.volumeFog??0);if(!projection){marker.setVisible(false);viewProp.volumePort=null;return;}
-  const {points,tip}=projection,s=Math.max(.65,Math.min(3,tip.scale));marker.setVisible(true).setPosition(0,0).setScale(1).setRotation(0).setDepth(18990).setAlpha(alpha);marker.lineStyle(Math.max(2,4*s),0x241e29,.95).strokePoints(points,false);marker.lineStyle(Math.max(1.3,1.8*s),placed.powered?0xffc483:0xa99a9c,1).strokePoints(points,false);
+   const {chevron,tip}=projection;marker.setVisible(true).setPosition(0,0).setScale(1).setRotation(0).setDepth(18990).setAlpha(alpha);
+  const g=new PixelBrush(marker,Math.max(.85,PIXEL_SIZE*tip.scale));g.fillStyle(0x241e29,.75).fillPoints(chevron.map(q=>({x:q.x+.8*tip.scale,y:q.y+1.4*tip.scale})));g.fillStyle(placed.powered?0xf1c38a:0xa99a9c).fillPoints(chevron);
   viewProp.volumePort={cell:geometry.cell,dir:geometry.dir,lane:geometry.lane,tip:{x:tip.x,y:tip.y},destination:projection.destination};
  }
  function positionProp(p,dt=16,time=scene.time.now){
@@ -423,7 +425,7 @@ export function attachVolumePlanet(scene,saved){
   // the existing scene. Far away, the original district keeps simulating.
   if(!state.sessionStep){scene.advanceBase(time,delta,!surface);actor.health=scene.health;}
   updateCamera(dt);renderer.update(actor.position);const caveLights=state.drawCaveDecor?.()??[];
-  renderer.render(state.camera,actor.position,state.collectVolumeLights?.(time,caveLights)??caveLights,state.caveBillboards??[]);state.streamNature();
+  renderer.render(state.camera,actor.position,state.collectVolumeLights?.(time,caveLights)??caveLights,state.caveBillboards??[],state.surfaceLightField??null);state.streamNature();
   const avatar=state.avatarProjection=projectPlanetPoint(state.camera,state.renderPosition??actor.position);if(avatar){scene.facing=projectPlanetFacing(state.camera,state.renderPosition??actor.position,actor.facingWorld??actor.frame.forward);const shotAge=time-(state.shotAt??-Infinity);placeActor(scene.player,{x:avatar.x,y:avatar.y},scene.facing,false,{equipment:state.mining||state.serverMining?'drill':scene.equipped?'carbine':null,gear:scene.gear,moving:scene.walking,gait:state.renderGait,walkPhase:state.renderWalkPhase,moveFacing:state.moveFacingWorld?projectPlanetFacing(state.camera,state.renderPosition??actor.position,state.moveFacingWorld):scene.facing,mining:state.mining?state.mining.elapsed/1100:(state.serverMining??0)/1100,time,occlusion:true,aiming:shotAge>=0&&shotAge<VOLUME_PLAYER_AIM_HOLD,recoil:Math.max(0,1-shotAge/180)});scene.player.setScale(avatar.scale).setDepth(volumeRenderDepth(state.camera,avatar,.01));}
   for(const p of scene.units)positionProp(p,dt,time);for(const p of state.natureViews){positionProp(p,dt,time);if(p.view?.visible)p.volumeLastVisible=performance.now();else if(performance.now()-(p.volumeLastVisible??0)>2500&&!naturePrepareVisible(p)){p.view?.destroy();p.crystalLight?.destroy();state.natureViews.delete(p);state.pendingNature.push(p);state.natureQueueSortDirty=true;state.natureQueueDrained=false;}}state.drawVolumeShadows?.(time);
   if(state.orbit.yaw===state.orbit.target&&!scene.inBag&&!scene.walking&&delta<21)warmEquipmentArt(scene);

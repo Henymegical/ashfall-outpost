@@ -1,0 +1,4 @@
+import {test} from 'node:test';import assert from 'node:assert/strict';
+import {volumeEmissionArt} from './volume-emissive-art.js';
+test('emission follows asymmetric bright pixels and their own colour, not the sprite center',()=>{const w=13,h=15,a=new Uint8ClampedArray(w*h*4);for(let y=2;y<5;y++)for(let x=8;x<11;x++){const i=(y*w+x)*4;a.set([175,230,255,255],i);}a.set([72,28,30,255],(10*w+1)*4);const b=volumeEmissionArt(a,w,h);assert.ok(b.energy>0);assert.ok(Math.abs(b.centroid[0]-9.5)<.01&&Math.abs(b.centroid[1]-3.5)<.01);assert.ok((b.color&255)>(b.color>>16&255));const at=(x,y)=>b.rgba[((y+b.pad)*b.width+x+b.pad)*4+3];assert.ok(at(9,3)>at(1,10));assert.ok(at(9,6)>0&&at(9,6)<at(9,3));assert.equal(b.rgba[3],0);});
+test('a non-emissive dark sprite never creates an arbitrary halo',()=>{const a=new Uint8ClampedArray([10,20,30,255,80,40,65,255]);const b=volumeEmissionArt(a,2,1);assert.equal(b.energy,0);assert.ok(b.rgba.every(v=>v===0));});
