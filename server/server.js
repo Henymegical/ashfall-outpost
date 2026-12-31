@@ -1,3 +1,5 @@
+import {SphericalRoom} from './spherical-room.js';
+import {SPHERE_ROOM_NAME} from '../shared/protocol/spherical.js';
 import { Server } from '@colyseus/core';
 import { Encoder } from '@colyseus/schema';
 import { WebSocketTransport } from '@colyseus/ws-transport';
@@ -12,5 +14,6 @@ export function createServer({ gracefullyShutdown = true, devCaveSpawn=false } =
   const server = new Server({ transport, gracefullyShutdown, greet: false });
   const RoomClass=devCaveSpawn?class DevOutpostRoom extends OutpostRoom {static devCaveSpawn=true;}:OutpostRoom;
   server.define(ROOM_NAME, RoomClass);
+  server.define(SPHERE_ROOM_NAME,SphericalRoom);
   return { server, transport };
 }

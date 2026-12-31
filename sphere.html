@@ -1,0 +1,7 @@
+<!doctype html>
+<html lang="ru"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Ashfall Outpost — сферическая экспедиция</title><link rel="stylesheet" href="/src/spherical-expedition.css"></head>
+<body><canvas id="planet-ground" aria-hidden="true"></canvas><canvas id="planet-view" aria-label="Сферическая поверхность" tabindex="0"></canvas><div class="planet-shade"></div>
+<header class="planet-top"><div class="brand"><span>ASHFALL / OUTPOST</span><strong>Сферическая экспедиция</strong><small>ПРОТОТИП ГЕОМЕТРИИ · ОТДЕЛЬНЫЙ МИР</small></div><div class="planet-status"><strong id="sector"></strong><small id="distance"></small><small id="travel"></small><small id="sphere-connection"></small></div><a href="/">В основную игру ↗</a></header>
+<aside class="planet-side"><canvas id="globe-view" width="216" height="216" aria-label="Глобус"></canvas><div class="legend"><span>◆ Станция</span><span>● Положение</span></div><div id="world-info"></div><a id="sphere-online-link" href="?coop=online">Онлайн-экспедиция ↗</a><button id="survey-speed">Режим разведки</button><button id="return-base">Показать направление домой</button></aside>
+<div class="planet-center" id="planet-hint"></div><footer><div><b>W A S D</b> ходьба <b>Q E</b> камера <b>F</b> добыча <b>B</b> маяк</div><div id="planet-bag"></div></footer>
+<script type="module" src="/src/spherical-expedition.js"></script></body></html>

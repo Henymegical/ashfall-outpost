@@ -21,3 +21,5 @@
 #surface-waypoint[hidden]{display:none}
 #surface-waypoint i{display:inline-block;font-style:normal;color:#e5c28a;transform-origin:center}
 @media(max-width:620px){#surface-survey{width:min(310px,calc(100vw - 20px))}#surface-waypoint{top:112px;right:10px}}
+
+.survey-modes .sphere-preview{display:inline-block;color:#d4be9e;text-decoration:none;padding:5px 7px;border:1px solid #6f839685;background:#29343f;font-size:11px}
