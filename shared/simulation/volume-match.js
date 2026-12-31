@@ -208,8 +208,8 @@ export function stepVolumeMatchActor(match,player,dt){
     if(!r.error){for(const [k,n] of Object.entries(r.reward))player.bag[k]=(player.bag[k]??0)+n;recordVolumeEvidence(match.research.volume,'handMined',Object.values(r.reward).reduce((a,b)=>a+b,0));surveyMining(player.volumeSurvey,depth,r.reward);recordVolumeCatalogue(match.research.volume,match.volumeWorld,r.samples,'manual');for(const id of r.dirty)match.volumeUpdates.add(id);match.volumeRevision++;if(volumeDepth(match.volumeWorld,hit.point)<54)match.volumeNatureDirty=true;}
     // Compact cosmetic impact metadata: it describes the actual accepted cut,
     // not the latest client cursor. It is not part of save or collision state.
-    const samples=r.samples??[],samplePoints=samples.length?Array.from({length:Math.min(8,samples.length)},(_,i)=>samples[Math.floor(i*samples.length/Math.min(8,samples.length))].point):[];
-    player.volumeMineResult={...r,at:match.time,...(!r.error?{impact:{at:match.time,point:hit.point,normal:hit.normal,material:hit.material,faceRadius:plan.faceRadius,samplePoints}}:{})};
+    const samples=r.samples??[],selected=samples.length?Array.from({length:Math.min(8,samples.length)},(_,i)=>samples[Math.floor(i*samples.length/Math.min(8,samples.length))]):[],samplePoints=selected.map(p=>p.point),sampleMaterials=selected.map(p=>p.material);
+    player.volumeMineResult={...r,at:match.time,...(!r.error?{impact:{at:match.time,point:hit.point,normal:hit.normal,material:hit.material,faceRadius:plan.faceRadius,samplePoints,sampleMaterials}}:{})};
    }
    player.volumeMine=mining.held&&hit?{...mining,elapsed:0}:null;
   }

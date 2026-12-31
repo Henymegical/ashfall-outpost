@@ -61,6 +61,14 @@ export function validVolumeFootprint(p){
 }
 export function volumeUnitCenter(world,p,{accurate=false}={}){
  const face=gridFaceAt(p.x,p.y)?.face;if(!face)return null;
+ // A stationary drill is carried by its four outer supports, not by the
+ // excavated centre of the shaft. The basic cutting radius cannot reach
+ // these support samples. Existing saves therefore recover the same base
+ // elevation even after their first few drilling cycles.
+ if(accurate&&p.kind==='drill'&&p.volumeGrid){
+  const support=[[p.x,p.y],[p.x+p.w,p.y],[p.x+p.w,p.y+p.h],[p.x,p.y+p.h]].map(([x,y])=>physicalVolumeGridGround(world,x,y,{accurate:true,faceHint:face})).filter(Boolean).map(vlength).sort((a,b)=>a-b);
+  const radial=volumeGridToRadial(p.x+p.w/2,p.y+p.h/2,face);if(support.length===4&&radial)return vscale(radial,(support[1]+support[2])/2);
+ }
  return physicalVolumeGridGround(world,p.x+p.w/2,p.y+p.h/2,{accurate,faceHint:face});
 }
 function footprintRadii(world,p){

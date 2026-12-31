@@ -1,10 +1,10 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {createPlanetVolume,sampleVolumeDensity,serializePlanetVolume} from './planet-volume.js';
+import {createPlanetVolume,sampleVolumeDensity,serializePlanetVolume,vlength,vsub} from './planet-volume.js';
 import {createVolumePlayer} from './planet-volume-player.js';
 import {unit,supply,tick} from './factory.js';
 import {volumeDrillTarget} from './volume-industry.js';
-import {VOLUME_GRID_SPAWN} from './volume-grid.js';
+import {VOLUME_GRID_SPAWN,volumeUnitCenter,physicalVolumeGridGround} from './volume-grid.js';
 import {totalCargo} from './inventory.js';
 test('an actual powered Ashfall drill removes world rock and emits only the physical finite reward',()=>{
  const world=createPlanetVolume(7),p=Object.assign(unit('drill',VOLUME_GRID_SPAWN.x+128,VOLUME_GRID_SPAWN.y+64),{volumeGrid:true}),units=[p],match={volumeWorld:world,volumeUpdates:new Set(),volumeRevision:0};
@@ -13,6 +13,13 @@ test('an actual powered Ashfall drill removes world rock and emits only the phys
  assert.ok(world.edits.size>0);assert.ok(sampleVolumeDensity(world,target.point)<0);assert.ok(totalCargo(p)>0&&totalCargo(p)<=8);
  const count=world.edits.size;tick(units,100000,[],match);assert.equal(world.edits.size,count,'full or nonempty output cannot destroy more material');
  const copy=createPlanetVolume(7,serializePlanetVolume(world));assert.equal(sampleVolumeDensity(copy,target.point),sampleVolumeDensity(world,target.point));
+});
+test('a stationary drill remains on its real outer support while its head cuts deeper, including reload',()=>{
+ const world=createPlanetVolume(7),p=Object.assign(unit('drill',VOLUME_GRID_SPAWN.x+128,VOLUME_GRID_SPAWN.y+64),{volumeGrid:true}),units=[p],match={volumeWorld:world,volumeUpdates:new Set(),volumeRevision:0};
+ const center=()=>volumeUnitCenter(world,p,{accurate:true}),head=()=>physicalVolumeGridGround(world,p.x+p.w/2,p.y+p.h/2,{accurate:true}),base=center(),before=vlength(head());supply(units,true);
+ for(let i=0;i<4;i++){tick(units,4000,[],match);assert.ok(vlength(vsub(center(),base))<.05,'support does not follow shaft');for(const k of Object.keys(p))if(typeof p[k]==='number'&&['ore','stone','crystal','metal','resonite','cuprite','hematite','cassiterite','graphite','sulfur','fiber'].includes(k))p[k]=0;}
+ assert.ok(world.edits.size>0);assert.ok(vlength(head())<before-8,'physical shaft actually deepens');
+ const restored=createPlanetVolume(7,serializePlanetVolume(world));assert.ok(vlength(vsub(volumeUnitCenter(restored,p,{accurate:true}),base))<.05,'same foundation after save and reload');
 });
 
 test('normal local power drives real regolith to ceramic and sends basalt through reject chute without jamming',()=>{
