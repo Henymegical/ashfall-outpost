@@ -2,10 +2,11 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {createMatch,addPlayer,applyCommand,stepMatch} from './match.js';
 import {createVolumePlayer,volumeCanOccupy} from './planet-volume-player.js';
-import {lineClearVolume,fireVolumePlayer,startVolumeRaid,stepVolumeCombat,surfaceRoundPath,surfaceRoundGround} from './volume-combat.js';
+import {lineClearVolume,fireVolumePlayer,startVolumeRaid,stepVolumeCombat,surfaceRoundPath,surfaceRoundGround,reconcileVolumeFauna,volumeIndustrialActivity,VOLUME_FAUNA_RANGES,projectVolumeEnemy} from './volume-combat.js';
 import {volumeUnitCenter,VOLUME_GRID_SPAWN,canonicalVolumeCell} from './volume-grid.js';
 import {vlength,vsub,vadd,vscale,vnorm,volumeDepth,createPlanetVolume,vdot} from './planet-volume.js';
 import {unit,supply} from './factory.js';
+import {baseThreat} from './surface-ecology.js';
 test('unified planet has real physically spawned surface raids and underground habitat actors',()=>{
  const match=createMatch(0,7,{volume:true}),p=addPlayer(match,'p');stepMatch(match);
  assert.ok([...match.volumeCombat.enemies.values()].some(e=>!e.cave));assert.ok(startVolumeRaid(match,true));
@@ -78,4 +79,48 @@ test('native grazer flees nearby player and is not targeted by powered defenses'
  assert.ok(vlength(vsub(enemyPoint,origin))<300&&lineClearVolume(m.volumeWorld,origin,enemyPoint),'turret has real line of sight');
  m.time+=50;stepVolumeCombat(m,50,()=>{});assert.equal(turret.volumeShotAt,undefined,'passive native ignored');
  e.kind='skitter';e.phase='recover';e.attackAt=1e9;m.time+=50;stepVolumeCombat(m,50,()=>{});assert.ok(turret.volumeShotAt>m.time,'same reachable hostile selected');
+});
+
+const setSurfaceActor=(m,p,radial)=>{const ground=surfaceRoundGround(m.volumeWorld,radial);p.volumeActor=createVolumePlayer(m.volumeWorld,{position:vadd(ground,vscale(vnorm(ground),1.5))});p.health=100;return p.volumeActor.position;};
+test('dormant native never wakes on top of a moving explorer, preserves exact HP once safe, and does not resurrect a killed identity',()=>{
+ const m=createMatch(0,7,{volume:true}),p=addPlayer(m,'p');stepMatch(m);const c=m.volumeCombat;assert.equal(c.restorePending,false);c.enemies.clear();c.sleeping.clear();
+ const near=setSurfaceActor(m,p,[.4,.2,1]),id='native-sleep-test',saved={id,kind:'shellback',cave:false,raid:false,position:[...near],home:[...near],health:2,maxHp:5,awake:false,walkPhase:9.75,direction:[0,1,0]};c.sleeping.set(id,saved);c.regions='';m.time+=1500;reconcileVolumeFauna(m);assert.ok(c.sleeping.has(id));assert.ok(!c.enemies.has(id));
+ c.enemies.clear();const distant=surfaceRoundPath(m.volumeWorld,near,p.volumeActor.frame.forward,420).points.at(-1);setSurfaceActor(m,p,distant);assert.ok(vlength(vsub(near,p.volumeActor.position))>VOLUME_FAUNA_RANGES.surface.minimum);m.time+=1500;c.regions='';reconcileVolumeFauna(m);const e=c.enemies.get(id);assert.ok(e);assert.equal(e.health,2);assert.equal(e.walkPhase,9.75);assert.deepEqual(e.direction,[0,1,0]);assert.deepEqual(e.actor.position,saved.position);assert.ok(!c.sleeping.has(id));
+ c.enemies.delete(id);c.killed.add(id);c.sleeping.set(id,saved);m.time+=1500;c.regions='';reconcileVolumeFauna(m);assert.ok(!c.enemies.has(id));
+});
+test('two separated explorers get canonical native habitats on both sides within the bounded budget',()=>{
+ const m=createMatch(0,7,{volume:true}),a=addPlayer(m,'a'),b=addPlayer(m,'b');const A=setSurfaceActor(m,a,[1,.15,.1]),B=setSurfaceActor(m,b,[-1,.1,.15]);reconcileVolumeFauna(m);
+ const natives=[...m.volumeCombat.enemies.values()].filter(e=>!e.raid&&!e.cave);assert.ok(natives.length<=20);assert.ok(natives.some(e=>vlength(vsub(e.actor.position,A))<VOLUME_FAUNA_RANGES.surface.wake));assert.ok(natives.some(e=>vlength(vsub(e.actor.position,B))<VOLUME_FAUNA_RANGES.surface.wake));
+ assert.ok(natives.every(e=>Math.min(vlength(vsub(e.actor.position,A)),vlength(vsub(e.actor.position,B)))>=VOLUME_FAUNA_RANGES.surface.minimum));
+});
+test('physical drill process increases threat only while operating with an empty buffer',()=>{
+ const p=unit('drill',0,0);p.powered=true;const idle=baseThreat([p],0,{volume:true}).pressure;assert.equal(volumeIndustrialActivity(p),false);
+ p.process='ore';p.elapsed=100;assert.equal(volumeIndustrialActivity(p),true);assert.ok(baseThreat([p],0,{volume:true}).pressure>idle+.5);
+ p.ore=1;assert.equal(volumeIndustrialActivity(p),false);assert.equal(baseThreat([p],0,{volume:true}).pressure,idle);p.ore=0;p.powered=false;assert.equal(volumeIndustrialActivity(p),false);
+});
+test('burrower charge causes no phantom damage and announces its real pulse before damage',()=>{
+ const m=createMatch(0,7,{volume:true}),p=addPlayer(m,'p');p.volumeActor=createVolumePlayer(m.volumeWorld,{position:m.volumeWorld.mouth.chamber});p.health=100;
+ for(let i=0;i<5;i++)stepMatch(m);const e=[...m.volumeCombat.enemies.values()].find(e=>e.cave);assert.ok(e);
+ for(const other of [...m.volumeCombat.enemies.values()])if(other!==e)m.volumeCombat.enemies.delete(other.id);
+ e.kind='burrower';e.phase='charge';e.chargeUntil=m.time;e.aim=e.actor.frame.forward;e.chargeHits=new Set();p.volumeActor=createVolumePlayer(m.volumeWorld,{position:e.actor.position});p.health=100;
+ const before=p.volumeActor.health;m.time+=50;stepVolumeCombat(m,50,()=>{});assert.equal(p.volumeActor.health,before);assert.equal(e.phase,'windup');assert.equal(e.attackType,'pulse');assert.ok(e.windupUntil-m.time>=600);
+ p.volumeActor=createVolumePlayer(m.volumeWorld,{position:e.actor.position});p.health=100;m.time=e.windupUntil-10;stepVolumeCombat(m,50,()=>{});assert.equal(p.volumeActor.health,before);
+ m.time=e.windupUntil+1;stepVolumeCombat(m,50,()=>{});assert.ok(p.volumeActor.health<before);assert.equal(e.phase,'recover');
+});
+
+test('territorial shellback reacts to working industry but not an idle drill when explorer is far away',()=>{
+ const m=createMatch(0,7,{volume:true}),p=addPlayer(m,'p');stepMatch(m);const e=[...m.volumeCombat.enemies.values()].find(e=>!e.cave);assert.ok(e);
+ for(const other of [...m.volumeCombat.enemies.values()])if(other!==e)m.volumeCombat.enemies.delete(other.id);
+ e.kind='shellback';e.health=5;e.maxHp=5;e.home=[...e.actor.position];e.phase='idle';e.attackAt=0;
+ const target=surfaceRoundGround(m.volumeWorld,surfaceRoundPath(m.volumeWorld,e.actor.position,e.actor.frame.forward,34).points.at(-1)),cell=canonicalVolumeCell(target),drill=Object.assign(unit('drill',cell.x,cell.y),{volumeGrid:true,powered:true});m.units.push(drill);m.unitsById.set('active-fixture',drill);
+ const away=surfaceRoundPath(m.volumeWorld,e.actor.position,e.actor.frame.right,700).points.at(-1);setSurfaceActor(m,p,away);
+ const d0=vlength(vsub(e.home,volumeUnitCenter(m.volumeWorld,drill)));assert.ok(d0<100);
+ m.time+=50;stepVolumeCombat(m,50,()=>{});assert.notEqual(e.targetUnit,'active-fixture');
+ drill.process='ore';drill.elapsed=100;
+ for(let i=0;i<30&&e.targetUnit!=='active-fixture';i++){m.time+=50;stepVolumeCombat(m,50,()=>{});}
+ assert.equal(e.targetUnit,'active-fixture');assert.equal(e.phase,'windup');
+});
+
+test('visual replication uses bounded sub-pixel values without changing authoritative enemy coordinates',()=>{
+ const m=createMatch(0,7,{volume:true}),p=addPlayer(m,'p');stepMatch(m);const e=[...m.volumeCombat.enemies.values()][0],old=[...e.actor.position];e.walkPhase=1.234567;const view=projectVolumeEnemy(e);assert.ok(vlength(vsub(view.position,old))<.09);assert.deepEqual(e.actor.position,old);assert.equal(view.walkPhase,1.23);assert.equal(e.walkPhase,1.234567);
 });

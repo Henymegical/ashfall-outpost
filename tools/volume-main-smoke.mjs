@@ -87,7 +87,7 @@ try{
   for(let i=0;i<10;i++)await pointer({x:640,y:400},'mouseWheel',{deltaX:0,deltaY:240});await until(()=>get('v.distance===1150&&Math.abs(v.visualZoom-580/1150)<.02'),'maximum zoom out');await shot('01d-far-nature');
   const start=await get('v.actor.travel');await press('W');await until(()=>get('v.actor.travel>'+ (start+170)),'move rapidly through far streaming region',900);await press('W',false);await until(()=>get('!v.natureBusy&&v.natureAnchor&&Math.hypot(...v.natureAnchor.map((a,i)=>a-('+JSON.stringify(before.anchor)+')[i]))>120'),'predictive worker catches up while moving',600);
   const after=await get('({anchor:v.natureAnchor,count:v.natural.size,prepare:v.naturePrepareMs,range:v.natureRange,metrics:v.natureMetrics,fauna:v.combatMetrics,farVisible:[...v.natural.values()].filter(p=>p.volumeNatural&&p.view?.visible&&Math.hypot(...p.volumeApprox.map((n,i)=>n-v.actor.position[i]))>=v.natureRange.fadeEnd).every(p=>p.view.alpha<.02)})');assert.ok(after.farVisible);assert.ok(after.fauna?.surfaceVisible>0&&after.fauna.drawn>=after.fauna.surfaceVisible,'actual creature views remain rendered independently of legacy camera cull');assert.ok(after.metrics.views<after.metrics.generated*.8,'preloaded props do not all allocate render views');console.log('VOLUME_NATURE_PASS',JSON.stringify({before,after}));await shot('01e-moving-far-nature');
-  for(let i=0;i<15;i++)await pointer({x:640,y:400},'mouseWheel',{deltaX:0,deltaY:-240});await until(()=>get('v.distance===300'),'zoom controls still respond');
+  for(let i=0;i<15;i++)await pointer({x:640,y:400},'mouseWheel',{deltaX:0,deltaY:-240});await until(()=>get('v.distance===300&&Math.abs(v.visualZoom-580/300)<.035'),'zoom controls still respond and settle');
  }
  await tap('I');await until(()=>evaluate("!document.querySelector('#shade').hidden&&document.querySelector('#cards')?.children.length>0"),'actual existing inventory');await shot('02-existing-inventory');await tap('Escape');
  if(process.env.VOLUME_INITIAL_ONLY==='1'||levelFixture){assert.deepEqual(errors,[]);console.log('VOLUME_INITIAL_PASS');}
@@ -95,13 +95,15 @@ try{
   // Existing build system and hotkeys, real pointer mapped to the physical terrain.
   await call('Input.dispatchKeyEvent',{type:'keyDown',key:'5',code:'Digit5',windowsVirtualKeyCode:53});await call('Input.dispatchKeyEvent',{type:'keyUp',key:'5',code:'Digit5',windowsVirtualKeyCode:53});
   await until(()=>get("s.building==='machine'"),'existing generator ghost');
-  const w=createPlanetVolume(7);let candidate;
-  for(let y=VOLUME_GRID_SPAWN.y-128;y<VOLUME_GRID_SPAWN.y+128&&!candidate;y+=32)for(let x=VOLUME_GRID_SPAWN.x-128;x<VOLUME_GRID_SPAWN.x+128;x+=32){
-   const q=projectPlanetPoint(start.camera,volumeGridGround(w,x+16,y+16));if(!q)continue;
+  const w=createPlanetVolume(7),placement=await state(),anchor=canonicalVolumeCell(placement.position);let candidate;
+  // Nature QA walks away and changes optical zoom. Use the actual current
+  // camera and grid cell rather than stale spawn coordinates from startup.
+  for(let y=anchor.y-128;y<=anchor.y+128&&!candidate;y+=32)for(let x=anchor.x-128;x<=anchor.x+128;x+=32){
+   const q=projectPlanetPoint(placement.camera,volumeGridGround(w,x+16,y+16,{accurate:true}));if(!q||q.x<40||q.x>1240||q.y<40||q.y>760)continue;
    const cell=await get("(()=>{const c=s.getCell("+JSON.stringify(q)+");return c&&!s.placementError(c)?c:null})()");
    if(cell){candidate=q;break;}
   }
-  assert.ok(candidate,'legal real volume foundation');await pointer(candidate);await pointer(candidate,'mousePressed',{button:'left',clickCount:1});await pointer(candidate,'mouseReleased',{button:'left',clickCount:1});
+  assert.ok(candidate,'legal real volume foundation near '+JSON.stringify(anchor));await pointer(candidate);await pointer(candidate,'mousePressed',{button:'left',clickCount:1});await pointer(candidate,'mouseReleased',{button:'left',clickCount:1});
   await until(()=>get("s.units.some(p=>p.kind==='machine'&&p.powered)"),'existing powered generator built');
   if(process.env.VOLUME_POLISH_QA==='1'){
    await until(()=>get("v.lightMetrics?.emitters>0&&s.children.list.some(o=>o.name==='volume-emitter-glow'&&o.visible)"),'world-anchored equipment glow');

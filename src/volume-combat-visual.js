@@ -22,14 +22,14 @@ export function attachVolumeCombatVisual(scene,state){
   }
   for(const id of state.turretVisuals.keys())if(!s.units?.[id])state.turretVisuals.delete(id);
   for(const [id,v] of enemyViews)if(!latest[id])v.retiredAt??=scene.time.now;
-  for(const [id,e] of Object.entries(latest)){let v=enemyViews.get(id);if(!v){v=scene.add.graphics();v.volumePosition=[...e.position];v.volumeVisibilityAlpha=0;v.setVisible(false);enemyViews.set(id,v);}v.volumeLast=e;delete v.retiredAt;}
+  for(const [id,e] of Object.entries(latest)){let v=enemyViews.get(id);if(!v){v=scene.add.graphics();v.volumePosition=[...e.position];v.volumeWalkPhase=e.walkPhase??0;v.volumeVisibilityAlpha=0;v.setVisible(false);enemyViews.set(id,v);}v.volumeLast=e;delete v.retiredAt;}
  };
  const project=p=>projectPlanetPoint(state.camera,p);
  const screenDirection=(pos,d)=>{const a=project(pos),b=project(vadd(pos,vscale(d,25)));return a&&b?{x:b.x-a.x,y:b.y-a.y}:{x:1,y:0};};
  function drawTell(e,position,clock){
   if(e.phase!=='windup'||clock>=e.windupUntil)return;
   const amount=clamp((clock-e.windupStart)/Math.max(1,e.windupUntil-e.windupStart)),frame=planetTangentBasis(position,e.aim),profile=e.cave?CAVE_CREATURES[e.kind]:surfaceProfile(e.kind);
-  const reach=e.attackType==='pulse'?profile.pulseRadius:e.attackType==='charge'?Math.min(110,profile.range??100):e.attackType==='spore'?Math.min(160,profile.range??100):profile.reach+8;
+  const reach=e.attackType==='pulse'?(profile.pulseRadius??profile.reach+16):e.attackType==='charge'?Math.min(110,profile.range??100):e.attackType==='spore'?Math.min(160,profile.range??100):profile.reach+8;
   const full=e.attackType==='pulse'||e.kind==='bloom',half=full?Math.PI:profile.arc?Math.acos(profile.arc):.42,count=full?22:9;
   for(let i=0;i<count;i++){
    const a=-half+2*half*i/count,b=-half+2*half*(i+.58)/count;
@@ -43,7 +43,7 @@ export function attachVolumeCombatVisual(scene,state){
   fx.clear();const clock=serverClock+Math.min(90,performance.now()-lastAt);let surfaceVisible=0,farVisible=0,transitioning=0;
   for(const [id,v] of enemyViews){
    const e=latest[id]??v.volumeLast;if(!e)continue;const retired=v.retiredAt!==undefined;if(retired&&(v.volumeVisibilityAlpha<.01||time-v.retiredAt>1600)){v.destroy();enemyViews.delete(id);continue;}
-   v.volumePosition=vadd(v.volumePosition,vscale(vsub(e.position,v.volumePosition),1-Math.exp(-dt/65)));
+   const response=1-Math.exp(-dt/65);v.volumePosition=vadd(v.volumePosition,vscale(vsub(e.position,v.volumePosition),response));v.volumeWalkPhase=(v.volumeWalkPhase??e.walkPhase??0)+((e.walkPhase??0)-(v.volumeWalkPhase??e.walkPhase??0))*response;
    const position=v.volumePosition,distance=vlength(vsub(position,actor.position)),q=project(position);
    const far=e.cave?760:Math.min(2600,state.natureRange?.fadeEnd??2100),start=far-(e.cave?130:380),within=Boolean(q)&&distance<far+120&&q.x>=-160&&q.y>=-160&&q.x<=state.camera.width+160&&q.y<=state.camera.height+160&&Math.abs(volumeDepth(world,position)-volumeDepth(world,actor.position))<=125;
    // The top-down surface camera sees wildlife beyond the actor's ground-level
@@ -58,8 +58,8 @@ export function attachVolumeCombatVisual(scene,state){
    if(!q||v.volumeVisibilityAlpha<.015||q.x< -160||q.y< -160||q.x>state.camera.width+160||q.y>state.camera.height+160){v.setVisible(false);continue;}
    v.setVisible(true).setAlpha(v.volumeVisibilityAlpha);const direction=screenDirection(position,e.direction),aim=screenDirection(position,e.aim),charge=e.phase==='windup'?clamp((clock-e.windupStart)/Math.max(1,e.windupUntil-e.windupStart)):0,impact=clamp((e.flashUntil-clock)/180);
    if(e.cave){
-    placeActor(v,{x:q.x,y:q.y},null,impact>0,{species:e.kind,time,direction,moving:e.moving,gait:e.moving?1:0,walkPhase:e.walkPhase,attack:charge,brace:charge,dash:e.phase==='charge'?1:0,impact,exposed:clock<e.exposedUntil?1:0,fury:e.health<e.maxHp/2});
-   }else renderSurfaceCreature(v,{x:q.x,y:q.y},{...e,dx:direction.x,dy:direction.y,aimX:aim.x,aimY:aim.y,screenHeading:e.phase==='windup'?aim:direction},time,clock);
+    placeActor(v,{x:q.x,y:q.y},null,impact>0,{species:e.kind,time,direction,moving:e.moving,gait:e.moving?1:0,walkPhase:v.volumeWalkPhase,attack:charge,brace:charge,dash:e.phase==='charge'?1:0,impact,exposed:clock<e.exposedUntil?1:0,fury:e.health<e.maxHp/2});
+   }else renderSurfaceCreature(v,{x:q.x,y:q.y},{...e,walkPhase:v.volumeWalkPhase,dx:direction.x,dy:direction.y,aimX:aim.x,aimY:aim.y,screenHeading:e.phase==='windup'?aim:direction},time,clock);
    v.setScale(q.scale).setDepth(volumeRenderDepth(state.camera,q));
    if(v.visible&&!e.cave){surfaceVisible++;farVisible=Math.max(farVisible,distance);}if(v.visible&&v.volumeVisibilityAlpha>.015&&v.volumeVisibilityAlpha<.985)transitioning++;
    if(!retired&&v.volumeVisibilityAlpha>.4)drawTell(e,position,clock);

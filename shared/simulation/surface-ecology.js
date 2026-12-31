@@ -5,6 +5,7 @@ import {surfaceDetour} from './surface-nav.js';
 import {mixSeed,randomSource} from './geography.js';
 import {canStand,distanceToProp} from './world.js';
 import {terrainLineClear} from './terrain.js';
+import {totalCargo} from './inventory.js';
 
 // A small, bounded ecology. These are native species with different rules,
 // not alternate skins of the same rush attacker. The server and solo call
@@ -48,7 +49,7 @@ export function createSurfaceEcology(terrain,saved){
 }
 export function saveSurfaceEcology(ecology){return ecology?{activated:[...ecology.activated],rest:{...ecology.rest},sleeping:[...(ecology.sleeping?.values()??[])],raidClock:ecology.raidClock,noise:ecology.noise,raidSignal:ecology.raidSignal,lastRaidKind:ecology.lastRaidKind}:null;}
 export function surfaceNoise(ecology,amount){if(ecology)ecology.noise=clamp(ecology.noise+amount,0,25);}
-export function baseThreat(units,noise=0){
+export function baseThreat(units,noise=0,{volume=false}={}){
   const infrastructure=units.filter(u=>u.kind!=='belt'&&u.kind!=='crate'&&u.kind!=='relay');
   const powered=infrastructure.filter(u=>u.powered);
   // Early defenses still contribute a little presence, but mining/smelting
@@ -56,7 +57,7 @@ export function baseThreat(units,noise=0){
   // a viable camp rather than an immediate near-max threat installation.
   const working=powered.reduce((n,u)=>n+(
     u.kind==='machine'?.75:
-    u.kind==='drill'&&u.deposit?.reserve>0&&u.ore<8?.95:
+    u.kind==='drill'&&(volume?Boolean(u.process)&&totalCargo(u)===0:u.deposit?.reserve>0&&u.ore<8)?.95:
     u.kind==='furnace'&&smeltingJob(u)?.9:
     u.kind==='synth'&&u.crystal>0&&u.metal>=2&&u.alloy<8?1.15:
     u.kind==='fabricator'&&u.resonite>0&&u.membrane>=2&&u.alloy>0?.95:

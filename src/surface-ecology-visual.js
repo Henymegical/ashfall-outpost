@@ -148,17 +148,18 @@ export function renderSurfaceCreature(view,point,enemy,time,clock=time){
   if(view.surfacePose===key)return;view.surfacePose=key;
   if(enemy.kind==='raider'||!enemy.kind){
     const attack=charge||Math.max(0,1-(clock-(enemy.lastAttackAt??((enemy.attackAt??0)-1200)))/260);
-    placeActor(view,point,null,impact>0,{time,impact,moving,direction:d,attack});return;
+    placeActor(view,point,null,impact>0,{time,impact,moving,direction:d,attack,...(view.scene.volumeMode&&Number.isFinite(enemy.walkPhase)?{walkPhase:enemy.walkPhase,gait:moving?1:0}:{})});return;
   }
   const g=new PixelBrush(view.clear()),ax=d.x/len,ay=d.y/len,nx=-ay,ny=ax;
   const p=(u,v,z)=>({x:ax*u+nx*v*.78,y:ay*u+ny*v*.68-z});
+  const rate=enemy.kind==='shellback'?.011:enemy.kind==='grazer'?.014:enemy.kind==='glider'?.026:.025,travelTime=view.scene.volumeMode&&moving&&Number.isFinite(enemy.walkPhase)?enemy.walkPhase/rate:time;
   if(enemy.kind==='bloom')bloom(g,time,charge,impact>0);
-  else if(enemy.kind==='grazer')paintGrazer(g,p,time,moving,impact>0);
-  else if(enemy.kind==='shellback')shellback(g,p,time,moving,charge,impact>0);
-  else if(enemy.kind==='glider')paintSurfaceGlider(g,p,time,moving,charge,impact>0);
+  else if(enemy.kind==='grazer')paintGrazer(g,p,travelTime,moving,impact>0);
+  else if(enemy.kind==='shellback')shellback(g,p,travelTime,moving,charge,impact>0);
+  else if(enemy.kind==='glider')paintSurfaceGlider(g,p,travelTime,moving,charge,impact>0);
   else if(enemy.kind==='roottrap')paintSurfaceRoottrap(g,p,enemy,point,time,charge,pose,impact>0);
   else if(enemy.kind==='mimic')drawSurfaceMimic(g,p,time,moving,charge,pose.attack,impact>0,(u,z)=>enemy.screenHeading?p(u,0,z):mimicLashPoint(enemy,pose,u,z,point));
-  else runner(g,p,time,moving,charge,impact>0);
+  else runner(g,p,travelTime,moving,charge,impact>0);
 }
 export function drawSurfaceTell(effects,enemy,clock){
   if(!enemy.windupUntil||clock>=enemy.windupUntil)return;
