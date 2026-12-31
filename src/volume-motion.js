@@ -15,6 +15,6 @@ export function renderVolumeMotion(m,position,fraction,dt,intent){
  m.speed+=(Math.min(330,speed)-m.speed)*(1-Math.exp(-dt/75));
  const target=intent?Math.min(1,m.speed/95):0;
  m.gait+=(target-m.gait)*(1-Math.exp(-dt/(intent?55:95)));
- if(intent&&distance<30)m.walkPhase+=distance*Math.PI*2/48;
+ if(intent&&distance<30)m.walkPhase+=distance*Math.PI*2/112;
  return {position:m.visual,travel:distance,gait:m.gait,phase:m.walkPhase,speed:m.speed,moving:m.gait>.035};
 }

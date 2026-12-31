@@ -1,6 +1,7 @@
 import {fogPreference} from './fog-settings.js';
 import {attachVolumeCaveDecor} from './volume-cave-decor.js';
 import {updateBuildingMeshView} from './building-mesh-renderer.js';
+import {volumePropOpacity,volumeRenderDepth} from './volume-occlusion.js';
 import {propArtAngle} from './primitives.js';
 import {withYaw} from './projection.js';
 import {attachVolumeCombatVisual} from './volume-combat-visual.js';
@@ -37,7 +38,7 @@ export function attachVolumePlanet(scene,saved){
  scene.surfaceGroundStream?.dispose?.();scene.farPropStream?.dispose?.();disableHeightLens(camera);scene.heightLens=null;
  camera.stopFollow();camera.removeBounds();camera.setZoom(1);camera.setScroll(0,0);camera.setBackgroundColor('rgba(0,0,0,0)');
  scene.grid?.setVisible(false);scene.caveLabel?.setVisible(false);
- const state={world,actor,renderer,canvas,camera:null,yaw:-Math.PI/6,targetYaw:-Math.PI/6,distance:580,cutaway:0,cutSlope:[0,0,0],lastUI:-Infinity,lastStep:0,mining:null,aim:null,anchors:new Map(),lastDepth:0};
+ const state={world,actor,renderer,canvas,camera:null,yaw:-Math.PI/6,targetYaw:-Math.PI/6,distance:580,visualZoom:1,cutaway:0,cutSlope:[0,0,0],lastUI:-Infinity,lastStep:0,mining:null,aim:null,anchors:new Map(),lastDepth:0};
  scene.volumePlanet=state;
  // Actual independent terrain buffer resolution, not a cosmetic sharpness
  // slider. The full-resolution pixel sprites and HUD are unchanged.
@@ -107,8 +108,9 @@ export function attachVolumePlanet(scene,saved){
   // Continuous camera framing; opening the visible roof never alters the
   // actual solid density or the player's collision and mining authority.
   state.cutaway+=(cut-state.cutaway)*(1-Math.exp(-dt/180));
-  const pitch=Math.PI/4+state.cutaway*.10,dist=state.distance*(1-state.cutaway*.10);
-  state.camera=makePlanetCamera(state.renderPosition??actor.position,actor.frame,{yaw:state.yaw,distance:dist,pitch,perspective:.16,width:state.logicalWidth,height:state.logicalHeight});
+  const pitch=Math.PI/4+state.cutaway*.10,dist=580*(1-state.cutaway*.10);
+  state.visualZoom+=(580/state.distance-state.visualZoom)*(1-Math.exp(-dt/105));
+  state.camera=makePlanetCamera(state.renderPosition??actor.position,actor.frame,{yaw:state.yaw,distance:dist,pitch,perspective:.16,zoom:state.visualZoom,width:state.logicalWidth,height:state.logicalHeight});
   state.camera.cutaway=state.cutaway;state.camera.fog=fogPreference.enabled;
   if(state.cutaway>.06){
    const feet=actor.position,epsilon=5,normal=vnorm([0,1,2].map(i=>{const a=[...feet],b=[...feet];a[i]-=epsilon;b[i]+=epsilon;return sampleVolumeDensity(world,a)-sampleVolumeDensity(world,b);}));
@@ -127,11 +129,12 @@ export function attachVolumePlanet(scene,saved){
   if(!point){point=volumeUnitCenter(world,p,{accurate:true});state.anchors.set(k,point);if(state.anchors.size>3000)state.anchors.delete(state.anchors.keys().next().value);}
   return point;
  }
- function positionProp(p){
-  const v=p.view;if(!v?.scene)return;const depth=volumeDepth(world,actor.position),approx=p.volumeApprox??=volumeUnitCenter(world,p);
+ function positionProp(p,dt=16){
+  const v=p.view;if(!v?.scene)return;const depth=state.frameDepth??volumeDepth(world,actor.position),approx=p.volumeApprox??=volumeUnitCenter(world,p);
   if(!approx||depth>=45||vlength(vsub(approx,actor.position))>1600||vdot(vnorm(approx),vsub(state.camera.eye,approx))< -20){v.setVisible(false);p.marker?.setVisible(false);p.portMarker?.setVisible(false);p.crystalLight?.setVisible(false);return;}
   const point=anchor(p),proj=projectPlanetPoint(state.camera,point);
-  const visible=depth<45&&p.volumeGrid&&p.kind!=='cave'&&p.hp!==0&&Boolean(proj)&&vlength(vsub(point,actor.position))<1800;
+  const margin=290*(proj?.scale??1)+30;
+  const visible=depth<45&&p.volumeGrid&&p.kind!=='cave'&&p.hp!==0&&Boolean(proj)&&proj.x>=-margin&&proj.y>=-margin&&proj.x<=state.camera.width+margin&&proj.y<=state.camera.height+margin&&vlength(vsub(point,actor.position))<1800;
   v.setVisible(visible);if(!visible){p.marker?.setVisible(false);p.portMarker?.setVisible(false);p.crystalLight?.setVisible(false);return;}
   // Respect the original hybrid art rule: rigid large structures use the
   // existing real GPU model; smaller machines use their directional pixel art;
@@ -139,10 +142,13 @@ export function attachVolumePlanet(scene,saved){
   if(v.gpuMesh){const yaw=Math.round(cameraSettings.yaw/2)*2;if(p.viewYaw!==yaw){updateBuildingMeshView(v,yaw);p.viewYaw=yaw;}}
   else if(p.viewYaw!==propArtAngle(p,true)&&p.kind!=='deposit'){withYaw(propArtAngle(p,true),()=>createProp(scene,p,false,v));}
   p.crystalLight?.setVisible(false);
-  p.volumeScale??={x:v.scaleX,y:v.scaleY};const factor=Math.max(.12,Math.min(2.4,proj.scale));
-  v.setPosition(proj.x,proj.y).setScale(p.volumeScale.x*factor,p.volumeScale.y*factor).setDepth(10000+state.camera.far-proj.z);if(p.volumeNatural&&p.volumeBorn!==undefined)v.setAlpha(vlength(vsub(approx,actor.position))<160?1:Math.min(1,(performance.now()-p.volumeBorn)/180));
-  if(p.marker){p.marker.setVisible(true).setPosition(proj.x,proj.y-(p.kind==='turret'?18*factor:0)).setScale(factor).setDepth(v.depth+.15);}
-  if(p.portMarker){p.portMarker.setVisible(p.kind!=='dock'||!p.routeTo).setPosition(proj.x,proj.y).setScale(factor).setDepth(v.depth+.2);}
+  p.volumeScale??={x:v.scaleX,y:v.scaleY};const factor=proj.scale;
+  v.setPosition(proj.x,proj.y).setScale(p.volumeScale.x*factor,p.volumeScale.y*factor).setDepth(volumeRenderDepth(state.camera,proj,p.kind==='deposit'?-6000:0));
+  const born=p.volumeNatural&&p.volumeBorn!==undefined&&vlength(vsub(approx,actor.position))>=160?Math.min(1,(performance.now()-p.volumeBorn)/180):1;
+  p.volumeOpacity=volumePropOpacity(p,scene.player,proj,factor,state.avatarProjection,dt);
+  v.setAlpha(born*p.volumeOpacity);
+  if(p.marker){p.marker.setVisible(true).setPosition(proj.x,proj.y-(p.kind==='turret'?18*factor:0)).setScale(factor).setDepth(v.depth+.15).setAlpha(v.alpha);}
+  if(p.portMarker){p.portMarker.setVisible(p.kind!=='dock'||!p.routeTo).setPosition(proj.x,proj.y).setScale(factor).setDepth(v.depth+.2).setAlpha(v.alpha);}
   p.front=proj.y+v.displayHeight*.2;p.top=proj.y-v.displayHeight*.75;p.halfWidth=v.displayWidth*.5;
  }
  scene.getCell=pointer=>{
@@ -202,7 +208,7 @@ export function attachVolumePlanet(scene,saved){
  };
  scene.drawCellPreview=()=>{
   scene.cellPreview.clear();const hit=state.aim;
-  if(scene.building&&scene.ghost){const cell=scene.getCell(scene.input.activePointer);if(cell){const p=scene.ghost,q=projectPlanetPoint(state.camera,volumeUnitCenter(world,{...p,x:cell.x,y:cell.y,volumeGrid:true}));if(q){p.view.setVisible(true).setPosition(q.x,q.y).setDepth(19000);p.view.setAlpha(scene.placementError(cell)?.4:.85);}}else scene.ghost.view.setVisible(false);}
+  if(scene.building&&scene.ghost){const cell=scene.getCell(scene.input.activePointer);if(cell){const p=scene.ghost,q=projectPlanetPoint(state.camera,volumeUnitCenter(world,{...p,x:cell.x,y:cell.y,volumeGrid:true}));if(q){p.ghostScale??={x:p.view.scaleX,y:p.view.scaleY};p.view.setVisible(true).setPosition(q.x,q.y).setScale(p.ghostScale.x*q.scale,p.ghostScale.y*q.scale).setDepth(19000);p.view.setAlpha(scene.placementError(cell)?.4:.85);}}else scene.ghost.view.setVisible(false);}
   else if(hit){const q=projectPlanetPoint(state.camera,hit.point);if(q)scene.cellPreview.lineStyle(2,0xd7d1aa,.86).strokeCircle(q.x,q.y,7);}
  };
  state.update=(time,delta)=>{
@@ -221,14 +227,15 @@ export function attachVolumePlanet(scene,saved){
    }
   }
   if(scene.openUnit&&!scene.near(scene.openUnit,110))scene.toggleBag(false);
-  const surface=volumeDepth(world,actor.position)<30;
+  state.frameDepth=volumeDepth(world,actor.position);const surface=state.frameDepth<30;
   // Same actual factory, power, recipes, buffers, research and inventory as
   // the existing scene. Far away, the original district keeps simulating.
   if(!state.sessionStep){scene.advanceBase(time,delta,!surface);actor.health=scene.health;}
   updateCamera(dt);renderer.update(actor.position);const caveLights=state.drawCaveDecor?.()??[];renderer.render(state.camera,actor.position,[...caveLights,...scene.units.filter(p=>p.kind==='lamp'&&p.powered&&vlength(vsub(volumeUnitCenter(world,p),actor.position))<650).slice(0,8).map(p=>({position:vadd(volumeUnitCenter(world,p),vscale(vnorm(volumeUnitCenter(world,p)),20)),strength:.9}))]);state.streamNature();
-  for(const p of scene.props){if(scene.units.includes(p)&&p.view?.visible&&time-(p.volumePaintAt??-Infinity)>33&&vlength(vsub(p.volumeApprox??=volumeUnitCenter(world,p),actor.position))<850){p.animTime=time;p.volumePaintAt=time;paintEquipment(p);}positionProp(p);}
+  const avatar=state.avatarProjection=projectPlanetPoint(state.camera,state.renderPosition??actor.position);if(avatar){placeActor(scene.player,{x:avatar.x,y:avatar.y},scene.facing,false,{equipment:state.mining||state.serverMining?'drill':scene.equipped?'carbine':null,gear:scene.gear,moving:scene.walking,gait:state.renderGait,walkPhase:state.renderWalkPhase,moveFacing:scene.facing,mining:state.mining?state.mining.elapsed/1100:(state.serverMining??0)/1100,time,occlusion:true});scene.player.setScale(avatar.scale).setDepth(volumeRenderDepth(state.camera,avatar,.01));}
+  for(const p of scene.props){if(scene.units.includes(p)&&p.view?.visible&&time-(p.volumePaintAt??-Infinity)>33&&vlength(vsub(p.volumeApprox??=volumeUnitCenter(world,p),actor.position))<850){p.animTime=time;p.volumePaintAt=time;paintEquipment(p);}positionProp(p,dt);}
   for(const e of scene.enemies??[]){const point=volumeUnitCenter(world,{x:e.x,y:e.y,w:0,h:0,volumeGrid:true}),q=projectPlanetPoint(state.camera,point);if(e.view?.scene)e.view.setVisible(surface&&Boolean(q)).setPosition(q?.x??0,q?.y??0).setDepth(10000+state.camera.far-(q?.z??0));}
-  state.drawPeers?.(time);state.drawCombat?.(time,dt);const avatar=projectPlanetPoint(state.camera,state.renderPosition??actor.position);if(avatar){placeActor(scene.player,{x:avatar.x,y:avatar.y},scene.facing,false,{equipment:state.mining||state.serverMining?'drill':scene.equipped?'carbine':null,gear:scene.gear,moving:scene.walking,gait:state.renderGait,walkPhase:state.renderWalkPhase,moveFacing:scene.facing,mining:state.mining?state.mining.elapsed/1100:(state.serverMining??0)/1100,time});scene.player.setScale(Math.min(1.7,avatar.scale)).setDepth(18500);}
+  state.drawPeers?.(time);state.drawCombat?.(time,dt);
   scene.effects?.setVisible(false);if(time-(state.lastAimAt??-Infinity)>60||!state.aim&&scene.pointerInGame){state.lastAimAt=time;state.aim=miningTarget();}scene.drawCellPreview();
   if(time-state.lastUI>200){state.lastUI=time;scene.updateStatus();if(state.mining)document.getElementById('hint').textContent='Выработка породы · '+Math.round(state.mining.elapsed/gearMiningTime(scene.gear,1100)*100)+'%';else if(scene.building)document.getElementById('hint').textContent=scene.placementError(scene.getCell(scene.input.activePointer))||'ЛКМ — поставить';else document.getElementById('hint').textContent=state.aim?'F — копать '+(MATERIALS[state.aim.material]?.short??'порода'):'WASD — ходьба · Space — прыжок · Q/E — камера · F — копать';}
  };

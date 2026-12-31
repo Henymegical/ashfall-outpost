@@ -935,7 +935,7 @@ export function paintEquipment(prop,angle=prop.aimAngle||0) {
   const {kind,view}=prop;
   prop.aimAngle=angle;
   const scene=view.scene,ghost=view.depth>=19000;
-  if(!ghost&&scene.surfaceRelief&&scene.cameraAnchor&&!nearCamera(scene,view.x,view.y,200)){
+  if(!ghost&&scene.surfaceRelief&&!scene.volumePlanet&&scene.cameraAnchor&&!nearCamera(scene,view.x,view.y,200)){
     prop.marker?.setVisible(false);prop.portMarker?.setVisible(false);
     paintEquipmentLights(prop);return;
   }

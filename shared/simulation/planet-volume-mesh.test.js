@@ -25,3 +25,16 @@ test('Ashfall isometric framing preserves the familiar 45-degree look, slight re
  const hit=raycastVolume(w,ray.origin,ray.direction,1800);assert.ok(hit);assert.ok(Math.hypot(...vsub(hit.point,worldPoint))<3);
  const curved=vscale(vnorm([.25,0,1]),planetSurfaceRadius(w,[.25,0,1])),flat=[curved[0],0,VOLUME_RADIUS];assert.ok(Math.abs(projectPlanetPoint(camera,curved).y-projectPlanetPoint(camera,flat).y)>24);
 });
+test('optical zoom scales all projected terrain points and authored objects uniformly without altering their perspective',()=>{
+ const p=[0,0,VOLUME_RADIUS],frame=planetTangentBasis(p,[1,0,0]),params={distance:580,pitch:Math.PI/4,perspective:.16,width:1280,height:800};
+ const base=makePlanetCamera(p,frame,params);
+ for(const zoom of [.5,.8,1.6,2.1]){const camera=makePlanetCamera(p,frame,{...params,zoom});assert.deepEqual(camera.eye,base.eye);
+  for(const point of [[0,0,VOLUME_RADIUS],[280,-150,VOLUME_RADIUS-20],[-170,220,VOLUME_RADIUS+50]]){
+   const a=projectPlanetPoint(base,point),b=projectPlanetPoint(camera,point);
+   assert.ok(Math.abs((b.x-640)-(a.x-640)*zoom)<1e-8);
+   assert.ok(Math.abs((b.y-400)-(a.y-400)*zoom)<1e-8);
+   assert.ok(Math.abs(b.scale-a.scale*zoom)<1e-8);
+   const ray=planetScreenRay(camera,b.x,b.y),direction=vsub(point,ray.origin);assert.ok(vdot(vnorm(direction),ray.direction)>.999999);
+  }
+ }
+});

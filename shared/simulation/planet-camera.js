@@ -12,10 +12,10 @@ export function carryPlanetHeading(previous,up){
 }
 // Perspective camera follows local radial up and a transported tangent basis.
 // Far terrain actually bends away, never merely draws a flat circle overlay.
-export function makePlanetCamera(position,frame,{yaw=0,pitch=.60,distance=420,fov=55,width=1280,height=800,far=4300,perspective=1}={}){
+export function makePlanetCamera(position,frame,{yaw=0,pitch=.60,distance=420,fov=55,width=1280,height=800,far=4300,perspective=1,zoom=1}={}){
  const c=Math.cos(yaw),s=Math.sin(yaw),right=vadd(vscale(frame.right,c),vscale(frame.forward,s)),forward=vadd(vscale(frame.forward,c),vscale(frame.right,-s));
  const target=vadd(position,vscale(frame.up,15)),eye=vadd(target,vadd(vscale(frame.up,distance*Math.sin(pitch)),vscale(forward,-distance*Math.cos(pitch))));
- const view=vnorm(vsub(target,eye)),cameraUp=vnorm(cross(right,view)),scale=height/(2*Math.tan(fov*Math.PI/360));
+ const view=vnorm(vsub(target,eye)),cameraUp=vnorm(cross(right,view)),scale=height/(2*Math.tan(fov*Math.PI/360))*zoom;
  return {eye,view,right,up:cameraUp,target,width,height,scale,near:3,far,yaw,pitch,distance,perspective};
 }
 export function projectPlanetPoint(camera,p){

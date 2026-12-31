@@ -18,11 +18,12 @@ const faces=[[0,1,3],[0,3,2]];
 export function groundDecal(image,yaw=BASE_YAW){
   const corners=decalCorners(-image.displayOriginX*image.scaleX,-image.displayOriginY*image.scaleY,
     image.displayWidth,image.displayHeight,yaw);
+  const baseScaleX=image.scaleX,baseScaleY=image.scaleY;
   let angle=null,projected=null;
   function screen(src,camera){
     if(angle!==cameraSettings.yaw){angle=cameraSettings.yaw;projected=decalProjection(corners,angle);}
-    const m=camera.matrix,ox=src.x-camera.scrollX,oy=src.y-camera.scrollY;
-    return projected.map(p=>({x:m.getX(ox+p.x,oy+p.y),y:m.getY(ox+p.x,oy+p.y),u:p.u,v:p.v}));
+    const m=camera.matrix,ox=src.x-camera.scrollX,oy=src.y-camera.scrollY,sx=src.scaleX/baseScaleX,sy=src.scaleY/baseScaleY;
+    return projected.map(p=>({x:m.getX(ox+p.x*sx,oy+p.y*sy),y:m.getY(ox+p.x*sx,oy+p.y*sy),u:p.u,v:p.v}));
   }
   image.renderWebGL=(renderer,src,camera)=>{
     if(src.alpha<=0)return;

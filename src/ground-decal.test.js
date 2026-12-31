@@ -27,3 +27,9 @@ test('decal reuses its image, emits only two triangles and preserves depletion o
   image.alpha=0;image.renderWebGL(textureRenderer,image,camera);
   assert.equal(vertices.length,6);
 });
+test('world optical zoom changes decal size by the same ratio as its neighboring geometry',()=>{
+ const image={x:100,y:100,scaleX:1.6,scaleY:1.6,displayOriginX:20,displayOriginY:13,displayWidth:64,displayHeight:41.6,alpha:1};
+ groundDecal(image);const vertices=[],pipe={setGameObject:()=>0,shouldFlush:()=>false,batchVert:(...args)=>vertices.push(args)},renderer={pipelines:{set:()=>pipe}},camera={matrix:{getX:x=>x,getY:(x,y)=>y},scrollX:0,scrollY:0,alpha:1};
+ image.renderWebGL(renderer,image,camera);const base=vertices.splice(0);image.scaleX*=2;image.scaleY*=2;image.renderWebGL(renderer,image,camera);
+ for(let i=0;i<6;i++)for(let j=0;j<2;j++)assert.ok(Math.abs((vertices[i][j]-100)-2*(base[i][j]-100))<1e-8);
+});

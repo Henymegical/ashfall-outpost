@@ -1,3 +1,4 @@
+import {volumeRenderDepth} from './volume-occlusion.js';
 import {createVolumeMotion,volumeMotionRebase,volumeMotionTick,renderVolumeMotion} from './volume-motion.js';
 import {createVolumePlayer,stepVolumePlayer} from '../shared/simulation/planet-volume-player.js';
 import {planetTangentBasis} from '../shared/simulation/planet-camera.js';
@@ -52,7 +53,7 @@ export function attachVolumeSession(scene,state){
    let p=previous.get(id)??[...previous.values()].find(q=>q.kind===data.kind&&q.x===data.x&&q.y===data.y);
    if(p){for(const [k,q] of previous)if(q===p)previous.delete(k);Object.assign(p,data,{id});}
    else{changed=true;p=Object.assign(unit(data.kind,data.x,data.y,data.dir,data.portLane),data,{id});scene.props.push(p);scene.drawProp(p);}
-   next.push(p);paintEquipment(p);
+   next.push(p);if(!p.marker&&p.view?.scene)paintEquipment(p);
   }
   for(const p of previous.values()){changed=true;if(scene.openUnit===p)scene.toggleBag(false);p.view?.destroy();p.marker?.destroy();p.portMarker?.destroy();const i=scene.props.indexOf(p);if(i>=0)scene.props.splice(i,1);}
   scene.units=next;if(changed){invalidatePropIndex(scene.props);state.rebuildCollision?.();}
@@ -77,7 +78,7 @@ export function attachVolumeSession(scene,state){
   for(const view of peerViews.values()){
    const p=view.volumePeer;view.volumeRender=vadd(view.volumeRender,vscale(vsub(p.position,view.volumeRender),1-Math.exp(-Math.max(1,Math.min(60,time-(view.volumeTime??time-16)))/65)));view.volumeTime=time;const q=projectPlanetPoint(state.camera,view.volumeRender),visible=q&&vlength(vsub(p.position,actor.position))<850;
    view.setVisible(Boolean(visible));if(!visible)continue;
-   const facing={x:p.facing[0],y:p.facing[1]};placeActor(view,{x:q.x,y:q.y},facing,false,{equipment:p.mining?'drill':'carbine',moving:p.moving,moveFacing:facing,mining:p.mining/1100,time});view.setScale(Math.min(1.7,q.scale)).setDepth(18500-q.z/100);
+   const facing={x:p.facing[0],y:p.facing[1]};placeActor(view,{x:q.x,y:q.y},facing,false,{equipment:p.mining?'drill':'carbine',moving:p.moving,moveFacing:facing,mining:p.mining/1100,time});view.setScale(q.scale).setDepth(volumeRenderDepth(state.camera,q,.02));
   }
  };
  scene.startWave=()=>state.dispatch('start-wave');scene.repair=()=>state.dispatch('repair');scene.useFieldMedgel=()=>state.dispatch('medgel-use');scene.upgradeScanner=()=>state.dispatch('scanner');

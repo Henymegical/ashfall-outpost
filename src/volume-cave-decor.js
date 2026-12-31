@@ -1,3 +1,4 @@
+import {volumeRenderDepth} from './volume-occlusion.js';
 import {lineClearVolume} from '../shared/simulation/volume-combat.js';
 import {PixelBrush} from './pixel-brush.js';
 import {projectPlanetPoint,planetTangentBasis} from '../shared/simulation/planet-camera.js';
@@ -63,7 +64,7 @@ export function attachVolumeCaveDecor(scene,state){
    if(!q||d>480||Math.abs(volumeDepth(state.world,p.point)-depth)>100){p.view.setVisible(false);continue;}
    const now=performance.now();if(now-(p.visibleAt??-Infinity)>180){p.visibleAt=now;p.visible=lineClearVolume(state.world,vadd(player,vscale(state.actor.frame.up,16)),vadd(p.point,vscale(vnorm(p.point),10)));}
    if(!p.visible){p.view.setVisible(false);continue;}
-   p.view.setVisible(true).setPosition(q.x,q.y).setScale(Math.min(1.8,q.scale)).setDepth(18000-q.z/100);
+   p.view.setVisible(true).setPosition(q.x,q.y).setScale(q.scale).setDepth(volumeRenderDepth(state.camera,q));
    if(p.type==='fungi'&&d<180)lights.push({position:vadd(p.point,vscale(vnorm(p.point),10)),strength:.14,d});
   }
   return lights.sort((a,b)=>a.d-b.d).slice(0,5);

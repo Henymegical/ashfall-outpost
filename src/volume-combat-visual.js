@@ -1,3 +1,4 @@
+import {volumeRenderDepth} from './volume-occlusion.js';
 import {projectPlanetPoint,planetTangentBasis} from '../shared/simulation/planet-camera.js';
 import {vsub,vadd,vscale,vnorm,vlength,vdot,volumeDepth} from '../shared/simulation/planet-volume.js';
 import {lineClearVolume} from '../shared/simulation/volume-combat.js';
@@ -43,7 +44,7 @@ export function attachVolumeCombatVisual(scene,state){
    if(e.cave){
     placeActor(v,{x:q.x,y:q.y},null,impact>0,{species:e.kind,time,direction,moving:e.moving,gait:e.moving?1:0,walkPhase:e.walkPhase,attack:charge,brace:charge,dash:e.phase==='charge'?1:0,impact,exposed:clock<e.exposedUntil?1:0,fury:e.health<e.maxHp/2});
    }else renderSurfaceCreature(v,{x:q.x,y:q.y},{...e,dx:direction.x,dy:direction.y,aimX:aim.x,aimY:aim.y,screenHeading:e.phase==='windup'?aim:direction},time,clock);
-   v.setScale(Math.min(2.4,q.scale)).setDepth(18400-q.z/100);
+   v.setScale(q.scale).setDepth(volumeRenderDepth(state.camera,q));
    drawTell(e,position,clock);
    if(e.health<e.maxHp){const width=e.maxHp>10?44:23,y=q.y-31*q.scale;fx.fillStyle(0x30222b,.9).fillRect(q.x-width/2,y,width,4);fx.fillStyle(e.cave?0xd4b38e:0xd9a479,1).fillRect(q.x-width/2,y,width*e.health/e.maxHp,4);}
   }
