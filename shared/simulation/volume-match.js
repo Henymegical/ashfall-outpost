@@ -1,4 +1,5 @@
 import {restoredVolumeIdentity} from './volume-save-state.js';
+import {upgradeVolumeFieldGear} from './volume-field-gear.js';
 import {initializeVolumeCombat,serializeVolumeCombat,fireVolumePlayer,startVolumeRaid} from './volume-combat.js';
 import {createPlanetVolume,serializePlanetVolume,volumeDepth,volumeTemperature,excavateVolume,vadd,vsub,vscale,vnorm,vlength,VOLUME_DIG_REACH,VOLUME_RADIUS} from './planet-volume.js';
 import {createVolumePlayer,stepVolumePlayer,serializeVolumePlayer} from './planet-volume-player.js';
@@ -164,6 +165,7 @@ export function volumeCommand(match,player,command){
  }
  if(command.unitId){const p=match.unitsById.get(command.unitId);if(!p)return {error:'no-target'};
   if(volumeDistanceToFootprint(player.volumeActor.position,p,match.volumeWorld.radius)>BUILD_RANGE)return {error:'out-of-range'};
+  if(command.type==='gear-upgrade')return upgradeVolumeFieldGear(match,player,p,command.kind);
   if(command.type==='rotate'&&command.body){
    const turned=rotateBody({...p});if(!volumeBuildAvailable(p.kind)||!validVolumeFootprint(turned))return {error:'unavailable'};
    if(turned.w!==p.w||turned.h!==p.h){if(!volumeFootprintLevel(match.volumeWorld,turned,7))return {error:'uneven-ground'};if((match.volumeFootprintIndex??createVolumeFootprintIndex(match.props)).some(turned,q=>q!==p&&q.kind!=='deposit'&&q.hp!==0))return {error:'occupied'};if([...match.players.values()].some(q=>q.connected&&q.zone==='surface'&&q.volumeActor&&volumeDistanceToFootprint(q.volumeActor.position,turned,match.volumeWorld.radius)<9))return {error:'player-blocking'};}

@@ -1,3 +1,4 @@
+import {VOLUME_FIELD_GEAR,volumeFieldGearState} from '../shared/simulation/volume-field-gear.js';
 import {volumeProgrammeStages} from '../shared/simulation/volume-programme.js';
 import {VOLUME_DRILL_MATERIALS} from '../shared/simulation/materials.js';
 import {dockKey,dockRange,dockMaterials,configureDockRoute,DOCK_STAGE} from '../shared/simulation/surface-transport.js';
@@ -263,7 +264,7 @@ export function setupUI(scene,{bag=soloBag,dispatch}={}){
   let lastJournalKey='';
   function refreshJournal(){
     const data=journalState(scene),key=JSON.stringify(data);if(lastJournalKey===key)return;lastJournalKey=key;
-    el('journal-summary').innerHTML=data.volume?'<div class="journal-brief"><span>НЕДРА</span><strong>Глубина '+data.depth+(data.depth>=400?'+':'')+' м</strong><small>Возвраты с добычей '+data.returned+'</small></div><div class="journal-brief"><span>ПОЛЕВАЯ ПРОГРАММА</span><strong>'+data.stagesDone+'/'+data.stageCount+' испытаний</strong><small>Реальные операции, не таймер</small></div><div class="journal-brief"><span>ДАЛЬНЯЯ ЦЕЛЬ</span><strong>Стабильный аванпост</strong><small>Ракета — поздний этап</small></div>':'<div class="journal-brief"><span>КАРТА ЭКСПЕДИЦИИ</span><strong>Глубина '+data.depth+'/'+MAX_CAVE_SECTOR+'</strong><small>Находки камер '+data.roomClaims+'</small></div><div class="journal-brief"><span>ПОВЕРХНОСТЬ</span><strong>'+data.finds+'/'+data.sites+' находок</strong><small>Большая карта • M</small></div><div class="journal-brief"><span>СНАРЯЖЕНИЕ</span><strong>Костюм '+data.gear.suit+'/'+MAX_GEAR_LEVEL+'</strong><small>Резак '+data.gear.cutter+'/'+MAX_GEAR_LEVEL+'</small></div>';
+    el('journal-summary').innerHTML=data.volume?'<div class="journal-brief"><span>НЕДРА</span><strong>Глубина '+data.depth+(data.depth>=400?'+':'')+' м</strong><small>Возвраты с добычей '+data.returned+'</small></div><div class="journal-brief"><span>ПОЛЕВАЯ ПРОГРАММА</span><strong>'+data.stagesDone+'/'+data.stageCount+' испытаний</strong><small>Реальные операции, не таймер</small></div><div class="journal-brief"><span>ДАЛЬНЯЯ ЦЕЛЬ</span><strong>Стабильный аванпост</strong><small>Ракета — поздний этап · костюм '+data.gear.suit+'/1 · резак '+data.gear.cutter+'/1</small></div>':'<div class="journal-brief"><span>КАРТА ЭКСПЕДИЦИИ</span><strong>Глубина '+data.depth+'/'+MAX_CAVE_SECTOR+'</strong><small>Находки камер '+data.roomClaims+'</small></div><div class="journal-brief"><span>ПОВЕРХНОСТЬ</span><strong>'+data.finds+'/'+data.sites+' находок</strong><small>Большая карта • M</small></div><div class="journal-brief"><span>СНАРЯЖЕНИЕ</span><strong>Костюм '+data.gear.suit+'/'+MAX_GEAR_LEVEL+'</strong><small>Резак '+data.gear.cutter+'/'+MAX_GEAR_LEVEL+'</small></div>';
     el('journal-goals').innerHTML=data.goals.map((goal,i)=>'<div class="journal-goal '+(goal.done?'done':'')+'"><b>'+String(i+1).padStart(2,'0')+'</b><div><strong>'+goal.title+'</strong><small>'+goal.description+'</small></div><span>'+ (goal.done?'Выполнено':'В работе')+'</span></div>').join('');
   }
   function showTab(next,{focus=false}={}){
@@ -341,6 +342,7 @@ export function setupUI(scene,{bag=soloBag,dispatch}={}){
       +(p.kind==='medbay'&&(dispatch||scene.healAt)?'<button id="machine-heal" class="primary">Лечиться · +40 HP</button>':'')
       +(p.kind==='medbay'&&(dispatch||scene.packFieldMedgel)?'<button id="machine-pack">Упаковать биогель · K</button>':'')
       +(p.kind==='workbench'?Object.keys(GEAR_UPGRADES).map(k=>'<div class="gear-upgrade"><button class="primary" data-gear="'+k+'"></button><small class="muted" data-gear-detail="'+k+'"></small></div>').join(''):'')
+      +(p.kind==='relay'&&scene.volumeMode?'<section class="volume-field-gear"><span class="eyebrow">ПОЛЕВОЕ СНАРЯЖЕНИЕ</span>'+Object.keys(VOLUME_FIELD_GEAR).map(k=>'<div class="gear-upgrade"><button class="primary" data-gear="'+k+'"></button><small class="muted" data-gear-detail="'+k+'"></small></div>').join('')+'</section>':'')
       +'<small class="muted" id="machine-action-hint"></small></div>';
     el('machine-power').onclick=()=>action('power',{unitId:p.id},()=>{p.enabled=!p.enabled;scene.refreshPower();return true},()=> 'Команда питания выполнена');
     if(el('machine-output'))el('machine-output').onclick=()=>action('rotate',{unitId:p.id},()=>{rotateOutput(p);scene.refreshPower();return true},()=> 'Выход повёрнут');
@@ -375,7 +377,7 @@ export function setupUI(scene,{bag=soloBag,dispatch}={}){
     };
     for(const button of el('machine-summary').querySelectorAll('[data-gear]'))button.onclick=()=>{
       const kind=button.dataset.gear;
-      if(dispatch)dispatch('gear-upgrade',{unitId:p.id,kind});
+      if(dispatch){if(scene.volumeMode)button.disabled=true;dispatch('gear-upgrade',{unitId:p.id,kind},scene.volumeMode?()=> 'Установлено: '+VOLUME_FIELD_GEAR[kind].name:undefined);}
       else{const result=scene.upgradeFieldGear?.(p,kind);feedback(result?.error?({'no-power':'Нужно питание','analyzer-required':'Сначала установи анализатор','materials':'Не хватает материалов','gear-complete':'Максимальный уровень'}[result.error]??'Подойди к верстаку'):'Модернизация установлена');refreshMachine();}
     };
     const cargo=machineResources(p);
@@ -489,6 +491,14 @@ export function setupUI(scene,{bag=soloBag,dispatch}={}){
     if(el('machine-pack')){
       el('machine-pack').disabled=!s.canPack||(bag.medgel??0)>=FIELD_MEDGEL_LIMIT;
       setText(el('machine-pack'),'Биогель · K ('+(bag.medgel??0)+' / '+FIELD_MEDGEL_LIMIT+')');
+    }
+    if(p.kind==='relay'&&scene.volumeMode){
+      const programme=(scene.snapshot?.research??scene.research)?.volume;
+      for(const button of el('machine-summary').querySelectorAll('[data-gear]')){
+        const kind=button.dataset.gear,g=volumeFieldGearState(kind,scene.gear,programme,scene.units??[],bag,{powerOverride:scene.powerOverride,station:p}),detail=el('machine-summary').querySelector(`[data-gear-detail="${kind}"]`);
+        button.disabled=!onCore||!g.ready;setText(button,g.recipe.name+(g.complete?' · установлено':''));
+        setText(detail,g.complete?g.recipe.effect:g.recipe.effect+' · '+(!g.verified?'Испытание: '+g.stage+' · ':'')+(!g.power?'Нужно реальное питание · ':'')+Object.entries(g.recipe.cost).map(([k,n])=>resources[k]+' '+(bag[k]??0)+'/'+n).join(' · '));
+      }
     }
     if(p.kind==='workbench'){
       const gear=createGear(scene.gear);

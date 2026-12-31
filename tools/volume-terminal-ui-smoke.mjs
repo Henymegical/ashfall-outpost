@@ -1,3 +1,7 @@
+import {createMatch,addPlayer} from '../shared/simulation/match.js';
+import {serializeVolumeMatch} from '../shared/simulation/volume-match.js';
+import {unit,supply} from '../shared/simulation/factory.js';
+import {VOLUME_FIELD_GEAR} from '../shared/simulation/volume-field-gear.js';
 import {volumeBrowserGpu} from './volume-browser-gpu.mjs';
 import {createServer} from 'node:http';
 import {readFile,mkdtemp,writeFile,mkdir,rm} from 'node:fs/promises';
@@ -31,7 +35,17 @@ try{
  const state=()=>get("({position:v.actor.position,frame:v.actor.frame,depth:v.world.radius-Math.hypot(...v.actor.position),yaw:v.yaw,camera:v.camera,travel:v.actor.travel,edits:v.world.edits.size,units:s.units.map(p=>({kind:p.kind,x:p.x,y:p.y,powered:p.powered})),metrics:v.renderer.metrics,mode:s.volumeMode,status:document.querySelector('#game-status').textContent})");
  const until=async(fn,label,max=400)=>{for(let i=0;i<max;i++){if(errors.length)throw Error(errors[0]);const a=await fn();if(a)return a;await wait(120);}throw Error('Timeout '+label);};
  // The new UI uses real game data and real pause state, not a static mockup.
- await call('Page.enable');await call('Runtime.enable');await call('Emulation.setDeviceMetricsOverride',{width:1280,height:800,deviceScaleFactor:1,mobile:false});await call('Page.navigate',{url:base+'/?world=volume&seed=7'});
+ await call('Page.enable');await call('Runtime.enable');await call('Emulation.setDeviceMetricsOverride',{width:1280,height:800,deviceScaleFactor:1,mobile:false});
+ if(process.env.VOLUME_FIELD_GEAR_QA==='1'){
+  const m=createMatch(0,7,{volume:true}),a=addPlayer(m,'local'),generator={...unit('machine',3008,2944),volumeGrid:true};
+  m.units.push(generator);m.unitsById.set('field-gear-browser-generator',generator);supply(m.units);assert.ok(m.units.find(p=>p.kind==='relay').powered);
+  Object.assign(m.research.volume,{handMined:8,depth:150,returnedSurveys:1});
+  for(const [k,n] of Object.entries(VOLUME_FIELD_GEAR.cutter.cost))a.bag[k]=n;
+  // Isolated fixture certifies the prior survey. The actual survey itself
+  // is exercised by the ordinary cave route, mining and save/return tests.
+  const raw=serializeVolumeMatch(m);await call('Page.addScriptToEvaluateOnNewDocument',{source:`if(!sessionStorage.getItem('gearFixture')){localStorage.setItem('ashfall.volume.v2.7',${JSON.stringify(JSON.stringify(raw))});sessionStorage.setItem('gearFixture','1');}`});
+ }
+ await call('Page.navigate',{url:base+'/?world=volume&seed=7'});
  await until(async()=>{const p=await state();return p?.metrics?.chunks>=8&&await get('v.session&&s.snapshot&&v.natureMetrics?.views>100')&&p;},'game and HUD ready',700);await wait(700);
  assert.equal(await evaluate('document.querySelectorAll("#slots .slot").length'),8);assert.ok(await evaluate('document.fonts.check("16px AshfallDisplay")'));await shot('01-terminal-hud');
  if(process.env.VOLUME_DEV_CAMERA_QA==='1'){
@@ -79,10 +93,21 @@ try{
   await until(()=>evaluate('!document.querySelector("#research-checklist")?.hidden&&document.querySelectorAll("#research-list h4").length===4'),'real relay programme');
   assert.equal(await evaluate('!!document.querySelector("#machine-rocket")||!!document.querySelector("#machine-scanner")'),false);
   assert.ok(await evaluate('!document.querySelector("#machine-action-hint").textContent.includes("Сканер")&&document.querySelectorAll("#research-list details[open]").length===1'));
-  await evaluate('document.querySelectorAll("#research-list details")[1].querySelector("summary").click()');assert.equal(await evaluate('document.querySelectorAll("#research-list details[open]").length'),2);
-  await evaluate('document.querySelectorAll("#research-list details")[1].querySelector("summary").click()');
+  await evaluate('document.querySelector("#research-list details:not([open]) summary").click()');assert.equal(await evaluate('document.querySelectorAll("#research-list details[open]").length'),2);
+  await evaluate('document.querySelectorAll("#research-list details[open]")[0].querySelector("summary").click()');
 
-  await shot('04b-field-programme');await evaluate('document.querySelector("#close").click()');console.log('VOLUME_FIELD_PROGRAMME_UI_PASS');
+  await shot('04b-field-programme');console.log('VOLUME_FIELD_PROGRAMME_UI_PASS');
+  if(process.env.VOLUME_FIELD_GEAR_QA==='1'){
+   assert.equal(await get('s.gear.cutter'),0);await until(()=>evaluate('!document.querySelector("[data-gear=cutter]").disabled&&document.querySelector("[data-gear=suit]").disabled'),'real field recipe readiness');
+   await shot('04c-field-gear-ready');await evaluate('document.querySelector("[data-gear=cutter]").click()');
+   const gear=await until(()=>get('s.gear.cutter===1&&({gear:s.gear,bag:s.snapshot.bag})'),'actual authoritative cutter install');
+   for(const k of Object.keys(VOLUME_FIELD_GEAR.cutter.cost))assert.equal(gear.bag[k],0);
+   await until(()=>evaluate('document.querySelector("[data-gear=cutter]")?.disabled&&document.querySelector("[data-gear=cutter]").textContent.includes("установлено")'),'rendered installed module is disabled');await shot('04d-field-gear-installed');
+   await evaluate('document.querySelector("#close").click()');
+   await until(()=>evaluate('JSON.parse(localStorage.getItem("ashfall.volume.v2.7"))?.players?.local?.gear?.cutter===1'),'worker persisted installed gear');
+   await call('Page.reload');await until(()=>get('v.session&&s.snapshot&&s.gear.cutter===1'),'installed cutter survives reload');
+   console.log('VOLUME_FIELD_GEAR_PASS',JSON.stringify({gear:gear.gear,paid:Object.keys(VOLUME_FIELD_GEAR.cutter.cost),restored:true}));
+  }else await evaluate('document.querySelector("#close").click()');
  }
 
  await evaluate('document.querySelector("#ashfall-menu-toggle").click()');await until(()=>get('v.menuOpen&&s.snapshot'),'pause open');await wait(300);const frozen=await get('s.snapshot.time');await wait(400);assert.equal(await get('s.snapshot.time'),frozen,'authoritative solo clock is actually paused');await shot('05-terminal-pause');await evaluate('document.querySelector("#terminal-save").click()');await until(()=>evaluate('document.querySelector("#pause-notice").textContent==="Сохранено локально"'),'confirmed worker save');
