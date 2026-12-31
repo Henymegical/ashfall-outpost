@@ -1,3 +1,4 @@
+import {caveMineralGLSL} from './volume-mineral-art.js';
 import {createVolumeDepthBillboards} from './volume-depth-billboards.js';
 import {mouthAwareFarMesh} from './volume-mouth-lod.js';
 import {createVolumeClimateAtlas} from '../shared/simulation/volume-biome.js';
@@ -32,6 +33,7 @@ const fragment=`
 precision highp float;varying vec3 vWorld;varying vec3 vNormal;varying vec3 vColor;varying float vDistance;
 uniform vec3 uPlayer;uniform float uCut;uniform float uMode;uniform float uDepth;uniform float uCutaway;uniform vec3 uView;uniform vec3 uCutSlope;uniform vec3 uCutRear;uniform vec3 uSectionCenter;uniform float uRoof;uniform vec3 uLights[8];uniform float uLightStrength[8];uniform vec3 uLightColor[8];uniform float uLightRadius[8];uniform int uLightCount;uniform float uFog;uniform float uTime;uniform float uGrade;uniform float uGrain;uniform sampler2D uSectionRoof;uniform float uWalkSection;uniform float uSectionBase;uniform float uSectionSide;uniform float uSectionStep;uniform vec3 uSectionRadial;uniform vec3 uSectionRight;uniform vec3 uSectionForward;uniform sampler2D uMaterial;uniform sampler2D uClimate;uniform float uClimateSize;uniform float uMeshFade;uniform vec3 uMouth;uniform vec3 uMouthForward;uniform float uMouthActive;uniform vec4 uMouthCuts[2];
 float h(vec3 p){p=fract(p*0.1031);p+=dot(p,p.yzx+33.33);return fract((p.x+p.y)*p.z);}
+${caveMineralGLSL()}
 vec3 biomeClimate(vec3 n){
  vec3 a=abs(n);float face;vec2 uv;
  if(a.x>=a.y&&a.x>=a.z){face=n.x>=0.?0.:1.;uv=vec2(n.x>=0.?n.y:-n.y,n.z)/a.x;}
@@ -119,6 +121,7 @@ void main(){
  float speckle=smoothstep(.66,.93,h(floor(vWorld/7.0)));
  base=mix(base,vColor,(.025+.17*underground)*speckle);
  base+=underground*strata*vec3(.035,.025,.019);
+ if(uMode<.5)base=caveMineralTint(base,vColor,vWorld,underground,detail.r,strata,speckle);
  float lantern=underground>.01?exp(-distance(vWorld,uPlayer)/mix(275.,405.,uWalkSection)):0.0;
  vec3 color=base*shade*radialLight*mix(1.0,.58+.42*lantern,underground)+grain;
  // Exposed entrance strata follow the *actual* tunnel direction and normal,
