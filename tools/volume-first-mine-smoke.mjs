@@ -6,13 +6,16 @@ import {tmpdir} from 'node:os';
 import {join,resolve,extname,sep} from 'node:path';
 import {spawn} from 'node:child_process';
 import assert from 'node:assert/strict';
-import {projectPlanetPoint} from '../shared/simulation/planet-camera.js';
+import {projectPlanetPoint,planetTangentBasis} from '../shared/simulation/planet-camera.js';
+import {createUndergroundHead} from '../shared/simulation/volume-underground-head.js';
+import {volumeCanOccupy} from '../shared/simulation/planet-volume-player.js';
 import {createPlanetVolume,naturalMouth,starterGeologyBodies,planetSurfaceRadius,vdot,vsub,vnorm,vlength,vadd,vscale} from '../shared/simulation/planet-volume.js';
 import {physicalVolumeGridGround as volumeGridGround} from '../shared/simulation/volume-grid.js';
 import {unit} from '../shared/simulation/factory.js';
 const mode=process.env.VOLUME_COOP;
-const resumeFile=process.env.VOLUME_HAUL_RESUME,resume=resumeFile?JSON.parse(await readFile(resumeFile,'utf8')):null;
-if(resume&&(!resume.research?.volume?.ironDelivered||resume.seed!==7||resume.version!==2||resume.haul))throw Error('Resume requires genuine pre-haul first-mine save');
+const headQA=process.env.VOLUME_HEAD_QA==='1',resumeFile=process.env.VOLUME_HAUL_RESUME,resume=resumeFile?JSON.parse(await readFile(resumeFile,'utf8')):null;
+if(resume&&(!resume.research?.volume?.ironDelivered||resume.seed!==7||resume.version!==2||(!headQA&&resume.haul)))throw Error('Resume requires genuine first-mine save');
+if(headQA)assert.ok(resume?.haul?.capsule&&resume.units.some(u=>u.kind==='freight')&&!resume.haul.head,'head starts from actual pre-head haul checkpoint');
 const shaftQA=process.env.VOLUME_SHAFT_QA==='1';
 if(shaftQA){assert.ok(resume&&!resume.units.some(u=>u.kind==='freight'),'shaft starts with actual pre-haul checkpoint');const w=createPlanetVolume(7,resume.volumeWorld),n=vnorm(starterGeologyBodies(w)[0].air),position=vscale(n,planetSurfaceRadius(w,n)+4);
  // Explicit test-only initial exploration position. Keep the actual first-mine
@@ -57,9 +60,9 @@ try{
   // seconds. Place the real powered defensive kit immediately, no invulnerability.
   await get(`(()=>{for(const [kind,x,y] of [['machine',3072,2176],['turret',3200,2304],['turret',3136,2176],['turret',3264,2272]])v.dispatch('build',{kind,x,y,dir:0,portLane:0});return true})()`);
   await until(()=>get("s.units.filter(p=>p.kind==='turret'&&p.powered).length>=3"),'actual powered shaft defenses',200);assert.ok((await state()).position[0]>500);console.log('SHAFT_DEFENDED');
- }else{await tap('I');await until(()=>evaluate("!document.querySelector('#shade').hidden&&document.querySelector('#cards')?.children.length>0"),'actual existing inventory');await shot('02-existing-inventory');await tap('Escape');}
+ }else if(!headQA){await tap('I');await until(()=>evaluate("!document.querySelector('#shade').hidden&&document.querySelector('#cards')?.children.length>0"),'actual existing inventory');await shot('02-existing-inventory');await tap('Escape');}
 
- const world=createPlanetVolume(7),mouth=naturalMouth(world),held=new Set(),samples=[start];
+ const world=createPlanetVolume(7,resume?.volumeWorld),mouth=naturalMouth(world),held=new Set(),samples=[start];
  async function keys(target){for(const k of [...held])if(!target.includes(k)){await press(k,false);held.delete(k);}for(const k of target)if(!held.has(k)){await press(k,true);held.add(k);}}
  let lastDefense=-Infinity,defenseShots=0,undergroundCheckpoint=false,returning=false;
  async function defend(p){
@@ -115,6 +118,30 @@ try{
    const count=(await bag())[body.material];await tap('F');await until(async()=>((await bag())[body.material]>count),'actual material mined from wall',400);await shot('04-'+body.material+'-mined-'+attempts);
   }
   assert.ok((await bag())[body.material]>=before[body.material]+needed);
+ }
+ if(headQA){
+  const ready=await until(()=>get("s.snapshot.research.volume.haulMaterialDelivered>=8&&s.units.some(p=>p.kind==='crate'&&p.x===3200&&p.y===2976&&p.hematite>=8)&&s.snapshot.volumeHaul?.mode==='upper'"),'actual saved capsule finishes its original delivery',900);assert.ok(ready);
+  const initial=await state(),oldBag=await bag(),oldStock=await get('s.stock.drill'),oldCrate=await get("s.units.find(p=>p.kind==='crate'&&p.x===3200&&p.y===2976).hematite");assert.ok(initial.depth>180&&initial.core>0);await shot('head-01-actual-landing');
+  await until(()=>evaluate("!document.querySelector('[data-haul-action=install-head]').hidden"),'head available only after actual raw delivery');
+  await evaluate("document.querySelector('[data-haul-action=install-head]').click()");await until(()=>get('v.headPlacement===true'),'head placement tool');
+  let picked=null;for(let turn=0;turn<4&&!picked;turn++){
+   const pose=await state(),f=planetTangentBasis(pose.position),candidates=[];
+   for(let a=0;a<Math.PI*2;a+=Math.PI/24)for(let slope=-.6;slope<=.55;slope+=.15){const dir=vnorm(vadd(vadd(vscale(f.forward,Math.cos(a)),vscale(f.right,Math.sin(a))),vscale(f.up,slope))),h=createUndergroundHead(world,pose.position,dir);if(h.ok&&h.material==='hematite')candidates.push(h.firstContact);}
+   for(const hitPoint of candidates){const q=projectPlanetPoint(pose.camera,hitPoint);if(!q)continue;for(const dx of [0,-5,5,-12,12])for(const dy of [0,-5,5,-12,12]){const at={x:q.x+dx,y:q.y+dy};if(at.x<10||at.x>1270||at.y<90||at.y>740)continue;await pointer(at);await wait(100);const aim=await get('v.aim&&v.aim.fromPointer&&v.aim.reachable!==false?{point:v.aim.point,material:v.aim.material,direction:v.aim.direction}:null');if(!aim||aim.material!=='hematite')continue;const dir=aim.direction??vnorm(vsub(aim.point,vadd(pose.position,vscale(vnorm(pose.position),16)))),model=createUndergroundHead(world,pose.position,dir);if(model.ok&&model.material==='hematite'){picked={at,aim,dir};break;}if(picked)break;}
+    if(picked)break;}
+   if(!picked){await tap('Q');await until(()=>get('v.orbit.yaw===v.orbit.target'),'rotate actual head sidewall',300);}
+  }
+  assert.ok(picked,'actual reachable hematite sidewall visible to real cursor');console.log('HEAD_CURSOR',JSON.stringify(picked));await shot('head-02-aim');await pointer(picked.at,'mousePressed',{button:'left',clickCount:1});await pointer(picked.at,'mouseReleased',{button:'left',clickCount:1});
+  const head=await until(()=>get('s.snapshot.volumeHaul?.head'),'real independent authoritative head placement',400);assert.equal(await get('s.stock.drill'),oldStock-1);assert.equal(head.material,'hematite');assert.ok(vlength(vsub(head.base,initial.position))<10);console.log('HEAD_PLACED',JSON.stringify({base:head.base,axis:head.axis,feet:head.feet}));await shot('head-03-mounted');
+  if(await get("'collisionActive' in s.snapshot.volumeHaul.head")){
+   const f=planetTangentBasis(head.base),choices=[f.right,vscale(f.right,-1),f.forward,vscale(f.forward,-1)];let goal=null;for(const d of choices){const p=vadd(head.base,vscale(d,32));if(volumeCanOccupy(world,p)){goal=p;break;}}
+   if(goal){await walk(goal,8,180);await until(()=>get('s.snapshot.volumeHaul.head.collisionActive'),'actual head chassis becomes solid after stepping clear',300);assert.ok(vlength(vsub((await state()).position,head.base))>24);await shot('head-03b-solid-chassis');console.log('HEAD_CLEAR_COLLISION');}
+  }
+
+  const cut=await until(()=>get("s.snapshot.volumeHaul?.head?.impact&&v.world.edits.size>"+initial.edits+"&&s.snapshot.volumeHaul.head"),'actual newly excavated voxels by fixed head',800);assert.deepEqual(cut.base,head.base);assert.deepEqual(await bag(),oldBag);console.log('HEAD_CUT',JSON.stringify({impact:cut.impact,buffer:cut.buffer,cutDistance:cut.cutDistance}));await shot('head-04-cut');
+  const auto=await until(()=>get("s.snapshot.volumeHaul?.mode==='up'&&Object.values(s.snapshot.volumeHaul.cargo).some(n=>n>0)&&s.snapshot.volumeHaul"),'real automatic capsule loaded without avatar action',1200);assert.deepEqual(await bag(),oldBag);console.log('HEAD_AUTO_LOADED',JSON.stringify({cargo:auto.cargo,distance:auto.distance}));await shot('head-05-loaded');
+  assert.equal(await get('s.saveProgressAsync()'),true);await writeFile(join(out,'actual-head-mid-save.json'),await evaluate("localStorage.getItem('ashfall.volume.v2.7')"));await call('Page.reload');await until(()=>get('!!v.session&&!!s.snapshot?.volumeHaul?.head'),'head and capsule actual reload',500);assert.deepEqual(await get('s.snapshot.volumeHaul.head.base'),head.base);assert.deepEqual(await bag(),oldBag);console.log('HEAD_RELOAD_PASS');
+  let attempts=0;const received=await until(async()=>{if(await get("s.snapshot.phase==='lost'"))throw Error('actual base lost during head test');if(++attempts%100===0)console.log('HEAD_WAIT',JSON.stringify(await get("({head:s.snapshot.volumeHaul.head?.reason,mode:s.snapshot.volumeHaul.mode,cargo:s.snapshot.volumeHaul.cargo,distance:s.snapshot.volumeHaul.distance,stored:s.units.find(p=>p.kind==='crate'&&p.x===3200&&p.y===2976).hematite,core:s.snapshot.coreHealth})")));return get("s.units.find(p=>p.kind==='crate'&&p.x===3200&&p.y===2976)?.hematite>="+(oldCrate+2)+"&&s.snapshot.research.volume.autoHauled>=8&&s.snapshot.research.volume.autoHematiteDelivered>=2");},'eight actual automated units including hematite reach the surface',2400);assert.ok(received);assert.deepEqual(await bag(),oldBag);assert.deepEqual(await get('s.snapshot.volumeHaul.head.base'),head.base);assert.ok((await state()).depth>180);await shot('head-06-delivered');assert.deepEqual(errors,[]);console.log('VOLUME_HEAD_PASS',JSON.stringify({depth:(await state()).depth,storedBefore:oldCrate,storedAfter:await get("s.units.find(p=>p.kind==='crate'&&p.x===3200&&p.y===2976).hematite"),bag:await bag(),research:await get('s.snapshot.research.volume'),errors}));assert.equal(await get('s.saveProgressAsync()'),true);await writeFile(join(out,'actual-head-delivered-save.json'),await evaluate("localStorage.getItem('ashfall.volume.v2.7')"));
  }
  if(!resume){
  await walk(mouth.approach,17);let current=mouth.approach;

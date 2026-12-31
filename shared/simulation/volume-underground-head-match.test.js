@@ -1,0 +1,14 @@
+import test from 'node:test';import assert from 'node:assert/strict';
+import {createMatch,addPlayer,applyCommand} from './match.js';import {parseVolumeCommand,serializeVolumeMatch} from './volume-match.js';
+import {createVolumePlayer,stepVolumePlayer} from './planet-volume-player.js';import {naturalMouth,starterGeologyBodies,vadd,vnorm,vscale,vsub} from './planet-volume.js';
+import {createVolumeHaulRoute,createVolumeHaulCapsule} from './volume-haul-line.js';import {advanceVolumeHaulMatch} from './volume-haul-match.js';
+import {unit,supply} from './factory.js';
+test('server-owned portable head uses actual drill stock and sends newly excavated cargo without player transfers',()=>{
+ const m=createMatch(0,7,{volume:true}),a=addPlayer(m,'a'),w=m.volumeWorld,mouth=naturalMouth(w),iron=starterGeologyBodies(w)[0],route=createVolumeHaulRoute(w,[mouth.approach,...mouth.tunnel.slice(0,6),iron.air]);assert.ok(route.ok);
+ // Certification and station fixture; the 0.0.17 browser covers actual placement and return. Every cut and cargo step below is authority.
+ const station={...unit('freight',3136,2944,0),volumeGrid:true},generator={...unit('machine',3072,3008,0),volumeGrid:true};m.units.push(station,generator);m.unitsById.set('head-station',station);m.unitsById.set('head-generator',generator);supply(m.units);m.volumeHaul={x:station.x,y:station.y,stationId:'head-station',route,routeType:'gallery',capsule:createVolumeHaulCapsule(route),trace:null};
+ a.volumeActor=createVolumePlayer(w,{position:iron.air});for(let i=0;i<100&&!a.volumeActor.grounded;i++)stepVolumePlayer(w,a.volumeActor,{x:0,y:0,yaw:0},50);a.zone='volume';const origin=vadd(a.volumeActor.position,vscale(vnorm(a.volumeActor.position),16)),direction=vnorm(vsub(iron.contact,origin)),stock=a.stock.drill,before={...a.bag};
+ const cmd=(id,action,fields={})=>applyCommand(m,a,parseVolumeCommand({type:'volume-haul',id,action,...fields}));assert.equal(cmd(1,'install-head',{direction}).error,'head-unavailable');m.research.volume.haulMaterialDelivered=8;assert.equal(cmd(2,'install-head',{direction}).error,null);assert.equal(a.stock.drill,stock-1);const base=[...m.volumeHaul.head.base],collected={};
+ for(let t=0;t<6000;t++){advanceVolumeHaulMatch(m,100);for(const k of ['hematite','stone','resonite']){collected[k]=(collected[k]??0)+(station[k]??0);station[k]=0;}if(collected.hematite>=8)break;}
+ assert.ok(collected.hematite>=8);assert.ok(w.edits.size>0);assert.deepEqual(a.bag,before);assert.deepEqual(m.volumeHaul.head.base,base);assert.ok(m.research.volume.haulMaterialDelivered>=16);assert.ok(m.research.volume.autoHauled>=8);assert.ok(m.research.volume.autoHematiteDelivered>=8);const saved=JSON.parse(JSON.stringify(serializeVolumeMatch(m))),loaded=createMatch(0,7,{volume:true,raw:saved});assert.deepEqual(loaded.volumeHaul.head.base,base);assert.deepEqual(loaded.volumeHaul.head.buffer,m.volumeHaul.head.buffer);
+});

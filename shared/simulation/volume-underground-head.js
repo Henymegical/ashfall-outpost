@@ -1,0 +1,73 @@
+import {vadd,vnorm,vscale,vsub,vlength,vdot,volumeDepth,volumeGeology,sampleVolumeDensity,canExcavateVolume,excavateVolume,volumeTemperature,VOLUME_MAX_DIG_HEAT} from './planet-volume.js';
+import {raycastVolume} from './planet-volume-mesh.js';
+import {planetTangentBasis} from './planet-camera.js';
+
+// Experimental portable sidewall head: the four supports belong to the same
+// physical floor forever. The telescopic cutter extends only into reachable
+// rock along its mounted axis; it never teleports or follows a deep seam.
+export const HEAD_CAPACITY=16,HEAD_REACH=156,HEAD_RADIUS=22,HEAD_CYCLE=3500;
+const supported=(world,p)=>sampleVolumeDensity(world,p)>1;
+const minerals=new Set(['hematite','resonite','cuprite','cassiterite','ore','stone','crystal','sulfur']);
+const amount=n=>Number.isSafeInteger(n)&&n>0?n:0;
+const cross=(a,b)=>[a[1]*b[2]-a[2]*b[1],a[2]*b[0]-a[0]*b[2],a[0]*b[1]-a[1]*b[0]];
+const count=b=>Object.values(b??{}).reduce((a,b)=>a+amount(b),0);
+const valid=p=>Array.isArray(p)&&p.length===3&&p.every(Number.isFinite);
+const clear=(world,a,b)=>{const d=vsub(b,a),steps=Math.max(1,Math.ceil(vlength(d)/4));for(let i=0;i<=steps;i++)if(sampleVolumeDensity(world,vadd(a,vscale(d,i/steps)))>0)return false;return true;};
+// A portable chassis has real local collision in the cave, not a projected
+// atlas footprint. It becomes solid only after the placing explorer steps clear.
+export function undergroundHeadOverlaps(head,position,clearance=21){
+ if(!head?.base||!valid(position))return false;const up=vnorm(head.base),delta=vsub(position,head.base),vertical=vdot(delta,up);if(vertical< -12||vertical>23)return false;return vlength(vsub(delta,vscale(up,vertical)))<clearance;
+}
+export function withUndergroundHeadCollision(surface,getHead){
+ const collide=position=>Boolean(surface?.(position))||Boolean(getHead()?.collisionActive&&undergroundHeadOverlaps(getHead(),position));
+ collide.contact=(position,reach=9.4)=>{const ground=surface?.contact?.(position,reach);if(ground)return ground;const h=getHead();if(!h?.collisionActive||!undergroundHeadOverlaps(h,position,12+reach))return null;const up=vnorm(h.base),delta=vsub(position,h.base),flat=vsub(delta,vscale(up,vdot(delta,up))),d=vlength(flat);return d>.01?{normal:vscale(flat,1/d),distance:Math.max(0,d-12),prop:null}:null;};return collide;
+}
+function feetSupports(world,base){
+ const frame=planetTangentBasis(base),out=[];
+ for(const a of [-1,1])for(const b of [-1,1]){
+  const p=vadd(base,vadd(vscale(frame.right,a*6),vscale(frame.forward,b*6)));let foot=null;
+  for(let d=-3;d<=17;d+=2){const q=vadd(p,vscale(frame.up,-d));if(supported(world,q)){foot=q;break;}}
+  if(!foot)return null;out.push(foot);
+ }
+ return out;
+}
+export function createUndergroundHead(world,base,direction){
+ if(!world||!valid(base)||!valid(direction)||vlength(direction)<.8||volumeDepth(world,base)<70)return {ok:false,reason:'invalid-head-placement'};
+ const axis=vnorm(direction),up=vnorm(base);if(Math.abs(vdot(axis,up))>.72)return {ok:false,reason:'mount-on-sidewall'};
+ const origin=vadd(base,vscale(up,16)),hit=raycastVolume(world,origin,axis,76);
+ if(!hit||!minerals.has(hit.material)||vlength(vsub(hit.point,base))<22)return {ok:false,reason:'no-reachable-mineral-face'};
+ const feet=feetSupports(world,base);if(!feet)return {ok:false,reason:'no-stable-foundation'};
+ return {ok:true,base:[...base],origin,axis,feet,firstContact:[...hit.point],material:hit.material,side:vnorm(cross(axis,up)),rise:vnorm(cross(vnorm(cross(axis,up)),axis)),lane:0,buffer:{},witness:{},elapsed:0,collisionActive:false,enabled:true,process:null,reason:null,cutDistance:0};
+}
+// Save geometry is explicit and finite; a depleted vein or missing support
+// must not discard the head or move its base during reload.
+export function restoreUndergroundHead(world,raw){
+ if(!raw?.ok||!valid(raw.base)||!valid(raw.origin)||!valid(raw.axis)||!valid(raw.firstContact)||!valid(raw.side)||!valid(raw.rise)||!Array.isArray(raw.feet)||raw.feet.length!==4||!raw.feet.every(valid)||volumeDepth(world,raw.base)<70||volumeDepth(world,raw.base)>700)return null;
+ if(vlength(vsub(raw.origin,raw.base))>24||raw.feet.some(p=>vlength(vsub(p,raw.base))>32)||Math.abs(vlength(raw.axis)-1)>.05||Math.abs(vlength(raw.side)-1)>.05||Math.abs(vlength(raw.rise)-1)>.05)return null;
+ const buffer={};let remaining=HEAD_CAPACITY;for(const k of minerals){const n=Math.min(remaining,amount(raw.buffer?.[k]));if(n){buffer[k]=n;remaining-=n;}}
+ const witness={};for(const k of minerals){const n=Math.min(amount(raw.witness?.[k]),amount(buffer[k]));if(n)witness[k]=n;}
+ return {ok:true,base:[...raw.base],origin:[...raw.origin],axis:[...raw.axis],firstContact:[...raw.firstContact],side:[...raw.side],rise:[...raw.rise],feet:raw.feet.map(p=>[...p]),material:minerals.has(raw.material)?raw.material:'stone',lane:Number.isInteger(raw.lane)?Math.max(0,Math.min(34,raw.lane)):0,buffer,witness,elapsed:Math.max(0,Math.min(HEAD_CYCLE,Number(raw.elapsed)||0)),collisionActive:raw.collisionActive===true,enabled:raw.enabled!==false,process:null,reason:null,cutDistance:Math.max(0,Math.min(HEAD_REACH+5,Number(raw.cutDistance)||0))};
+}
+export function undergroundHeadTarget(world,head){
+ if(!head?.ok||!head.feet.every(p=>supported(world,p)))return {error:'foundation-lost'};
+ // The anchored linear carriage translates the bit across a compact face.
+ // Every lane begins at the mount, stops at its first intact rock, and
+ // is cut sequentially; no isolated remote voxel is selected.
+ const offsets=[0,-16,16,-32,32,-48,48],levels=[0,16,32,48,-16],lanes=offsets.flatMap(x=>levels.map(y=>[x,y]));
+ for(let k=0;k<lanes.length;k++){
+  const lane=(head.lane+k)%lanes.length,[x,y]=lanes[lane],o=vadd(head.origin,vadd(vscale(head.side,x),vscale(head.rise,y)));
+  if(!clear(world,head.origin,o)||!clear(world,o,vadd(o,vscale(head.axis,16))))continue;
+  for(let d=20;d<=HEAD_REACH;d+=4){const point=vadd(o,vscale(head.axis,d));if(sampleVolumeDensity(world,point)<4)continue;const center=vadd(point,vscale(head.axis,5));if(vlength(vsub(center,head.base))<28||head.feet.some(q=>vlength(vsub(q,center))<HEAD_RADIUS+4))break;if(volumeTemperature(world,center)>VOLUME_MAX_DIG_HEAT)break;if(!canExcavateVolume(world,center,HEAD_RADIUS))continue;return {point:center,distance:d+5,material:volumeGeology(world,center),lane};}
+ }
+ return {error:'vein-exhausted-or-out-of-reach'};
+}
+export function advanceUndergroundHead(world,head,dt,{powered=true,pathReady=true,witness=true}={}){
+ if(!head?.ok||!head.enabled||!powered||!pathReady){if(head?.ok)head.reason=!powered?'no-power':!pathReady?'cable-blocked':'disabled';return {changed:0};}
+ if(count(head.buffer)>0){head.reason='buffer-full';return {changed:0};}
+ if(!head.feet.every(p=>supported(world,p))){head.reason='foundation-lost';head.elapsed=0;head._target=null;return {changed:0};}
+ let target=head._target;if(!target){target=undergroundHeadTarget(world,head);if(target.error){head.reason=target.error;head.elapsed=0;head.process=null;return {changed:0};}head._target=target;}
+ head.reason=null;head.process=target.material;head.visualTarget={point:[...target.point],lane:target.lane,distance:target.distance,material:target.material};head.elapsed+=dt;if(head.elapsed<HEAD_CYCLE)return {changed:0};head.elapsed-=HEAD_CYCLE;
+ target=undergroundHeadTarget(world,head);head._target=null;if(target.error){head.reason=target.error;return {changed:0};}
+ const r=excavateVolume(world,target.point,HEAD_RADIUS);if(r.error){head.reason=r.error;return {changed:0};}const total=count(r.reward);if(total>HEAD_CAPACITY)throw Error('Physical head exceeds bounded buffer');head.buffer={...r.reward};head.witness=witness?{...r.reward}:{};head.cutDistance=target.distance;head.lane=target.lane;
+ return {...r,material:target.material,point:target.point};
+}

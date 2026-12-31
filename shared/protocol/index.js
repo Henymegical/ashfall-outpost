@@ -5,8 +5,8 @@ import {MAX_CAVE_SECTOR} from '../simulation/cave-sector.js';
 import { slots } from '../simulation/factory.js';
 import { resourceKeys,conveyorResources } from '../simulation/inventory.js';
 
-// Physical mine cable geometry and capsule state are separate authoritative wire fields.
-export const PROTOCOL_VERSION = 42;
+// Physical mine cable now also carries an authoritative portable extraction head and automatic load commands.
+export const PROTOCOL_VERSION = 43;
 export const ROOM_NAME = 'outpost';
 export const COMMAND_MESSAGE = 'command';
 export const RESULT_MESSAGE = 'command-result';

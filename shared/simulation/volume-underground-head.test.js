@@ -1,0 +1,20 @@
+import test from 'node:test';import assert from 'node:assert/strict';
+import {createPlanetVolume,starterGeologyBodies,vadd,vnorm,vscale,vsub,volumeDepth,excavateVolume} from './planet-volume.js';
+import {createVolumePlayer,stepVolumePlayer} from './planet-volume-player.js';
+import {createUndergroundHead,advanceUndergroundHead,HEAD_CYCLE,HEAD_CAPACITY} from './volume-underground-head.js';
+function fixture(material='hematite'){const world=createPlanetVolume(7),body=starterGeologyBodies(world).find(p=>p.material===material),actor=createVolumePlayer(world,{position:body.air});for(let i=0;i<100&&!actor.grounded;i++)stepVolumePlayer(world,actor,{x:0,y:0,yaw:0},50);const origin=vadd(actor.position,vscale(vnorm(actor.position),16)),head=createUndergroundHead(world,actor.position,vnorm(vsub(body.contact,origin)));assert.ok(head.ok);return {world,head,actor};}
+test('anchored head excavates actual finite mineral, retains bounded buffer without power, and never sinks',()=>{const {world,head}=fixture(),base=[...head.base];assert.ok(volumeDepth(world,base)>180);assert.equal(advanceUndergroundHead(world,head,HEAD_CYCLE,{powered:false}).changed,0);assert.equal(world.edits.size,0);const produced={};let cycles=0;for(let i=0;i<150;i++){const r=advanceUndergroundHead(world,head,HEAD_CYCLE);if(r.changed){const cargo=JSON.stringify(head.buffer);assert.ok(Object.values(head.buffer).reduce((a,b)=>a+b,0)<=HEAD_CAPACITY);assert.equal(advanceUndergroundHead(world,head,HEAD_CYCLE).changed,0);assert.equal(JSON.stringify(head.buffer),cargo);for(const [k,n] of Object.entries(head.buffer))produced[k]=(produced[k]??0)+n;head.buffer={};cycles++;}if(head.reason==='vein-exhausted-or-out-of-reach')break;}assert.ok(cycles>2&&produced.hematite>10);assert.ok(world.edits.size>30);assert.deepEqual(head.base,base);console.log('prototype finite output',produced,'cycles',cycles);});
+test('a removed support stops the physical head instead of moving it into the excavation',()=>{const {world,head}=fixture();const base=[...head.base];excavateVolume(world,head.feet[0],26);const r=advanceUndergroundHead(world,head,HEAD_CYCLE);assert.equal(r.changed,0);assert.equal(head.reason,'foundation-lost');assert.deepEqual(head.base,base);});
+
+test('a real fixed cutter automatically fills the real guided capsule without taking anything from the miner',async()=>{
+ const {createVolumeHaulRoute,createVolumeHaulCapsule}=await import('./volume-haul-line.js');const {naturalMouth}=await import('./planet-volume.js');const {advanceHeadHaulCycle}=await import('./volume-head-haul-cycle.js');
+ const {world,head}=fixture(),mouth=naturalMouth(world),body=starterGeologyBodies(world)[0],route=createVolumeHaulRoute(world,[mouth.approach,...mouth.tunnel.slice(0,6),body.air]),capsule=createVolumeHaulCapsule(route),surface={},collected={};assert.ok(route.ok);let revision=0;
+ for(let tick=0;tick<6000;tick++){
+  const r=advanceHeadHaulCycle(world,route,capsule,head,surface,100,{powered:true,revision});assert.ok(!r.error);if(r.cut.changed)revision++;
+  for(const [k,n] of Object.entries(surface)){collected[k]=(collected[k]??0)+n;surface[k]=0;}
+  if((collected.hematite??0)>=8)break;
+ }
+ assert.ok(collected.hematite>=8);assert.ok(world.edits.size>0);console.log('automatic physical raw delivery prototype',collected);
+});
+
+test('anchored head collision arms after the miner leaves and is local to the same cave floor',async()=>{const {withUndergroundHeadCollision,undergroundHeadOverlaps}=await import('./volume-underground-head.js');const {planetTangentBasis}=await import('./planet-camera.js');const {world,head}=fixture(),f=planetTangentBasis(head.base),near=vadd(head.base,vscale(f.right,17)),far=vadd(head.base,vscale(f.right,30)),above=vadd(head.base,vscale(f.up,50));const collision=withUndergroundHeadCollision(()=>false,()=>head);assert.equal(collision(head.base),false);head.collisionActive=true;assert.ok(collision(head.base)&&collision(near));assert.equal(collision(far),false);assert.equal(collision(above),false);const c=collision.contact(near);assert.ok(c&&c.normal.every(Number.isFinite));assert.equal(undergroundHeadOverlaps(head,far,24),false);});

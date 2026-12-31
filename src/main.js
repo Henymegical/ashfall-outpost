@@ -207,7 +207,7 @@ class Planet extends Phaser.Scene {
     };
     bind('J',()=>this.upgradeScanner());
     bind('I',()=>this.toggleBag());
-    bind('ESC',()=>{if(this.volumePlanet?.menuOpen){this.volumePlanet.closePauseMenu?.();return;}if(this.inBag){this.toggleBag(false);return;}if(this.building||this.volumePlanet?.levelMode||!this.volumeMode){this.select(false);return;}this.volumePlanet?.togglePauseMenu?.();});
+    bind('ESC',()=>{if(this.volumePlanet?.menuOpen){this.volumePlanet.closePauseMenu?.();return;}if(this.inBag){this.toggleBag(false);return;}if(this.building||this.volumePlanet?.levelMode||this.volumePlanet?.headPlacement||!this.volumeMode){this.select(false);return;}this.volumePlanet?.togglePauseMenu?.();});
     bind('R',()=>this.volumeMode?this.interact('R'):this.repair());
     bind('L',()=>{if(this.volumeMode)this.repair();});
     bind('Y',()=>{if(this.volumeMode)this.volumePlanet?.toggleLevel?.();});
@@ -242,6 +242,7 @@ class Planet extends Phaser.Scene {
     this.input.on('pointerdown',pointer=>{
       if(this.journey?.view)return;
       if(this.inBag||this.volumePlanet?.menuOpen)return;
+      if(this.volumePlanet?.headPlacement){if(isSecondaryPress(pointer))this.volumePlanet.headPlacement=false;else if(isPrimaryPress(pointer))this.volumePlanet.placeHead();return;}
       if(this.volumePlanet?.levelMode){if(isSecondaryPress(pointer))this.volumePlanet.toggleLevel(false);else if(isPrimaryPress(pointer))this.volumePlanet.applyLevel(pointer);return;}
       if(isSecondaryPress(pointer)){
         if(this.building){this.select(false);return}

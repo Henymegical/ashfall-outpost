@@ -65,7 +65,8 @@ export function createVolumeHaulCapsule(route,raw={}){
  let distance=mode==='upper'?0:mode==='lower'?route.length:clamp(Number(raw.distance)||0,0,route.length);
  const cargo={};let remaining=VOLUME_HAUL_CAPACITY;
  for(const k of VOLUME_HAUL_RAW){const n=Math.min(remaining,amount(raw.cargo?.[k]));if(n){cargo[k]=n;remaining-=n;}}
- return {mode,distance,cargo,blocked:false,reason:null,revision:null};
+ const autoCargo={};for(const k of VOLUME_HAUL_RAW){const n=Math.min(amount(raw.autoCargo?.[k]),amount(cargo[k]));if(n)autoCargo[k]=n;}
+ return {mode,distance,cargo,autoCargo,blocked:false,reason:null,revision:null};
 }
 export function callVolumeHaulDown(route,capsule,actorPosition){
  if(!route?.ok||capsule?.mode!=='upper'||count(capsule.cargo)>0||(!near(actorPosition,route.upper)&&!near(actorPosition,route.lower)))return false;
@@ -79,7 +80,7 @@ export function loadVolumeHaul(route,capsule,actorPosition,bag,key,quantity){
 }
 export function unloadVolumeHaulAtLower(route,capsule,actorPosition,bag,key,quantity){
  if(!route?.ok||capsule?.mode!=='lower'||!near(actorPosition,route.lower)||!VOLUME_HAUL_RAW.includes(key)||!Number.isSafeInteger(quantity)||quantity<=0)return 0;
- const n=Math.min(quantity,amount(capsule.cargo[key]));if(n>0){capsule.cargo[key]-=n;bag[key]=amount(bag[key])+n;}return n;
+ const n=Math.min(quantity,amount(capsule.cargo[key]));if(n>0){capsule.autoCargo??={};capsule.autoCargo[key]=Math.max(0,Math.min(amount(capsule.autoCargo[key]),amount(capsule.cargo[key]))-n);if(!capsule.autoCargo[key])delete capsule.autoCargo[key];capsule.cargo[key]-=n;bag[key]=amount(bag[key])+n;}return n;
 }
 export function sendVolumeHaulUp(route,capsule,actorPosition){
  if(!route?.ok||capsule?.mode!=='lower'||!near(actorPosition,route.lower))return false;
@@ -92,9 +93,9 @@ export function advanceVolumeHaul(world,route,capsule,dt,{powered=true,revision=
  const before=capsule.distance;
  if(capsule.mode==='down'){capsule.distance=Math.min(route.length,before+VOLUME_HAUL_SPEED*dt/1000);if(capsule.distance>=route.length)capsule.mode='lower';}
  else if(capsule.mode==='up'){capsule.distance=Math.max(0,before-VOLUME_HAUL_SPEED*dt/1000);if(capsule.distance<=0)capsule.mode='upper';}
- let unloaded=0;
- if(capsule.mode==='upper'&&upperBuffer){let free=Math.max(0,bufferCapacity-count(upperBuffer));for(const k of VOLUME_HAUL_RAW){const n=Math.min(free,capsule.cargo[k]??0);if(n>0){capsule.cargo[k]-=n;upperBuffer[k]=(upperBuffer[k]??0)+n;free-=n;unloaded+=n;}}}
- return {moved:Math.abs(capsule.distance-before),unloaded,blocked:false,position:volumeHaulPosition(route,capsule.distance)};
+ let unloaded=0;const autoUnloaded={};
+ if(capsule.mode==='upper'&&upperBuffer){let free=Math.max(0,bufferCapacity-count(upperBuffer));for(const k of VOLUME_HAUL_RAW){const n=Math.min(free,capsule.cargo[k]??0);if(n>0){capsule.autoCargo??={};const witness=Math.min(n,amount(capsule.autoCargo[k]));if(witness){autoUnloaded[k]=witness;capsule.autoCargo[k]-=witness;if(!capsule.autoCargo[k])delete capsule.autoCargo[k];}capsule.cargo[k]-=n;upperBuffer[k]=(upperBuffer[k]??0)+n;free-=n;unloaded+=n;}}}
+ return {moved:Math.abs(capsule.distance-before),unloaded,autoUnloaded,blocked:false,position:volumeHaulPosition(route,capsule.distance)};
 }
 
 // A player lays the temporary cable by walking its route. These inputs are

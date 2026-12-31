@@ -1,3 +1,5 @@
+import {withUndergroundHeadCollision} from './volume-underground-head.js';
+import {normalizeVolumeAutoWitness} from './volume-auto-witness.js';
 import {initializeVolumeHaul,serializeVolumeHaul,parseVolumeHaulCommand,commandVolumeHaul,stepVolumeHaulTrace,volumeHaulBuildError,volumeHaulDemolishError} from './volume-haul-match.js';
 import {recordVolumeCatalogue} from './volume-catalogue.js';
 import {retireVolumeMovement} from './volume-input.js';
@@ -32,7 +34,7 @@ export function initializeVolumeMatch(match,raw={}){
  raw??={};
  const world=match.volumeWorld=createPlanetVolume(match.terrain.seed??7,raw.volumeWorld??{});
  match.volumeNaturalOverrides=new Map(Array.isArray(raw.natural)?raw.natural:[]);
- const restored=Array.isArray(raw.units)?raw.units.filter(p=>slots.includes(p.kind)&&validVolumeFootprint(p)).map(p=>Object.assign(unit(p.kind,p.x,p.y,p.dir,p.portLane),p,{volumeGrid:true,volumeIronWitness:['furnace','belt'].includes(p.kind)?Math.max(0,Math.min(Number.isSafeInteger(p.volumeIronWitness)?p.volumeIronWitness:0,p.iron??0)):0})):null;
+ const restored=Array.isArray(raw.units)?raw.units.filter(p=>slots.includes(p.kind)&&validVolumeFootprint(p)).map(p=>Object.assign(unit(p.kind,p.x,p.y,p.dir,p.portLane),p,{volumeGrid:true,volumeAutoWitness:normalizeVolumeAutoWitness(p),volumeIronWitness:['furnace','belt'].includes(p.kind)?Math.max(0,Math.min(Number.isSafeInteger(p.volumeIronWitness)?p.volumeIronWitness:0,p.iron??0)):0})):null;
  match.units=restored??startVolumeUnits(unit);match.unitsById=new Map(match.units.map(p=>[p.id??propId(p),p]));Object.assign(match,restoredVolumeIdentity(raw,match.unitsById));
  match.volumeStarterDeposits=createVolumeStarterDeposits(world);
  match.props=registerPropIndex([...match.units,...match.volumeStarterDeposits]);match.oreCells=[...match.volumeStarterDeposits];match.natureById=new Map();
@@ -66,7 +68,7 @@ export function reconcileVolumeSurface(match,force=false){
  match.props=registerPropIndex([...match.units,...match.volumeStarterDeposits,...nature.values()]);
  match.volumeFootprintIndex=createVolumeFootprintIndex(match.props);
  match.oreCells=match.props.filter(p=>p.kind==='deposit');
- match.volumeCollision=createVolumeCollisionIndex(w,match.props);w.collideActor=match.volumeCollision;
+ match.volumeCollision=createVolumeCollisionIndex(w,match.props);w.collideActor=withUndergroundHeadCollision(match.volumeCollision,()=>match.volumeHaul?.head);
 }
 export function attachVolumeActor(match,player,raw={}){
  const restored=match.volumeRaw?.players?.[player.id]??(player.id==='local'?match.volumeRaw?.localPlayer:null);

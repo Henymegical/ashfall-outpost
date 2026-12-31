@@ -100,16 +100,29 @@ function restoreVolumeRaids(match,players){
   if(e){c.enemies.set(id,e);c.pendingRaids.delete(id);}
  }
 }
+// A cutter makes a local acoustic disturbance, not a global invisible
+// aggro meter. It only remains audible while cutting or shortly afterwards.
+export function volumeHeadNoise(match){
+ const h=match.volumeHaul,head=h?.head,station=h?.stationId&&match.unitsById.get(h.stationId);if(!head?.enabled||!station?.powered||h.capsule?.blocked)return null;
+ const recent=Number.isFinite(head.impact?.at)&&match.time-head.impact.at>=0&&match.time-head.impact.at<8000;
+ return (recent||head.process&&!head.reason)?{position:head.base,depth:volumeDepth(match.volumeWorld,head.base)}:null;
+}
+export function volumeHeadInvestigationTarget(match,e,range=220){
+ if(!e.cave||e.kind==='lamellid'||CAVE_CREATURES[e.kind]?.passive)return null;const noise=volumeHeadNoise(match);if(!noise)return null;
+ const shallow=volumeDepth(match.volumeWorld,e.home)<220,radius=Math.min(range,shallow?155:230),territory=shallow?170:270;
+ if(distance(e.actor.position,noise.position)>radius||distance(e.home,noise.position)>territory)return null;
+ return {investigate:true,position:noise.position};
+}
 export function reconcileVolumeFauna(match){
- const w=match.volumeWorld,c=match.volumeCombat,players=[...match.players.values()].filter(p=>p.connected&&p.volumeActor),anchors=players.map(p=>p.volumeActor.position);restoreVolumeRaids(match,players);
+ const w=match.volumeWorld,c=match.volumeCombat,players=[...match.players.values()].filter(p=>p.connected&&p.volumeActor),playerAnchors=players.map(p=>p.volumeActor.position),headNoise=volumeHeadNoise(match),headAnchor=headNoise&&!playerAnchors.some(p=>distance(p,headNoise.position)<300)?headNoise:null,anchors=headAnchor?[...playerAnchors,headAnchor.position]:playerAnchors;restoreVolumeRaids(match,players);
  // Sleep only outside every relevant viewing band. A visible living animal
  // is never evicted to satisfy a quota, and native identities/HP persist.
- const typedAnchors=anchors.flatMap(position=>{const d=volumeDepth(w,position);return [...(d<160?[{position,cave:false,depth:d}]:[]),...(d>-20?[{position,cave:true,depth:d}]:[])];});
+ const typedAnchors=playerAnchors.flatMap(position=>{const d=volumeDepth(w,position);return [...(d<160?[{position,cave:false,depth:d}]:[]),...(d>-20?[{position,cave:true,depth:d}]:[])];});if(headAnchor)typedAnchors.push({position:headAnchor.position,cave:true,depth:headAnchor.depth});
  const nearby=(a,point,cave,limit)=>a.cave===cave&&distance(a.position,point)<limit&&(!cave||a.depth>20||Math.abs(volumeDepth(w,point)-a.depth)<175);
  for(const [id,e] of c.enemies)if(!e.raid&&!typedAnchors.some(a=>nearby(a,e.actor.position,e.cave,ranges(e.cave).sleep))){
   c.sleeping.set(id,persistEnemy(e));c.enemies.delete(id);
  }
- const signature=players.map(p=>{const pos=p.volumeActor.position,d=volumeDepth(w,pos);return volumeChunkKey(pos)+':'+(d<10?'surface':d<120?'overlap':'cave');}).sort().join('|');
+ const signature=players.map(p=>{const pos=p.volumeActor.position,d=volumeDepth(w,pos);return volumeChunkKey(pos)+':'+(d<10?'surface':d<120?'overlap':'cave');}).sort().join('|')+(headAnchor?'|head:'+volumeChunkKey(headAnchor.position):'');
  const changed=signature!==c.regions;
  if(!changed&&match.time<c.nextFaunaScan)return;
  c.regions=signature;c.nextFaunaScan=match.time+FAUNA_SCAN_MS;
@@ -120,7 +133,7 @@ export function reconcileVolumeFauna(match){
  // previous system filled all remaining slots underground and could put
  // 32 predators around one miner. Limit additional cave wakes/births by
  // active explorers without despawning any already visible inhabitants.
- const caveBudget=Math.min(MAX_NATIVE,8*players.filter(p=>volumeDepth(w,p.volumeActor.position)>10).length);
+ const caveBudget=Math.min(MAX_NATIVE,8*players.filter(p=>volumeDepth(w,p.volumeActor.position)>10).length+(headAnchor?2:0));
  const permits=cave=>natives<MAX_NATIVE&&(cave?caveNatives<caveBudget:surfaceNatives<surfaceBudget);
  const register=e=>{natives++;if(e.cave)caveNatives++;else surfaceNatives++;};
  const clearBirth=(position,cave,restored=false)=>restored||anchors.every(p=>distance(position,p)>=ranges(cave).minimum);
@@ -185,6 +198,7 @@ function selectTarget(match,e,range,sites=[]){
  const players=[...match.players.values()].filter(p=>p.connected&&p.volumeActor&&distance(origin,p.volumeActor.position)<range&&inTerritory(p.volumeActor.position))
   .sort((a,b)=>distance(origin,a.volumeActor.position)-distance(origin,b.volumeActor.position));
  for(const p of players)if(lineClearVolume(w,raised(origin,11),raised(p.volumeActor.position,13)))return {player:p,position:p.volumeActor.position};
+ if(e.cave){const investigate=volumeHeadInvestigationTarget(match,e,range);if(investigate)return investigate;}
  if(e.raid){const structures=match.units.filter(p=>p.hp>0).map(unit=>({unit,position:volumeUnitCenter(w,unit)})).sort((a,b)=>distance(origin,a.position)-distance(origin,b.position));return structures[0]??null;}
  if(!e.cave&&!profile.passive){
   const nearby=sites.filter(s=>distance(origin,s.position)<range&&inTerritory(s.position)).sort((a,b)=>distance(origin,a.position)-distance(origin,b.position));
@@ -388,7 +402,9 @@ export function stepVolumeCombat(match,dt,destroy){
    if(match.time>=e.chargeUntil||!e.moving){if(e.kind==='burrower'){e.phase='windup';e.attackType='pulse';e.windupStart=match.time;e.windupUntil=match.time+680;e.targetId=null;e.targetUnit=null;e.moving=false;}else{e.phase='recover';e.attackAt=match.time+(profile.recover??1000);e.exposedUntil=e.attackAt;}}continue;
   }
   if(e.phase==='recover'&&match.time<e.attackAt){e.moving=false;continue;}else if(e.phase==='recover')e.phase='idle';
+  if(e.phase==='investigate'&&!target?.investigate)e.phase='idle';
   if(target){
+   if(target.investigate){e.phase='investigate';if(distance(origin,target.position)>34)steer(match,e,target.position,dt,(profile.chase??40)*.7);else{e.direction=tangentDirection(e.actor,target.position);e.moving=false;}continue;}
    const dist=target.unit?volumeDistanceToFootprint(origin,target.unit,w.radius):distance(origin,target.position),aim=vnorm(vsub(raised(target.position,12),raised(origin,12)));
    const ranged=e.cave&&profile.sporeWindup&&(!profile.pulseRadius||dist>profile.pulseRadius),charger=e.cave&&profile.chargeWindup&&dist<(profile.range??130),pulse=e.cave&&profile.pulseRadius&&dist<profile.pulseRadius+22||!e.cave&&e.kind==='bloom';
    const reach=e.cave?(ranged?(profile.range??290):charger?profile.range:pulse?profile.pulseRadius+22:30):profile.reach+10;

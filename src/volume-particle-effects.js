@@ -83,7 +83,7 @@ export function attachVolumeParticles(scene,state){
  }
  state.updateVolumeParticles=(time,delta)=>{
   const started=performance.now(),dt=clamp(delta/1000,0,.1),enabled=graphicsSettings.enabled('particles');counts={};
-  if(!enabled){if(wasEnabled)pool.clear();wasEnabled=false;state.miningImpactSeen=state.serverMiningImpact?.at??state.miningImpactSeen;faceCache=null;state.particleMetrics={...pool.metrics,drawn:0,enabled:false,updateMs:performance.now()-started};return null;}
+  if(!enabled){if(wasEnabled)pool.clear();wasEnabled=false;state.miningImpactSeen=state.serverMiningImpact?.at??state.miningImpactSeen;state.headImpactSeen=scene.snapshot?.volumeHaul?.head?.impact?.at??state.headImpactSeen;faceCache=null;state.particleMetrics={...pool.metrics,drawn:0,enabled:false,updateMs:performance.now()-started};return null;}
   if(!wasEnabled){ambientClock=.18;machineClock=.16;floraClock=.7;miningClock=0;faunaClock=0;footTravel=0;lastFoot=[...state.actor.position];wasEnabled=true;}
   pool.advance(dt);ambient.advance(dt);organic.advance(dt);machines.advance(dt);actions.advance(dt);ambientClock+=dt;machineClock+=dt;floraClock+=dt;miningClock+=dt;faunaClock+=dt;
   if(ambientClock>.10){ambientClock%=.10;const n=ambient.take(3);for(let i=0;i<n;i++)ambientMote();}
@@ -121,6 +121,8 @@ export function attachVolumeParticles(scene,state){
    state.particleLastImpact={...impact,emitted:n};
    for(let i=0;i<n;i++){const index=i%points.length,source=points[index],point=vadd(source,vscale(frame.up,3)),dust=i%3===0;spawn(point,frame,{kind:dust?K.dust:K.chip,color:miningParticleColor(impact.sampleMaterials?.[index]??impact.material,dust),size:dust?between(7,12):between(4.5,7.5),life:between(.55,1.1),opacity:dust?.67:1,speed:25,up:between(13,38),gravity:-20,gravityAxis:vnorm(point),priority:3,source:'mining-impact',cave:volumeDepth(world,point)>35&&(state.camera?.cutaway??state.cutaway??0)>.28});}
   }
+  const headImpact=scene.snapshot?.volumeHaul?.head?.impact;
+  if(headImpact&&headImpact.at!==state.headImpactSeen){state.headImpactSeen=headImpact.at;if(vlength(vsub(headImpact.point,state.actor.position))<420){const frame=planetTangentBasis(headImpact.normal??vnorm(headImpact.point)),points=headImpact.samplePoints?.length?headImpact.samplePoints:[headImpact.point],n=actions.take(Math.min(14,4+points.length*2));for(let i=0;i<n;i++){const index=i%points.length,point=vadd(points[index],vscale(frame.up,4)),dust=i%3===0;spawn(point,frame,{kind:dust?K.dust:K.chip,color:miningParticleColor(headImpact.sampleMaterials?.[index]??headImpact.material,dust),size:dust?between(6,10):between(3.2,6),life:between(.5,1.0),opacity:dust?.55:.9,speed:18,up:between(8,28),gravity:-20,gravityAxis:vnorm(point),priority:3,source:'head-impact',cave:true});}}}
   const batch=pool.pack(state.actor.position,1100);state.particleMetrics={...pool.metrics,drawn:batch.count,caveCount:batch.caveCount,surfaceCount:batch.surfaceCount,enabled:true,emitterCount:candidates.length,floraEmitters:flora.length,caveFloraEmitters:caveFlora.length,miningFacePoints:faceCache?.points.length??0,emitted:counts,totalKinds:{...totalKinds},sources:{...sourceCounts},updateMs:performance.now()-started};return batch;
  };
  scene.events.once('shutdown',()=>pool.clear());

@@ -1,3 +1,4 @@
+import {takeVolumeAutoWitness,addVolumeAutoWitness} from './volume-auto-witness.js';
 import {recordVolumeEvidence} from './volume-programme.js';
 import {supplyVolumePower} from './volume-power.js';
 import {advanceVolumeDrill} from './volume-industry.js';
@@ -168,8 +169,8 @@ export function tick(units,dt,oreCells=[],baseState=null,enemies=baseState?.enem
         if(p.process!==job.id){p.process=job.id;p.elapsed=0;}
         p.elapsed+=dt;
         if(p.elapsed>=job.ms){
-          for(const [key,n] of Object.entries(job.input))p[key]-=n;
-          p[job.output]++;recordResearch(research,job.output);if(p.volumeGrid&&!baseState?.powerOverride){recordVolumeEvidence(research?.volume,'smelted');if(job.output==='iron'){recordVolumeEvidence(research?.volume,'ironProduced');p.volumeIronWitness=Math.min(p.iron,(p.volumeIronWitness??0)+1);}}p.elapsed-=job.ms;p.pulse=6;
+          let auto=true;for(const [key,n] of Object.entries(job.input)){const tagged=takeVolumeAutoWitness(p,key,n);if(tagged!==n)auto=false;p[key]-=n;}
+          p[job.output]++;if(job.output==='iron'&&auto&&p.volumeGrid&&!baseState?.powerOverride){addVolumeAutoWitness(p,'iron',1);recordVolumeEvidence(research?.volume,'autoIronProduced');}recordResearch(research,job.output);if(p.volumeGrid&&!baseState?.powerOverride){recordVolumeEvidence(research?.volume,'smelted');if(job.output==='iron'){recordVolumeEvidence(research?.volume,'ironProduced');p.volumeIronWitness=Math.min(p.iron,(p.volumeIronWitness??0)+1);}}p.elapsed-=job.ms;p.pulse=6;
         }
       }
     }
@@ -193,7 +194,7 @@ export function tick(units,dt,oreCells=[],baseState=null,enemies=baseState?.enem
     if(p.kind==='dampener')advanceDampener(p,enemies,dt);
     if(p.kind==='feeder'&&!conveyorResources.some(k=>p[k]>0)){
       const source=network.sources.get(p),key=conveyorResources.includes(p.filter)?p.filter:'ore';
-      if(source?.kind==='crate'&&source.powered&&source[key]>0){source[key]--;p[key]++;p.elapsed=0;source.pulse=6;}
+      if(source?.kind==='crate'&&source.powered&&source[key]>0){const tagged=takeVolumeAutoWitness(source,key,1);source[key]--;p[key]++;if(tagged&&!baseState?.powerOverride)addVolumeAutoWitness(p,key,tagged);p.elapsed=0;source.pulse=6;}
     }
     if(['belt','feeder'].includes(p.kind)&&conveyorResources.some(k=>p[k]>0))p.elapsed=Math.min(900,p.elapsed+dt);
   }
@@ -204,8 +205,8 @@ export function tick(units,dt,oreCells=[],baseState=null,enemies=baseState?.enem
     if(!dest?.powered) continue;
     const cargo=candidates.find(key=>p[key]>0&&freeCapacity(dest,key)>0&&(dest.kind==='belt'?dest.inDir===network.arrivalDirs.get(p):acceptsDeposit(dest,key)));
     if(cargo) {
-      const witnessed=cargo==='iron'&&p.volumeGrid&&(p.volumeIronWitness??0)>0;
-      p[cargo]--;dest[cargo]++;
+      const witnessed=cargo==='iron'&&p.volumeGrid&&(p.volumeIronWitness??0)>0,autoTagged=takeVolumeAutoWitness(p,cargo,1);
+      p[cargo]--;dest[cargo]++;if(autoTagged&&!baseState?.powerOverride){if(cargo==='iron'&&dest.kind==='crate'){if(p.kind==='belt'&&!baseState?.powerOverride)recordVolumeEvidence(research?.volume,'autoIronDelivered');}else addVolumeAutoWitness(dest,cargo,autoTagged);}
       if(witnessed){
         p.volumeIronWitness=Math.max(0,Math.min(p.iron,(p.volumeIronWitness??0)-1));
         if(dest.kind==='belt')dest.volumeIronWitness=Math.min(dest.iron,(dest.volumeIronWitness??0)+1);

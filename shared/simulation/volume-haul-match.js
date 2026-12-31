@@ -1,3 +1,7 @@
+import {addVolumeAutoWitness} from './volume-auto-witness.js';
+import {createUndergroundHead,restoreUndergroundHead,undergroundHeadOverlaps} from './volume-underground-head.js';
+import {advanceHeadHaulCycle} from './volume-head-haul-cycle.js';
+import {recordVolumeCatalogue} from './volume-catalogue.js';
 import {recordVolumeEvidence} from './volume-programme.js';
 import {beginVolumeHaulTrace,appendVolumeHaulTrace,finishVolumeHaulTrace,createVolumeHaulRoute,createVolumeHaulShaftRoute,volumeHaulShaftHead,createVolumeHaulCapsule,callVolumeHaulDown,loadVolumeHaul,unloadVolumeHaulAtLower,sendVolumeHaulUp,advanceVolumeHaul,volumeHaulPosition,VOLUME_HAUL_RAW,VOLUME_HAUL_CAPACITY} from './volume-haul-line.js';
 import {vadd,vnorm,vscale,vsub,vlength,volumeDepth} from './planet-volume.js';
@@ -12,6 +16,7 @@ const near=(p,q,r=45)=>vlength(vsub(p,q))<=r;
 const stationFor=(match,id)=>{const s=match.unitsById.get(id);return s?.kind==='freight'&&s.volumeGrid&&s.hp>0?s:null;};
 const stationAt=(match,link)=>{const s=stationFor(match,link.stationId);if(s&&s.x===link.x&&s.y===link.y)return [link.stationId,s];return [...match.unitsById].find(([,s])=>s.kind==='freight'&&s.volumeGrid&&s.hp>0&&s.x===link.x&&s.y===link.y);};
 const answer=error=>({error});
+const projectedHead=head=>{if(!head)return null;const {_target,...visible}=head;return visible;};
 export function initializeVolumeHaul(match,raw={}){
  match.volumeHaul=null;
  if(!raw||!Number.isSafeInteger(raw.x)||!Number.isSafeInteger(raw.y))return;
@@ -24,19 +29,21 @@ export function initializeVolumeHaul(match,raw={}){
  let path=route;
  if(!route.ok){const points=raw.points.map(p=>[...p]),cumulative=[0];for(let i=1;i<points.length;i++)cumulative.push(cumulative.at(-1)+vlength(vsub(points[i],points[i-1])));if(cumulative.at(-1)>1800||cumulative.some((n,i)=>i>0&&n<=cumulative[i-1]))return;path={ok:true,points,cumulative,length:cumulative.at(-1),radius:6,upper:points[0],lower:points.at(-1),chunks:[]};}
  const capsule=createVolumeHaulCapsule(path,raw.capsule);if(!capsule)return;
- match.volumeHaul={x:raw.x,y:raw.y,route:path,capsule,trace:null,routeType:raw.routeType==='shaft'?'shaft':'gallery',stationId:stationAt(match,raw)?.[0]??null};
+ const restoredHead=restoreUndergroundHead(match.volumeWorld,raw.head);
+ match.volumeHaul={x:raw.x,y:raw.y,route:path,capsule,trace:null,head:restoredHead&&near(chest(restoredHead.base),path.lower,48)?restoredHead:null,routeType:raw.routeType==='shaft'?'shaft':'gallery',stationId:stationAt(match,raw)?.[0]??null};
 }
-export function serializeVolumeHaul(match){const h=match.volumeHaul;return h?.route?{x:h.x,y:h.y,points:h.route.points,routeType:h.routeType??'gallery',capsule:{mode:h.capsule.mode,distance:h.capsule.distance,cargo:h.capsule.cargo}}:h?.trace?{x:h.x,y:h.y,trace:h.trace}:null;}
+export function serializeVolumeHaul(match){const h=match.volumeHaul;return h?.route?{x:h.x,y:h.y,points:h.route.points,routeType:h.routeType??'gallery',head:projectedHead(h.head),capsule:{mode:h.capsule.mode,distance:h.capsule.distance,cargo:h.capsule.cargo,autoCargo:h.capsule.autoCargo}}:h?.trace?{x:h.x,y:h.y,trace:h.trace}:null;}
 export function projectVolumeHaul(match){
  const h=match.volumeHaul;if(!h)return null;const t=h.trace,r=h.route,c=h.capsule,station=stationAt(match,h)?.[1];
- return {x:h.x,y:h.y,stationId:h.stationId,owner:t?.owner??null,routeType:h.routeType??null,points:r?.points??t?.points??[],tip:t?.last??null,length:r?.length??t?.length??0,blocked:c?.blocked??Boolean(t?.blocked),reason:c?.reason??t?.blocked??null,powered:!!station?.powered,mode:c?.mode??'trace',position:r&&c?volumeHaulPosition(r,c.distance):null,distance:c?.distance??0,cargo:c?.cargo??{},upperBuffer:station?Object.fromEntries(VOLUME_HAUL_RAW.filter(k=>station[k]>0).map(k=>[k,station[k]])):{} };
+ return {x:h.x,y:h.y,stationId:h.stationId,owner:t?.owner??null,routeType:h.routeType??null,head:projectedHead(h.head),points:r?.points??t?.points??[],tip:t?.last??null,length:r?.length??t?.length??0,blocked:c?.blocked??Boolean(t?.blocked),reason:c?.reason??t?.blocked??null,powered:!!station?.powered,mode:c?.mode??'trace',position:r&&c?volumeHaulPosition(r,c.distance):null,distance:c?.distance??0,cargo:c?.cargo??{},upperBuffer:station?Object.fromEntries(VOLUME_HAUL_RAW.filter(k=>station[k]>0).map(k=>[k,station[k]])):{} };
 }
 export function parseVolumeHaulCommand(raw){
  if(raw.type!=='volume-haul'||!Number.isSafeInteger(raw.id)||raw.id<1)return null;
- const action=raw.action;if(!['begin','finish','finish-shaft','cancel','call','load','unload','send'].includes(action))return null;
+ const action=raw.action;if(!['begin','finish','finish-shaft','cancel','call','load','unload','send','install-head','head-toggle','head-take','head-remove'].includes(action))return null;
+ if(action==='install-head'&&(!Array.isArray(raw.direction)||raw.direction.length!==3||!raw.direction.every(Number.isFinite)||vlength(raw.direction)<.8||vlength(raw.direction)>1.2))return null;
  if(action==='begin'&&(typeof raw.stationId!=='string'||raw.stationId.length>64))return null;
  if(['load','unload'].includes(action)&&(!VOLUME_HAUL_RAW.includes(raw.resource)||!Number.isSafeInteger(raw.quantity)||raw.quantity<1||raw.quantity>VOLUME_HAUL_CAPACITY))return null;
- return {type:raw.type,id:raw.id,action,...(action==='begin'?{stationId:raw.stationId}:{}),...(['load','unload'].includes(action)?{resource:raw.resource,quantity:raw.quantity}:{})};
+ return {type:raw.type,id:raw.id,action,...(action==='begin'?{stationId:raw.stationId}:{}),...(action==='install-head'?{direction:vnorm(raw.direction)}:{}),...(['load','unload'].includes(action)?{resource:raw.resource,quantity:raw.quantity}:{})};
 }
 export function commandVolumeHaul(match,player,command){
  const actor=player.volumeActor;if(!actor||!player.connected)return answer('unavailable');
@@ -62,8 +69,19 @@ export function commandVolumeHaul(match,player,command){
   h.route=route;h.routeType=command.action==='finish-shaft'?'shaft':'gallery';h.capsule=createVolumeHaulCapsule(route);h.trace=null;return answer(null);
  }
  const {route,capsule}=h;
+ if(command.action==='install-head'){
+  if(h.head||!player.stock.drill||match.research.volume.haulMaterialDelivered<8)return answer('head-unavailable');
+  if(!actor.grounded||!near(p,route.lower,48))return answer('out-of-range');
+  const head=createUndergroundHead(world,feet,command.direction);if(!head.ok)return answer(head.reason);h.head=head;player.stock.drill--;return answer(null);
+ }
+ if(['head-toggle','head-take','head-remove'].includes(command.action)){
+  const head=h.head;if(!head||!near(feet,head.base,40))return answer('out-of-range');
+  if(command.action==='head-toggle'){head.enabled=!head.enabled;return answer(null);}
+  if(command.action==='head-take'){let moved=0;for(const k of VOLUME_HAUL_RAW){const n=head.buffer[k]??0;if(n>0){player.bag[k]=(player.bag[k]??0)+n;head.buffer[k]=0;if(head.witness)delete head.witness[k];moved+=n;}}return {error:moved?null:'haul-busy',moved};}
+  if(cargoCount(head.buffer)>0)return answer('haul-busy');h.head=null;player.stock.drill++;return answer(null);
+ }
  if(command.action==='cancel'){
-  if(!near(p,route.upper)||capsule.mode!=='upper'||cargoCount(capsule.cargo)>0)return answer('haul-busy');match.volumeHaul=null;return answer(null);
+  if(h.head||!near(p,route.upper)||capsule.mode!=='upper'||cargoCount(capsule.cargo)>0)return answer('haul-busy');match.volumeHaul=null;return answer(null);
  }
  if(!stationAt(match,h))return answer('haul-station-missing');
  if(command.action==='call')return answer(callVolumeHaulDown(route,capsule,p)?null:'haul-busy');
@@ -79,10 +97,13 @@ export function advanceVolumeHaulMatch(match,dt){
  const [id,station]=stationAt(match,h)??[];h.stationId=id??null;
  // A destroyed station holds the capsule in place. Rebuilding at the original
  // coordinates restores the route, never teleports its loaded cargo.
+ if(h.head&&!h.head.collisionActive&&[...match.players.values()].filter(p=>p.connected&&p.volumeActor).every(p=>!undergroundHeadOverlaps(h.head,p.volumeActor.position,24)))h.head.collisionActive=true;
  if(!station)return;
- const buffer=Object.fromEntries(VOLUME_HAUL_RAW.map(k=>[k,station[k]??0]));
- const result=advanceVolumeHaul(match.volumeWorld,h.route,h.capsule,dt,{powered:station.powered,revision:h.route.chunks?.length?h.route.chunks.map(id=>match.volumeWorld.revisions.get(id)??0).join(','):match.volumeRevision,upperBuffer:buffer,bufferCapacity:8});
- if(result.unloaded>0){for(const k of VOLUME_HAUL_RAW)station[k]=buffer[k]??0;station.pulse=6;if(!match.powerOverride)recordVolumeEvidence(match.research.volume,'haulMaterialDelivered',result.unloaded);}
+ const buffer=Object.fromEntries(VOLUME_HAUL_RAW.map(k=>[k,station[k]??0]));if(match.powerOverride)h.capsule.autoCargo={};
+ const revision=h.route.chunks?.length?h.route.chunks.map(id=>match.volumeWorld.revisions.get(id)??0).join(','):match.volumeRevision;
+ let result;if(h.head){const cycle=advanceHeadHaulCycle(match.volumeWorld,h.route,h.capsule,h.head,buffer,dt,{powered:station.powered,revision,witness:!match.powerOverride});result=cycle.haul??advanceVolumeHaul(match.volumeWorld,h.route,h.capsule,dt,{powered:station.powered,revision,upperBuffer:buffer,bufferCapacity:8});if(cycle.error)h.head.reason=cycle.error;if(cycle.cut?.changed){for(const id of cycle.cut.dirty)match.volumeUpdates.add(id);match.volumeRevision++;if(!match.powerOverride){recordVolumeEvidence(match.research.volume,'drilled',Object.values(cycle.cut.reward).reduce((a,b)=>a+b,0));recordVolumeCatalogue(match.research.volume,match.volumeWorld,cycle.cut.samples,'drilled');}const samples=(cycle.cut.samples??[]).slice(0,12);h.head.impact={point:cycle.cut.point,normal:vscale(h.head.axis,-1),material:cycle.cut.material,samplePoints:samples.map(p=>p.point),sampleMaterials:samples.map(p=>p.material),at:match.time};}}else result=advanceVolumeHaul(match.volumeWorld,h.route,h.capsule,dt,{powered:station.powered,revision,upperBuffer:buffer,bufferCapacity:8});
+ if(!result)return;
+ if(result.unloaded>0){for(const k of VOLUME_HAUL_RAW)station[k]=buffer[k]??0;station.pulse=6;if(!match.powerOverride){recordVolumeEvidence(match.research.volume,'haulMaterialDelivered',result.unloaded);for(const [k,n] of Object.entries(result.autoUnloaded??{})){addVolumeAutoWitness(station,k,n);recordVolumeEvidence(match.research.volume,'autoHauled',n);if(k==='hematite')recordVolumeEvidence(match.research.volume,'autoHematiteDelivered',n);if(k==='resonite')recordVolumeEvidence(match.research.volume,'autoGraphiteDelivered',n);}}}
 }
 export function volumeHaulBuildError(match,p){
  if(!volumeHaulUnlocked(match.research.volume)||match.units.some(s=>s.kind==='freight'&&s.volumeGrid&&s.hp>0))return 'haul-unavailable';

@@ -179,3 +179,18 @@ test('native gallery lamellid feeds on actual floor, retreats, does not attack a
  const id=e.id;e.health=1;p.volumeActor=createVolumePlayer(w,{position:[0,0,w.radius]});c.regions='';m.time+=1500;reconcileVolumeFauna(m);assert.ok(c.sleeping.has(id));assert.equal(c.sleeping.get(id).health,1);
  p.volumeActor=createVolumePlayer(w,{position:loop.path[1]});c.regions='';m.time+=1500;reconcileVolumeFauna(m);assert.equal(c.enemies.get(id)?.kind,'lamellid');assert.equal(c.enemies.get(id)?.health,1);
 });
+
+test('deep cutting noise is local to the actual powered head and territorial cave fauna',async()=>{
+ const {volumeHeadNoise,volumeHeadInvestigationTarget}=await import('./volume-combat.js');const {createMatch}=await import('./match.js');const {createPlanetVolume,starterGeologyBodies,vadd,vscale,vnorm}=await import('./planet-volume.js');
+ const match=createMatch(0,7,{volume:true}),base=starterGeologyBodies(match.volumeWorld)[0].air,station={powered:true};match.unitsById.set('noise-head-station',station);match.volumeHaul={stationId:'noise-head-station',head:{enabled:true,base,process:'hematite',reason:null,impact:{at:match.time}},capsule:{blocked:false}};
+ const n=vnorm(base),near=vadd(base,vscale(n,50)),e={cave:true,kind:'runner',home:near,actor:{position:near}};assert.ok(volumeHeadNoise(match));assert.deepEqual(volumeHeadInvestigationTarget(match,e,220),{investigate:true,position:base});assert.equal(volumeHeadInvestigationTarget(match,{...e,cave:false}),null);assert.equal(volumeHeadInvestigationTarget(match,{...e,home:vadd(base,vscale(n,400))}),null);
+ match.volumeHaul.head.reason='buffer-full';match.time+=9000;assert.equal(volumeHeadNoise(match),null);assert.equal(volumeHeadInvestigationTarget(match,e),null);match.volumeHaul.head.reason=null;match.unitsById.get('noise-head-station').powered=false;assert.equal(volumeHeadNoise(match),null);
+});
+
+test('a real cave native walks toward local cutter noise without a nearby explorer or a terrain teleport',()=>{
+ const m=createMatch(0,7,{volume:true}),p=addPlayer(m,'p'),w=m.volumeWorld;p.volumeActor=createVolumePlayer(w,{position:w.mouth.chamber});p.health=100;for(let i=0;i<8;i++)stepMatch(m);
+ const enemies=[...m.volumeCombat.enemies.values()].filter(e=>e.cave&&e.kind!=='lamellid');let selected=null,goal=null;
+ for(const e of enemies){const f=e.actor.frame;for(let i=0;i<8;i++){const a=i*Math.PI/4,d=vadd(vscale(f.forward,Math.cos(a)),vscale(f.right,Math.sin(a))),at=vadd(e.actor.position,vscale(d,76));const ground=createVolumePlayer(w,{position:at});if(vlength(vsub(ground.position,at))<30&&vlength(vsub(ground.position,e.home))<140&&volumeDepth(w,ground.position)>70&&lineClearVolume(w,vadd(e.actor.position,vscale(f.up,11)),vadd(ground.position,vscale(vnorm(ground.position),11)))){selected=e;goal=ground.position;break;}}if(selected)break;}
+ assert.ok(selected&&goal,'native has an actual reachable nearby cave point');p.volumeActor=createVolumePlayer(w);p.health=100;selected.phase='idle';selected.attackAt=0;const start=vlength(vsub(selected.actor.position,goal));m.unitsById.set('cave-noise-station',{powered:true});m.volumeHaul={stationId:'cave-noise-station',head:{enabled:true,base:goal,process:'hematite',reason:null,impact:{at:m.time}},capsule:{blocked:false}};
+ for(let i=0;i<20;i++){m.time+=50;stepVolumeCombat(m,50,()=>{});assert.ok(volumeCanOccupy(w,selected.actor.position));}assert.equal(selected.phase,'investigate');assert.ok(vlength(vsub(selected.actor.position,goal))<start-5);
+});
