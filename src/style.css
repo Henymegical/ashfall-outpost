@@ -506,3 +506,14 @@ body.volume-world{overflow:hidden}body.volume-world #game{position:relative;over
 /* Deferred planetary technology stays visible as a future catalog item. */
 .slot.deferred, .recipe-entry.deferred {filter:grayscale(1);opacity:.48;}
 .slot.deferred:disabled {cursor:not-allowed;}
+/* Optional local mobile controls; the central world stays clickable. */
+#volume-touch-controls{position:fixed;inset:0;z-index:5;pointer-events:none;touch-action:none}
+.volume-touch-stick{position:absolute;left:16px;bottom:calc(68px + env(safe-area-inset-bottom,0px));width:132px;height:132px;border-radius:50%;border:2px solid #aa8e83a0;background:#211e2c99;pointer-events:auto;touch-action:none;box-shadow:inset 0 0 16px #0e101caa}
+.volume-touch-stick span{position:absolute;left:50%;top:50%;width:48px;height:48px;border-radius:50%;background:#a98d7bbd;border:2px solid #e4c09c;transform:translate(-50%,-50%);pointer-events:none}
+.volume-touch-actions{position:absolute;right:12px;bottom:calc(68px + env(safe-area-inset-bottom,0px));display:grid;grid-template-columns:repeat(4,38px);gap:5px;pointer-events:auto;touch-action:none}
+.volume-touch-actions button{min-width:38px;min-height:38px;padding:4px;background:#282431df;font-size:13px;font-weight:600;touch-action:none}
+.volume-touch-mode #render-controls{bottom:38px}
+.volume-touch-mode #dock{bottom:4px;max-width:95vw}
+.volume-touch-mode #touch-controls-toggle[aria-pressed=true]{border-color:#9ed6c4;color:#9ed6c4}
+.volume-touch-mode #game canvas{touch-action:none}
+@media (max-width:650px){.volume-touch-mode #vitals{top:6px;left:6px;padding:4px 7px}.volume-touch-mode #stats{gap:7px;font-size:11px}.volume-touch-mode #game-status{font-size:10px}.volume-touch-mode #right{top:6px;right:6px;gap:3px}.volume-touch-mode #right button,.volume-touch-mode #right a{padding:5px 6px;font-size:11px}.volume-touch-stick{width:104px;height:104px;left:8px}.volume-touch-actions{right:7px;grid-template-columns:repeat(3,36px);gap:3px}.volume-touch-actions button{min-width:36px;min-height:36px}.volume-touch-mode #hint{font-size:10px;max-width:96vw;padding:3px 6px}.volume-touch-mode #build-kit{max-width:96vw}.volume-touch-mode #render-controls{right:5px;gap:3px}.volume-touch-mode #render-controls>button{padding:5px 6px;font-size:10px}}

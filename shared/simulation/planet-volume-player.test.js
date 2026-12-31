@@ -68,3 +68,9 @@ test('multiple natural mouths scattered over the planet enter the same volume an
  for(const point of m.tunnel.slice(0,-1).reverse())walk(point);
  walk(m.approach);assert.ok(volumeDepth(w,p.position)<28);
 });
+test('aim can stay fixed independently of locomotion for a short attack animation',()=>{
+ const w=createPlanetVolume(7),p=createVolumePlayer(w),start=[...p.position],aim=[...p.facingWorld];
+ for(let i=0;i<5;i++)stepVolumePlayer(w,p,{x:1,y:0,preserveFacing:true},50);
+ assert.ok(vlength(vsub(p.position,start))>15);assert.ok(vdot(p.facingWorld,aim)>.98);
+ stepVolumePlayer(w,p,{x:1,y:0},50);assert.ok(Math.abs(vdot(p.facingWorld,aim))<.2);
+});

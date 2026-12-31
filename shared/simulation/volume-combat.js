@@ -10,7 +10,9 @@ import {CAVE_CREATURES,caveCreatureMembrane,caveCreatureReward,caveCreatureShotD
 import {gearDamage} from './expedition-gear.js';
 import {CORE_HEALTH} from './world.js';
 
-const MAX_NATIVE=32,MAX_RAID=8,MAX_SHOTS=96,PLAYER_RANGE=370,COOLDOWN=420;
+const MAX_NATIVE=32,MAX_RAID=8,MAX_SHOTS=96,PLAYER_RANGE=370;
+export const VOLUME_PLAYER_SHOT_INTERVAL=420,VOLUME_PLAYER_AIM_HOLD=300;
+const SURFACE_WAKE=1500,SURFACE_SLEEP=1850;
 const clamp=(v,l,h)=>Math.max(l,Math.min(h,v)),distance=(a,b)=>vlength(vsub(a,b));
 const cross=(a,b)=>[a[1]*b[2]-a[2]*b[1],a[2]*b[0]-a[0]*b[2],a[0]*b[1]-a[1]*b[0]];
 const raised=(p,h=14)=>vadd(p,vscale(vnorm(p),h));
@@ -56,9 +58,9 @@ function spawnAround(match,center,kind,id,angle,reach,cave=false,raid=false){
 function habitatSources(world,position){
  const out=[],radial=vnorm(position),depth=volumeDepth(world,position);
  if(depth<45){
-  for(const a of localPlanetCells(radial,{cell:384,span:800,size:VOLUME_GRID_SIZE})){
+  for(const a of localPlanetCells(radial,{cell:384,span:2200,size:VOLUME_GRID_SIZE})){
    const n=chartRadial(a.face,(a.i+.5)*384,(a.j+.5)*384,VOLUME_GRID_SIZE),point=vscale(n,planetSurfaceRadius(world,n));
-   if(distance(point,position)>720||distance(point,[0,0,world.radius])<420)continue;
+   if(distance(point,position)>SURFACE_WAKE||distance(point,[0,0,world.radius])<420)continue;
    const h=stablePlanetHash(a,world.seed^0x7d11);if(h%3===0)continue;
    out.push({id:'surface:'+a.face+':'+a.i+':'+a.j,center:point,radius:80,hash:h,cave:false});
   }
@@ -66,26 +68,29 @@ function habitatSources(world,position){
   for(const h of volumeHabitats(world,position,650))out.push({...h,cave:true});
   if(distance(position,world.mouth.chamber)<250)out.push({id:'cave:starter',center:world.mouth.chamber,radius:80,hash:41,cave:true,depth:225});
  }
- return out;
+ return out.sort((a,b)=>distance(a.center,position)-distance(b.center,position));
 }
 function reconcileFauna(match){
  const w=match.volumeWorld,c=match.volumeCombat,players=[...match.players.values()].filter(p=>p.connected),anchors=players.map(p=>p.volumeActor.position);
  const core=match.units.find(p=>p.kind==='relay');if(core)anchors.push(volumeUnitCenter(w,core));
- for(const [id,e] of c.enemies)if(!e.raid&&!anchors.some(p=>distance(p,e.actor.position)<1050)){
+ const typedAnchors=anchors.map(position=>({position,cave:volumeDepth(w,position)>45}));
+ for(const [id,e] of c.enemies)if(!e.raid&&!typedAnchors.some(a=>a.cave===e.cave&&distance(a.position,e.actor.position)<(e.cave?1050:SURFACE_SLEEP))){
   c.sleeping.set(id,persistEnemy(e));c.enemies.delete(id);
  }
- let natives=[...c.enemies.values()].filter(e=>!e.raid).length;
- for(const [id,s] of c.sleeping){if(natives>=MAX_NATIVE)break;if(!anchors.some(p=>distance(p,s.position)<650))continue;
-  const e=createEnemy(match,id,s.kind,s.position,s.cave,false,s);if(e){c.enemies.set(id,e);c.sleeping.delete(id);natives++;}}
+ let natives=[...c.enemies.values()].filter(e=>!e.raid).length,surfaceNatives=[...c.enemies.values()].filter(e=>!e.raid&&!e.cave).length;
+ // Keep nearby habitat populations bounded and reserve capacity for caves.
+ const surfaceBudget=Math.min(MAX_NATIVE-8,8*Math.max(1,players.filter(p=>volumeDepth(w,p.volumeActor.position)<45).length));
+ for(const [id,s] of c.sleeping){if(natives>=MAX_NATIVE)break;if((!s.cave&&surfaceNatives>=surfaceBudget)||!typedAnchors.some(a=>a.cave===s.cave&&distance(a.position,s.position)<(s.cave?650:SURFACE_WAKE)))continue;
+  const e=createEnemy(match,id,s.kind,s.position,s.cave,false,s);if(e){c.enemies.set(id,e);c.sleeping.delete(id);natives++;if(!s.cave)surfaceNatives++;}}
  const signature=players.map(p=>volumeChunkKey(p.volumeActor.position)).sort().join('|');if(signature===c.regions)return;c.regions=signature;
  for(const player of players)for(const h of habitatSources(w,player.volumeActor.position)){
-  if(natives>=MAX_NATIVE)break;
+  if(natives>=MAX_NATIVE)break;if(!h.cave&&surfaceNatives>=surfaceBudget)continue;
   const rare=h.cave&&h.depth>350&&h.radius>75&&h.hash%7===0;
   const count=rare?1:h.cave?(h.hash%4===0?2:1):2+h.hash%2;
-  for(let i=0;i<count&&natives<MAX_NATIVE;i++){
+  for(let i=0;i<count&&natives<MAX_NATIVE&&(h.cave||surfaceNatives<surfaceBudget);i++){
    const id=h.id+':'+i;if(c.killed.has(id)||c.enemies.has(id)||c.sleeping.has(id))continue;
    const kind=h.cave?(rare?(['warden','crusher','prism'][(Math.floor(h.depth/300)+h.hash)%3]):speciesCave[(h.hash+i)%speciesCave.length]):speciesSurface[(h.hash+i)%speciesSurface.length];
-   if(spawnAround(match,h.center,kind,id,h.hash*.618+i*2.39,h.cave?Math.min(37,h.radius*.32):38+i*18,h.cave,false))natives++;
+   if(spawnAround(match,h.center,kind,id,h.hash*.618+i*2.39,h.cave?Math.min(37,h.radius*.32):38+i*18,h.cave,false)){natives++;if(!h.cave)surfaceNatives++;}
   }
  }
 }
@@ -140,8 +145,8 @@ function shot(match,origin,direction,source,{ownerId=null,damage=1,speed=740,ran
 export function fireVolumePlayer(match,p,direction){
  if(!p.equipped)return {error:'unavailable'};
  if(match.time<(p.volumeFireAt??0))return {error:'cooldown'};
- orientVolumePlayer(p.volumeActor,direction);p.volumeFireAt=match.time+COOLDOWN;p.volumeMine=null;match.volumeCombat.noise=Math.min(25,match.volumeCombat.noise+.45);
- shot(match,raised(p.volumeActor.position),direction,'player',{ownerId:p.id});p.volumeAimUntil=match.time+180;
+ orientVolumePlayer(p.volumeActor,direction);p.volumeFireAt=match.time+VOLUME_PLAYER_SHOT_INTERVAL;p.volumeMine=null;match.volumeCombat.noise=Math.min(25,match.volumeCombat.noise+.45);
+ shot(match,raised(p.volumeActor.position),direction,'player',{ownerId:p.id});p.volumeAimUntil=match.time+VOLUME_PLAYER_AIM_HOLD;
  return {error:null};
 }
 function stepShots(match,dt){

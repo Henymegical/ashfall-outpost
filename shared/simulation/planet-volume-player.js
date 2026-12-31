@@ -46,7 +46,7 @@ export function stepVolumePlayer(world,p,input,ms){
  let position=p.position;
  if(len){
   const maxSpeed=(p.moveSpeed??VOLUME_WALK_SPEED)*(p.heat>120?clamp(1-(p.heat-120)/720,.3,1):1),distance=maxSpeed*dt;
-  const move=vadd(vscale(right,x/len*distance),vscale(forward,y/len*distance));orientVolumePlayer(p,move);const target=vadd(position,move),attempt=sweep(world,position,target);
+  const move=vadd(vscale(right,x/len*distance),vscale(forward,y/len*distance));if(!input?.preserveFacing)orientVolumePlayer(p,move);const target=vadd(position,move),attempt=sweep(world,position,target);
   if(!attempt.blocked)position=attempt.position;
   else if(p.grounded){
    // Walk up true low ledges, never through an obstacle. Gravity settles the

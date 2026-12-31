@@ -1,3 +1,4 @@
+import {VOLUME_PLAYER_AIM_HOLD} from '../shared/simulation/volume-combat.js';
 import {volumeRenderDepth} from './volume-occlusion.js';
 import {createVolumeMotion,volumeMotionRebase,volumeMotionTick,renderVolumeMotion} from './volume-motion.js';
 import {createVolumePlayer,stepVolumePlayer} from '../shared/simulation/planet-volume-player.js';
@@ -34,8 +35,8 @@ export function attachVolumeSession(scene,state){
   const raw=s.volumeActors[session.playerId],prior=[...actor.position],first=!initialized;
   if(first){pending=[];sequence=raw.ack;initialized=true;}
   pending=pending.filter(p=>p.seq>raw.ack);
-  Object.assign(actor,{position:[...raw.position],frame:planetTangentBasis(raw.position,raw.forward),health:raw.health,facingWorld:raw.facingWorld&&((scene.time.now-(state.shotAt??-Infinity))>180||first)?[...raw.facingWorld]:actor.facingWorld,grounded:raw.grounded,vertical:raw.vertical,heat:raw.heat,jumpCooldown:raw.jumpCooldown,travel:raw.travel});
-  for(const input of pending)stepVolumePlayer(world,actor,input,STEP_MS);
+  Object.assign(actor,{position:[...raw.position],frame:planetTangentBasis(raw.position,raw.forward),health:raw.health,facingWorld:raw.facingWorld&&((scene.time.now-(state.shotAt??-Infinity))>VOLUME_PLAYER_AIM_HOLD||first)?[...raw.facingWorld]:actor.facingWorld,grounded:raw.grounded,vertical:raw.vertical,heat:raw.heat,jumpCooldown:raw.jumpCooldown,travel:raw.travel});
+  for(const input of pending)stepVolumePlayer(world,actor,{...input,preserveFacing:scene.time.now-(state.shotAt??-Infinity)<VOLUME_PLAYER_AIM_HOLD},STEP_MS);
   const delta=vsub(prior,actor.position);if(first||vlength(delta)>1.5)volumeMotionRebase(motion,actor.position,first);
   scene.snapshot=s;scene.health=raw.health;scene.phase=s.phase;scene.wave=s.wave;scene.online=s.online;scene.powerOverride=s.powerOverride;scene.threatLevel=s.threatLevel;
   if(s.bag)Object.assign(gameState,s.bag,{coreHealth:s.coreHealth});
@@ -69,7 +70,7 @@ export function attachVolumeSession(scene,state){
   accumulator+=dt;let traveled=0;
   while(accumulator>=STEP_MS){accumulator-=STEP_MS;
    const cmd={type:'volume-move',seq:++sequence,x,y,yaw:state.yaw,jump:!!state.jumpPending};state.jumpPending=false;session.send(cmd);pending.push(cmd);
-   if(pending.length>24)pending.shift();volumeMotionTick(motion,actor.position);traveled+=stepVolumePlayer(world,actor,cmd,STEP_MS);
+   if(pending.length>24)pending.shift();volumeMotionTick(motion,actor.position);traveled+=stepVolumePlayer(world,actor,{...cmd,preserveFacing:scene.time.now-(state.shotAt??-Infinity)<VOLUME_PLAYER_AIM_HOLD},STEP_MS);
   }
   const visual=renderVolumeMotion(motion,actor.position,accumulator/STEP_MS,dt,Boolean(x||y));state.renderPosition=visual.position;state.renderGait=visual.gait;state.renderWalkPhase=visual.phase;state.visualSpeed=visual.speed;state.renderMoving=visual.moving;state.motionMetrics??=[];if(x||y){state.motionMetrics.push({dt,travel:visual.travel,gait:visual.gait});if(state.motionMetrics.length>180)state.motionMetrics.shift();}
   return visual.travel;

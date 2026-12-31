@@ -44,14 +44,22 @@ try{
  const meshInfo=await get("s.units.map(p=>({kind:p.kind,mesh:!!p.view.gpuMesh,powered:p.powered,animated:p.view.gpuMesh.animated,shape:p.volumeBeltSignature}))");console.log('WORLD_MESHES',JSON.stringify(meshInfo));
  assert.ok(meshInfo.filter(p=>p.kind==='belt').every(p=>p.animated));
  const cargo=await until(()=>get("s.units.some(p=>p.kind==='belt'&&p.cargoView?.visible&&p.ore>0)"),'physical cargo drawn on powered GPU belt');
- await shot('01-powered-line');
  const poses=[];for(let i=0;i<8;i++){const p=await get("s.units.filter(p=>p.kind==='belt'&&p.cargoView?.visible).map(p=>({x:p.x,y:p.y,elapsed:p.elapsed,cx:p.cargoView.x,cy:p.cargoView.y,draws:p.view.gpuMesh.draws,phase:p.view.gpuMesh.phase}))");poses.push(...p);await wait(80);}
  await until(()=>get("s.units.some(p=>p.kind==='crate'&&p.x===3136&&p.y===3072&&p.ore>=1)"),'actual authoritative delivery to receiving crate');
- assert.ok(new Set(poses.map(p=>p.cx+':'+p.cy)).size>=2,'cargo actually moves across the frame');
+ assert.ok(new Set(poses.map(p=>p.cx+':'+p.cy)).size>=2,'cargo actually moves across the frame');await shot('01-powered-line');
  await tap('Q');await until(()=>get('v.orbit.yaw===v.orbit.target'),'orbit settles');await shot('02-rotated-factory');
  const factory=await get("s.units.map(p=>({kind:p.kind,ore:p.ore,mesh:!!p.view.gpuMesh,powered:p.powered}))");assert.ok(factory.every(p=>p.mesh));
  const unauthorized=await get("(v.dispatch('build',{kind:'synth',x:3072,y:3008,dir:0,portLane:0}),true)");assert.ok(unauthorized);await wait(500);assert.ok(!await get("s.units.some(p=>p.kind==='synth')"));
  assert.equal(await evaluate("document.querySelector('[data-item=synth]').disabled"),true);
  await evaluate("document.querySelector('#camera-lock-toggle').click()");await until(()=>evaluate("document.querySelector('#camera-lock-toggle').getAttribute('aria-pressed')==='true'"),'fixed camera toggle');
+ if(process.env.VOLUME_INPUT_QA==='1'){
+  assert.equal(await get('v.terrainScale'),.65);assert.ok(!await evaluate("[...document.querySelectorAll('#graphics-controls button')].some(b=>b.textContent.includes('Рельеф'))"));
+  await get("(s.stock.belt=Math.max(1,s.stock.belt),s.select('belt',true),true)");await pointer({x:650,y:440});await until(()=>get('s.ghost?.view?.gpuMesh&&s.ghost.previewDir===s.ghost.dir'),'initial belt ghost mesh');const before=await get('s.ghost.dir');await tap('Z');await until(()=>get('s.ghost.dir!=='+before+'&&s.ghost.previewDir===s.ghost.dir&&s.ghost.view.gpuMesh.dir===s.ghost.dir'),'ghost actual geometry rotates');await tap('Escape');
+  await evaluate("document.querySelector('#touch-controls-toggle').click()");await until(()=>get('v.touchEnabled'),'touch enabled on desktop');const start=await get('v.actor.travel');const stick=await evaluate("(()=>{const r=document.querySelector('.volume-touch-stick').getBoundingClientRect();return {x:r.x+r.width*.8,y:r.y+r.height*.5}})()");await pointer(stick,'mousePressed',{button:'left',buttons:1,clickCount:1});await until(()=>get('v.touchMove.x>.3&&v.actor.travel>'+ (start+4)),'joystick moves real player');await pointer(stick,'mouseReleased',{button:'left',buttons:0,clickCount:1});await until(()=>get('v.touchMove.x===0&&v.touchMove.y===0'),'joystick released');await shot('03-touch-controls');await evaluate("document.querySelector('#touch-controls-toggle').click()");await until(()=>get('!v.touchEnabled'),'touch disabled restores keyboard');console.log('VOLUME_INPUT_PASS');
+ }
+ if(process.env.VOLUME_MOBILE_QA==='1'){
+  await call('Emulation.setTouchEmulationEnabled',{enabled:true,maxTouchPoints:3});await call('Emulation.setDeviceMetricsOverride',{width:844,height:390,deviceScaleFactor:1,mobile:true});await until(()=>get('v.logicalWidth===844&&v.logicalHeight<=410'),'mobile canvas resized');
+  if(!await get('v.touchEnabled'))await evaluate("document.querySelector('#touch-controls-toggle').click()");const start=await get('v.actor.travel');const stick=await evaluate("(()=>{const r=document.querySelector('.volume-touch-stick').getBoundingClientRect();return {x:r.x+r.width*.8,y:r.y+r.height*.5}})()");await call('Input.dispatchTouchEvent',{type:'touchStart',touchPoints:[{...stick,id:0}]});await until(()=>get('v.touchMove.x>.3&&v.actor.travel>'+ (start+4)),'touch joystick moves player');await call('Input.dispatchTouchEvent',{type:'touchEnd',touchPoints:[]});await until(()=>get('v.touchMove.x===0&&v.touchMove.y===0'),'touch release stops movement');await shot('04-mobile-landscape');console.log('VOLUME_MOBILE_PASS');
+ }
  assert.deepEqual(errors,[]);console.log('BASIC_FACTORY_PASS',JSON.stringify({meshInfo,poses,factory,errors}));
 }finally{socket?.close();browser.kill();server.close();await wait(200);await rm(profile,{recursive:true,force:true}).catch(()=>{});}

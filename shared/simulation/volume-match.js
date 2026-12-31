@@ -143,7 +143,7 @@ export function stepVolumeMatchActor(match,player,dt){
  const active=input??(match.time-player.volumeMove.received<=MAX_WAIT?{...player.volumeMove,jump:false}:{x:0,y:0,yaw:player.volumeMove.yaw,jump:false});
  const moving=Math.hypot(active.x,active.y)>0;
  if(moving){player.volumeMine=null;player.facingX=active.x;player.facingY=-active.y;}
- const travel=stepVolumePlayer(match.volumeWorld,actor,active,dt);player.moving=moving&&travel>.1;player.moveAck=player.volumeAck;
+ const travel=stepVolumePlayer(match.volumeWorld,actor,{...active,preserveFacing:match.time<(player.volumeAimUntil??0)},dt);player.moving=moving&&travel>.1;player.moveAck=player.volumeAck;
  if(actor.health<=0){
   const fresh=createVolumePlayer(match.volumeWorld);Object.assign(actor,fresh);clearVolumeActor(player);
  }

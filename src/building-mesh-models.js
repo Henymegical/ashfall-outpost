@@ -154,6 +154,8 @@ class Model {
         this.line(sample(a,sign*12,6.1),sample(b,sign*12,6.1),C.ink);
       }
     }
+    // Clear permanent amber outlet chevron, visible even with a stopped belt.
+    for(const offset of [-1,1])this.quad(sample(.66,offset*6.5,6.6),sample(.85,0,6.6),sample(.97,0,6.6),sample(.78,offset*6.5,6.6),0xf1c38a);
     if(!bodyOnly)for(let i=0;i<7;i++){const u=i/7;this.line(sample(u,-8.5,5),sample(u,8.5,5),0x5f5960);if(i%2===0)this.line(sample(u,-7,5.4),sample(u,7,5.4),0x827575);}
     for(const a of [0,1])this.quad(sample(a,-12,0),sample(a,12,0),sample(a,12,4),sample(a,-12,4),0x453944);
   }
