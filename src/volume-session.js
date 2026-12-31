@@ -10,12 +10,12 @@ import {invalidatePropIndex} from '../shared/simulation/prop-index.js';
 import {createGear} from '../shared/simulation/expedition-gear.js';
 
 const ERRORS={'wrong-zone':'Действие здесь недоступно','no-target':'Нет цели','out-of-range':'Подойди ближе','too-far':'Слишком далеко','uneven-ground':'Нужна ровная площадка','materials':'Не хватает материалов','occupied':'Место занято','no-stock':'Нет в рюкзаке','core-heat':'Слишком горячо','unavailable':'Система ещё недоступна'};
-export const volumeSessionRequested=(search=location.search)=>new URLSearchParams(search).get('world')==='volume'&&new URLSearchParams(search).has('coop');
+export const volumeSessionRequested=(search=location.search)=>new URLSearchParams(search).get('world')==='volume';
 export function attachVolumeSession(scene,state){
- const params=new URLSearchParams(location.search),local=params.get('coop')==='local',world=state.world,actor=state.actor,peerViews=new Map(),commands=new Map();
+ const params=new URLSearchParams(location.search),solo=!params.has('coop'),local=solo||params.get('coop')==='local',world=state.world,actor=state.actor,peerViews=new Map(),commands=new Map();
  let sequence=0,action=0,initialized=false,epoch=-1,accumulator=0,pending=[],offset=[0,0,0],ended=false,connected=false,session=null,latest=null;
  const panel=document.getElementById('coop-panel'),status=document.getElementById('coop-status'),invite=document.getElementById('coop-invite'),inviteRow=document.getElementById('coop-invite-row');
- panel.hidden=false;panel.querySelector('.mode-link').href='/?world=volume&seed='+scene.seed;
+ panel.hidden=solo;panel.querySelector('.mode-link').href='/?world=volume&seed='+scene.seed;
  const setStatus=value=>{connected=value==='connected';status.textContent=value==='connected'?(local?'Локальная сессия · планета':'Кооператив · планета'):value==='reconnecting'?'Переподключение…':value==='closed'?'Соединение закрыто':'Подключение…';if(!connected){pending=[];accumulator=0;}};
  const feedback=message=>{if(scene.inBag)document.getElementById('modal-feedback').textContent=message;else scene.message(message);};
  state.dispatch=(type,fields={},label)=>{if(!connected||!session){feedback('Подключение к миру…');return;}const id=++action;commands.set(id,{type,label});session.send({type,id,...fields});};
@@ -32,27 +32,29 @@ export function attachVolumeSession(scene,state){
   const raw=s.volumeActors[session.playerId],prior=vadd(actor.position,offset);
   if(!initialized){pending=[];sequence=raw.ack;initialized=true;}
   pending=pending.filter(p=>p.seq>raw.ack);
-  Object.assign(actor,{position:[...raw.position],frame:planetTangentBasis(raw.position,raw.forward),health:raw.health,grounded:raw.grounded,vertical:raw.vertical,heat:raw.heat,travel:raw.travel});
+  Object.assign(actor,{position:[...raw.position],frame:planetTangentBasis(raw.position,raw.forward),health:raw.health,grounded:raw.grounded,vertical:raw.vertical,heat:raw.heat,jumpCooldown:raw.jumpCooldown,travel:raw.travel});
   for(const input of pending)stepVolumePlayer(world,actor,input,STEP_MS);
   const delta=vsub(prior,actor.position);offset=vlength(delta)<100?delta:[0,0,0];
   scene.snapshot=s;scene.health=raw.health;scene.phase=s.phase;scene.wave=s.wave;scene.online=s.online;scene.powerOverride=s.powerOverride;scene.threatLevel=s.threatLevel;
   if(s.bag)Object.assign(gameState,s.bag,{coreHealth:s.coreHealth});
   if(s.stock)Object.assign(scene.stock,s.stock);
+  state.syncNature?.(s.natural);
   scene.research=s.research??scene.research;scene.expedition.rocketModules=s.cave.rocketModules??0;scene.expedition.scanner=s.cave.scanner??0;
   scene.expedition.sample=s.cave.expedition??scene.expedition.sample;
   const personal=s.players[session.playerId];if(personal){scene.equipped=personal.equipped;scene.gear=createGear({suit:personal.suitLevel,cutter:personal.cutterLevel});}
-  state.serverMining=raw.mining;
+  state.serverMining=raw.mining;state.syncCombat?.(s);
+  if(s.phase==='lost'){document.getElementById('game-result').hidden=false;document.getElementById('result-text').textContent='Ядро уничтожено. Создай новую экспедицию.';}
   // Authoritative construction: preserve existing art instances and update
   // their ordinary machine fields, never manufacture client-side inventory.
-  const previous=new Map(scene.units.map(p=>[p.id??propId(p),p])),next=[];
+  const previous=new Map(scene.units.map(p=>[p.id??propId(p),p])),next=[];let changed=false;
   for(const [id,data] of Object.entries(s.units)){
    let p=previous.get(id)??[...previous.values()].find(q=>q.kind===data.kind&&q.x===data.x&&q.y===data.y);
    if(p){for(const [k,q] of previous)if(q===p)previous.delete(k);Object.assign(p,data,{id});}
-   else{p=Object.assign(unit(data.kind,data.x,data.y,data.dir,data.portLane),data,{id});scene.props.push(p);scene.drawProp(p);}
+   else{changed=true;p=Object.assign(unit(data.kind,data.x,data.y,data.dir,data.portLane),data,{id});scene.props.push(p);scene.drawProp(p);}
    next.push(p);paintEquipment(p);
   }
-  for(const p of previous.values()){if(scene.openUnit===p)scene.toggleBag(false);p.view?.destroy();p.marker?.destroy();p.portMarker?.destroy();const i=scene.props.indexOf(p);if(i>=0)scene.props.splice(i,1);}
-  scene.units=next;invalidatePropIndex(scene.props);
+  for(const p of previous.values()){changed=true;if(scene.openUnit===p)scene.toggleBag(false);p.view?.destroy();p.marker?.destroy();p.portMarker?.destroy();const i=scene.props.indexOf(p);if(i>=0)scene.props.splice(i,1);}
+  scene.units=next;if(changed){invalidatePropIndex(scene.props);state.rebuildCollision?.();}
   const power=document.getElementById('power');power.textContent=(s.online?'● Сеть':'○ Нет питания')+'  '+next.filter(p=>p.powered).length+'/'+next.length;
   const ids=new Set(Object.keys(s.volumeActors));
   for(const [id,view] of peerViews)if(!ids.has(id)){view.destroy();peerViews.delete(id);}
@@ -64,7 +66,7 @@ export function attachVolumeSession(scene,state){
   if(!connected||!initialized)return 0;
   accumulator+=dt;let traveled=0;
   while(accumulator>=STEP_MS){accumulator-=STEP_MS;
-   const cmd={type:'volume-move',seq:++sequence,x,y,yaw:state.yaw};session.send(cmd);pending.push(cmd);
+   const cmd={type:'volume-move',seq:++sequence,x,y,yaw:state.yaw,jump:!!state.jumpPending};state.jumpPending=false;session.send(cmd);pending.push(cmd);
    if(pending.length>24)pending.shift();traveled+=stepVolumePlayer(world,actor,cmd,STEP_MS);
   }
   offset=vscale(offset,Math.exp(-dt/110));state.renderPosition=vadd(actor.position,offset);
@@ -85,10 +87,15 @@ export function attachVolumeSession(scene,state){
   const p=scene.openUnit??scene.targetUnit();if(!p?.id)return feedback('Наведи курсор на постройку');
   if(key==='Z')state.dispatch('rotate',{unitId:p.id});else if(key==='X')state.dispatch('demolish',{unitId:p.id});else if(key==='C')state.dispatch('transfer',{unitId:p.id,resource:'all',direction:'withdraw',quantity:null});else if(key==='V')state.dispatch('transfer',{unitId:p.id,resource:'ore',direction:'deposit',quantity:1});
  };
- scene.events.once('shutdown',()=>{ended=true;session?.close();for(const view of peerViews.values())view.destroy();});
+ const saveKey='ashfall.volume.v2.'+scene.seed;
+ let raw=null;if(solo)try{const data=JSON.parse(localStorage.getItem(saveKey));if(data?.version===2&&data.seed===scene.seed)raw=data;}catch{}
+ const save=()=>{if(!solo||!session?.save)return;try{localStorage.setItem(saveKey,JSON.stringify(session.save()));}catch{scene.message('Не удалось записать сохранение');}};
+ scene.saveProgress=save;
+ if(solo){scene.time.addEvent({delay:5000,loop:true,callback:save});window.addEventListener('pagehide',save);document.getElementById('restart').onclick=()=>{localStorage.removeItem(saveKey);location.reload();};}
+ scene.events.once('shutdown',()=>{save();ended=true;session?.close();window.removeEventListener('pagehide',save);for(const view of peerViews.values())view.destroy();});
  (async()=>{
   try{
-   session=local?(await import('../coop-build/src/coop/local-session.js')).connectLocal({...handlers,volume:true,seed:scene.seed}):
+   session=local?(await import('../coop-build/src/coop/local-session.js')).connectLocal({...handlers,volume:true,seed:scene.seed,raw}):
     await(await import('../coop-build/src/coop/colyseus-session.js')).connectColyseus({...handlers,volume:true,seed:scene.seed,roomId:params.get('room'),endpoint:import.meta.env.VITE_OUTPOST_SERVER||location.protocol+'//'+location.hostname+':2567'});
    if(ended){session.close();return;}
    state.session=session;setStatus('connected');if(latest)applySnapshot(latest);

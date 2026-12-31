@@ -30,8 +30,9 @@ test('actual SDK peers run Ashfall match on one authoritative volume and receive
  const c=await new Client(endpoint).joinById(a.roomId,opts);const cWorld=createPlanetVolume(7);c.onMessage('volume-reset',()=>{});c.onMessage('volume-chunk',msg=>applyVolumeEdits(cWorld,msg.edits));c.onMessage(RESULT_MESSAGE,()=>{});c.send('volume-ready',{});
  await until(()=>cWorld.edits.size>0,'late join receives edited terrain');assert.deepEqual([...cWorld.edits].sort(),[...replicas.get(a).edits].sort());
  a.send(COMMAND_MESSAGE,{type:'cave-door',id:3});await until(()=>results.some(r=>r.id===3&&r.error==='wrong-zone'),'no old transition');
- const sessionId=a.sessionId;let reconnected=false;a.reconnection.minUptime=0;a.onReconnect(()=>{reconnected=true;a.send('volume-ready',{});});a.connection.close(CloseCode.MAY_TRY_RECONNECT);
+ await until(()=>actor(b,a.sessionId).grounded&&Math.abs(actor(b,a.sessionId).vertical)<.01,'settle after physical excavation');
+ const sessionId=a.sessionId,beforeDrop=actor(b,a.sessionId).position;let reconnected=false;a.reconnection.minUptime=0;a.onReconnect(()=>{reconnected=true;a.send('volume-ready',{});});a.connection.close(CloseCode.MAY_TRY_RECONNECT);
  await until(()=>!actor(b,sessionId).connected,'drop');await until(()=>reconnected&&actor(b,sessionId).connected,'reconnect');
- assert.equal(a.sessionId,sessionId);assert.ok(vlength(vsub(actor(b,sessionId).position,now))<8);
+ assert.equal(a.sessionId,sessionId);assert.ok(vlength(vsub(actor(b,sessionId).position,beforeDrop))<8);
  await a.leave();await b.leave();await c.leave();
 });

@@ -118,7 +118,7 @@ export function paintSurfaceRoottrap(g,p,enemy,point,time,charge,pose,hit){
  const a=p(5,0,19);g.fillStyle(INK).fillEllipse(a.x,a.y,12,10);g.fillStyle(charge?0xeed8a0:0xc4b88e).fillEllipse(a.x,a.y-1,8,6);
  if(pose.attack>0){
    const range=surfaceProfile('roottrap').reach,dx=pose.x,dy=pose.y,len=Math.hypot(dx,dy)||1,reach=range*Math.sin(pose.attack*Math.PI/2);
-   const points=[a];for(let i=1;i<=5;i++){const t=i/5,v=projectSurface(enemy.x+dx/len*reach*t,enemy.y+dy/len*reach*t,5+Math.sin(t*Math.PI)*6);points.push({x:v.x-point.x,y:v.y-point.y});}
+   const points=[a];for(let i=1;i<=5;i++){const t=i/5;if(enemy.screenHeading)points.push(p(reach*t,0,5+Math.sin(t*Math.PI)*6));else{const v=projectSurface(enemy.x+dx/len*reach*t,enemy.y+dy/len*reach*t,5+Math.sin(t*Math.PI)*6);points.push({x:v.x-point.x,y:v.y-point.y});}}
    for(let i=1;i<points.length;i++){stroke(g,points[i-1],points[i],INK,5);stroke(g,points[i-1],points[i],0x9aa174,2.5);}
    const end=points.at(-1);g.fillStyle(0xe4c398).fillRect(end.x-2,end.y-2,4,4);
  }
@@ -133,7 +133,7 @@ export function renderSurfaceCreature(view,point,enemy,time,clock=time){
   if(!visible)return;
   const moving=enemy.moving,charge=surfaceCreatureCharge(enemy,clock),impact=creatureImpact(enemy.flashUntil,clock);
   const pose=['mimic','roottrap'].includes(enemy.kind)?mimicPose(enemy,clock):{x:enemy.dx??-1,y:enemy.dy??0,attack:0};
-  const d=project(pose.x,pose.y),len=Math.hypot(d.x,d.y)||1;
+  const d=enemy.screenHeading??project(pose.x,pose.y),len=Math.hypot(d.x,d.y)||1;
   const angle=Math.atan2(d.y,d.x),slot=Math.round(angle*16/Math.PI),frame=Math.floor(time/33);
   const key=[frame,slot,moving,Math.floor(charge*12),Boolean(impact),enemy.kind].join(':');
   if(view.surfacePose===key)return;view.surfacePose=key;
@@ -147,7 +147,7 @@ export function renderSurfaceCreature(view,point,enemy,time,clock=time){
   else if(enemy.kind==='shellback')shellback(g,p,time,moving,charge,impact>0);
   else if(enemy.kind==='glider')paintSurfaceGlider(g,p,time,moving,charge,impact>0);
   else if(enemy.kind==='roottrap')paintSurfaceRoottrap(g,p,enemy,point,time,charge,pose,impact>0);
-  else if(enemy.kind==='mimic')drawSurfaceMimic(g,p,time,moving,charge,pose.attack,impact>0,(u,z)=>mimicLashPoint(enemy,pose,u,z,point));
+  else if(enemy.kind==='mimic')drawSurfaceMimic(g,p,time,moving,charge,pose.attack,impact>0,(u,z)=>enemy.screenHeading?p(u,0,z):mimicLashPoint(enemy,pose,u,z,point));
   else runner(g,p,time,moving,charge,impact>0);
 }
 export function drawSurfaceTell(effects,enemy,clock){

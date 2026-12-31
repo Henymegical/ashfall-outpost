@@ -6,7 +6,7 @@ import {spawn} from 'node:child_process';
 import assert from 'node:assert/strict';
 import {projectPlanetPoint} from '../shared/simulation/planet-camera.js';
 import {createPlanetVolume,naturalMouth,vdot,vsub,vnorm,vlength,vadd,vscale} from '../shared/simulation/planet-volume.js';
-import {volumeGridGround} from '../shared/simulation/volume-chart.js';
+import {physicalVolumeGridGround as volumeGridGround,VOLUME_GRID_SPAWN} from '../shared/simulation/volume-grid.js';
 import {unit} from '../shared/simulation/factory.js';
 const mode=process.env.VOLUME_COOP||'local';
 const root=resolve(process.argv[2]||'dist'),label=process.argv[3]||'current',out=resolve('.dot-reports/volume-main-'+label),chrome=process.env.CHROME_PATH;
@@ -45,7 +45,7 @@ try{
   await call('Input.dispatchKeyEvent',{type:'keyDown',key:'5',code:'Digit5',windowsVirtualKeyCode:53});await call('Input.dispatchKeyEvent',{type:'keyUp',key:'5',code:'Digit5',windowsVirtualKeyCode:53});
   await until(()=>get("s.building==='machine'"),'existing generator ghost');
   const w=createPlanetVolume(7);let candidate;
-  for(let y=900;y<1230&&!candidate;y+=32)for(let x=960;x<1320;x+=32){
+  for(let y=VOLUME_GRID_SPAWN.y-128;y<VOLUME_GRID_SPAWN.y+128&&!candidate;y+=32)for(let x=VOLUME_GRID_SPAWN.x-128;x<VOLUME_GRID_SPAWN.x+128;x+=32){
    const q=projectPlanetPoint(start.camera,volumeGridGround(w,x+16,y+16));if(!q)continue;
    const cell=await get("(()=>{const c=s.getCell("+JSON.stringify(q)+");return c&&!s.placementError(c)&&Math.hypot(c.x+16-s.position.x,c.y+16-s.position.y)>45?c:null})()");
    if(cell){candidate=q;break;}
@@ -56,7 +56,7 @@ try{
   const before=await state(),ground=projectPlanetPoint(before.camera,vadd(before.position,vscale(before.frame.forward,45)));
   assert.ok(ground);await pointer(ground);await tap('F');await until(()=>get('v.world.edits.size>0'),'actual volume excavation',500);await shot('04-real-excavation');
   const mined=await state();assert.ok(mined.edits>0);
-  await tap('W');await press('W');await until(async()=>{const p=await state();return p.travel>before.travel+100;},'ordinary radial walk');await press('W',false);await wait(200);
+  await tap('S');await press('S');await until(async()=>{const p=await state();return p.travel>before.travel+100;},'ordinary radial walk');await press('S',false);await wait(200);
   const end=await state();await shot('05-physical-world');assert.ok(vlength(vsub(end.position,before.position))>50);
   assert.deepEqual(errors,[]);
   const snapshot=await get("({world:s.snapshot.worldMode,players:Object.keys(s.snapshot.volumeActors),revision:s.snapshot.volumeRevision,stock:s.stock.machine,bag:s.snapshot.bag})");

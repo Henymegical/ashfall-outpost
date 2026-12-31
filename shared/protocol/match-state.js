@@ -1,3 +1,4 @@
+import {projectVolumeEnemy,projectVolumeShot} from '../simulation/volume-combat.js';
 import {projectVolumeActor} from '../simulation/volume-match.js';
 import {surfaceOreKey} from '../simulation/surface-geology.js';
 import {serializeCaveIndustry} from '../simulation/cave-industry.js';
@@ -19,6 +20,7 @@ export function projectMatch(match) {
   return {
     version: PROTOCOL_VERSION,
     worldMode:match.volumeWorld?'volume':'legacy',volumeSeed:match.volumeWorld?.seed,volumeRevision:match.volumeRevision??0,volumeActors:match.volumeWorld?Object.fromEntries([...match.players].map(([id,p])=>[id,JSON.stringify(projectVolumeActor(p))])):{},
+    volumeEnemies:match.volumeCombat?Object.fromEntries([...match.volumeCombat.enemies].map(([id,e])=>[id,JSON.stringify(projectVolumeEnemy(e))])):{},volumeShots:match.volumeCombat?Object.fromEntries([...match.volumeCombat.shots].map(([id,p])=>[id,JSON.stringify(projectVolumeShot(p))])):{},
     epoch: match.epoch,
     time: match.time,
     phase: match.phase,
@@ -49,7 +51,7 @@ export function projectMatch(match) {
     }])),
     bags: Object.fromEntries([...match.players].map(([id, player]) => [id, { ...player.bag, stock: player.stock }])),
     units: Object.fromEntries([...match.unitsById].map(([id, unit]) => [id, {
-      ...unit,
+      ...unit,volumeGrid:Boolean(unit.volumeGrid),
       inDir: unit.inDir ?? unit.dir,
       flashUntil: unit.flashUntil ?? 0,
       aimAngle: unit.aimAngle ?? 0,filter:unit.filter??'ore',process:unit.process??'',routeTo:unit.routeTo??'',
@@ -62,7 +64,7 @@ export function projectMatch(match) {
       x: round.origin.x, y: round.origin.y, endX: round.end.x, endY: round.end.y,
       time: round.time, duration: round.duration, source: round.source, ownerId:round.ownerId??'',commandId:round.commandId??0,
     }])),
-    natural: {...Object.fromEntries(Object.entries(match.remoteWorld?.natural??{}).map(([id,hp])=>[id,{hp,flashUntil:0}])),...Object.fromEntries([...match.natureById].filter(([, prop]) => prop.hp !== naturalResources[prop.kind].hp).map(([id, prop]) => [id, { hp: prop.hp, flashUntil: prop.flashUntil ?? 0 }]))},
+    natural: {...Object.fromEntries([...(match.volumeNaturalOverrides??[])].map(([id,hp])=>[id,{hp,flashUntil:0}])),...Object.fromEntries(Object.entries(match.remoteWorld?.natural??{}).map(([id,hp])=>[id,{hp,flashUntil:0}])),...Object.fromEntries([...match.natureById].filter(([, prop]) => prop.hp !== (naturalResources[prop.kind]?.hp??prop.hp)).map(([id, prop]) => [id, { hp: prop.hp, flashUntil: prop.flashUntil ?? 0 }]))},
     reserves: {...(match.remoteWorld?.reserves??{}),...Object.fromEntries(match.oreCells.map(cell => [propId(cell), cell.reserve]))},
   };
 }

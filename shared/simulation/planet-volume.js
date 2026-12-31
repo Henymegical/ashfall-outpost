@@ -99,7 +99,8 @@ export function baseVolumeDensity(world,p,features=null){
  if(shell>70&&r>world.coreRadius+80)density+=(noise(world.seed^0x71af,...p,49)-.5)*9;
  return clamp(density,-64,64);
 }
-const quantize=n=>Math.round(clamp(n,-64,64)*16);
+const quantize=n=>Math.round(clamp(n,-64,64)*16)||0;
+export function volumeClimate(world,p){const q=vscale(vnorm(p),world.radius);return {moisture:noise(world.seed^0x7f21,...q,720),mineral:noise(world.seed^0x1103,...q,425),thermal:noise(world.seed^0xd005,...q,950)};}
 export function volumeGeology(world,p){
  const depth=volumeDepth(world,p),a=noise(world.seed^0x2aae,...p,105),b=noise(world.seed^0x93f1,...p,57);
  if(depth<45)return a>.72?'hematite':a<.25?'cuprite':b>.79?'crystal':'ore';
@@ -186,5 +187,18 @@ export function applyVolumeEdits(world,entries){
 export function volumeNearbyChunks(position,radius=1){
  const a=vec(volumeChunkKey(position)),out=[];
  for(let z=-radius;z<=radius;z++)for(let y=-radius;y<=radius;y++)for(let x=-radius;x<=radius;x++)out.push(key(a[0]+x,a[1]+y,a[2]+z));
+ return out;
+}
+
+// Physical habitats (not level IDs). A chamber's canonical regional address
+// keeps its fauna and discoveries stable if the player leaves or digs into it.
+export function volumeHabitats(world,position,range=620){
+ const a=position.map(v=>Math.floor(v/REGION)),out=[],n=Math.ceil(range/REGION)+1;
+ for(let z=a[2]-n;z<=a[2]+n;z++)for(let y=a[1]-n;y<=a[1]+n;y++)for(let x=a[0]-n;x<=a[0]+n;x++){
+  const h=featureNode(world,x,y,z);if(!h||vlength(vsub(h.center,position))>range||sampleVolumeDensity(world,h.center)>-16)continue;
+  // Do not seed an inaccessible animal inside the protected starter passage.
+  if(world.mouth.tunnel.some(p=>vlength(vsub(p,h.center))<105))continue;
+  out.push({id:'cave:'+key(x,y,z),center:h.center,radius:h.radius,hash:h.h,depth:volumeDepth(world,h.center)});
+ }
  return out;
 }

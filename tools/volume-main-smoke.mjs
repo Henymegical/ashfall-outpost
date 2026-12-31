@@ -6,7 +6,7 @@ import {spawn} from 'node:child_process';
 import assert from 'node:assert/strict';
 import {projectPlanetPoint} from '../shared/simulation/planet-camera.js';
 import {createPlanetVolume,naturalMouth,vdot,vsub,vnorm,vlength,vadd,vscale} from '../shared/simulation/planet-volume.js';
-import {volumeGridGround} from '../shared/simulation/volume-chart.js';
+import {physicalVolumeGridGround as volumeGridGround,VOLUME_GRID_SPAWN} from '../shared/simulation/volume-grid.js';
 import {unit} from '../shared/simulation/factory.js';
 const root=resolve(process.argv[2]||'dist'),label=process.argv[3]||'current',out=resolve('.dot-reports/volume-main-'+label),chrome=process.env.CHROME_PATH;
 if(!chrome||!/^[-\w]+$/.test(label))throw Error('CHROME_PATH and safe label required');
@@ -35,7 +35,7 @@ try{
  const tap=async(code)=>{await press(code);await press(code,false);await wait(130);};
  const pointer=async(p,type='mouseMoved',extra={})=>call('Input.dispatchMouseEvent',{type,x:p.x,y:p.y,...extra});
  await call('Page.enable');await call('Runtime.enable');await call('Emulation.setDeviceMetricsOverride',{width:1280,height:800,deviceScaleFactor:1,mobile:false});await call('Page.navigate',{url:base+'/?world=volume&seed=7'});
- const start=await until(async()=>{const p=await state();return p?.metrics?.chunks>=8&&p;},'actual Planet scene and 3D terrain');
+ const start=await until(async()=>{const p=await state();return p?.metrics?.chunks>=8&&await get("!!v.session&&s.snapshot?.worldMode==='volume'")&&p;},'actual Planet scene and 3D terrain');
  assert.equal(start.mode,true);assert.ok(start.metrics.triangles>0);await shot('01-ashfall-volume');console.log('start',JSON.stringify(start));
  await tap('I');await until(()=>evaluate("!document.querySelector('#shade').hidden&&document.querySelector('#cards')?.children.length>0"),'actual existing inventory');await shot('02-existing-inventory');await tap('Escape');
  if(process.env.VOLUME_INITIAL_ONLY==='1'){assert.deepEqual(errors,[]);console.log('VOLUME_INITIAL_PASS');}
@@ -44,7 +44,7 @@ try{
   await call('Input.dispatchKeyEvent',{type:'keyDown',key:'5',code:'Digit5',windowsVirtualKeyCode:53});await call('Input.dispatchKeyEvent',{type:'keyUp',key:'5',code:'Digit5',windowsVirtualKeyCode:53});
   await until(()=>get("s.building==='machine'"),'existing generator ghost');
   const w=createPlanetVolume(7);let candidate;
-  for(let y=900;y<1230&&!candidate;y+=32)for(let x=960;x<1320;x+=32){
+  for(let y=VOLUME_GRID_SPAWN.y-128;y<VOLUME_GRID_SPAWN.y+128&&!candidate;y+=32)for(let x=VOLUME_GRID_SPAWN.x-128;x<VOLUME_GRID_SPAWN.x+128;x+=32){
    const q=projectPlanetPoint(start.camera,volumeGridGround(w,x+16,y+16));if(!q)continue;
    const cell=await get("(()=>{const c=s.getCell("+JSON.stringify(q)+");return c&&!s.placementError(c)?c:null})()");
    if(cell){candidate=q;break;}
@@ -55,9 +55,9 @@ try{
   const before=await state(),ground=projectPlanetPoint(before.camera,vadd(before.position,vscale(before.frame.forward,45)));
   assert.ok(ground);await pointer(ground);await tap('F');await until(()=>get('v.world.edits.size>0'),'actual volume excavation',500);await shot('04-real-excavation');
   const mined=await state();assert.ok(mined.edits>0);
-  await tap('W');await press('W');await until(async()=>{const p=await state();return p.travel>before.travel+100;},'ordinary radial walk');await press('W',false);await wait(200);
+  await tap('S');await press('S');await until(async()=>{const p=await state();return p.travel>before.travel+100;},'ordinary radial walk');await press('S',false);await wait(200);
   const end=await state();await shot('05-physical-world');assert.ok(vlength(vsub(end.position,before.position))>50);
-  await get('(s.saveProgress(),true)');await call('Page.reload');const restored=await until(async()=>{const p=await state();return p?.metrics?.chunks>=8&&p;},'actual saved volume reload');assert.equal(restored.edits,mined.edits);assert.ok(restored.units.some(u=>u.kind==='machine'));assert.ok(vlength(vsub(restored.position,end.position))<25);await shot('06-restored');assert.deepEqual(errors,[]);
+  await get('(s.saveProgress(),true)');await call('Page.reload');const restored=await until(async()=>{const p=await state();return p?.metrics?.chunks>=8&&await get("!!v.session&&s.snapshot?.worldMode==='volume'")&&p;},'actual saved volume reload');assert.equal(restored.edits,mined.edits);assert.ok(restored.units.some(u=>u.kind==='machine'));assert.ok(vlength(vsub(restored.position,end.position))<25);await shot('06-restored');assert.deepEqual(errors,[]);
   console.log('VOLUME_MAIN_PASS',JSON.stringify({start:{position:start.position,metrics:start.metrics},end:{position:end.position,edits:end.edits,metrics:end.metrics},restored:{position:restored.position,edits:restored.edits},errors}));
  }
 }finally{socket?.close();browser.kill();server.close();await wait(200);await rm(profile,{recursive:true,force:true}).catch(()=>{});}

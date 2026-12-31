@@ -19,7 +19,7 @@ export function selectWorld(){
     seed=Number(url.searchParams.get('seed')??localStorage.getItem(last)??8237)>>>0;
     localStorage.setItem(last,String(seed));
     const data=JSON.parse(localStorage.getItem(key(seed)));
-    if(data?.generator===GENERATOR_VERSION&&data.seed===seed&&!(url.searchParams.get('world')==='volume'&&url.searchParams.has('coop')))save=data;
+    if(data?.generator===GENERATOR_VERSION&&data.seed===seed&&url.searchParams.get('world')!=='volume')save=data;
   }catch{ /* Storage can be disabled. Play in memory in that case. */ }
   const button=document.getElementById('world');
   button.hidden=false;

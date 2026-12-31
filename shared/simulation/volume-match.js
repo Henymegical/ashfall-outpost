@@ -1,6 +1,14 @@
+import {initializeVolumeCombat,serializeVolumeCombat,fireVolumePlayer,startVolumeRaid} from './volume-combat.js';
 import {createPlanetVolume,serializePlanetVolume,volumeDepth,volumeTemperature,excavateVolume,vadd,vsub,vscale,vnorm,vlength,VOLUME_DIG_REACH,VOLUME_RADIUS} from './planet-volume.js';
 import {createVolumePlayer,stepVolumePlayer,serializeVolumePlayer} from './planet-volume-player.js';
-import {legacyVolumeGrid,inVolumeBaseGrid,volumeGridGround,volumeLevelFootprint,volumePropCollision,LEGACY_ORIGIN} from './volume-chart.js';
+import {radialToVolumeGrid,physicalVolumeGridGround,volumeUnitCenter,volumeFootprintLevel,validVolumeFootprint,volumeFootprintsOverlap,volumeDistanceToFootprint,createVolumeCollisionIndex,VOLUME_GRID_SPAWN} from './volume-grid.js';
+import {volumeSurfaceProps,startVolumeUnits,createVolumeStarterDeposits} from './volume-surface.js';
+import {volumeChunkKey} from './planet-volume.js';
+import {createGroundResearch} from './ground-research.js';
+import {createGear} from './expedition-gear.js';
+import {createSurfaceTransport} from './surface-transport.js';
+import {resourceKeys} from './inventory.js';
+import {slots,supply} from './factory.js';
 import {raycastVolume} from './planet-volume-mesh.js';
 import {gearMiningTime} from './expedition-gear.js';
 import {canStand,propId} from './world.js';
@@ -11,31 +19,60 @@ import {BUILD_RANGE} from './actions.js';
 // World-space authority extends the established Ashfall match (same bags,
 // construction, research, factory). No actor or rock edit is client-owned.
 const INSTANCE_ACTIONS=new Set(['craft','medgel-use','equip','restart']);
-const DISTRICT_ACTIONS=new Set(['gear-upgrade','assembly-process','filter','dock-route','dock-recover','medgel-pack','heal','rocket-module','transfer','build','power','rotate','demolish','power-override','power-all','repair','start-wave','scanner']);
+const DISTRICT_ACTIONS=new Set(['gear-upgrade','assembly-process','filter','dock-route','dock-recover','medgel-pack','heal','rocket-module','transfer','build','power','rotate','demolish','power-override','power-all','repair','scanner']);
 const MAX_WAIT=240,MAX_MOVE_QUEUE=6;
 export function initializeVolumeMatch(match,raw={}){
+ raw??={};
  const world=match.volumeWorld=createPlanetVolume(match.terrain.seed??7,raw.volumeWorld??{});
- match.props=registerPropIndex(match.props.filter(p=>p.kind!=='cave'&&Math.hypot(p.x-LEGACY_ORIGIN.x,p.y-LEGACY_ORIGIN.y)<950));
- match.oreCells=match.props.filter(p=>p.kind==='deposit');match.natureById=new Map([...match.natureById].filter(([,p])=>match.props.includes(p)));
- match.surfaceFinds=[];match.surfaceHazards=[];match.baseSurfaceHazards=[];match.remoteWorld=null;
- world.collideActor=position=>volumePropCollision(world,position,match.props);
- match.volumeUpdates=new Set();match.volumeRevision=0;
+ match.volumeNaturalOverrides=new Map(Array.isArray(raw.natural)?raw.natural:[]);
+ const restored=Array.isArray(raw.units)?raw.units.filter(p=>slots.includes(p.kind)&&validVolumeFootprint(p)).map(p=>Object.assign(unit(p.kind,p.x,p.y,p.dir,p.portLane),p,{volumeGrid:true})):null;
+ match.units=restored?.length?restored:startVolumeUnits(unit);match.unitsById=new Map(match.units.map(p=>[p.id??propId(p),p]));
+ match.volumeStarterDeposits=createVolumeStarterDeposits(world);
+ match.props=registerPropIndex([...match.units,...match.volumeStarterDeposits]);match.oreCells=[...match.volumeStarterDeposits];match.natureById=new Map();
+ match.surfaceFinds=[];match.surfaceHazards=[];match.baseSurfaceHazards=[];match.remoteWorld=null;match.ecology=null;
+ match.volumeUpdates=new Set();match.volumeRevision=0;match.volumeRegionKey='';match.volumeRaw=raw;
+ match.research=createGroundResearch(raw.research);match.rocketModules=Math.max(0,Math.min(9,Number(raw.rocketModules)||0));
+ match.coreHealth=Number.isFinite(raw.coreHealth)?Math.max(1,Math.min(150,raw.coreHealth)):150;
+ match.powerOverride=Boolean(raw.powerOverride);match.online=supply(match.units,match.powerOverride);
+ initializeVolumeCombat(match,raw.combat);reconcileVolumeSurface(match,true);
  return match;
 }
+export function reconcileVolumeSurface(match,force=false){
+ const w=match.volumeWorld,centers=new Map();
+ const add=p=>{if(p)centers.set(volumeChunkKey(p),p);};
+ for(const p of match.players.values())if(p.connected&&p.volumeActor&&volumeDepth(w,p.volumeActor.position)<60)add(p.volumeActor.position);
+ for(const p of match.units)add(volumeUnitCenter(w,p));
+ if(!centers.size)add([0,0,w.radius]);
+ const signature=[...centers.keys()].sort().join('|');if(!force&&signature===match.volumeRegionKey)return;
+ match.volumeRegionKey=signature;
+ const nature=new Map(),old=match.natureById;
+ for(const center of centers.values())for(const p of volumeSurfaceProps(w,center,match.volumeNaturalOverrides)){
+  const id=propId(p);if(!nature.has(id))nature.set(id,old.get(id)??p);
+ }
+ // Starter and constructed footprints take priority over natural objects.
+ for(const [id,p] of nature)if(match.units.some(u=>volumeFootprintsOverlap(u,p)))nature.delete(id);
+ match.natureById=nature;
+ match.props=registerPropIndex([...match.units,...match.volumeStarterDeposits,...nature.values()]);
+ match.oreCells=match.props.filter(p=>p.kind==='deposit');
+ match.volumeCollision=createVolumeCollisionIndex(w,match.props);w.collideActor=p=>match.volumeCollision(p);
+}
 export function attachVolumeActor(match,player,raw={}){
- const spawn=volumeGridGround(match.volumeWorld,player.x,player.y),up=vnorm(spawn);
- const actor=createVolumePlayer(match.volumeWorld,{position:vadd(spawn,vscale(up,4)),...raw});
+ const restored=match.volumeRaw?.players?.[player.id]??(player.id==='local'?match.volumeRaw?.localPlayer:null);
+ const index=Math.max(0,match.players.size-1),offset=[[0,0],[-24,0],[24,0],[0,-24]][index%4];
+ const spawn=physicalVolumeGridGround(match.volumeWorld,VOLUME_GRID_SPAWN.x+offset[0],VOLUME_GRID_SPAWN.y+offset[1]),up=vnorm(spawn);
+ const actor=createVolumePlayer(match.volumeWorld,{position:vadd(spawn,vscale(up,4)),...restored?.actor,...raw});
+ if(restored){for(const k of resourceKeys)if(Number.isSafeInteger(restored.bag?.[k])&&restored.bag[k]>=0)player.bag[k]=restored.bag[k];for(const k of slots)if(Number.isSafeInteger(restored.stock?.[k])&&restored.stock[k]>=0)player.stock[k]=restored.stock[k];player.savedHp=restored.savedHp??{};player.gear=createGear(restored.gear);player.equipped=restored.equipped!==false;}
  player.volumeActor=actor;player.volumeMove={seq:0,x:0,y:0,yaw:0,received:-Infinity};player.volumeQueue=[];player.volumeMine=null;player.volumeAck=0;player.volumeLastAction=0;
- syncVolumeCoordinates(match,player);
+ syncVolumeCoordinates(match,player);reconcileVolumeSurface(match);
  return player;
 }
 export function clearVolumeActor(player){
  if(!player.volumeActor)return;
- player.volumeQueue.length=0;player.volumeMove={...player.volumeMove,x:0,y:0,received:-Infinity};player.volumeMine=null;
+ player.volumeQueue.length=0;player.volumeMove={...player.volumeMove,x:0,y:0,jump:false,received:-Infinity};player.volumeMine=null;
 }
 function syncVolumeCoordinates(match,player){
- const actor=player.volumeActor,p=legacyVolumeGrid(actor.position),surface=volumeDepth(match.volumeWorld,actor.position)<30&&inVolumeBaseGrid(p);
- player.zone=surface?'surface':'volume';player.x=p?.x??50000;player.y=p?.y??50000;player.health=actor.health;
+ const actor=player.volumeActor,p=radialToVolumeGrid(actor.position),surface=volumeDepth(match.volumeWorld,actor.position)<30;
+ player.zone=surface?'surface':'volume';player.x=p.x;player.y=p.y;player.health=actor.health;
 }
 function aimVolume(world,actor,direction){
  const origin=vadd(actor.position,vscale(actor.frame.up,16)),hit=raycastVolume(world,origin,direction,VOLUME_DIG_REACH);
@@ -45,12 +82,13 @@ export function parseVolumeCommand(raw){
  if(!raw||typeof raw!=='object')return null;
  if(raw.type==='volume-move'){
   if(!Number.isSafeInteger(raw.seq)||raw.seq<1||![-1,0,1].includes(raw.x)||![-1,0,1].includes(raw.y)||!Number.isFinite(raw.yaw)||Math.abs(raw.yaw)>Math.PI*10000)return null;
-  return {type:raw.type,seq:raw.seq,x:raw.x,y:raw.y,yaw:raw.yaw%(Math.PI*2)};
+  return {type:raw.type,seq:raw.seq,x:raw.x,y:raw.y,yaw:raw.yaw%(Math.PI*2),jump:raw.jump===true};
  }
- if(!['volume-mine','volume-mine-stop','volume-mine-cancel'].includes(raw.type)||!Number.isSafeInteger(raw.id)||raw.id<1)return null;
- if(raw.type!=='volume-mine')return {type:raw.type,id:raw.id};
+ if(!['volume-mine','volume-mine-stop','volume-mine-cancel','volume-fire'].includes(raw.type)||!Number.isSafeInteger(raw.id)||raw.id<1)return null;
+ if(!['volume-mine','volume-fire'].includes(raw.type))return {type:raw.type,id:raw.id};
+ if(raw.targetId!==undefined&&(typeof raw.targetId!=='string'||raw.targetId.length>64))return null;
  if(!Array.isArray(raw.direction)||raw.direction.length!==3||!raw.direction.every(Number.isFinite)||vlength(raw.direction)<.8||vlength(raw.direction)>1.2)return null;
- return {type:raw.type,id:raw.id,direction:vnorm(raw.direction)};
+ return {type:raw.type,id:raw.id,direction:vnorm(raw.direction),...(raw.targetId?{targetId:raw.targetId}:{})};
 }
 export function volumeCommand(match,player,command){
  if(!player?.connected||!player.volumeActor)return {error:'wrong-zone'};
@@ -66,26 +104,32 @@ export function volumeCommand(match,player,command){
  if(command.type.startsWith('volume-')){
   if(command.id<=player.volumeLastAction)return {error:'stale-action'};
   player.volumeLastAction=command.id;
+  if(command.type==='volume-fire')return fireVolumePlayer(match,player,command.direction);
   if(command.type==='volume-mine-cancel'){player.volumeMine=null;return {error:null};}
   if(command.type==='volume-mine-stop'){if(player.volumeMine)player.volumeMine.held=false;return {error:null};}
   if(command.type!=='volume-mine')return {error:'unavailable'};
-  const actor=player.volumeActor,hit=aimVolume(match.volumeWorld,actor,command.direction);
+  const actor=player.volumeActor,target=command.targetId&&match.natureById.get(command.targetId);
+  if(target&&target.kind!=='deposit'&&target.hp>0&&player.zone==='surface'&&volumeDistanceToFootprint(actor.position,target,match.volumeWorld.radius)<65){
+   if(!player.volumeMine)player.volumeMine={direction:command.direction,targetId:command.targetId,elapsed:0,held:true};return {error:null};
+  }
+  const hit=aimVolume(match.volumeWorld,actor,command.direction);
   if(!hit)return {error:'no-target'};
   if(!player.volumeMine)player.volumeMine={direction:command.direction,elapsed:0,held:true};
   return {error:null};
  }
  // Existing commands remain the actual game's commands; only actions whose
  // physical counterpart has been migrated can reach the old district logic.
+ if(command.type==='start-wave')return {error:startVolumeRaid(match,true)?null:'wave-unavailable'};
  if(INSTANCE_ACTIONS.has(command.type))return null;
  if(player.zone!=='surface'||!DISTRICT_ACTIONS.has(command.type))return {error:'wrong-zone'};
  if(command.type==='build'){
   const p=unit(command.kind,command.x,command.y,command.dir,command.portLane);
-  if(['freight','caveprobe','dock'].includes(p.kind)||!inVolumeBaseGrid(p))return {error:'unavailable'};
-  if(!volumeLevelFootprint(match.volumeWorld,p.x,p.y,p.w,p.h,7))return {error:'uneven-ground'};
-  if(vlength(vsub(volumeGridGround(match.volumeWorld,p.x+p.w/2,p.y+p.h/2,{accurate:true}),player.volumeActor.position))>160)return {error:'too-far'};
+  p.volumeGrid=true;if(['freight','caveprobe','dock'].includes(p.kind)||!validVolumeFootprint(p))return {error:'unavailable'};
+  if(!volumeFootprintLevel(match.volumeWorld,p,7))return {error:'uneven-ground'};
+  if(vlength(vsub(volumeUnitCenter(match.volumeWorld,p,{accurate:true}),player.volumeActor.position))>160)return {error:'too-far'};
  }
  if(command.unitId){const p=match.unitsById.get(command.unitId);if(!p)return {error:'no-target'};
-  if(vlength(vsub(volumeGridGround(match.volumeWorld,p.x+p.w/2,p.y+p.h/2,{accurate:true}),player.volumeActor.position))>BUILD_RANGE+Math.max(p.w,p.h)/2)return {error:'out-of-range'};
+  if(volumeDistanceToFootprint(player.volumeActor.position,p,match.volumeWorld.radius)>BUILD_RANGE)return {error:'out-of-range'};
  }
  return null;
 }
@@ -95,7 +139,7 @@ export function stepVolumeMatchActor(match,player,dt){
  if(!player.connected){clearVolumeActor(player);return;}
  const input=player.volumeQueue.shift();
  if(input)player.volumeAck=input.seq;
- const active=input??(match.time-player.volumeMove.received<=MAX_WAIT?player.volumeMove:{x:0,y:0,yaw:player.volumeMove.yaw});
+ const active=input??(match.time-player.volumeMove.received<=MAX_WAIT?{...player.volumeMove,jump:false}:{x:0,y:0,yaw:player.volumeMove.yaw,jump:false});
  const moving=Math.hypot(active.x,active.y)>0;
  if(moving){player.volumeMine=null;player.facingX=active.x;player.facingY=-active.y;}
  const travel=stepVolumePlayer(match.volumeWorld,actor,active,dt);player.moving=moving&&travel>.1;player.moveAck=player.volumeAck;
@@ -107,6 +151,14 @@ export function stepVolumeMatchActor(match,player,dt){
  if(mining){
   mining.elapsed+=dt;
   if(mining.elapsed>=gearMiningTime(player.gear,1100)){
+   if(mining.targetId){
+    const target=match.natureById.get(mining.targetId);
+    if(target&&target.hp>0&&volumeDistanceToFootprint(actor.position,target,match.volumeWorld.radius)<65){
+     target.hp--;match.volumeNaturalOverrides.set(mining.targetId,target.hp);
+     if(!target.hp){const material=target.kind==='tree'?'fiber':target.kind==='crystal'?'crystal':'stone';player.bag[material]=(player.bag[material]??0)+2;match.natureById.delete(mining.targetId);reconcileVolumeSurface(match,true);}
+     player.volumeMine=mining.held&&target.hp?{...mining,elapsed:0}:null;return;
+    }player.volumeMine=null;return;
+   }
    const hit=aimVolume(match.volumeWorld,actor,mining.direction);
    if(hit){const r=excavateVolume(match.volumeWorld,vsub(hit.point,vscale(hit.normal,12)),26,{player:actor.position});
     if(!r.error){for(const [k,n] of Object.entries(r.reward))player.bag[k]=(player.bag[k]??0)+n;for(const id of r.dirty)match.volumeUpdates.add(id);match.volumeRevision++;}
@@ -116,16 +168,8 @@ export function stepVolumeMatchActor(match,player,dt){
   }
  }
 }
-export const projectVolumeActor=player=>({...serializeVolumePlayer(player.volumeActor),grounded:player.volumeActor.grounded,vertical:player.volumeActor.vertical,heat:player.volumeActor.heat,ack:player.volumeAck,moving:player.moving,connected:player.connected,facing:[player.facingX,player.facingY],mining:player.volumeMine?.elapsed??0});
-export const serializeVolumeMatch=match=>({volumeWorld:serializePlanetVolume(match.volumeWorld),volumeActors:Object.fromEntries([...match.players].map(([id,p])=>[id,serializeVolumePlayer(p.volumeActor)]))});
+export const projectVolumeActor=player=>({...serializeVolumePlayer(player.volumeActor),grounded:player.volumeActor.grounded,vertical:player.volumeActor.vertical,heat:player.volumeActor.heat,jumpCooldown:player.volumeActor.jumpCooldown??0,ack:player.volumeAck,moving:player.moving,connected:player.connected,facing:[player.facingX,player.facingY],mining:player.volumeMine?.elapsed??0});
+export const serializeVolumeMatch=match=>({version:2,seed:match.volumeWorld.seed,volumeWorld:serializePlanetVolume(match.volumeWorld),volumeActors:Object.fromEntries([...match.players].map(([id,p])=>[id,serializeVolumePlayer(p.volumeActor)])),units:[...match.unitsById].map(([id,p])=>({...p,id,deposit:undefined})),natural:[...match.volumeNaturalOverrides],research:match.research,rocketModules:match.rocketModules,coreHealth:match.coreHealth,powerOverride:match.powerOverride,combat:serializeVolumeCombat(match),players:Object.fromEntries([...match.players].map(([id,p])=>[id,{actor:serializeVolumePlayer(p.volumeActor),bag:p.bag,stock:p.stock,gear:p.gear,savedHp:p.savedHp,equipped:p.equipped}]))});
 export function reconcileVolumeHealth(match,player){
- const actor=player.volumeActor;if(!actor)return;
- // Existing surface hazards/combat can respawn at the relay. Turn that
- // established outcome into a physical spawn, not a lingering chart teleport.
- const grid=legacyVolumeGrid(actor.position);
- if(player.zone==='surface'&&grid&&Math.hypot(grid.x-player.x,grid.y-player.y)>10){
-  const at=volumeGridGround(match.volumeWorld,player.x,player.y),restored=createVolumePlayer(match.volumeWorld,{position:vadd(at,vscale(vnorm(at),4)),health:player.health});
-  Object.assign(actor,restored);clearVolumeActor(player);
- }else actor.health=player.health;
- syncVolumeCoordinates(match,player);
+ if(!player.volumeActor)return;player.volumeActor.health=player.health;syncVolumeCoordinates(match,player);
 }

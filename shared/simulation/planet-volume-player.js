@@ -40,7 +40,7 @@ export function stepVolumePlayer(world,p,input,ms){
  const c=Math.cos(yaw),s=Math.sin(yaw),right=vadd(vscale(frame.right,c),vscale(frame.forward,s)),forward=vadd(vscale(frame.forward,c),vscale(frame.right,-s));
  let position=p.position;
  if(len){
-  const maxSpeed=VOLUME_WALK_SPEED*(p.heat>120?clamp(1-(p.heat-120)/720,.3,1):1),distance=maxSpeed*dt;
+  const maxSpeed=(p.moveSpeed??VOLUME_WALK_SPEED)*(p.heat>120?clamp(1-(p.heat-120)/720,.3,1):1),distance=maxSpeed*dt;
   const move=vadd(vscale(right,x/len*distance),vscale(forward,y/len*distance)),target=vadd(position,move),attempt=sweep(world,position,target);
   if(!attempt.blocked)position=attempt.position;
   else if(p.grounded){
@@ -56,10 +56,12 @@ export function stepVolumePlayer(world,p,input,ms){
  }
  // The local down vector is always radial: movement stays continuous when
  // walking around a sphere, on cave ceilings only if the geometry supports it.
+ p.jumpCooldown=Math.max(0,(p.jumpCooldown??0)-ms);
+ if(input?.jump&&p.grounded&&!p.jumpCooldown){p.vertical=180;p.grounded=false;p.jumpCooldown=520;}
  p.vertical=Math.max(-MAX_FALL,p.vertical-GRAVITY*dt);
  const up=vnorm(position),fall=sweep(world,position,vadd(position,vscale(up,p.vertical*dt)));
  position=fall.position;p.grounded=fall.blocked&&p.vertical<=0;
- if(p.grounded)p.vertical=0;
+ if(p.grounded||fall.blocked&&p.vertical>0)p.vertical=0;
  else if(p.vertical<0){const support=groundProbe(world,position,3);if(support){position=support.position;p.vertical=0;p.grounded=true;}}
  p.position=position;p.frame=carryPlanetHeading(frame,position);p.heat=volumeTemperature(world,position);
  if(p.heat>170)p.health=Math.max(0,p.health-(p.heat-170)*dt*.022);

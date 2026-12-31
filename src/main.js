@@ -80,9 +80,8 @@ class Planet extends Phaser.Scene {
     const {seed,save}=selectWorld();
     this.seed=seed;this.volumeMode=volumeWorldRequested();
     useTerrain(createTerrain(seed,this.volumeMode?{extended:false,remote:false}:{}));
-    this.props = createProps();
-    if(this.volumeMode)this.props=this.props.filter(p=>Math.hypot(p.x-LEGACY_ORIGIN.x,p.y-LEGACY_ORIGIN.y)<950);
-    else this.props.push({ ...caveMouth });registerPropIndex(this.props);
+    this.props = this.volumeMode?[]:createProps();
+    if(!this.volumeMode) this.props.push({ ...caveMouth });registerPropIndex(this.props);
     this.surfaceFinds=this.volumeMode?[]:fieldFinds(activeTerrain,this.props,save?.surfaceFinds);this.surfaceHazards=surfaceHazardSites(activeTerrain,this.props,this.surfaceFinds);this.baseSurfaceHazards=this.surfaceHazards;this.hazardHits=new Map();
     this.depletedCaveVeins = new Set();
     this.gear=createGear();this.research=createGroundResearch();this.surfaceTransport=createSurfaceTransport();this.expedition = {sector:1, scanner:0, kills:new Set(), visited:new Set(), sample:makeExploration(),rocketModules:0};
@@ -98,7 +97,7 @@ class Planet extends Phaser.Scene {
     this.dir=2;
     this.portLane=0;
     this.powerOverride=false;
-    this.units=[unit('relay',1088,832),unit('crate',1024,1088)];
+    this.units=this.volumeMode?[]:[unit('relay',1088,832),unit('crate',1024,1088)];
     if(save)restoreWorld(this,save,cavePreview);
     this.props.push(...this.units);registerPropIndex(this.props);
     this.oreCells=this.props.filter(p=>p.kind==='deposit');if(!this.volumeMode)initSoloRemoteSurface(this,save);
@@ -224,7 +223,7 @@ class Planet extends Phaser.Scene {
       if(near)this.inspectMachine(near);
       else this.message('Подойди к постройке · T — открыть');
     });
-    bind('SPACE',()=>{if(this.phase==='prepare' && this.hasCore())this.startWave()});
+    bind('SPACE',()=>{if(this.volumeMode){if(this.volumePlanet)this.volumePlanet.jumpPending=true;return;}if(this.phase==='prepare' && this.hasCore())this.startWave()});
     bind('B',()=>this.select('turret'));
     bind('N',()=>this.select('drill'));
     ['ONE','TWO','THREE','FOUR','FIVE','SIX','SEVEN','EIGHT','NINE','ZERO'].forEach((key,i)=>bind(key,()=>this.select(slots[i])));

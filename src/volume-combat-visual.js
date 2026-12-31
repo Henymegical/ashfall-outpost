@@ -1,0 +1,61 @@
+import {projectPlanetPoint,planetTangentBasis} from '../shared/simulation/planet-camera.js';
+import {vsub,vadd,vscale,vnorm,vlength,vdot,volumeDepth} from '../shared/simulation/planet-volume.js';
+import {lineClearVolume} from '../shared/simulation/volume-combat.js';
+import {CAVE_CREATURES} from '../shared/simulation/cave-creatures.js';
+import {surfaceProfile} from '../shared/simulation/surface-ecology.js';
+import {renderSurfaceCreature} from './surface-ecology-visual.js';
+import {placeActor} from './primitives.js';
+
+const clamp=(v,l=0,h=1)=>Math.max(l,Math.min(h,v));
+export function attachVolumeCombatVisual(scene,state){
+ const enemyViews=new Map(),fx=scene.add.graphics().setDepth(18520),world=state.world,actor=state.actor;
+ let latest={},shots={},serverClock=0,lastAt=0;
+ state.syncCombat=s=>{
+  latest=s.volumeEnemies??{};shots=s.volumeShots??{};serverClock=s.time;lastAt=performance.now();
+  for(const [id,v] of enemyViews)if(!latest[id]){v.destroy();enemyViews.delete(id);}
+  for(const [id,e] of Object.entries(latest))if(!enemyViews.has(id)){const v=scene.add.graphics();v.volumePosition=[...e.position];enemyViews.set(id,v);}
+ };
+ const project=p=>projectPlanetPoint(state.camera,p);
+ const screenDirection=(pos,d)=>{const a=project(pos),b=project(vadd(pos,vscale(d,25)));return a&&b?{x:b.x-a.x,y:b.y-a.y}:{x:1,y:0};};
+ function drawTell(e,position,clock){
+  if(e.phase!=='windup'||clock>=e.windupUntil)return;
+  const amount=clamp((clock-e.windupStart)/Math.max(1,e.windupUntil-e.windupStart)),frame=planetTangentBasis(position,e.aim),profile=e.cave?CAVE_CREATURES[e.kind]:surfaceProfile(e.kind);
+  const reach=e.attackType==='pulse'?profile.pulseRadius:e.attackType==='charge'?Math.min(110,profile.range??100):e.attackType==='spore'?Math.min(160,profile.range??100):profile.reach+8;
+  const full=e.attackType==='pulse'||e.kind==='bloom',half=full?Math.PI:profile.arc?Math.acos(profile.arc):.42,count=full?22:9;
+  for(let i=0;i<count;i++){
+   const a=-half+2*half*i/count,b=-half+2*half*(i+.58)/count;
+   const point=angle=>vadd(position,vadd(vscale(frame.forward,Math.cos(angle)*reach),vscale(frame.right,Math.sin(angle)*reach)));
+   const p=project(point(a)),q=project(point(b));if(!p||!q)continue;
+   fx.lineStyle(3,0xd66d54,.20+.26*amount).lineBetween(p.x,p.y,q.x,q.y);
+   fx.lineStyle(1.5,0xffcb90,.55+.35*amount).lineBetween(p.x,p.y,q.x,q.y);
+  }
+ }
+ state.drawCombat=(time,dt)=>{
+  fx.clear();const clock=serverClock+Math.min(90,performance.now()-lastAt);
+  for(const [id,v] of enemyViews){
+   const e=latest[id];if(!e)continue;
+   v.volumePosition=vadd(v.volumePosition,vscale(vsub(e.position,v.volumePosition),1-Math.exp(-dt/65)));
+   const position=v.volumePosition,distance=vlength(vsub(position,actor.position)),q=project(position);
+   if(!q||distance>760||Math.abs(volumeDepth(world,position)-volumeDepth(world,actor.position))>125){v.setVisible(false);continue;}
+   if(time-(v.volumeVisibilityAt??-Infinity)>120){v.volumeVisibilityAt=time;v.volumeVisible=lineClearVolume(world,vadd(actor.position,vscale(actor.frame.up,16)),vadd(position,vscale(vnorm(position),12)));}
+   if(!v.volumeVisible){v.setVisible(false);continue;}
+   v.setVisible(true);const direction=screenDirection(position,e.direction),aim=screenDirection(position,e.aim),charge=e.phase==='windup'?clamp((clock-e.windupStart)/Math.max(1,e.windupUntil-e.windupStart)):0,impact=clamp((e.flashUntil-clock)/180);
+   if(e.cave){
+    placeActor(v,{x:q.x,y:q.y},null,impact>0,{species:e.kind,time,direction,moving:e.moving,gait:e.moving?1:0,walkPhase:e.walkPhase,attack:charge,brace:charge,dash:e.phase==='charge'?1:0,impact,exposed:clock<e.exposedUntil?1:0,fury:e.health<e.maxHp/2});
+   }else renderSurfaceCreature(v,{x:q.x,y:q.y},{...e,dx:direction.x,dy:direction.y,aimX:aim.x,aimY:aim.y,screenHeading:e.phase==='windup'?aim:direction},time,clock);
+   v.setScale(Math.min(2.4,q.scale)).setDepth(18400-q.z/100);
+   drawTell(e,position,clock);
+   if(e.health<e.maxHp){const width=e.maxHp>10?44:23,y=q.y-31*q.scale;fx.fillStyle(0x30222b,.9).fillRect(q.x-width/2,y,width,4);fx.fillStyle(e.cave?0xd4b38e:0xd9a479,1).fillRect(q.x-width/2,y,width*e.health/e.maxHp,4);}
+  }
+  for(const p of Object.values(shots)){
+   const a=project(p.prev),b=project(p.position);if(!a||!b||vlength(vsub(p.position,actor.position))>800)continue;
+   if(p.kind==='spore'){fx.lineStyle(5,0x71a879,.25).lineBetween(a.x,a.y,b.x,b.y);fx.fillStyle(0x9fe0a2,.16).fillCircle(b.x,b.y,8);fx.fillStyle(0x83c68a,.9).fillCircle(b.x,b.y,3.8);fx.fillStyle(0xe4f6b9,1).fillRect(b.x-1,b.y-1,2.4,2.4);}
+   else{fx.lineStyle(3,0xf2bc73,.3).lineBetween(a.x,a.y,b.x,b.y);fx.lineStyle(1.5,0xffe6ba,.95).lineBetween(a.x,a.y,b.x,b.y);}
+  }
+ };
+ state.aimEnemy=pointer=>{
+  const candidates=[];for(const [id,v] of enemyViews)if(v.visible){const p=latest[id],q=project(v.volumePosition);if(q&&Math.hypot(q.x-pointer.x,q.y-12*q.scale-pointer.y)<30*q.scale)candidates.push(p);}
+  return candidates.sort((a,b)=>vlength(vsub(a.position,actor.position))-vlength(vsub(b.position,actor.position)))[0]??null;
+ };
+ scene.events.once('shutdown',()=>{for(const v of enemyViews.values())v.destroy();fx.destroy();});
+}

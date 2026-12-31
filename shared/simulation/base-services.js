@@ -74,7 +74,7 @@ export function packMedgel(station,player){
  station.fiber--;station.elapsed=0;station.pulse=6;player.bag.medgel=(player.bag.medgel??0)+1;return {error:null,moved:1};
 }
 export function useMedgel(player,time){
- if(player.zone&&!['surface','cave'].includes(player.zone))return {error:'wrong-zone'};
+ if(player.zone&&!['surface','cave','volume'].includes(player.zone))return {error:'wrong-zone'};
  if(!player.bag?.medgel)return {error:'no-medgel'};
  if(player.health>=100)return {error:'full'};
  if(time<(player.medgelUntil??0))return {error:'medgel-cooldown'};

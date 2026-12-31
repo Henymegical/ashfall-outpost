@@ -1,3 +1,4 @@
+import {volumeGridToRadial,volumeDistanceToFootprint} from './volume-grid.js';
 import {somePropNear} from './prop-index.js';
 import {emptyMaterials} from './materials.js';
 import {populate,randomSource} from './geography.js';
@@ -96,6 +97,7 @@ export function moveActor(position, direction, dt, canMove) {
 }
 
 export function distanceToProp(position, prop) {
+  if(prop.volumeGrid){const physical=position.volumeActor?.position??volumeGridToRadial(position.x,position.y);return physical?volumeDistanceToFootprint(physical,prop):Infinity;}
   const x = Math.max(prop.x, Math.min(position.x, prop.x + prop.w));
   const y = Math.max(prop.y, Math.min(position.y, prop.y + prop.h));
   return Math.hypot(x - position.x, y - position.y);

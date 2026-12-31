@@ -23,7 +23,7 @@ defineTypes(PlayerState, {
 
 class UnitState extends Schema {}
 defineTypes(UnitState, {
-  kind: 'string', x: 'uint16', y: 'uint16', w: 'uint16', h: 'uint16', dir: 'uint8', portLane: 'uint8',
+  kind: 'string', volumeGrid:'boolean', x: 'uint16', y: 'uint16', w: 'uint16', h: 'uint16', dir: 'uint8', portLane: 'uint8',
   inDir: 'uint8', powered: 'boolean', enabled: 'boolean', elapsed: 'uint16', hp: 'uint8', maxHp: 'uint8',
   flashUntil: 'number', aimAngle: 'float32', filter:'string',process:'string',routeTo:'string',freightLevel:'uint8',freightDepth:'uint8',freightCount:'uint8', ...fieldsOfType(resourceKeys, 'uint16'),
 });
@@ -50,7 +50,7 @@ defineTypes(CaveActivityState,{order:'string',enemies:{map:'string'},events:'str
 export class RoomState extends Schema {
   constructor() {
     super();
-    for (const key of ['players', 'units', 'enemies', 'rounds', 'natural', 'reserves', 'bags', 'caveLevels','caveActivity','surfaceCarriers','volumeActors']) {
+    for (const key of ['players', 'units', 'enemies', 'rounds', 'natural', 'reserves', 'bags', 'caveLevels','caveActivity','surfaceCarriers','volumeActors','volumeEnemies','volumeShots']) {
       this[key] = new MapSchema();
     }
   }
@@ -58,7 +58,7 @@ export class RoomState extends Schema {
 
 defineTypes(RoomState, {
   version: 'uint16', epoch: 'number', time: 'number', phase: 'string', wave: 'uint16', nextWaveAt: 'number', cave:'string',surface:'string',research:'string',
-  worldMode:'string',volumeSeed:'uint32',volumeRevision:'number',volumeActors:{map:'string'},
+  worldMode:'string',volumeSeed:'uint32',volumeRevision:'number',volumeActors:{map:'string'},volumeEnemies:{map:'string'},volumeShots:{map:'string'},
   coreHealth: 'uint8', online: 'boolean', powerOverride: 'boolean', hasCore: 'boolean',threatLevel:'uint8', players: { map: PlayerState },
   units: { map: UnitState }, enemies: { map: EnemyState }, rounds: { map: RoundState },
   natural: { map: NaturalState }, reserves: { map: 'uint8' }, bags: { map: BagState }, caveLevels: { map: 'string' }, caveActivity:{map:CaveActivityState},surfaceCarriers:{map:'string'},
@@ -92,6 +92,7 @@ export function syncRoomState(state, match) {
   state.worldMode=match.volumeWorld?'volume':'legacy';
   if(match.volumeWorld){
     state.volumeSeed=match.volumeWorld.seed;state.volumeRevision=match.volumeRevision;
+    for(const field of ['volumeEnemies','volumeShots']){for(const id of state[field].keys())if(!Object.hasOwn(source[field],id))state[field].delete(id);for(const [id,value] of Object.entries(source[field]))if(state[field].get(id)!==value)state[field].set(id,value);}
     for(const id of state.volumeActors.keys())if(!match.players.has(id))state.volumeActors.delete(id);
     for(const [id,player] of match.players){const value=JSON.stringify(projectVolumeActor(player));if(state.volumeActors.get(id)!==value)state.volumeActors.set(id,value);}
   }

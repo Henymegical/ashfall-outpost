@@ -5,7 +5,7 @@ import {MAX_CAVE_SECTOR} from '../simulation/cave-sector.js';
 import { slots } from '../simulation/factory.js';
 import { resourceKeys,conveyorResources } from '../simulation/inventory.js';
 
-export const PROTOCOL_VERSION = 34;
+export const PROTOCOL_VERSION = 35;
 export const ROOM_NAME = 'outpost';
 export const COMMAND_MESSAGE = 'command';
 export const RESULT_MESSAGE = 'command-result';
@@ -115,7 +115,7 @@ export const playerFields = [
   'miningElapsed', 'miningKind','miningMaterial', 'suitLevel','cutterLevel','aimUntil', 'flashUntil', 'aimX', 'aimY', 'moveAck',
 ];
 export const unitFields = [
-  'kind', 'x', 'y', 'w', 'h', 'dir', 'portLane', 'inDir', 'powered', 'enabled', 'elapsed',
+  'kind', 'volumeGrid', 'x', 'y', 'w', 'h', 'dir', 'portLane', 'inDir', 'powered', 'enabled', 'elapsed',
   'hp', 'maxHp', 'flashUntil', 'aimAngle', 'filter', 'process','freightLevel','freightDepth','freightCount','routeTo', ...resourceKeys,
 ];
 export const enemyFields = ['x', 'y', 'dx', 'dy', 'moving', 'health', 'attackAt', 'flashUntil', 'kind', 'raid', 'maxHealth', 'windupStart', 'windupUntil', 'lastAttackAt', 'aimX', 'aimY'];
@@ -157,7 +157,7 @@ export function readSnapshot(state, playerId) {
   }
   return {
     version: state.version,
-    worldMode:state.worldMode??'legacy',volumeSeed:state.volumeSeed,volumeRevision:state.volumeRevision,volumeActors:Object.fromEntries(Object.entries(state.volumeActors??{}).map(([id,v])=>[id,typeof v==='string'?JSON.parse(v):v])),
+    worldMode:state.worldMode??'legacy',volumeSeed:state.volumeSeed,volumeRevision:state.volumeRevision,volumeActors:Object.fromEntries(Object.entries(state.volumeActors??{}).map(([id,v])=>[id,typeof v==='string'?JSON.parse(v):v])),volumeEnemies:Object.fromEntries(Object.entries(state.volumeEnemies??{}).map(([id,v])=>[id,typeof v==='string'?JSON.parse(v):v])),volumeShots:Object.fromEntries(Object.entries(state.volumeShots??{}).map(([id,v])=>[id,typeof v==='string'?JSON.parse(v):v])),
     ...selectFields(state, matchFields),
     players: selectEntities(state.players, playerFields),
     units: selectEntities(state.units, unitFields),

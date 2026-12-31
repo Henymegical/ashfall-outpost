@@ -81,3 +81,32 @@ export function volumeGridOutput(p,raw){
 export function physicalGridDistance(world,a,b){
  const x=volumeGridToRadial(a.x,a.y),y=volumeGridToRadial(b.x,b.y);return x&&y?planetDistance(x,y,world.radius):Infinity;
 }
+
+// Physical distance from a point to a global footprint, with the point
+// projected into that object's own chart even beyond its nominal face edge.
+export function volumeDistanceToFootprint(position,p,radius=VOLUME_RADIUS){
+ const face=gridFaceAt(p.x,p.y);if(!face)return Infinity;
+ const n=vnorm(position),f=PLANET_FACES.find(a=>a.id===face.face),den=vdot(n,f.normal);if(den<=0)return Infinity;
+ const x=face.ox+(vdot(n,f.u)/den+1)*VOLUME_GRID_SIZE/2,y=face.oy+(vdot(n,f.v)/den+1)*VOLUME_GRID_SIZE/2;
+ const cx=Math.max(p.x,Math.min(x,p.x+p.w)),cy=Math.max(p.y,Math.min(y,p.y+p.h)),closest=volumeGridToRadial(cx,cy,face.face);
+ return planetDistance(n,closest,radius);
+}
+export function volumeGlobalPropCollision(world,position,props,radius=9){
+ const r=planetSurfaceRadius(world,position);
+ if(vlength(position)<r-28)return false;
+ return props.some(p=>p.volumeGrid&&p.kind!=='deposit'&&p.kind!=='belt'&&p.hp!==0&&volumeDistanceToFootprint(position,p,world.radius)<radius);
+}
+const COLLISION_BUCKET=128;
+export function createVolumeCollisionIndex(world,props){
+ const buckets=new Map(),key=(x,y,z)=>x+':'+y+':'+z;
+ for(const p of props){
+  if(!p.volumeGrid||p.kind==='deposit'||p.kind==='belt'||p.hp===0)continue;
+  const center=volumeUnitCenter(world,p);if(!center)continue;
+  const margin=Math.hypot(p.w,p.h)/2+18,lo=center.map(v=>Math.floor((v-margin)/COLLISION_BUCKET)),hi=center.map(v=>Math.floor((v+margin)/COLLISION_BUCKET));
+  for(let z=lo[2];z<=hi[2];z++)for(let y=lo[1];y<=hi[1];y++)for(let x=lo[0];x<=hi[0];x++){const id=key(x,y,z);if(!buckets.has(id))buckets.set(id,[]);buckets.get(id).push(p);}
+ }
+ return position=>{const radius=planetSurfaceRadius(world,position);if(vlength(position)<radius-28)return false;
+  const candidates=buckets.get(key(...position.map(v=>Math.floor(v/COLLISION_BUCKET))))??[];
+  return candidates.some(p=>p.hp!==0&&volumeDistanceToFootprint(position,p,world.radius)<9);
+ };
+}

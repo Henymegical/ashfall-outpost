@@ -1,3 +1,4 @@
+import {advanceVolumeDrill} from './volume-industry.js';
 import {volumeGridOutput,volumeFootprintCells,volumeGridNeighbor} from './volume-grid.js';
 import {DOCK_CHARGE_MS,dockMaterials} from './surface-transport.js';
 import {surfaceRawMaterials,surfaceOreKey} from './surface-geology.js';
@@ -131,7 +132,8 @@ export function tick(units,dt,oreCells=[],baseState=null,enemies=baseState?.enem
   const network=topology(units);applyHeadings(network);
   for(const p of units) {
     if(!p.powered) continue;
-    if(p.kind==='drill'){
+    if(p.kind==='drill'&&p.volumeGrid&&baseState?.volumeWorld){advanceVolumeDrill(p,dt,baseState);}
+    else if(p.kind==='drill'){
       const deposit=drillOre(p,oreCells),material=deposit?surfaceOreKey(deposit):'';
       if(p.process&&p.process!==material)p.elapsed=0;
       p.deposit=deposit;p.process=material;
@@ -178,7 +180,7 @@ export function tick(units,dt,oreCells=[],baseState=null,enemies=baseState?.enem
   }
   for(const p of units) {
     if(!p.powered || !outputs.includes(p.kind) || (['belt','feeder'].includes(p.kind) && p.elapsed<900)) continue;
-    const candidates=p.kind==='fabricator'?['matrix']:p.kind==='synth'?['alloy']:p.kind==='furnace'?smeltingOutputs:p.kind==='freight'?freightResources:p.kind==='dock'?(p.routeTo?[]:dockMaterials):p.kind==='assembler'?assemblyOutputs.filter(k=>!assemblyState(p).recipe?.input[k]):p.kind==='drill'?surfaceRawMaterials:conveyorResources;
+    const candidates=p.kind==='fabricator'?['matrix']:p.kind==='synth'?['alloy']:p.kind==='furnace'?smeltingOutputs:p.kind==='freight'?freightResources:p.kind==='dock'?(p.routeTo?[]:dockMaterials):p.kind==='assembler'?assemblyOutputs.filter(k=>!assemblyState(p).recipe?.input[k]):p.kind==='drill'?(p.volumeGrid?conveyorResources:surfaceRawMaterials):conveyorResources;
     const dest=network.destinations.get(p);
     if(!dest?.powered) continue;
     const cargo=candidates.find(key=>p[key]>0&&freeCapacity(dest,key)>0&&(dest.kind==='belt'?dest.inDir===network.arrivalDirs.get(p):acceptsDeposit(dest,key)));

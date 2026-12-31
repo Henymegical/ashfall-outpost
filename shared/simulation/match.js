@@ -1,4 +1,6 @@
-import {initializeVolumeMatch,attachVolumeActor,clearVolumeActor,volumeCommand,stepVolumeMatchActor,reconcileVolumeHealth} from './volume-match.js';
+import {stepVolumeCombat} from './volume-combat.js';
+import {volumeFootprintsOverlap,volumeDistanceToFootprint} from './volume-grid.js';
+import {initializeVolumeMatch,attachVolumeActor,clearVolumeActor,volumeCommand,stepVolumeMatchActor,reconcileVolumeHealth,reconcileVolumeSurface} from './volume-match.js';
 import {DOCK_STAGE,dockMaterials,createSurfaceTransport,configureDockRoute,stepSurfaceTransport,recoverSurfaceCargo} from './surface-transport.js';
 import {surfaceRawMaterials} from './surface-geology.js';
 import {createGroundResearch} from './ground-research.js';
@@ -106,6 +108,7 @@ function addBuilding(match, building) {
   match.unitsById.set(`unit:${match.epoch}:${++match.nextId}`, building);
   match.units.push(building);
   match.props.push(building);invalidatePropIndex(match.props);
+  if(match.volumeWorld)reconcileVolumeSurface(match,true);
   refreshPower(match);
 }
 
@@ -115,6 +118,7 @@ function removeBuilding(match, building) {
   }
   match.units.splice(match.units.indexOf(building), 1);
   match.props.splice(match.props.indexOf(building), 1);invalidatePropIndex(match.props);
+  if(match.volumeWorld)reconcileVolumeSurface(match,true);
   refreshPower(match);
 }
 
@@ -165,14 +169,14 @@ function build(match, player, command) {
   if(kind==='dock'&&match.rocketModules<DOCK_STAGE)return 'research-incomplete';
   if (!player.stock[kind]) return 'no-stock';
   const building = unit(kind, x, y, dir, portLane);
+  if(match.volumeWorld)building.volumeGrid=true;
   const error = match.volumeWorld?
-    (kind==='drill'&&!drillOre(building,match.oreCells)?'no-ore':
-      somePropNear(match.props,x,y,x+building.w,y+building.h,p=>p.kind!=='deposit'&&p.hp!==0&&x<p.x+p.w&&x+building.w>p.x&&y<p.y+p.h&&y+building.h>p.y)?'occupied':
-      kind!=='belt'&&!canStand(player.x,player.y,[building])?'player-blocking':''):
+    (match.props.some(p=>p.kind!=='deposit'&&p.hp!==0&&volumeFootprintsOverlap(building,p))?'occupied':
+      kind!=='belt'&&volumeDistanceToFootprint(player.volumeActor.position,building,match.volumeWorld.radius)<9?'player-blocking':''):
     placementError({ x, y }, building, player, match.props, match.oreCells);
   if (error) return error;
   if (kind !== 'belt' && [...match.players.values()].some(other => other !== player &&
-    other.zone === 'surface' && !canStand(other.x, other.y, [building]))) return 'player-blocking';
+    other.zone === 'surface' && (match.volumeWorld?volumeDistanceToFootprint(other.volumeActor.position,building,match.volumeWorld.radius)<9:!canStand(other.x, other.y, [building])))) return 'player-blocking';
   building.hp = player.savedHp[kind]?.pop() ?? building.hp;
   player.stock[kind]--;
   addBuilding(match, building);
@@ -564,6 +568,7 @@ function advance(match,dt){
     if (player.zone === 'cave') stepCaveMining(match, player, dt);
   }
   syncRemoteSurface(match);
+  if(match.volumeWorld)reconcileVolumeSurface(match);
   if(match.units.some(u=>u.kind==='battery'))match.online=advanceEnergy(match.units,dt,match.powerOverride,match.research);
   if (match.hasCore||match.powerOverride) tick(match.units, dt, match.oreCells,match);
   stepSurfaceTransport(match.units,match.surfaceTransport,dt,match.research);
@@ -575,7 +580,7 @@ function advance(match,dt){
     match.enemies.push(...ecology.spawned);match.threatLevel=ecology.level;match.nextWaveAt=match.time+ecology.nextWaveIn;
     if(ecology.raidStarted){match.phase='wave';match.wave++;}
   }else if(!match.hasCore)match.nextWaveAt += dt;
-  updateCombat(match, dt);
+  if(!match.volumeWorld)updateCombat(match, dt);else stepVolumeCombat(match,dt,p=>removeBuilding(match,p));
   if(match.volumeWorld)for(const player of match.players.values())reconcileVolumeHealth(match,player);
   if(!match.volumeWorld)for(const cave of match.caves?.values()??[match.cave])stepCave({...match,cave},dt);
   for(const [player,zone] of zones)if(player.zone!==zone)clearMovement(player);
