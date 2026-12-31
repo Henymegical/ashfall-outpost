@@ -124,3 +124,16 @@ test('territorial shellback reacts to working industry but not an idle drill whe
 test('visual replication uses bounded sub-pixel values without changing authoritative enemy coordinates',()=>{
  const m=createMatch(0,7,{volume:true}),p=addPlayer(m,'p');stepMatch(m);const e=[...m.volumeCombat.enemies.values()][0],old=[...e.actor.position];e.walkPhase=1.234567;const view=projectVolumeEnemy(e);assert.ok(vlength(vsub(view.position,old))<.09);assert.deepEqual(e.actor.position,old);assert.equal(view.walkPhase,1.23);assert.equal(e.walkPhase,1.234567);
 });
+
+test('one underground explorer does not attract the entire global native cap; existing visible animals survive quota changes',()=>{
+ const m=createMatch(0,7,{volume:true}),a=addPlayer(m,'a'),w=m.volumeWorld,c=m.volumeCombat;
+ a.volumeActor=createVolumePlayer(w,{position:w.mouth.chamber});
+ for(let i=0;i<15;i++){m.time+=1500;reconcileVolumeFauna(m);}
+ const cave=()=>[...c.enemies.values()].filter(e=>!e.raid&&e.cave);
+ assert.ok(cave().length>=2&&cave().length<=8);
+ const b=addPlayer(m,'b');b.volumeActor=createVolumePlayer(w,{position:w.mouth.chamber});
+ for(let i=0;i<15;i++){m.time+=1500;reconcileVolumeFauna(m);}
+ const ids=cave().map(e=>e.id);assert.ok(ids.length>=8&&ids.length<=16);
+ b.connected=false;m.time+=1500;reconcileVolumeFauna(m);
+ assert.ok(ids.every(id=>c.enemies.has(id)),'visible natives are not culled on peer disconnect');
+});

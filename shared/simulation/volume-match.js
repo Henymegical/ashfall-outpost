@@ -31,7 +31,7 @@ export function initializeVolumeMatch(match,raw={}){
  match.volumeStarterDeposits=createVolumeStarterDeposits(world);
  match.props=registerPropIndex([...match.units,...match.volumeStarterDeposits]);match.oreCells=[...match.volumeStarterDeposits];match.natureById=new Map();
  match.surfaceFinds=[];match.surfaceHazards=[];match.baseSurfaceHazards=[];match.remoteWorld=null;match.ecology=null;
- match.volumeUpdates=new Set();match.volumeRevision=0;match.volumeRegionKey='';match.volumeRaw=raw;
+ match.volumeUpdates=new Set();match.volumeRevision=0;match.volumeRegionKey='';match.volumeNatureDirty=false;match.volumeRaw=raw;
  match.research=createGroundResearch(raw.research);match.rocketModules=Math.max(0,Math.min(9,Number(raw.rocketModules)||0));
  match.coreHealth=Number.isFinite(raw.coreHealth)?Math.max(1,Math.min(150,raw.coreHealth)):150;
  match.powerOverride=Boolean(raw.powerOverride);match.online=supply(match.units,match.powerOverride);
@@ -48,8 +48,8 @@ export function reconcileVolumeSurface(match,force=false){
   add(entry.point);
  }
  if(!centers.size)add([0,0,w.radius]);
- const signature=[...centers.keys()].sort().join('|');if(!force&&signature===match.volumeRegionKey)return;
- match.volumeRegionKey=signature;
+ const signature=[...centers.keys()].sort().join('|');if(!force&&!match.volumeNatureDirty&&signature===match.volumeRegionKey)return;
+ match.volumeRegionKey=signature;match.volumeNatureDirty=false;
  const nature=new Map(),old=match.natureById;
  for(const center of centers.values())for(const p of volumeSurfaceProps(w,center,match.volumeNaturalOverrides)){
   const id=propId(p);if(!nature.has(id))nature.set(id,old.get(id)??p);
@@ -133,7 +133,7 @@ export function volumeCommand(match,player,command){
    player.volumeMine=null;player.volumeLevelAt=match.time+interval;
    for(const [k,n] of Object.entries(result.reward))player.bag[k]=(player.bag[k]??0)+n;
    if(result.spent)player.bag.stone=Math.max(0,(player.bag.stone??0)-result.spent);
-   for(const id of result.dirty)match.volumeUpdates.add(id);match.volumeRevision++;
+   for(const id of result.dirty)match.volumeUpdates.add(id);match.volumeRevision++;match.volumeNatureDirty=true;
    return {error:null,moved:result.changed};
   }
   if(command.type==='volume-mine-cancel'){player.volumeMine=null;return {error:null};}
@@ -197,7 +197,7 @@ export function stepVolumeMatchActor(match,player,dt){
    }
    const hit=aimVolume(match.volumeWorld,actor,mining.direction);
    if(hit){const r=excavateVolume(match.volumeWorld,vsub(hit.point,vscale(hit.normal,12)),26,{player:actor.position});
-    if(!r.error){for(const [k,n] of Object.entries(r.reward))player.bag[k]=(player.bag[k]??0)+n;for(const id of r.dirty)match.volumeUpdates.add(id);match.volumeRevision++;}
+    if(!r.error){for(const [k,n] of Object.entries(r.reward))player.bag[k]=(player.bag[k]??0)+n;for(const id of r.dirty)match.volumeUpdates.add(id);match.volumeRevision++;if(volumeDepth(match.volumeWorld,hit.point)<54)match.volumeNatureDirty=true;}
     player.volumeMineResult={...r,at:match.time};
    }
    player.volumeMine=mining.held&&hit?{...mining,elapsed:0}:null;

@@ -34,6 +34,6 @@ export function advanceVolumeDrill(p,dt,match){
  // Radius 16 at a 16-unit lattice can expose at most eight cell centres.
  // The buffer starts empty, so no mined material is silently discarded.
  if(amount!==Object.values(result.reward).reduce((a,b)=>a+b,0))throw Error('Volume drill produced beyond physical buffer');
- for(const id of result.dirty)match.volumeUpdates.add(id);match.volumeRevision++;
+ for(const id of result.dirty)match.volumeUpdates.add(id);match.volumeRevision++;if(target.depth<54)match.volumeNatureDirty=true;
  return true;
 }

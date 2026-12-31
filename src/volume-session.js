@@ -1,4 +1,5 @@
 import {outpostEndpoint} from '../shared/protocol/endpoint.js';
+import {invalidateVolumeSurfaceCache} from '../shared/simulation/volume-surface.js';
 import {devCameraMovementYaw} from './volume-dev-camera.js';
 import {VOLUME_PLAYER_AIM_HOLD} from '../shared/simulation/volume-combat.js';
 import {volumeRenderDepth} from './volume-occlusion.js';
@@ -29,7 +30,7 @@ export function attachVolumeSession(scene,state){
   onStatus:setStatus,
   onResult:r=>{const c=commands.get(r.id);commands.delete(r.id);if(!c)return;if(r.error)feedback(ERRORS[r.error]??'Действие недоступно');else if(c.type==='build'){if(scene.building!=='belt')scene.select(false);}
    else if(c.label)feedback(c.label(r.moved??true));else if(r.moved)feedback('Перемещено: '+r.moved);},
-  onVolumeReset:r=>{if(r.seed!==world.seed){feedback('Номер мира не совпадает. Открой ссылку приглашения целиком.');return;}if(epoch!==-1&&epoch!==r.epoch){const dirty=[...world.revisions.keys()];world.edits.clear();world.nodeVersions.clear();world.editSequence=0;world.filled.clear();world.editChunks.clear();world.chunks.clear();world.revisions.clear();world.baseNodes.clear();state.worldEditRevision=(state.worldEditRevision??0)+1;state.anchors.clear();state.renderer.excavated(dirty);}epoch=r.epoch;},
+  onVolumeReset:r=>{if(r.seed!==world.seed){feedback('Номер мира не совпадает. Открой ссылку приглашения целиком.');return;}if(epoch!==-1&&epoch!==r.epoch){const dirty=[...world.revisions.keys()];world.edits.clear();world.nodeVersions.clear();world.editSequence=0;world.filled.clear();world.editChunks.clear();world.chunks.clear();world.revisions.clear();world.baseNodes.clear();invalidateVolumeSurfaceCache(world);state.worldEditRevision=(state.worldEditRevision??0)+1;state.anchors.clear();state.renderer.excavated(dirty);}epoch=r.epoch;},
   onVolumeChunk:r=>{if(epoch!==-1&&r.epoch!==epoch)return;const dirty=applyVolumeEdits(world,r.edits);if(dirty.length){state.worldEditRevision=(state.worldEditRevision??0)+1;state.renderer.excavated(dirty);state.anchors.clear();}},
   onSnapshot:s=>{latest=s;if(session)applySnapshot(s);},
  };

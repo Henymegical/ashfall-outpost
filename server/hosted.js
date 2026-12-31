@@ -14,7 +14,7 @@ const limitAttempts=({windowMs=5*60*1000,max=8,clock=()=>Date.now()}={})=>{
 };
 export function createHostedPreview({accessKey,secret,secure=true,dist=resolve('dist'),maxRooms=1,gracefullyShutdown=true}={}){
  if(!existsSync(resolve(dist,'index.html')))throw Error('Hosted build missing: npm run build:hosted');
- const auth=createPreviewAuth({accessKey,secret,secure}),rate=limitAttempts(),globalRate=limitAttempts({max:100});let activeRooms=0;
+ const auth=createPreviewAuth({accessKey,secret,secure}),rate=limitAttempts(),globalRate=limitAttempts({max:100});let activeRooms=0;const hostedRooms=new Set();
  const hostAllowed=(req)=>auth.sameOrigin(req.headers.origin,req.headers.host);
  const validCookie=req=>auth.authenticated(req.headers.cookie);
  Encoder.BUFFER_SIZE=Math.max(Encoder.BUFFER_SIZE,256*1024);
@@ -28,13 +28,17 @@ export function createHostedPreview({accessKey,secret,secure=true,dist=resolve('
   onCreate(options){
    if(activeRooms>=maxRooms)throw new ServerError(429,'Тестовая комната занята. Используйте приглашение владельца.');
    if(options.world!=='volume')throw new ServerError(4000,'Only the spherical game is hosted');
-   super.onCreate(options);activeRooms++;this.hostedCounted=true;
+   super.onCreate(options);activeRooms++;hostedRooms.add(this);this.hostedCounted=true;
   }
-  onDispose(){if(this.hostedCounted)activeRooms=Math.max(0,activeRooms-1);}
+  onDispose(){hostedRooms.delete(this);if(this.hostedCounted)activeRooms=Math.max(0,activeRooms-1);}
  }
  const server=new Server({transport,gracefullyShutdown,greet:false,express(app){
   app.disable('x-powered-by');
   app.get('/healthz',(_req,res)=>res.status(200).type('text').send('ok'));
+  // Authenticated, minimal health of the preview room. The owner can check
+  // whether a manual deploy would interrupt a session without entering it.
+  // No room IDs, player IDs, game state or credentials are returned.
+  app.get('/preview-status',(_req,res)=>{const rev=process.env.RENDER_GIT_COMMIT;return res.json({rooms:hostedRooms.size,connected:[...hostedRooms].reduce((n,r)=>n+r.clients.length,0),protocol:PROTOCOL_VERSION,...(/^[a-f0-9]{40}$/.test(rev??'')?{commit:rev}:{})});});
   app.get('/login',(req,res)=>res.status(200).type('html').send(loginPage(String(req.query.next??'/'))));
   app.post('/login',express.urlencoded({extended:false,limit:'2kb'}),(req,res)=>{
    const next=localReturnPath(req.body?.next);const ip=req.socket.remoteAddress??'unknown';

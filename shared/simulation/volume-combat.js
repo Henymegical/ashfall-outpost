@@ -90,10 +90,15 @@ export function reconcileVolumeFauna(match){
  if(!changed&&match.time<c.nextFaunaScan)return;
  c.regions=signature;c.nextFaunaScan=match.time+FAUNA_SCAN_MS;
  const restoring=c.restorePending&&players.length>0;c.restorePending=!players.length&&c.restorePending;
- let natives=[...c.enemies.values()].filter(e=>!e.raid).length,surfaceNatives=[...c.enemies.values()].filter(e=>!e.raid&&!e.cave).length;
+ let natives=[...c.enemies.values()].filter(e=>!e.raid).length,surfaceNatives=[...c.enemies.values()].filter(e=>!e.raid&&!e.cave).length,caveNatives=natives-surfaceNatives;
  const surfaceBudget=Math.min(MAX_NATIVE-8,10*players.filter(p=>volumeDepth(w,p.volumeActor.position)<120).length);
- const permits=cave=>natives<MAX_NATIVE&&(cave||surfaceNatives<surfaceBudget);
- const register=e=>{natives++;if(!e.cave)surfaceNatives++;};
+ // The global safety cap is not a suitable solo encounter budget: the
+ // previous system filled all remaining slots underground and could put
+ // 32 predators around one miner. Limit additional cave wakes/births by
+ // active explorers without despawning any already visible inhabitants.
+ const caveBudget=Math.min(MAX_NATIVE,8*players.filter(p=>volumeDepth(w,p.volumeActor.position)>10).length);
+ const permits=cave=>natives<MAX_NATIVE&&(cave?caveNatives<caveBudget:surfaceNatives<surfaceBudget);
+ const register=e=>{natives++;if(e.cave)caveNatives++;else surfaceNatives++;};
  const clearBirth=(position,cave,restored=false)=>restored||anchors.every(p=>distance(position,p)>=ranges(cave).minimum);
  // New wake-ups preserve the saved position/health. If the explorer has
  // arrived directly on top of a dormant animal, wait until there is room
@@ -103,7 +108,7 @@ export function reconcileVolumeFauna(match){
  sleepers.sort((a,b)=>Math.min(...anchors.map(p=>distance(p,a[1].position)))-Math.min(...anchors.map(p=>distance(p,b[1].position))));
  for(const [id,s] of sleepers){if(!permits(s.cave)||!clearBirth(s.position,s.cave,restoring&&s.awake!==false)||[...c.enemies.values()].some(e=>distance(e.actor.position,s.position)<24))continue;
   const e=createEnemy(match,id,s.kind,s.position,s.cave,false,s);if(e){c.enemies.set(id,e);c.sleeping.delete(id);register(e);}}
- if(natives>=MAX_NATIVE||surfaceNatives>=surfaceBudget&&!players.some(p=>volumeDepth(w,p.volumeActor.position)>10))return;
+ if(natives>=MAX_NATIVE||surfaceNatives>=surfaceBudget&&caveNatives>=caveBudget)return;
  // Allocate habitats in interleaved player order rather than filling the
  // global cap at the first connected player. Retries are bounded per scan
  // and by canonical habitat IDs, never random respawns or duplicate loot.
