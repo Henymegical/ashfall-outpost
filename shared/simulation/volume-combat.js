@@ -1,3 +1,4 @@
+import {VOLUME_SURFACE_BIOMES,surfaceBiomeAt,surfaceBiomeFauna,caveBiomeFauna} from './volume-biome.js';
 import {orientVolumePlayer} from './planet-volume-player.js';
 import {createVolumePlayer,stepVolumePlayer,volumeCanOccupy} from './planet-volume-player.js';
 import {planetTangentBasis} from './planet-camera.js';
@@ -16,8 +17,6 @@ const SURFACE_WAKE=2200,SURFACE_SLEEP=2700;
 const clamp=(v,l,h)=>Math.max(l,Math.min(h,v)),distance=(a,b)=>vlength(vsub(a,b));
 const cross=(a,b)=>[a[1]*b[2]-a[2]*b[1],a[2]*b[0]-a[0]*b[2],a[0]*b[1]-a[1]*b[0]];
 const raised=(p,h=14)=>vadd(p,vscale(vnorm(p),h));
-const speciesSurface=['skitter','shellback','bloom','mimic','glider','roottrap'];
-const speciesCave=['runner','spitter','skitter','bell','spindle','burrower'];
 export function initializeVolumeCombat(match,raw={}){
  raw??={};
  match.volumeCombat={enemies:new Map(),sleeping:new Map(),killed:new Set(raw.killed??[]),shots:new Map(),serial:0,raidClock:raw.raidClock??0,noise:0,regions:'',seen:new Set()};
@@ -62,7 +61,7 @@ function habitatSources(world,position){
   for(const a of localPlanetCells(radial,{cell:384,span:3300,size:VOLUME_GRID_SIZE})){
    const n=chartRadial(a.face,(a.i+.5)*384,(a.j+.5)*384,VOLUME_GRID_SIZE),point=vscale(n,planetSurfaceRadius(world,n));
    if(distance(point,position)>SURFACE_WAKE||distance(point,[0,0,world.radius])<420)continue;
-   const h=stablePlanetHash(a,world.seed^0x7d11);if(h%3===0)continue;
+   const h=stablePlanetHash(a,world.seed^0x7d11),habitat=VOLUME_SURFACE_BIOMES[surfaceBiomeAt(world,n)].habitat;if((h%100)/100>Math.min(.9,.67*habitat))continue;
    out.push({id:'surface:'+a.face+':'+a.i+':'+a.j,center:point,radius:80,hash:h,cave:false});
   }
  }
@@ -93,7 +92,7 @@ function reconcileFauna(match){
   const count=rare?1:h.cave?(h.hash%4===0?2:1):2+h.hash%2;
   for(let i=0;i<count&&natives<MAX_NATIVE&&(h.cave||surfaceNatives<surfaceBudget);i++){
    const id=h.id+':'+i;if(c.killed.has(id)||c.enemies.has(id)||c.sleeping.has(id))continue;
-   const kind=h.cave?(rare?(['warden','crusher','prism'][(Math.floor(h.depth/300)+h.hash)%3]):speciesCave[(h.hash+i)%speciesCave.length]):speciesSurface[(h.hash+i)%speciesSurface.length];
+   const kind=h.cave?(rare?(['warden','crusher','prism'][(Math.floor(h.depth/300)+h.hash)%3]):(h.id==='cave:starter'?['burrower','runner'][i%2]:caveBiomeFauna(w,h.center,h.hash+i))):surfaceBiomeFauna(w,h.center,h.hash+i);
    if(spawnAround(match,h.center,kind,id,h.hash*.618+i*2.39,h.cave?Math.min(37,h.radius*.32):38+i*18,h.cave,false)){natives++;if(!h.cave)surfaceNatives++;}
   }
  }
@@ -212,7 +211,16 @@ export function stepVolumeCombat(match,dt,destroy){
  if(match.hasCore&&!([...c.enemies.values()].some(e=>e.raid))){c.raidClock+=dt;match.nextWaveAt=match.time+Math.max(0,threat.interval-c.raidClock);if(c.raidClock>=threat.interval)startVolumeRaid(match);}
  for(const e of [...c.enemies.values()]){
   if(match.phase==='lost')return;
-  const profile=e.cave?CAVE_CREATURES[e.kind]:surfaceProfile(e.kind),origin=e.actor.position,target=selectTarget(match,e,e.cave?340:profile.aggro+50);
+  const profile=e.cave?CAVE_CREATURES[e.kind]:surfaceProfile(e.kind),origin=e.actor.position;
+  if(profile.passive){
+   const nearby=[...match.players.values()].filter(p=>p.connected&&distance(origin,p.volumeActor.position)<85).sort((a,b)=>distance(origin,a.volumeActor.position)-distance(origin,b.volumeActor.position))[0];
+   // Wild herbivores flee, then forage in a fixed territory, never attack.
+   const frame=planetTangentBasis(e.home),angle=match.time*.0002+e.home[0]*.37;
+   const forage=vadd(e.home,vadd(vscale(frame.right,Math.cos(angle)*38),vscale(frame.forward,Math.sin(angle)*38)));
+   const target=nearby?vadd(origin,vscale(vnorm(vsub(origin,nearby.volumeActor.position)),90)):forage;
+   e.phase='idle';if(distance(origin,target)>10)steer(match,e,target,dt,profile.speed*(nearby?1.5:.6));else e.moving=false;continue;
+  }
+  const target=selectTarget(match,e,e.cave?340:profile.aggro+50);
   if(e.phase==='windup'){
    e.moving=false;
    if(match.time>=e.windupUntil){
@@ -248,7 +256,7 @@ export function stepVolumeCombat(match,dt,destroy){
   else e.moving=false;
  }
  for(const [unitId,p] of match.unitsById)if(p.kind==='turret'&&p.powered&&match.time>=(p.volumeShotAt??0)){
-  const origin=raised(volumeUnitCenter(w,p),22),enemy=[...c.enemies.values()].filter(e=>!e.cave&&distance(origin,e.actor.position)<300&&lineClearVolume(w,origin,raised(e.actor.position,9))).sort((a,b)=>distance(origin,a.actor.position)-distance(origin,b.actor.position))[0];
+  const origin=raised(volumeUnitCenter(w,p),22),enemy=[...c.enemies.values()].filter(e=>!e.cave&&!surfaceProfile(e.kind).passive&&distance(origin,e.actor.position)<300&&lineClearVolume(w,origin,raised(e.actor.position,9))).sort((a,b)=>distance(origin,a.actor.position)-distance(origin,b.actor.position))[0];
   if(enemy){p.volumeShotAt=match.time+550;shot(match,origin,vsub(raised(enemy.actor.position,9),origin),'turret',{ownerId:unitId,range:310,speed:780});}
  }
  stepShots(match,dt);

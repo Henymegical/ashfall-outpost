@@ -1,3 +1,4 @@
+import {VOLUME_CAVE_BIOMES,caveBiomeAt} from '../shared/simulation/volume-biome.js';
 import {volumeRenderDepth} from './volume-occlusion.js';
 import {lineClearVolume} from '../shared/simulation/volume-combat.js';
 import {PixelBrush} from './pixel-brush.js';
@@ -18,8 +19,9 @@ export function volumeCaveDecorCandidates(world,position){
    const p=vadd(center,vadd(vscale(frame.right,Math.cos(a)*l),vscale(frame.forward,Math.sin(a)*l))),point=floor(world,p);
    if(!point||volumeDepth(world,point)<25||vlength(vsub(point,position))>preload-15)continue;
    const mineral=volumeGeology(world,vadd(point,vscale(vnorm(point),-3)));
-   const type=kindHint??(hash(key,world.seed^0x11)> .54?'fungi':mineral==='stone'||mineral==='ore'?'shale':'mineral');
-   out.push({id:key,point,type,mineral,seed:r+i*.79});
+   const biome=caveBiomeAt(world,point),profile=VOLUME_CAVE_BIOMES[biome],roll=hash(key,world.seed^0x11);
+   const type=kindHint??(roll>.27?profile.flora:mineral==='stone'||mineral==='ore'?'shale':'mineral');
+   out.push({id:key,point,type,mineral,biome,seed:r+i*.79});
   }
  };
  for(const mouth of world.entrances){
@@ -39,7 +41,7 @@ function paint(view,p){
   for(let i=0;i<3;i++){const x=(i-1)*7,y=i===1?-2:1,h=7+Math.floor((r*17+i*3)%7)+(i===1?4:0),w=8+(i===1?3:0);
    g.fillStyle(0x151820,.40).fillEllipse(x,y+1,w+5,4);
    g.fillStyle(0x332c38).fillRect(x-2,y-h,4,h+1);g.fillStyle(0xa6a59a,.82).fillRect(x-1,y-h,2,h);
-   const cap=variant%2?0x699b91:0x9d6d86;g.fillStyle(0x2d303f).fillEllipse(x,y-h,w+3,7);g.fillStyle(cap).fillEllipse(x,y-h-2,w,6);g.fillStyle(variant%2?0xa2c8a9:0xbe94ad,.85).fillRect(x-2,y-h-4,3,2);
+   const profile=VOLUME_CAVE_BIOMES[p.biome],cap=profile?.cap??0x9d6d86;g.fillStyle(0x2d303f).fillEllipse(x,y-h,w+3,7);g.fillStyle(cap).fillEllipse(x,y-h-2,w,6);g.fillStyle(profile?.highlight??0xbe94ad,.85).fillRect(x-2,y-h-4,3,2);
   }
  }else{
   const palette=p.mineral==='sulfur'?[0x544731,0xb19a56,0xe0c582]:p.mineral==='hematite'?[0x4c3a42,0x93625d,0xc58b76]:p.mineral==='cuprite'?[0x493a39,0xb08359,0xe9b986]:p.mineral==='cassiterite'?[0x414951,0x909eaa,0xc8d7ce]:[0x393844,0x676875,0xa0a5b4];
@@ -77,7 +79,7 @@ export function attachVolumeCaveDecor(scene,state){
    if(!q||p.opacity<.012){p.view.setVisible(false);continue;}
    p.view.setVisible(true).setAlpha(p.opacity).setPosition(q.x,q.y).setScale(q.scale).setDepth(volumeRenderDepth(state.camera,q));
    visibleCount++;maximumAlpha=Math.max(maximumAlpha,p.opacity);if(id.includes(':arch:'))entranceVisible++;
-   if(p.type==='fungi'&&d<180)lights.push({position:vadd(p.point,vscale(vnorm(p.point),10)),strength:.20*p.opacity,color:[.07,.15,.13],radius:45,d});
+   if(p.type==='fungi'&&d<180)lights.push({position:vadd(p.point,vscale(vnorm(p.point),10)),strength:.20*p.opacity,color:VOLUME_CAVE_BIOMES[p.biome]?.light??[.07,.15,.13],radius:45,d});
   }
   state.caveDecorMetrics={prepared:pool.size,visible:visibleCount,entranceVisible,maximumAlpha};
   return lights.sort((a,b)=>a.d-b.d).slice(0,5);

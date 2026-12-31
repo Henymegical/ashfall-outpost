@@ -5,7 +5,7 @@ test('preload covers normal and ultrawide view at maximum zoom plus motion/fade 
  assert.equal(volumeNatureRadius(400,800),2450);assert.equal(volumeNatureRadius(8000,400),3400);
 });
 test('new distant nature fades smoothly in both directions without hiding nearby collision',()=>{
- assert.equal(volumeNatureOpacity(0,1500),0);assert.equal(volumeNatureOpacity(240,1500),.5);assert.equal(volumeNatureOpacity(480,1500),1);assert.equal(volumeNatureOpacity(0,100),1);
+ assert.equal(volumeNatureOpacity(0,1500),0);assert.equal(volumeNatureOpacity(240,1500),.5);assert.equal(volumeNatureOpacity(480,1500),1);assert.equal(volumeNatureOpacity(0,100),0);assert.equal(volumeNatureOpacity(90,100),.5);assert.equal(volumeNatureOpacity(180,100),1);assert.ok(Math.abs(volumeNatureOpacity(120,119)-volumeNatureOpacity(120,121))<.001);
  const r=volumeNatureRange(1920,1080);assert.equal(volumeDistanceFade(r.fadeStart,r.fadeStart,r.fadeEnd),1);assert.equal(volumeDistanceFade((r.fadeStart+r.fadeEnd)/2,r.fadeStart,r.fadeEnd),.5);assert.equal(volumeNatureOpacity(900,r.fadeEnd,r),0);assert.ok(volumeEaseVisibility(1,0,50)<1&&volumeEaseVisibility(1,0,50)>.5);
 });
 

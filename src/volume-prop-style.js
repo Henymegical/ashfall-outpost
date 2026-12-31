@@ -1,11 +1,6 @@
+import {VOLUME_SURFACE_BIOMES} from '../shared/simulation/volume-biome.js';
 export function volumePropStyle(prop,variation){
- const b=prop.biome,v=variation;
- if(prop.kind==='tree'){
-  if(b==='garden')return ['standard','sail','lantern','standard','reed'][v%5];
-  if(b==='salts')return ['standard','reed','lantern','standard'][v%4];
-  return ['standard','standard','lantern','sail'][v%4];
- }
- if(prop.kind==='rock')return b==='basalt'?'basalt':v%3===0?'basalt':'standard';
- if(prop.kind==='crystal')return ['standard','talus-crystal','glass','amethyst','talus-crystal','needle-crystal'][v%6];
- return 'standard';
+ const b=VOLUME_SURFACE_BIOMES[prop.biome];
+ const styles=b&&(prop.kind==='tree'?b.plants:prop.kind==='rock'?b.rocks:prop.kind==='crystal'?b.crystals:null);
+ return styles?.[variation%styles.length]??'standard';
 }

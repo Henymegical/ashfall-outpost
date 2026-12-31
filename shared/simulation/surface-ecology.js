@@ -16,6 +16,7 @@ export const SURFACE_SPECIES=Object.freeze({
   mimic:{health:4,speed:35,aggro:126,territory:105,reach:74,windup:900,cooldown:2100,damage:14,bodyRadius:10,loot:'stone',arc:.7},
   glider:{health:2,speed:195,aggro:205,territory:220,reach:25,windup:440,cooldown:1450,damage:7,bodyRadius:7,loot:'fiber',arc:.45},
   roottrap:{health:5,speed:0,aggro:132,territory:0,reach:96,windup:1120,cooldown:2700,damage:17,bodyRadius:10,loot:'fiber',arc:.76},
+  grazer:{health:2,speed:57,aggro:0,territory:105,reach:0,windup:0,cooldown:0,damage:0,bodyRadius:9,loot:'fiber',passive:true},
   raider:{health:3,speed:115,aggro:160,territory:Infinity,reach:26,windup:500,cooldown:1350,damage:8,bodyRadius:8,loot:null},
 });
 export const surfaceLoot=enemy=>{const p=surfaceProfile(enemy.kind),loot=p.loot?{[p.loot]:1}:{};if(['shellback','roottrap'].includes(enemy.kind))loot.membrane=1;if(enemy.kind==='glider')loot.membrane=1;return loot;};

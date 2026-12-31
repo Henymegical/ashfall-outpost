@@ -12,7 +12,7 @@ export function volumeNatureRadius(width,height){return volumeNatureRange(width,
 export function volumeHorizonFade(facing){return smooth((facing+20)/100);}
 export function volumeDistanceFade(distance,start,end){return 1-smooth((distance-start)/Math.max(1,end-start));}
 export function volumeNatureOpacity(age,distance,range=null){
- if(distance<120)return 1;return smooth(age/480)*(range?volumeDistanceFade(distance,range.fadeStart,range.fadeEnd):1);
+ const birthDuration=180+300*smooth((distance-120)/380);return smooth(age/birthDuration)*(range?volumeDistanceFade(distance,range.fadeStart,range.fadeEnd):1);
 }
 export function volumeEaseVisibility(current,target,dt){return current+(target-current)*(1-Math.exp(-Math.max(0,dt)/115));}
 

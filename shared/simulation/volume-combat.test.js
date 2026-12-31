@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import {createMatch,addPlayer,applyCommand,stepMatch} from './match.js';
 import {createVolumePlayer,volumeCanOccupy} from './planet-volume-player.js';
 import {lineClearVolume,fireVolumePlayer,startVolumeRaid,stepVolumeCombat,surfaceRoundPath,surfaceRoundGround} from './volume-combat.js';
-import {volumeUnitCenter,VOLUME_GRID_SPAWN} from './volume-grid.js';
+import {volumeUnitCenter,VOLUME_GRID_SPAWN,canonicalVolumeCell} from './volume-grid.js';
 import {vlength,vsub,vadd,vscale,vnorm,volumeDepth,createPlanetVolume,vdot} from './planet-volume.js';
 import {unit,supply} from './factory.js';
 test('unified planet has real physically spawned surface raids and underground habitat actors',()=>{
@@ -62,4 +62,20 @@ test('authoritative surface shot hits a real creature both higher and lower on a
   for(let i=0;i<8;i++){m.time+=50;stepVolumeCombat(m,50,()=>{});}
   assert.ok(e.health<before||!m.volumeCombat.enemies.has(e.id),'target hit at actual elevation');
  }
+});
+test('native grazer flees nearby player and is not targeted by powered defenses',()=>{
+ const m=createMatch(0,7,{volume:true}),p=addPlayer(m,'p');stepMatch(m);const e=[...m.volumeCombat.enemies.values()].find(e=>!e.cave);assert.ok(e);
+ for(const other of [...m.volumeCombat.enemies.values()])if(other!==e)m.volumeCombat.enemies.delete(other.id);
+ e.kind='grazer';e.phase='idle';e.health=2;e.maxHp=2;
+ const ground=surfaceRoundGround(m.volumeWorld,e.actor.position),side=surfaceRoundPath(m.volumeWorld,ground,e.actor.frame.forward,45).points.at(-1),start=surfaceRoundGround(m.volumeWorld,side);
+ p.volumeActor=createVolumePlayer(m.volumeWorld,{position:vadd(start,vscale(vnorm(start),1.5))});p.health=100;e.home=[...e.actor.position];
+ const d0=vlength(vsub(e.actor.position,p.volumeActor.position));
+ // Test the actual shot selector with a turret guaranteed in clear range.
+ for(let i=0;i<20;i++){m.time+=50;stepVolumeCombat(m,50,()=>{});for(const other of [...m.volumeCombat.enemies.values()])if(other!==e)m.volumeCombat.enemies.delete(other.id);}
+ assert.ok(vlength(vsub(e.actor.position,p.volumeActor.position))>d0);assert.equal(e.phase,'idle');assert.equal(p.volumeActor.health,100);assert.equal(e.health,2);
+ const cell=canonicalVolumeCell(e.actor.position),turret=Object.assign(unit('turret',cell.x,cell.y),{volumeGrid:true,powered:true});m.units.push(turret);m.unitsById.set('turret-test',turret);
+ const origin=vadd(volumeUnitCenter(m.volumeWorld,turret),vscale(vnorm(volumeUnitCenter(m.volumeWorld,turret)),22)),enemyPoint=vadd(e.actor.position,vscale(vnorm(e.actor.position),9));
+ assert.ok(vlength(vsub(enemyPoint,origin))<300&&lineClearVolume(m.volumeWorld,origin,enemyPoint),'turret has real line of sight');
+ m.time+=50;stepVolumeCombat(m,50,()=>{});assert.equal(turret.volumeShotAt,undefined,'passive native ignored');
+ e.kind='skitter';e.phase='recover';e.attackAt=1e9;m.time+=50;stepVolumeCombat(m,50,()=>{});assert.ok(turret.volumeShotAt>m.time,'same reachable hostile selected');
 });

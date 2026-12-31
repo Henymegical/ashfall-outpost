@@ -701,7 +701,7 @@ function rock(g,w,h,r,crystal=false,style='standard') {
   const fragments=[];
   for(let i=0;i<n;i++){
     const p=point((r()-.5)*w*.6,(r()-.5)*h*.65);
-    const s=w*(style==='talus-crystal'?.24+r()*.16:style==='needle-crystal'?.11+r()*.10:.16+r()*.16),z=crystal?(style==='glass'?18+r()*18:style==='talus-crystal'?5+r()*13:style==='needle-crystal'?21+r()*19:12+r()*21):(style==='basalt'?10+r()*15:6+r()*10);
+    const s=w*(style==='talus-crystal'?.24+r()*.16:style==='needle-crystal'?.11+r()*.10:.16+r()*.16),z=crystal?(style==='glass'?18+r()*18:style==='talus-crystal'?5+r()*13:style==='needle-crystal'?21+r()*19:12+r()*21):(style==='basalt'?10+r()*15:style==='saltstone'?3+r()*7:6+r()*10);
     fragments.push({p,s,z});
   }
   // The fragment positions vary within each cell. Shade their real contact
@@ -720,8 +720,8 @@ function rock(g,w,h,r,crystal=false,style='standard') {
       line(g,facets[2],1,xy(p.x,p.y-z*.18),e,.38);
     }else{
       poly(g,0x473744,[a,b,c,d,e,f],true);
-      poly(g,style==='basalt'?0x9b806d:0x82626d,[a,b,c,xy(p.x,p.y-z*.3)],true);
-      poly(g,0x5e4856,[a,xy(p.x,p.y-z*.3),c,d,e,f],true);
+      poly(g,style==='basalt'?0x9b806d:style==='saltstone'?0xb4b3a5:0x82626d,[a,b,c,xy(p.x,p.y-z*.3)],true);
+      poly(g,style==='saltstone'?0x7f847e:0x5e4856,[a,xy(p.x,p.y-z*.3),c,d,e,f],true);
       line(g,0xa27e84,1,a,b,.6);
     }
   }

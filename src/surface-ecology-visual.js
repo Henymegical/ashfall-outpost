@@ -124,6 +124,15 @@ export function paintSurfaceRoottrap(g,p,enemy,point,time,charge,pose,hit){
  }
 }
 
+function paintGrazer(g,p,time,moving,hit){
+  const phase=time*.014,bob=moving?Math.sin(phase*2)*.7:Math.sin(time*.004)*.8;
+  g.fillStyle(0x171820,.40).fillEllipse(0,3,33,13);
+  for(const s of [-1,1])for(const u of [-9,7]){const stride=moving?Math.sin(phase+u+s*2)*4:0;const a=p(u,s*5,10+bob),b=p(u+stride,s*10,3),c=p(u+stride+2,s*11,0);stroke(g,a,b,INK,4);stroke(g,b,c,INK,3);stroke(g,a,b,0x929e83,2);}
+  hull(g,p,-3,0,11+bob,23,17,hit?0xd59f8b:0x607a63,0xaab78c,0x354a45);
+  for(const s of [-1,1]){const base=p(-7,s*3,13+bob),tip=p(-13,s*9,22+bob),tip2=p(-1,s*6,20+bob);outline(g,[base,tip,tip2],0x819d76);stroke(g,base,tip,0xc0c9a0,1.6);}
+  hull(g,p,11,0,5+bob,12,10,0x8e9c82,0xc5c6a9,0x46584b);
+  for(const s of [-1,1]){const e=p(15,s*2.7,7+bob);g.fillStyle(0xd0d5ab).fillRect(e.x-1,e.y-1,2.4,2.4);stroke(g,p(13,s*2,5),p(19,s*5,3),0xa8ba99,1.5);}
+}
 export function surfaceCreatureCharge(enemy,clock){
   return enemy.windupUntil>clock?clamp((clock-enemy.windupStart)/Math.max(1,enemy.windupUntil-enemy.windupStart)):0;
 }
@@ -144,6 +153,7 @@ export function renderSurfaceCreature(view,point,enemy,time,clock=time){
   const g=new PixelBrush(view.clear()),ax=d.x/len,ay=d.y/len,nx=-ay,ny=ax;
   const p=(u,v,z)=>({x:ax*u+nx*v*.78,y:ay*u+ny*v*.68-z});
   if(enemy.kind==='bloom')bloom(g,time,charge,impact>0);
+  else if(enemy.kind==='grazer')paintGrazer(g,p,time,moving,impact>0);
   else if(enemy.kind==='shellback')shellback(g,p,time,moving,charge,impact>0);
   else if(enemy.kind==='glider')paintSurfaceGlider(g,p,time,moving,charge,impact>0);
   else if(enemy.kind==='roottrap')paintSurfaceRoottrap(g,p,enemy,point,time,charge,pose,impact>0);
