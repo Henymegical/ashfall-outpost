@@ -104,6 +104,7 @@ export function parseVolumeCommand(raw){
 }
 export function volumeCommand(match,player,command){
  if(!player?.connected||!player.volumeActor)return {error:'wrong-zone'};
+ if(match.phase==='lost'||match.phase==='won')return command.type==='restart'?null:{error:'match-ended'};
  if(command.type==='volume-move'){
   if(command.seq<=player.volumeMove.seq)return {error:null};
   player.volumeMove={...command,received:match.time};

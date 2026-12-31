@@ -13,6 +13,7 @@ const clamp=(v,l=0,h=1)=>Math.max(l,Math.min(h,v));
 export function attachVolumeCombatVisual(scene,state){
  const enemyViews=new Map(),fx=scene.add.graphics().setDepth(18520),world=state.world,actor=state.actor;
  let latest={},shots={},serverClock=0,lastAt=0;const projectileMotion=new Map();state.turretVisuals=new Map();
+ state.resetCombat=()=>{for(const v of enemyViews.values())v.destroy();enemyViews.clear();projectileMotion.clear();state.turretVisuals.clear();latest={};shots={};serverClock=0;lastAt=0;fx.clear();};
  state.syncCombat=s=>{
   latest=s.volumeEnemies??{};shots=s.volumeShots??{};const receivedAt=performance.now(),interval=serverClock?s.time-serverClock:50;serverClock=s.time;lastAt=receivedAt;
   for(const id of projectileMotion.keys())if(!shots[id])projectileMotion.delete(id);

@@ -31,3 +31,9 @@ test('a newly approaching raid cannot appear close to a connected explorer stand
  a.volumeActor=createVolumePlayer(w,{position:point});assert.equal(startVolumeRaid(m,true),true);
  assert.ok([...m.volumeCombat.enemies.values()].filter(e=>e.raid).every(e=>vlength(vsub(e.actor.position,a.volumeActor.position))>=320));
 });
+
+test('lost spherical match rejects old world commands, restarts same seed with healthy core and two fresh players',()=>{
+ const m=createMatch(0,7,{volume:true}),a=addPlayer(m,'a'),b=addPlayer(m,'b');m.coreHealth=0;m.phase='lost';m.wave=4;a.bag.stone=27;
+ assert.equal(applyCommand(m,a,{type:'volume-move',seq:50,x:1,y:0,yaw:0}).error,'match-ended');
+ assert.equal(applyCommand(m,a,{type:'restart',id:1}).error,null);assert.equal(m.epoch,1);assert.equal(m.volumeWorld.seed,7);assert.equal(m.coreHealth,150);assert.equal(m.phase,'prepare');assert.equal(m.wave,0);assert.equal(m.players.size,2);assert.notEqual(m.players.get('a'),a);assert.notEqual(m.players.get('b'),b);assert.notEqual(m.players.get('a').bag.stone,27);assert.equal(m.players.get('a').volumeAck,0);assert.equal(m.volumeWorld.edits.size,0);
+});

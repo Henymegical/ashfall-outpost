@@ -30,7 +30,8 @@ export function attachVolumeCaveNavigation(scene,state){
  const map=document.createElement('canvas');map.width=174;map.height=138;const ctx=map.getContext('2d');const description=document.createElement('div');description.className='volume-cave-map-caption';panel.append(button,map,description);document.body.append(panel);
  let open=true,lastDraw=-Infinity,lastSave=-Infinity,trail={surface:null,points:[],known:false},aperture=null,points=[];const key='ashfall.cave-trail.v1.'+state.world.seed,solo=!new URLSearchParams(location.search).has('coop');
  if(solo)try{const raw=JSON.parse(localStorage.getItem(key));if(raw&&Array.isArray(raw.points)&&raw.points.length<=CAVE_TRAIL_LIMIT&&raw.points.every(p=>Array.isArray(p)&&p.length===3&&p.every(Number.isFinite)))trail=raw;}catch{}
- const saveTrail=()=>{if(solo&&state.session&&scene.snapshot?.worldMode==='volume')try{localStorage.setItem(key,JSON.stringify(trail));}catch{}};window.addEventListener('pagehide',saveTrail);
+ const saveTrail=()=>{if(solo&&!state.restarting&&state.session&&scene.snapshot?.worldMode==='volume')try{localStorage.setItem(key,JSON.stringify(trail));}catch{}};window.addEventListener('pagehide',saveTrail);
+ state.resetCaveNavigation=(discard=false)=>{trail={surface:null,points:[],known:false};aperture=null;points=[];lastDraw=-Infinity;lastSave=-Infinity;state.caveMapMetrics=null;panel.hidden=true;if(discard&&solo)try{localStorage.removeItem(key);}catch{};};
  function toggle(){if(panel.hidden)return;open=!open;map.hidden=!open;description.hidden=!open;button.setAttribute('aria-expanded',String(open));button.blur();}
  button.addEventListener('click',toggle);scene.input.keyboard.on('keydown-M',e=>{if(!e.repeat&&!scene.inBag&&!state.menuOpen)toggle();});
  state.drawCaveNavigation=time=>{

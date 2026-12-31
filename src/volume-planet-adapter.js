@@ -98,7 +98,7 @@ export function attachVolumePlanet(scene,saved){
  };
  state.resetNatureGeometry=()=>{
   state.natureToken++;state.natureGeometryRevision++;state.natureDirty=true;state.natureAnchor=null;
-  state.natureOverrides.clear();state.natureBusy=false;state.natureWorker?.terminate();state.natureWorker=null;
+  state.naturalOverrides.clear();state.natureBusy=false;state.natureWorker?.terminate();state.natureWorker=null;
  };
  const installNature=(props,key)=>{
   const next=new Map();

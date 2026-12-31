@@ -1,3 +1,4 @@
+import {createVolumeSaveLifecycle} from './volume-save-lifecycle.js';
 import {createVolumeUnitMatcher,removeVolumeUnitProps} from './volume-unit-matcher.js';
 import {volumeProgrammeStages} from '../shared/simulation/volume-programme.js';
 import {outpostEndpoint} from '../shared/protocol/endpoint.js';
@@ -21,28 +22,42 @@ const ERRORS={'wrong-zone':'Действие здесь недоступно','n
 export const volumeSessionRequested=(search=location.search)=>new URLSearchParams(search).get('world')==='volume';
 export function attachVolumeSession(scene,state){
  const params=new URLSearchParams(location.search),solo=!params.has('coop'),local=solo||params.get('coop')==='local',world=state.world,actor=state.actor,peerViews=new Map(),commands=new Map();
- let sequence=0,action=0,initialized=false,epoch=-1,accumulator=0,pending=[],offset=[0,0,0],ended=false,connected=false,session=null,latest=null,motion=createVolumeMotion(actor.position);
+ let sequence=0,action=0,initialized=false,epoch=-1,accumulator=0,pending=[],offset=[0,0,0],ended=false,connected=false,restartPending=false,session=null,latest=null,motion=createVolumeMotion(actor.position);
+ const restartButton=document.getElementById('restart'),resultPanel=document.getElementById('game-result');
  const panel=document.getElementById('coop-panel'),status=document.getElementById('coop-status'),invite=document.getElementById('coop-invite'),inviteRow=document.getElementById('coop-invite-row');
  panel.hidden=solo;panel.querySelector('.mode-link').href='/?world=volume&seed='+scene.seed;
- const setStatus=value=>{connected=value==='connected';status.textContent=value==='connected'?(local?'Локальная сессия · планета':'Кооператив · планета'):value==='reconnecting'?'Переподключение…':value==='closed'?'Соединение закрыто':'Подключение…';if(!connected){pending=[];accumulator=0;}};
+ const setStatus=value=>{connected=value==='connected';status.textContent=value==='connected'?(local?'Локальная сессия · планета':'Кооператив · планета'):value==='reconnecting'?'Переподключение…':value==='closed'?'Соединение закрыто':'Подключение…';if(!connected){pending=[];accumulator=0;restartPending=false;}restartButton.disabled=!solo&&(!connected||restartPending);};
  const feedback=message=>{if(scene.inBag)document.getElementById('modal-feedback').textContent=message;else scene.message(message);};
- state.dispatch=(type,fields={},label)=>{if(state.menuOpen)return;if(!connected||!session){feedback('Подключение к миру…');return;}const id=++action;commands.set(id,{type,label});session.send({type,id,...fields});};
+ state.dispatch=(type,fields={},label)=>{if(state.menuOpen||scene.phase==='lost'||scene.phase==='won')return;if(!connected||!session){feedback('Подключение к миру…');return;}const id=++action;commands.set(id,{type,label});session.send({type,id,...fields});};
  state.setMenuPause=value=>{if(solo){pending=[];accumulator=0;session?.setPaused?.(value);if(value)scene.saveProgressAsync?.();}else if(value&&connected&&session){session.send({type:'volume-mine-cancel',id:++action});}};
+ function acceptEpoch(next){
+  if(!Number.isSafeInteger(next)||next<epoch)return false;
+  if(epoch!==-1&&next!==epoch){
+   // A room restart reuses the seed and player IDs, but never the old
+   // geometry, art instances, pending movement or excavation ledger.
+   const dirty=[...world.revisions.keys()];world.edits.clear();world.nodeVersions.clear();world.editSequence=0;world.mined.clear();world.filled.clear();world.editChunks.clear();world.chunks.clear();world.revisions.clear();world.baseNodes.clear();invalidateVolumeSurfaceCache(world);state.resetNatureGeometry?.();state.worldEditRevision=(state.worldEditRevision??0)+1;state.anchors.clear();state.renderer.excavated(dirty);
+   initialized=false;pending=[];accumulator=0;commands.clear();restartPending=false;state.jumpPending=false;state.mining=null;state.serverMining=0;state.aim=null;state.hoverUnit=null;state.levelHeld=false;state.levelMode=false;state.shotAt=-Infinity;state.nextShotAt=0;state.programmeAt=-Infinity;state.programmeAnnounced=new Set();
+   if(scene.inBag)scene.toggleBag(false);state.closePauseMenu?.();scene.select(false);
+   const oldUnits=new Set(scene.units);for(const p of oldUnits){p.view?.destroy();p.marker?.destroy();p.portMarker?.destroy();p.cargoView?.destroy();}removeVolumeUnitProps(scene.props,oldUnits);scene.units=[];state.unitSet=new Set();invalidatePropIndex(scene.props);state.natureDirty=true;
+   for(const view of peerViews.values())view.destroy();peerViews.clear();state.resetCombat?.();state.resetCaveNavigation?.();
+  }
+  epoch=next;return true;
+ }
  const handlers={
   onStatus:setStatus,
-  onResult:r=>{const c=commands.get(r.id);commands.delete(r.id);if(!c)return;if(r.error)feedback(ERRORS[r.error]??'Действие недоступно');else if(c.type==='build'){if(scene.building!=='belt')scene.select(false);}
+  onResult:r=>{const c=commands.get(r.id);commands.delete(r.id);if(!c)return;if(c.type==='restart'&&r.error){restartPending=false;restartButton.disabled=false;}if(r.error)feedback(ERRORS[r.error]??'Действие недоступно');else if(c.type==='build'){if(scene.building!=='belt')scene.select(false);}
    else if(c.label)feedback(c.label(r.moved??true));else if(r.moved)feedback('Перемещено: '+r.moved);},
-  onVolumeReset:r=>{if(r.seed!==world.seed){feedback('Номер мира не совпадает. Открой ссылку приглашения целиком.');return;}if(epoch!==-1&&epoch!==r.epoch){const dirty=[...world.revisions.keys()];world.edits.clear();world.nodeVersions.clear();world.editSequence=0;world.filled.clear();world.editChunks.clear();world.chunks.clear();world.revisions.clear();world.baseNodes.clear();invalidateVolumeSurfaceCache(world);state.resetNatureGeometry?.();state.worldEditRevision=(state.worldEditRevision??0)+1;state.anchors.clear();state.renderer.excavated(dirty);}epoch=r.epoch;},
+  onVolumeReset:r=>{if(r.seed!==world.seed){feedback('Номер мира не совпадает. Открой ссылку приглашения целиком.');return;}acceptEpoch(r.epoch);},
   onVolumeChunk:r=>{if(epoch!==-1&&r.epoch!==epoch)return;const nodes=[],dirty=applyVolumeEdits(world,r.edits,nodes);if(dirty.length){state.worldEditRevision=(state.worldEditRevision??0)+1;state.renderer.excavated(dirty);state.invalidateNatureGeometry?.(dirty,nodes);state.anchors.invalidate(dirty);}},
   onSnapshot:s=>{latest=s;if(session)applySnapshot(s);},
  };
  function applySnapshot(s){
-  if(s.worldMode!=='volume'||s.volumeSeed!==world.seed||!s.volumeActors[session.playerId])return;
+  if(s.worldMode!=='volume'||s.volumeSeed!==world.seed||!s.volumeActors[session.playerId]||!acceptEpoch(s.epoch))return;
   const raw=s.volumeActors[session.playerId],prior=[...actor.position],first=!initialized;
   if(first){pending=[];sequence=raw.ack;initialized=true;}
-  pending=pending.filter(p=>p.seq>raw.ack);
+  pending=s.phase==='lost'||s.phase==='won'?[]:pending.filter(p=>p.seq>raw.ack);
   Object.assign(actor,{position:[...raw.position],frame:planetTangentBasis(raw.position,raw.forward),health:raw.health,facingWorld:raw.facingWorld&&((scene.time.now-(state.shotAt??-Infinity))>VOLUME_PLAYER_AIM_HOLD||first)?[...raw.facingWorld]:actor.facingWorld,grounded:raw.grounded,vertical:raw.vertical,heat:raw.heat,jumpCooldown:raw.jumpCooldown,travel:raw.travel});
-  if(first){state.cutaway=Math.max(0,Math.min(1,(volumeDepth(world,actor.position)-12)/65));state.natureDirty=true;}
+  if(first){state.renderPosition=[...actor.position];state.cutaway=Math.max(0,Math.min(1,(volumeDepth(world,actor.position)-12)/65));state.natureDirty=true;}
   for(const input of pending)stepVolumePlayer(world,actor,{...input,preserveFacing:scene.time.now-(state.shotAt??-Infinity)<VOLUME_PLAYER_AIM_HOLD},STEP_MS);
   const delta=vsub(prior,actor.position);if(first||vlength(delta)>1.5)volumeMotionRebase(motion,actor.position,first);
   scene.snapshot=s;scene.health=raw.health;scene.phase=s.phase;scene.wave=s.wave;scene.online=s.online;scene.powerOverride=s.powerOverride;scene.threatLevel=s.threatLevel;
@@ -53,7 +68,7 @@ export function attachVolumeSession(scene,state){
   scene.expedition.sample=s.cave.expedition??scene.expedition.sample;
   const personal=s.players[session.playerId];if(personal){scene.equipped=personal.equipped;scene.gear=createGear({suit:personal.suitLevel,cutter:personal.cutterLevel});}
   state.serverMining=raw.mining;state.syncCombat?.(s);
-  if(s.phase==='lost'){document.getElementById('game-result').hidden=false;document.getElementById('result-text').textContent='Ядро уничтожено. Создай новую экспедицию.';}
+  resultPanel.hidden=s.phase!=='lost'&&s.phase!=='won';restartButton.disabled=!solo&&(!connected||restartPending)||Boolean(state.restarting);if(s.phase==='lost'){document.getElementById('result-text').textContent='Ядро уничтожено. Создай новую экспедицию.';}
   // Authoritative construction: preserve existing art instances and update
   // their ordinary machine fields, never manufacture client-side inventory.
   const previous=createVolumeUnitMatcher(scene.units),next=[];let changed=false;
@@ -83,7 +98,7 @@ export function attachVolumeSession(scene,state){
   }
  }
  state.sessionStep=(dt,x,y)=>{
-  if(!connected||!initialized||solo&&state.menuOpen)return 0;
+  if(!connected||!initialized||scene.phase==='lost'||scene.phase==='won'||solo&&state.menuOpen)return 0;
   accumulator+=dt;let traveled=0;
   while(accumulator>=STEP_MS){accumulator-=STEP_MS;
    const cmd={type:'volume-move',seq:++sequence,x,y,yaw:devCameraMovementYaw(state.devCamera,state.yaw),jump:!!state.jumpPending};state.jumpPending=false;session.send(cmd);pending.push(cmd);
@@ -110,10 +125,19 @@ export function attachVolumeSession(scene,state){
  };
  const saveKey='ashfall.volume.v2.'+scene.seed;
  let raw=null;if(solo)try{const data=JSON.parse(localStorage.getItem(saveKey));if(data?.version===2&&data.seed===scene.seed)raw=data;}catch{}
- const save=()=>{if(!solo||!session?.save)return;try{localStorage.setItem(saveKey,JSON.stringify(session.save()));}catch{scene.message('Не удалось записать сохранение');}};
+ const persistence=createVolumeSaveLifecycle(()=>localStorage,saveKey,()=>session);
+ const save=()=>{if(!solo)return;try{persistence.save();}catch{scene.message('Не удалось записать сохранение');}};
  scene.saveProgress=save;
- scene.saveProgressAsync=async()=>{if(!solo||!session?.save)return false;try{const data=session.saveAsync?await session.saveAsync():session.save();if(!data)return false;localStorage.setItem(saveKey,JSON.stringify(data));return true;}catch{return false;}};
- if(solo){scene.time.addEvent({delay:5000,loop:true,callback:save});window.addEventListener('pagehide',save);document.getElementById('restart').onclick=()=>{localStorage.removeItem(saveKey);location.reload();};}
+ scene.saveProgressAsync=async()=>{if(!solo)return false;try{return await persistence.saveAsync();}catch{return false;}};
+ if(solo){scene.time.addEvent({delay:5000,loop:true,callback:save});window.addEventListener('pagehide',save);}
+ restartButton.onclick=()=>{
+  if(scene.phase!=='lost'&&scene.phase!=='won'||restartPending||state.restarting)return;
+  if(!solo){if(!connected||!session)return;restartPending=true;restartButton.disabled=true;const id=++action;commands.set(id,{type:'restart'});session.send({type:'restart',id});return;}
+  // Retire every writer before deleting this seed. In-flight worker saves
+  // and pagehide must not resurrect the defeated save during reload.
+  state.restarting=true;try{persistence.discard();}catch{state.restarting=false;feedback('Не удалось очистить сохранение этого мира');return;}
+  restartButton.disabled=true;window.removeEventListener('pagehide',save);state.resetCaveNavigation?.(true);session?.setPaused?.(true);location.reload();
+ };
  scene.events.once('shutdown',()=>{save();ended=true;session?.close();window.removeEventListener('pagehide',save);for(const view of peerViews.values())view.destroy();});
  (async()=>{
   try{
