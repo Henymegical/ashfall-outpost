@@ -5,6 +5,7 @@ import {volumeProgrammeStages} from '../shared/simulation/volume-programme.js';
 import {outpostEndpoint} from '../shared/protocol/endpoint.js';
 import {invalidateVolumeSurfaceCache} from '../shared/simulation/volume-surface.js';
 import {devCameraMovementYaw} from './volume-dev-camera.js';
+import {volumeEntranceCutaway} from './volume-camera-follow.js';
 import {VOLUME_PLAYER_AIM_HOLD} from '../shared/simulation/volume-combat.js';
 import {volumeRenderDepth} from './volume-occlusion.js';
 import {createVolumeMotion,volumeMotionRebase,volumeMotionTick,renderVolumeMotion} from './volume-motion.js';
@@ -37,7 +38,7 @@ export function attachVolumeSession(scene,state){
    // A room restart reuses the seed and player IDs, but never the old
    // geometry, art instances, pending movement or excavation ledger.
    const dirty=[...world.revisions.keys()];world.edits.clear();world.nodeVersions.clear();world.editSequence=0;world.mined.clear();world.filled.clear();world.editChunks.clear();world.chunks.clear();world.revisions.clear();world.baseNodes.clear();invalidateVolumeSurfaceCache(world);state.resetNatureGeometry?.();state.worldEditRevision=(state.worldEditRevision??0)+1;state.anchors.clear();state.renderer.excavated(dirty);
-   initialized=false;pending=[];accumulator=0;commands.clear();restartPending=false;state.jumpPending=false;state.mining=null;state.serverMining=0;state.aim=null;state.hoverUnit=null;state.levelHeld=false;state.levelMode=false;state.shotAt=-Infinity;state.nextShotAt=0;state.programmeAt=-Infinity;state.programmeAnnounced=new Set();
+   initialized=false;pending=[];accumulator=0;commands.clear();restartPending=false;state.jumpPending=false;state.mining=null;state.serverMining=0;state.serverMiningDirection=null;state.serverMiningImpact=null;state.miningImpactSeen=null;state.particleLastImpact=null;state.aim=null;state.hoverUnit=null;state.levelHeld=false;state.levelMode=false;state.shotAt=-Infinity;state.nextShotAt=0;state.programmeAt=-Infinity;state.programmeAnnounced=new Set();
    if(scene.inBag)scene.toggleBag(false);state.closePauseMenu?.();scene.select(false);
    const oldUnits=new Set(scene.units);for(const p of oldUnits){p.view?.destroy();p.marker?.destroy();p.portMarker?.destroy();p.cargoView?.destroy();}removeVolumeUnitProps(scene.props,oldUnits);scene.units=[];state.unitSet=new Set();invalidatePropIndex(scene.props);state.natureDirty=true;
    for(const view of peerViews.values())view.destroy();peerViews.clear();state.resetCombat?.();state.resetCaveNavigation?.();
@@ -58,7 +59,7 @@ export function attachVolumeSession(scene,state){
   if(first){pending=[];sequence=raw.ack;initialized=true;}
   pending=s.phase==='lost'||s.phase==='won'?[]:pending.filter(p=>p.seq>raw.ack);
   Object.assign(actor,{position:[...raw.position],frame:planetTangentBasis(raw.position,raw.forward),health:raw.health,facingWorld:raw.facingWorld&&((scene.time.now-(state.shotAt??-Infinity))>VOLUME_PLAYER_AIM_HOLD||first)?[...raw.facingWorld]:actor.facingWorld,grounded:raw.grounded,vertical:raw.vertical,heat:raw.heat,jumpCooldown:raw.jumpCooldown,travel:raw.travel});
-  if(first){state.renderPosition=[...actor.position];state.cutaway=Math.max(0,Math.min(1,(volumeDepth(world,actor.position)-12)/65));state.natureDirty=true;}
+  if(first){state.renderPosition=[...actor.position];state.cutaway=volumeEntranceCutaway(world,actor.position);state.cutProbe=state.cutaway;state.cutProbeAt=-Infinity;state.natureDirty=true;}
   for(const input of pending)stepVolumePlayer(world,actor,{...input,preserveFacing:scene.time.now-(state.shotAt??-Infinity)<VOLUME_PLAYER_AIM_HOLD},STEP_MS);
   const delta=vsub(prior,actor.position);if(first||vlength(delta)>1.5)volumeMotionRebase(motion,actor.position,first);
   scene.snapshot=s;scene.health=raw.health;scene.phase=s.phase;scene.wave=s.wave;scene.online=s.online;scene.powerOverride=s.powerOverride;scene.threatLevel=s.threatLevel;
@@ -68,7 +69,7 @@ export function attachVolumeSession(scene,state){
   scene.research=s.research??scene.research;scene.expedition.rocketModules=s.cave.rocketModules??0;scene.expedition.scanner=s.cave.scanner??0;
   scene.expedition.sample=s.cave.expedition??scene.expedition.sample;
   const personal=s.players[session.playerId];if(personal){scene.equipped=personal.equipped;scene.gear=createGear({suit:personal.suitLevel,cutter:personal.cutterLevel});}
-  state.serverMining=raw.mining;state.syncCombat?.(s);
+  state.serverMining=raw.mining;state.serverMiningDirection=raw.miningDirection??null;state.serverMiningImpact=raw.miningImpact??null;state.syncCombat?.(s);
   resultPanel.hidden=s.phase!=='lost'&&s.phase!=='won';restartButton.disabled=!solo&&(!connected||restartPending)||Boolean(state.restarting);if(s.phase==='lost'){document.getElementById('result-text').textContent='Ядро уничтожено. Создай новую экспедицию.';}
   // Authoritative construction: preserve existing art instances and update
   // their ordinary machine fields, never manufacture client-side inventory.

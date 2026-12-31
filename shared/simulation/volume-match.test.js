@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {createMatch,addPlayer,setConnected,applyCommand,stepMatch} from './match.js';
-import {parseVolumeCommand,serializeVolumeMatch} from './volume-match.js';
+import {parseVolumeCommand,serializeVolumeMatch,projectVolumeActor} from './volume-match.js';
 import {createPlanetVolume,sampleVolumeDensity,vnorm,vsub,vlength,volumeDepth,vdot,vscale} from './planet-volume.js';
 import {createVolumePlayer} from './planet-volume-player.js';
 test('the established match has a single authoritative volume, fixed input, real mining and private inventories',()=>{
@@ -13,15 +13,19 @@ test('the established match has a single authoritative volume, fixed input, real
  setConnected(a,false);const stopped=[...a.volumeActor.position];for(let i=0;i<10;i++)stepMatch(match);assert.deepEqual(a.volumeActor.position,stopped);setConnected(a,true);
  const direction=vscale(vnorm(a.volumeActor.position),-1);
  assert.equal(applyCommand(match,a,parseVolumeCommand({type:'volume-mine',id:1,direction})).error,null);
+ assert.deepEqual(projectVolumeActor(a).miningDirection,direction);
  assert.equal(applyCommand(match,a,parseVolumeCommand({type:'volume-mine-stop',id:2})).error,null);
  for(let i=0;i<25;i++)stepMatch(match);
  assert.ok(match.volumeWorld.edits.size>0);assert.ok(match.volumeUpdates.size>0);assert.ok(match.volumeRevision>0);assert.deepEqual(b.bag,before);assert.ok(Object.keys(a.bag).some(k=>a.bag[k]>before[k]));
+ const impact=projectVolumeActor(a).miningImpact;assert.ok(impact&&impact.faceRadius>20&&impact.samplePoints.length>1&&impact.samplePoints.length<=8);assert.ok(impact.samplePoints.every(p=>sampleVolumeDensity(match.volumeWorld,p)<=0));
+ assert.equal(projectVolumeActor(b).miningImpact,undefined);
  assert.equal(applyCommand(match,a,parseVolumeCommand({type:'volume-mine',id:1,direction})).error,'stale-action');
  assert.equal(applyCommand(match,a,{type:'cave-door',id:3}).error,'wrong-zone');
  assert.equal(applyCommand(match,a,{type:'move',x:1,y:0}).error,'wrong-zone');
  const saved=serializeVolumeMatch(match),world=createPlanetVolume(7,saved.volumeWorld);
  assert.deepEqual([...world.edits],[...match.volumeWorld.edits]);
  assert.deepEqual(saved.volumeActors.a.position,a.volumeActor.position);
+ assert.equal(saved.volumeActors.a.miningImpact,undefined);
  assert.ok(saved.research.volume.handMined>0);assert.equal(saved.research.volume.returnedSurveys,0);assert.ok(saved.players.a.survey.started);const loaded=createMatch(0,7,{volume:true,raw:saved});addPlayer(loaded,'a');assert.deepEqual(loaded.research.volume,saved.research.volume);
  assert.ok(parseVolumeCommand({type:'volume-mine',id:4,direction:[NaN,0,1]})===null);
 });

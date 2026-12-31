@@ -423,7 +423,7 @@ export function attachVolumePlanet(scene,saved){
    state.mining.elapsed+=dt;
    if(state.mining.elapsed>=gearMiningTime(scene.gear,1100)){
     const h=state.mining.hit,plan=manualVolumeDigPlan(world,h),r=excavateVolume(world,plan.center,plan.radius,{player:actor.position});state.mining=null;
-    if(!r.error){for(const [k,n] of Object.entries(r.reward))gameState[k]=(gameState[k]??0)+n;state.worldEditRevision=(state.worldEditRevision??0)+1;renderer.excavated(r.dirty);if(volumeDepth(world,h.point)<76)state.invalidateNatureGeometry(r.dirty);state.anchors.invalidate(r.dirty);scene.message(Object.entries(r.reward).map(([k,n])=>'+'+n+' '+MATERIALS[k].short).join(' · ')||'Порода снята');scene.saveProgress?.();}
+    if(!r.error){const samples=r.samples??[],samplePoints=samples.length?Array.from({length:Math.min(8,samples.length)},(_,i)=>samples[Math.floor(i*samples.length/Math.min(8,samples.length))].point):[];state.serverMiningImpact={at:time,point:h.point,normal:h.normal,material:h.material,faceRadius:plan.faceRadius,samplePoints};for(const [k,n] of Object.entries(r.reward))gameState[k]=(gameState[k]??0)+n;state.worldEditRevision=(state.worldEditRevision??0)+1;renderer.excavated(r.dirty);if(volumeDepth(world,h.point)<76)state.invalidateNatureGeometry(r.dirty);state.anchors.invalidate(r.dirty);scene.message(Object.entries(r.reward).map(([k,n])=>'+'+n+' '+MATERIALS[k].short).join(' · ')||'Порода снята');scene.saveProgress?.();}
     else scene.message(r.error==='core-heat'?'Горячая зона ядра — порода недоступна':r.error==='out-of-range'?'Подойди ближе':'Здесь уже пусто');
     if(keys.F.isDown)scene.mine();
    }

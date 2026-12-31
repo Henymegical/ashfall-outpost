@@ -1,7 +1,8 @@
-import {createVolumeParticlePool,createParticleEmissionBudget,particleRandom,PARTICLE_KIND} from './volume-particle-pool.js';
+import {createVolumeParticlePool,createParticleEmissionBudget,particleRandom,PARTICLE_KIND,PARTICLE_SOURCE} from './volume-particle-pool.js';
 import {surfaceBiomeAt,caveBiomeAt} from '../shared/simulation/volume-biome.js';
 import {planetTangentBasis} from '../shared/simulation/planet-camera.js';
-import {vadd,vsub,vnorm,vscale,vlength,planetSurfaceRadius,volumeDepth,sampleVolumeDensity} from '../shared/simulation/planet-volume.js';
+import {vadd,vsub,vnorm,vscale,vlength,planetSurfaceRadius,volumeDepth,sampleVolumeDensity,manualVolumeDigPlan,VOLUME_DIG_REACH} from '../shared/simulation/planet-volume.js';
+import {raycastVolume} from '../shared/simulation/planet-volume-mesh.js';
 import {volumeUnitCenter} from '../shared/simulation/volume-grid.js';
 import {smeltingJob,MATERIALS} from '../shared/simulation/materials.js';
 import {totalCargo} from '../shared/simulation/inventory.js';
@@ -25,26 +26,36 @@ export function volumeParticleEmitterActive(p){
  if(!p||p.hp===0||!p.powered||p.enabled===false)return false;
  if(p.kind==='drill')return Boolean(p.process)&&totalCargo(p)===0;
  if(p.kind==='furnace')return Boolean(smeltingJob(p));
- if(p.kind==='belt')return totalCargo(p)>0;
  return p.kind==='machine'||p.kind==='lamp'||p.kind==='relay';
 }
+// Spread active cutter motes over the physical face of the actual accepted
+// excavation. The footprint is sampled against real solid/air boundaries.
+export function volumeMiningParticleFace(world,hit){
+ if(!hit?.point||!hit.normal)return [];
+ const plan=manualVolumeDigPlan(world,hit),basis=planetTangentBasis(hit.normal),out=[hit.point];
+ for(let i=0;i<8;i++){
+  const a=i*Math.PI/4,d=plan.faceRadius*(i%2?.68:.88),onFace=vadd(hit.point,vadd(vscale(basis.right,Math.cos(a)*d),vscale(basis.forward,Math.sin(a)*d))),origin=vadd(onFace,vscale(basis.up,22)),side=raycastVolume(world,origin,vscale(basis.up,-1),44);
+  if(side&&vlength(vsub(side.point,plan.center))<=plan.radius+2)out.push(side.point);
+ }
+ return out;
+}
 export function attachVolumeParticles(scene,state){
- const pool=createVolumeParticlePool(),world=state.world,r=particleRandom(world.seed^0x5bc268df),ambient=createParticleEmissionBudget(27,12),machines=createParticleEmissionBudget(52,12),actions=createParticleEmissionBudget(28,10);
+ const pool=createVolumeParticlePool(),world=state.world,r=particleRandom(world.seed^0x5bc268df),ambient=createParticleEmissionBudget(24,12),organic=createParticleEmissionBudget(24,12),machines=createParticleEmissionBudget(76,18),actions=createParticleEmissionBudget(56,24);
  const totalKinds={},sourceCounts={};
  const note=(kind,source)=>{counts[kind]=(counts[kind]??0)+1;totalKinds[kind]=(totalKinds[kind]??0)+1;sourceCounts[source]=(sourceCounts[source]??0)+1;};
- let ambientClock=0,machineClock=0,miningClock=0,floraClock=0,faunaClock=0,unitCursor=0,floraCursor=0,caveCursor=0,faunaCursor=0,candidates=[],flora=[],caveFlora=[],fauna=[],footTravel=0,lastFoot=[...state.actor.position],listAt=-Infinity,wasEnabled=false,counts={};
+ let ambientClock=0,machineClock=0,miningClock=0,floraClock=0,faunaClock=0,unitCursor=0,floraCursor=0,caveCursor=0,faunaCursor=0,candidates=[],flora=[],caveFlora=[],fauna=[],footTravel=0,footSide=1,lastFoot=[...state.actor.position],listAt=-Infinity,wasEnabled=false,counts={},faceCursor=0,faceCache=null;
  const between=(a,b)=>a+(b-a)*r(),randomOffset=(frame,x,y,z)=>vadd(vadd(vscale(frame.right,x),vscale(frame.forward,y)),vscale(frame.up,z));
- const spawn=(position,frame,{kind,color,size,life,opacity,speed,up,gravity=0,priority=0,spread=1,source='machine',gravityAxis=frame.up,cave=false})=>{
-  const direction=randomOffset(frame,between(-speed,speed)*spread,between(-speed,speed)*spread,up??between(-speed*.16,speed*.3));
-  if(pool.spawn({position,velocity:direction,acceleration:vscale(gravityAxis,gravity),kind,color,size,life,opacity,priority,cave}))note(kind,source);
+ const spawn=(position,frame,{kind,color,size,life,opacity,speed,up,gravity=0,priority=0,spread=1,source='machine',gravityAxis=frame.up,cave=false,velocity=null})=>{
+  const direction=velocity??randomOffset(frame,between(-speed,speed)*spread,between(-speed,speed)*spread,up??between(-speed*.16,speed*.3));
+  if(pool.spawn({position,velocity:direction,acceleration:vscale(gravityAxis,gravity),kind,color,size,life,opacity,priority,cave,sourceId:PARTICLE_SOURCE[source]}))note(kind,source);
  };
  function ambientMote(){
-  const pos=state.actor.position,depth=volumeDepth(world,pos),cave=depth>35,frame=state.actor.frame,angle=r()*Math.PI*2,dist=cave?between(25,160):between(45,590),delta=randomOffset(frame,Math.cos(angle)*dist,Math.sin(angle)*dist,0);
+  const pos=state.actor.position,depth=volumeDepth(world,pos),cave=depth>35&&(state.camera?.cutaway??state.cutaway??0)>.28,frame=state.actor.frame,angle=r()*Math.PI*2,dist=cave?between(25,160):between(45,590),delta=randomOffset(frame,Math.cos(angle)*dist,Math.sin(angle)*dist,0);
   let point=vadd(pos,delta),biome;
   if(cave){point=vadd(point,vscale(frame.up,between(8,52)));if(sampleVolumeDensity(world,point)>-6||volumeDepth(world,point)<25)return;biome=caveBiomeAt(world,point);}
   else{const n=vnorm(point);point=vscale(n,planetSurfaceRadius(world,n)+between(13,96));biome=surfaceBiomeAt(world,n);}
   const profile=VOLUME_AMBIENT_PARTICLES[biome],basis=planetTangentBasis(point),vel=vadd(vscale(basis.forward,profile.speed*.62),vscale(basis.right,profile.speed*.23)),lift=between(-.55,1.3);
-  if(pool.spawn({position:point,velocity:vadd(vel,vscale(basis.up,lift)),acceleration:vscale(basis.up,between(-.12,.1)),kind:profile.kind,color:profile.color,size:between(...profile.size),life:between(...profile.life),opacity:profile.opacity,priority:0,cave}))note(profile.kind,'air');
+  if(pool.spawn({position:point,velocity:vadd(vel,vscale(basis.up,lift)),acceleration:vscale(basis.up,between(-.12,.1)),kind:profile.kind,color:profile.color,size:between(...profile.size),life:between(...profile.life),opacity:profile.opacity,priority:0,cave,sourceId:PARTICLE_SOURCE.air}))note(profile.kind,'air');
  }
  function pointAt(p,x,y,z){
   const origin=p.volumeLastPoint??p.volumeApprox??volumeUnitCenter(world,p,{accurate:true});if(!origin)return null;
@@ -54,52 +65,66 @@ export function attachVolumeParticles(scene,state){
  function emitUnit(p){
   let point,frame;
   const at=(x,y,z)=>{point=pointAt(p,x,y,z);if(point)frame=planetTangentBasis(point);return point;};
-  if(p.kind==='drill'&&at(0,0,3)){
+  if(p.kind==='drill'&&at(0,0,5)){
    const color=rgb(MATERIALS[p.process]?.color??0x9d8b7a);
-   spawn(point,frame,{kind:K.chip,color,size:between(2.2,4.1),life:between(.36,.65),opacity:.92,speed:14,up:between(16,25),gravity:-48,priority:2});
-   if(r()<.20&&machines.take())spawn(point,frame,{kind:K.spark,color:[1.2,.72,.28],size:between(1.4,2.4),life:between(.24,.42),opacity:.88,speed:14,up:between(9,19),gravity:-28,priority:2});
-   if(r()<.4&&machines.take())spawn(point,frame,{kind:K.dust,color,size:between(3,6),life:between(.55,1.05),opacity:.38,speed:5,up:between(3,9),gravity:1,priority:1});
+   // Chips fan out from the physical auger toward the exposed base, rather
+   // than being almost entirely hidden behind the drill's opaque sprite.
+   const a=r()*Math.PI*2,dir=randomOffset(frame,Math.cos(a),Math.sin(a),0),edge=vadd(point,vscale(dir,between(10,20))),velocity=vadd(vscale(dir,between(28,48)),vscale(frame.up,between(23,40)));
+   spawn(edge,frame,{kind:K.chip,color:color.map(v=>.18+v*1.12),size:between(3.9,6.7),life:between(.55,.95),opacity:.95,speed:0,velocity,gravity:-46,priority:2,source:'drill'});
+   if(machines.take())spawn(vadd(point,vscale(dir,between(16,27))),frame,{kind:K.dust,color:[.70,.57,.45],size:between(7,12),life:between(.75,1.35),opacity:.58,speed:7,up:between(5,12),gravity:1,priority:1,source:'drill'});
+   if(r()<.49&&machines.take())spawn(edge,frame,{kind:K.spark,color:[1.4,.85,.34],size:between(3.2,5.4),life:between(.35,.68),opacity:.95,speed:0,velocity:vadd(vscale(dir,between(35,52)),vscale(frame.up,between(14,32))),gravity:-33,priority:2,source:'drill'});
   }else if(p.kind==='furnace'&&at(10,-10,59)){
-   spawn(point,frame,{kind:K.smoke,color:[.52,.40,.45],size:between(7,12),life:between(1.5,2.8),opacity:.43,speed:3.3,up:between(12,21),gravity:2.4,priority:1});
-   if(r()<.45&&machines.take())spawn(point,frame,{kind:K.ember,color:[1.2,.53,.17],size:between(1.1,2.8),life:between(.45,.85),opacity:.88,speed:5,up:between(13,23),gravity:-8,priority:2});
+   spawn(point,frame,{kind:K.smoke,color:[.52,.40,.45],size:between(8,13),life:between(1.5,2.8),opacity:.47,speed:3.3,up:between(12,21),gravity:2.4,priority:1,source:'furnace'});
+   if(r()<.45&&machines.take())spawn(point,frame,{kind:K.ember,color:[1.2,.53,.17],size:between(2.4,4.2),life:between(.45,.85),opacity:.91,speed:5,up:between(13,23),gravity:-8,priority:2,source:'furnace'});
   }else if(p.kind==='machine'&&at(r()<.5?13:21,-12,47)){
-   spawn(point,frame,{kind:K.smoke,color:[.49,.55,.57],size:between(5,8),life:between(.9,1.85),opacity:.31,speed:2.5,up:between(10,18),gravity:1.6,priority:1});
-  }else if(p.kind==='belt'&&at(0,0,4)){
-   spawn(point,frame,{kind:K.dust,color:[.55,.47,.42],size:between(1,2.3),life:between(.25,.55),opacity:.21,speed:4,up:between(2,7),gravity:-7,priority:1});
-  }else if((p.kind==='lamp'||p.kind==='relay')&&at(0,0,p.kind==='lamp'?28:64)){
-   spawn(point,frame,{kind:K.ion,color:[.95,.79,.45],size:between(1,2),life:between(.75,1.4),opacity:.28,speed:3,up:between(1,5),gravity:0,priority:0});
+   spawn(point,frame,{kind:K.smoke,color:[.49,.55,.57],size:between(7,11),life:between(.9,1.85),opacity:.48,speed:2.5,up:between(10,18),gravity:1.6,priority:1,source:'generator'});
+  }else if(p.kind==='lamp'&&at(between(-9,9),between(-9,9),45)){
+   spawn(point,frame,{kind:K.ion,color:[1.16,.93,.58],size:between(4.0,6.1),life:between(1.2,2.3),opacity:.82,speed:5,up:between(3,8),gravity:0,priority:1,source:'lamp'});
+  }else if(p.kind==='relay'&&at(-p.w*.23+between(-4,4),p.h*.05+between(-4,4),98)){
+   spawn(point,frame,{kind:K.ion,color:[1.15,.80,.43],size:between(3.8,5.7),life:between(1.2,2.4),opacity:.80,speed:5,up:between(4,8),gravity:0,priority:1,source:'core'});
   }
  }
  state.updateVolumeParticles=(time,delta)=>{
   const started=performance.now(),dt=clamp(delta/1000,0,.1),enabled=graphicsSettings.enabled('particles');counts={};
-  if(!enabled){if(wasEnabled)pool.clear();wasEnabled=false;state.particleMetrics={...pool.metrics,drawn:0,enabled:false,updateMs:performance.now()-started};return null;}
+  if(!enabled){if(wasEnabled)pool.clear();wasEnabled=false;state.miningImpactSeen=state.serverMiningImpact?.at??state.miningImpactSeen;faceCache=null;state.particleMetrics={...pool.metrics,drawn:0,enabled:false,updateMs:performance.now()-started};return null;}
   if(!wasEnabled){ambientClock=.18;machineClock=.16;floraClock=.7;miningClock=0;faunaClock=0;footTravel=0;lastFoot=[...state.actor.position];wasEnabled=true;}
-  pool.advance(dt);ambient.advance(dt);machines.advance(dt);actions.advance(dt);ambientClock+=dt;machineClock+=dt;floraClock+=dt;miningClock+=dt;faunaClock+=dt;
+  pool.advance(dt);ambient.advance(dt);organic.advance(dt);machines.advance(dt);actions.advance(dt);ambientClock+=dt;machineClock+=dt;floraClock+=dt;miningClock+=dt;faunaClock+=dt;
   if(ambientClock>.10){ambientClock%=.10;const n=ambient.take(3);for(let i=0;i<n;i++)ambientMote();}
   if(time-listAt>500){listAt=time;const pos=state.actor.position;
-   candidates=scene.units.filter(p=>volumeParticleEmitterActive(p)&&p.volumeLastPoint&&vlength(vsub(p.volumeLastPoint,pos))<780);
-   flora=[...state.natureViews].filter(p=>p.kind==='tree'&&p.volumeLastPoint&&p.hp!==0&&vlength(vsub(p.volumeLastPoint,pos))<430);
-   caveFlora=(state.caveBillboards??[]).filter(p=>(p.type==='fungi'||p.type==='fan'||p.type==='mat')&&p.opacity>.35&&vlength(vsub(p.point,pos))<210);
-   fauna=Object.values(scene.snapshot?.volumeEnemies??{}).filter(e=>e.moving&&e.position&&vlength(vsub(e.position,pos))<360);
+   const near=(a,b)=>vlength(vsub(a.volumeLastPoint??a.point??a.position,pos))-vlength(vsub(b.volumeLastPoint??b.point??b.position,pos));
+   candidates=scene.units.filter(p=>volumeParticleEmitterActive(p)&&p.volumeLastPoint&&vlength(vsub(p.volumeLastPoint,pos))<780).sort(near).slice(0,48);
+   flora=[...state.natureViews].filter(p=>p.kind==='tree'&&p.volumeLastPoint&&p.hp!==0&&vlength(vsub(p.volumeLastPoint,pos))<430).sort(near).slice(0,18);
+   caveFlora=(state.caveBillboards??[]).filter(p=>(p.type==='fungi'||p.type==='fan'||p.type==='mat')&&p.opacity>.35&&vlength(vsub(p.point,pos))<240).sort(near).slice(0,15);
+   fauna=Object.values(scene.snapshot?.volumeEnemies??{}).filter(e=>e.moving&&e.position&&vlength(vsub(e.position,pos))<360).sort(near).slice(0,12);
    unitCursor%=Math.max(1,candidates.length);floraCursor%=Math.max(1,flora.length);caveCursor%=Math.max(1,caveFlora.length);faunaCursor%=Math.max(1,fauna.length);}
-  if(machineClock>.14){machineClock%=.14;let budget=machines.take(Math.min(9,candidates.length));
-   for(let i=0;i<budget;i++){const p=candidates[unitCursor++%candidates.length];if(volumeParticleEmitterActive(p)&&(p.kind!=='belt'||r()<.28)&&(p.kind!=='lamp'&&p.kind!=='relay'||r()<.25))emitUnit(p);}
+  if(machineClock>.12){machineClock%=.12;let budget=machines.take(Math.min(10,candidates.length));
+   for(let i=0;i<budget;i++){const p=candidates[unitCursor++%candidates.length];if(volumeParticleEmitterActive(p)&&(p.kind!=='lamp'&&p.kind!=='relay'||r()<.64))emitUnit(p);}
   }
-  if(floraClock>.65){floraClock%=.65;const depth=volumeDepth(world,state.actor.position),underground=depth>35,source=underground?caveFlora:flora;
-   if(source.length){let budget=ambient.take(Math.min(2,source.length));while(budget--){const p=source[underground?caveCursor++%source.length:floraCursor++%source.length],ground=underground?p.point:p.volumeLastPoint,point=vadd(ground,vscale(vnorm(ground),underground?15:Math.min(32,(p.artHeight??25)*.65))),profile=VOLUME_AMBIENT_PARTICLES[underground?p.biome:surfaceBiomeAt(world,vnorm(ground))]??VOLUME_AMBIENT_PARTICLES.garden;
-    if(sampleVolumeDensity(world,point)>0)continue;spawn(point,planetTangentBasis(point),{kind:K.spore,color:profile.color,size:between(1.7,3),life:between(2,4.5),opacity:.53,speed:4,up:between(1,4),gravity:0,priority:0,source:underground?'cave-flora':'surface-flora',cave:underground});
+  if(floraClock>.27){floraClock%=.27;const depth=volumeDepth(world,state.actor.position),underground=depth>35&&(state.camera?.cutaway??state.cutaway??0)>.28,source=underground?caveFlora:flora;
+   if(source.length){let budget=organic.take(Math.min(4,source.length*2));while(budget--){const p=source[underground?caveCursor++%source.length:floraCursor++%source.length],ground=underground?p.point:p.volumeLastPoint,frame=planetTangentBasis(ground),a=r()*Math.PI*2,l=underground?between(12,26):between(18,34),point=vadd(ground,randomOffset(frame,Math.cos(a)*l,Math.sin(a)*l,underground?between(28,38):Math.min(108,(p.artHeight??40)*1.4)+between(2,12))),profile=VOLUME_AMBIENT_PARTICLES[underground?p.biome:surfaceBiomeAt(world,vnorm(ground))]??VOLUME_AMBIENT_PARTICLES.garden;
+    if(sampleVolumeDensity(world,point)>0)continue;spawn(point,frame,{kind:K.spore,color:profile.color.map(v=>.12+v*1.25),size:between(3.6,6.0),life:between(3,5.5),opacity:.85,speed:6,up:between(2,6),gravity:0,priority:1,source:underground?'cave-flora':'surface-flora',cave:underground});
    }}
   }
   // Actual movement produces occasional fine regolith at a foot contact,
   // not a screen-attached aura. Stationary actors do not emit footsteps.
-  const feet=state.renderPosition??state.actor.position,step=vlength(vsub(feet,lastFoot));lastFoot=[...feet];
-  if(scene.walking&&step<28){footTravel+=step;if(footTravel>8&&actions.take()){footTravel%=8;const frame=state.actor.frame,point=vadd(feet,randomOffset(frame,between(-5,5),between(-4,4),2));spawn(point,frame,{kind:K.dust,color:[.64,.53,.45],size:between(2,3.8),life:between(.3,.55),opacity:.4,speed:6,up:between(2,5),gravity:-3,priority:1,source:'footstep',cave:volumeDepth(world,feet)>35});}}else footTravel=0;
-  if(faunaClock>.46){faunaClock%=.46;if(fauna.length&&ambient.take()){const e=fauna[faunaCursor++%fauna.length];if(e.moving&&e.position){const frame=planetTangentBasis(e.position),point=vadd(e.position,vscale(frame.up,2));spawn(point,frame,{kind:K.dust,color:e.cave?[.61,.43,.52]:[.60,.55,.49],size:between(1.7,3.5),life:between(.35,.8),opacity:.32,speed:5,up:between(1,4),gravity:-1,priority:0,source:'fauna',cave:Boolean(e.cave)});}}}
-  if(miningClock>.09){miningClock%=.09;const hit=state.mining?.hit??(state.serverMining?state.aim:null);if(hit?.point){
-   const point=vadd(hit.point,vscale(hit.normal??vnorm(hit.point),2)),color=rgb(MATERIALS[hit.material]?.color??0x8c827c),frame=planetTangentBasis(hit.normal??vnorm(point)),n=actions.take(3);
-   for(let i=0;i<n;i++)spawn(point,frame,{kind:i===0?K.dust:K.chip,color,size:between(1.4,3.4),life:between(.28,.65),opacity:i===0?.37:.9,speed:12,up:between(9,24),gravity:-14,gravityAxis:vnorm(point),priority:3,source:'mining',cave:volumeDepth(world,point)>35});
-  }}
-  const batch=pool.pack(state.actor.position,1100);state.particleMetrics={...pool.metrics,drawn:batch.count,caveCount:batch.caveCount,surfaceCount:batch.surfaceCount,enabled:true,emitterCount:candidates.length,floraEmitters:flora.length,caveFloraEmitters:caveFlora.length,emitted:counts,totalKinds:{...totalKinds},sources:{...sourceCounts},updateMs:performance.now()-started};return batch;
+  const feet=state.renderPosition??state.actor.position,displacement=vsub(feet,lastFoot),step=vlength(displacement);lastFoot=[...feet];
+  if(scene.walking&&state.actor.grounded&&step>0&&step<28){footTravel+=step;if(footTravel>7){footTravel%=7;const frame=state.actor.frame,dir=vnorm(displacement),side=vnorm([frame.up[1]*dir[2]-frame.up[2]*dir[1],frame.up[2]*dir[0]-frame.up[0]*dir[2],frame.up[0]*dir[1]-frame.up[1]*dir[0]]);footSide*=-1;const cave=volumeDepth(world,feet)>35&&(state.camera?.cutaway??state.cutaway??0)>.28,n=actions.take(3);
+    for(let i=0;i<n;i++){const point=vadd(feet,vadd(vscale(dir,-between(4,11)),vadd(vscale(side,footSide*between(4,9)),vscale(frame.up,between(2,5)))));spawn(point,frame,{kind:K.dust,color:[.76,.64,.52],size:between(5,9),life:between(.48,.88),opacity:.69,speed:0,velocity:vadd(vscale(dir,-between(7,16)),vadd(vscale(side,footSide*between(5,12)),vscale(frame.up,between(4,10)))),gravity:-3,priority:2,source:'footstep',cave});}
+   }}else footTravel=0;
+  if(faunaClock>.30){faunaClock%=.30;if(fauna.length){const e=fauna[faunaCursor++%fauna.length];if(e.moving&&e.position){const frame=planetTangentBasis(e.position),dir=vnorm(e.direction??frame.forward),n=organic.take(2);for(let i=0;i<n;i++){const point=vadd(e.position,vadd(vscale(dir,-between(5,12)),randomOffset(frame,between(-8,8),between(-5,5),between(2,5))));spawn(point,frame,{kind:K.dust,color:e.cave?[.73,.54,.60]:[.72,.63,.53],size:between(4.5,8),life:between(.50,.95),opacity:.60,speed:8,up:between(3,8),gravity:-1,priority:1,source:'fauna',cave:Boolean(e.cave)});}}}}
+  if(miningClock>.085){miningClock%=.085;let hit=state.mining?.hit??null;
+   if(!hit&&state.serverMiningDirection){const a=state.actor;hit=raycastVolume(world,vadd(a.position,vscale(a.frame.up,16)),state.serverMiningDirection,VOLUME_DIG_REACH);if(hit&&vlength(vsub(hit.point,a.position))>VOLUME_DIG_REACH)hit=null;}
+   if(hit?.point){const key=hit.point.map(x=>Math.round(x/4)).join(':')+':'+(state.worldEditRevision??0);if(faceCache?.key!==key)faceCache={key,points:volumeMiningParticleFace(world,hit)};
+    const color=rgb(MATERIALS[hit.material]?.color??0x8c827c).map(v=>.18+v*1.08),frame=planetTangentBasis(hit.normal??vnorm(hit.point)),n=actions.take(4);
+    for(let i=0;i<n;i++){const target=faceCache.points[faceCursor++%faceCache.points.length],point=vadd(target,vscale(frame.up,2));spawn(point,frame,{kind:i%2?K.chip:K.dust,color,size:i%2?between(3.4,6.2):between(5.5,9.5),life:between(.4,.8),opacity:i%2?.94:.62,speed:17,up:between(13,32),gravity:-15,gravityAxis:vnorm(point),priority:3,source:'mining',cave:volumeDepth(world,point)>35&&(state.camera?.cutaway??state.cutaway??0)>.28});}
+   }else faceCache=null;
+  }
+  const impact=state.serverMiningImpact;
+  if(impact&&impact.at!==state.miningImpactSeen){state.miningImpactSeen=impact.at;const frame=planetTangentBasis(impact.normal),color=rgb(MATERIALS[impact.material]?.color??0x8c827c).map(v=>.25+v*1.03),points=impact.samplePoints?.length?impact.samplePoints:[impact.point],n=actions.take(Math.min(18,6+points.length*2));
+   state.particleLastImpact={...impact,emitted:n};
+   for(let i=0;i<n;i++){const source=points[i%points.length],point=vadd(source,vscale(frame.up,3));spawn(point,frame,{kind:i%3===0?K.dust:K.chip,color,size:i%3===0?between(7,12):between(4.5,7.5),life:between(.55,1.1),opacity:i%3===0?.67:1,speed:25,up:between(13,38),gravity:-20,gravityAxis:vnorm(point),priority:3,source:'mining-impact',cave:volumeDepth(world,point)>35&&(state.camera?.cutaway??state.cutaway??0)>.28});}
+  }
+  const batch=pool.pack(state.actor.position,1100);state.particleMetrics={...pool.metrics,drawn:batch.count,caveCount:batch.caveCount,surfaceCount:batch.surfaceCount,enabled:true,emitterCount:candidates.length,floraEmitters:flora.length,caveFloraEmitters:caveFlora.length,miningFacePoints:faceCache?.points.length??0,emitted:counts,totalKinds:{...totalKinds},sources:{...sourceCounts},updateMs:performance.now()-started};return batch;
  };
  scene.events.once('shutdown',()=>pool.clear());
 }

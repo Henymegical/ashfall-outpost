@@ -79,6 +79,7 @@ export function attachVolumeActor(match,player,raw={}){
 }
 export function clearVolumeActor(player){
  retireVolumeMovement(player);
+ delete player.volumeMineResult;
 }
 function syncVolumeCoordinates(match,player){
  const actor=player.volumeActor,p=radialToVolumeGrid(actor.position),depth=volumeDepth(match.volumeWorld,actor.position),surface=depth<30;
@@ -177,6 +178,7 @@ export function volumeCommand(match,player,command){
 }
 export function stepVolumeMatchActor(match,player,dt){
  const actor=player.volumeActor;if(!actor)return;
+ if(player.volumeMineResult?.impact&&match.time-player.volumeMineResult.at>1200)delete player.volumeMineResult.impact;
  actor.health=player.health;
  if(!player.connected){clearVolumeActor(player);return;}
  const input=player.volumeQueue.shift();
@@ -204,13 +206,16 @@ export function stepVolumeMatchActor(match,player,dt){
    const hit=aimVolume(match.volumeWorld,actor,mining.direction);
    if(hit){const plan=manualVolumeDigPlan(match.volumeWorld,hit),r=excavateVolume(match.volumeWorld,plan.center,plan.radius,{player:actor.position});
     if(!r.error){for(const [k,n] of Object.entries(r.reward))player.bag[k]=(player.bag[k]??0)+n;recordVolumeEvidence(match.research.volume,'handMined',Object.values(r.reward).reduce((a,b)=>a+b,0));surveyMining(player.volumeSurvey,depth,r.reward);recordVolumeCatalogue(match.research.volume,match.volumeWorld,r.samples,'manual');for(const id of r.dirty)match.volumeUpdates.add(id);match.volumeRevision++;if(volumeDepth(match.volumeWorld,hit.point)<54)match.volumeNatureDirty=true;}
-    player.volumeMineResult={...r,at:match.time};
+    // Compact cosmetic impact metadata: it describes the actual accepted cut,
+    // not the latest client cursor. It is not part of save or collision state.
+    const samples=r.samples??[],samplePoints=samples.length?Array.from({length:Math.min(8,samples.length)},(_,i)=>samples[Math.floor(i*samples.length/Math.min(8,samples.length))].point):[];
+    player.volumeMineResult={...r,at:match.time,...(!r.error?{impact:{at:match.time,point:hit.point,normal:hit.normal,material:hit.material,faceRadius:plan.faceRadius,samplePoints}}:{})};
    }
    player.volumeMine=mining.held&&hit?{...mining,elapsed:0}:null;
   }
  }
 }
-export const projectVolumeActor=player=>({...serializeVolumePlayer(player.volumeActor),grounded:player.volumeActor.grounded,vertical:player.volumeActor.vertical,heat:player.volumeActor.heat,jumpCooldown:player.volumeActor.jumpCooldown??0,ack:player.volumeAck,moving:player.moving,connected:player.connected,facing:[player.facingX,player.facingY],mining:player.volumeMine?.elapsed??0});
+export const projectVolumeActor=player=>({...serializeVolumePlayer(player.volumeActor),grounded:player.volumeActor.grounded,vertical:player.volumeActor.vertical,heat:player.volumeActor.heat,jumpCooldown:player.volumeActor.jumpCooldown??0,ack:player.volumeAck,moving:player.moving,connected:player.connected,facing:[player.facingX,player.facingY],mining:player.volumeMine?.elapsed??0,...(player.volumeMine&&!player.volumeMine.targetId?{miningDirection:player.volumeMine.direction}:{}),...(player.volumeMineResult?.impact?{miningImpact:player.volumeMineResult.impact}:{})});
 export const serializeVolumeMatch=match=>({version:2,seed:match.volumeWorld.seed,nextId:match.nextId,wave:match.wave,phase:match.phase,volumeWorld:serializePlanetVolume(match.volumeWorld),volumeActors:Object.fromEntries([...match.players].map(([id,p])=>[id,serializeVolumePlayer(p.volumeActor)])),units:[...match.unitsById].map(([id,p])=>({...p,id,deposit:undefined})),natural:[...match.volumeNaturalOverrides],research:match.research,rocketModules:match.rocketModules,coreHealth:match.coreHealth,powerOverride:match.powerOverride,combat:serializeVolumeCombat(match),players:Object.fromEntries([...match.players].map(([id,p])=>[id,{actor:serializeVolumePlayer(p.volumeActor),bag:p.bag,stock:p.stock,gear:p.gear,savedHp:p.savedHp,equipped:p.equipped,survey:p.volumeSurvey}]))});
 export function reconcileVolumeHealth(match,player){
  if(!player.volumeActor)return;player.volumeActor.health=player.health;syncVolumeCoordinates(match,player);
