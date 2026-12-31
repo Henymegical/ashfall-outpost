@@ -36,7 +36,7 @@ export function attachVolumeCaveNavigation(scene,state){
  button.addEventListener('click',toggle);scene.input.keyboard.on('keydown-M',e=>{if(!e.repeat&&!scene.inBag&&!state.menuOpen)toggle();});
  state.drawCaveNavigation=time=>{
   if(!state.session||scene.snapshot?.worldMode!=='volume'||!scene.snapshot?.volumeActors?.[state.session.playerId])return;
-  const actor=state.actor,position=actor.position,depth=volumeDepth(state.world,position);trail=recordCaveTrail(trail,position,depth,(a,b)=>lineClearVolume(state.world,vadd(a,vscale(vnorm(a),14)),vadd(b,vscale(vnorm(b),14))));panel.hidden=depth<22||scene.inBag||state.menuOpen;
+  const actor=state.actor,position=actor.position,depth=volumeDepth(state.world,position);trail=recordCaveTrail(trail,position,depth,(a,b)=>lineClearVolume(state.world,vadd(a,vscale(vnorm(a),14)),vadd(b,vscale(vnorm(b),14))));panel.hidden=depth<22||(state.cutaway??0)<.30||scene.inBag||state.menuOpen;
   if(solo&&time-lastSave>2000){lastSave=time;saveTrail();}
   // The return route belongs to the notebook only; never paint arrows over natural rock.
   if(panel.hidden||!open||time-lastDraw<125||!ctx)return;lastDraw=time;

@@ -48,6 +48,7 @@ vec3 biomeClimate(vec3 n){
  return texture2D(uClimate,vec2((face*uClimateSize+p.x)/(6.*uClimateSize),p.y/uClimateSize)).rgb;
 }
 void main(){
+ if(uMode>1.5&&(uCutaway<.48||uDepth<50.))discard;
  // The deep cut cap covers most pixels, but pure sealed rock is deliberately
  // exactly the same dark as the sky. Skip triplanar textures and all 8 lights
  // on these pixels instead of shading an invisible plane.
@@ -60,7 +61,8 @@ void main(){
  float mouthCoverage=0.;
  for(int j=0;j<2;j++){vec4 cut=uMouthCuts[j];if(cut.w>35.)mouthCoverage=max(mouthCoverage,1.-smoothstep(cut.w-30.,cut.w+12.,distance(vWorld,cut.xyz)));}
  if(uMode>0.5&&uMode<1.5&&uCutaway>.92)discard;
- if(uMode<.5&&uWalkSection<.5&&uCutaway>.65&&smoothstep(335.,505.,distance(vWorld,uPlayer))*smoothstep(.65,.97,uCutaway)>h(floor(vWorld/3.2)))discard;
+ // The distant surface darkens continuously during the transition. Do not
+ // perforate the entire terrain into noisy holes while the roof is opening.
  if(uMode<.5&&uWalkSection<.5&&uCutaway>.97&&distance(vWorld,uPlayer)>345.){gl_FragColor=vec4(floor(vec3(.054,.049,.075)*96.)/96.,1.);return;}
  if(uMode<.5&&uWalkSection<.5&&uMeshFade<.999&&distance(vWorld,uPlayer)>190.0&&h(floor(vWorld/3.2))>uMeshFade)discard;
  vec3 n=normalize(vNormal),radial=normalize(vWorld);
@@ -82,12 +84,15 @@ void main(){
  }
  // Most sealed rock is invisible. Only the real cap adjoining a connected
  // walkable chamber receives a short textured shale shoulder.
- if(uMode>1.5&&uWalkSection>.5&&uCutaway>.92&&uGrade<.5&&uGrain<.5&&walkCoverage<.025&&vColor.r<.018){
+ if(uMode>1.5&&uWalkSection>.5&&uCutaway>.92&&uGrade<.5&&uGrain<.5&&walkCoverage<.025&&vColor.r<.018&&distance(vWorld,uPlayer)>250.){
   gl_FragColor=vec4(floor(vec3(.054,.049,.075)*96.)/96.,1.);return;
  }
- float fade=smoothstep(roof-4.0,roof+8.0,height)*smoothstep(.06,.68,uCutaway);
+ // Advance a real section boundary down through the rock. Only the narrow
+ // edge of that boundary is feathered, never the whole visible surface.
+ float clipRoof=roof+300.*(1.-smoothstep(.10,.88,uCutaway));
+ float fade=smoothstep(clipRoof-4.,clipRoof+5.,height)*step(.06,uCutaway);
  if(uWalkSection>.5&&uMode<.5&&uCutaway>.92&&walkCoverage<.025)discard;
- if(uMode<1.5&&((uCutaway>.92&&height>roof+.5)||(uCutaway<=.92&&fade>h(floor(vWorld/3.2)))))discard;
+ if(uMode<1.5&&uCutaway>.06&&((uCutaway>.92&&height>roof+.5)||(uCutaway<=.92&&fade>h(floor(vWorld/3.2)))))discard;
  float radialLight=0.76+0.24*max(0.0,dot(n,radial));
  float diffuse=0.63+0.37*max(0.0,dot(n,normalize(vec3(-0.3,-0.5,0.9))));
  float shade=floor(diffuse*18.0)/18.0;
@@ -134,19 +139,20 @@ void main(){
  if(uMouthActive>.5&&uMode<1.5&&uCutaway<.85){
   vec3 offset=vWorld-uMouth,up=normalize(uMouth),side=normalize(cross(up,uMouthForward));
   float along=dot(offset,uMouthForward),across=abs(dot(offset,side));
-  float mouthZone=smoothstep(-110.,-25.,along)*(1.-smoothstep(148.,230.,along))*(1.-smoothstep(46.,100.,across));
+  float mouthZone=smoothstep(-145.,-65.,along)*(1.-smoothstep(148.,230.,along))*(1.-smoothstep(40.,100.,across));
   float exposed=(1.-max(0.,dot(n,radial)))*mouthZone;
   float seams=smoothstep(.57,.89,sin(dot(offset,up)*.17+sin(along*.045)*1.5+across*.045));
-  float approach=mouthZone*(1.-smoothstep(16.,49.,across))*(1.-smoothstep(65.,132.,along));
-  color=mix(color,color*vec3(1.12,1.04,.98)+vec3(.023,.014,.006),approach*.55);
+  float approach=mouthZone*(1.-smoothstep(16.,49.,across))*(1.-smoothstep(82.,145.,along));
+  color=mix(color,color*vec3(1.15,1.08,1.01)+vec3(.027,.018,.009),approach*.63);
   color=mix(color,color*vec3(1.31,1.20,1.12)+vec3(.032,.024,.016),exposed*.75);
   color+=exposed*seams*vec3(.07,.046,.026);
-  float inset=smoothstep(2.,43.,-dot(offset,up))*mouthZone*(1.-smoothstep(35.,70.,across));
-  // Dark exposed interior is actual shaded stone and floor, not the sky.
-  color=mix(color,vec3(.055,.051,.071)+grain*.12,inset*.83);
+  float inset=smoothstep(15.,70.,-dot(offset,up))*smoothstep(35.,146.,along)*mouthZone*(1.-smoothstep(35.,70.,across));
+  // The actual rocky ramp must still read as traversable ground. Preserve
+  // the source texture and normal shading while gradually darkening inward.
+  color=mix(color,color*vec3(.57,.62,.75)+vec3(.008,.009,.017),inset*.74);
  }
  // Coloured micro-art remains crisp, but gentle in underground stone.
- if(uMode>.5&&uMode<1.5){float inset=smoothstep(.43,.88,vColor.b);color=mix(color,vec3(.055,.051,.071)+grain*.12,inset*.83);}
+ if(uMode>.5&&uMode<1.5){float inset=smoothstep(.43,.88,vColor.b);color=mix(color,color*vec3(.58,.63,.74)+vec3(.008,.009,.015),inset*.78);}
  color+=(detail-vec3(detail.r))*(.51-.25*underground);
  float lowerShade=clamp((3072.0-length(vWorld))/54.0,-.8,1.0);
  color+=vec3(.016,.022,.028)*max(0.0,-lowerShade)*(1.0-underground);
@@ -179,6 +185,10 @@ void main(){
   if(uWalkSection>.5)unlit=max(.20*smoothstep(250.,550.,distance(vWorld,uPlayer)),(1.-walkCoverage)*.9);
   color=mix(color,vec3(.054,.049,.075),unlit);
  }
+ if(uMode<1.5&&uCutaway>.10){
+  float sectionShade=smoothstep(clipRoof-58.,clipRoof+4.,height)*smoothstep(.10,.70,uCutaway);
+  color=mix(color,vec3(.054,.049,.075),sectionShade*.86);
+ }
  for(int i=0;i<8;i++){if(i>=uLightCount)break;float d=distance(vWorld,uLights[i])/max(1.0,uLightRadius[i]);float light=exp(-d*d*1.7)*uLightStrength[i];color+=light*uLightColor[i];}
  // All exterior emitters share one physical, continuously sampled light
  // field. No nearest-light cutoff and no projected flat screen glows.
@@ -201,13 +211,20 @@ void main(){
    lip=max(lip,shoulder*.73);
   }
   vec3 dark=vec3(.054,.049,.075);
+  // Nearby solid beyond the passage is a dark section of rock, not an
+  // empty sky rectangle. Keep its relief subdued and fade the actual cap
+  // smoothly into the remote darkness without exposing disconnected air.
+  float nearRock=(1.-smoothstep(100.,250.,distance(vWorld,uPlayer)))*(1.-walkOpening);
+  vec3 darkRock=vec3(.084,.085,.101)+grain*.23+(detail-vec3(detail.r))*.13+strata*vec3(.010,.008,.004);
+  dark=mix(dark,darkRock,nearRock*.82);
   vec3 shale=mix(vec3(.225,.216,.239),rock,.37)+grain*.68;
   shale*=mix(1.0,.76,front*.65);
   shale+=shoulder*strata*vec3(.024,.017,.010);
   color=mix(dark,shale,lip*.94);
   color+=lip*strata*vec3(.025,.018,.012);
   color=mix(color,dark,edge);
-  if(h(floor(vWorld/3.2))>smoothstep(.28,.90,uCutaway))discard;
+  // The cut cap is behind the retained roof until it is physically exposed.
+  // A second screen-wide dissolve would show black speckling over the slope.
  }
  // Natural low ground is still exterior, not an underground stratum.
  float atmosphere=worldAtmosphere(uPlayer,vWorld,uCutaway,uTime)*step(uMode,1.5)*uFog;

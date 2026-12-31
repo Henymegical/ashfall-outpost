@@ -81,6 +81,14 @@ try{
   await get('(v.distance=580,true)');await until(()=>get('Math.abs(v.visualZoom-1)<.025'),'restore original optical zoom');
  }
  await walk(mouth.approach,17);await shot('03-natural-mouth');const approach=await state();samples.push(approach);console.log('approach',approach.position,approach.depth);
+ if(process.env.VOLUME_MOUTH_ORBIT_QA==='1'){
+  const baseDistance=await get('v.distance');for(let i=0;i<5;i++)await pointer({x:640,y:400},'mouseWheel',{deltaX:0,deltaY:-240});await until(()=>get('v.distance===300&&Math.abs(v.visualZoom-580/300)<.03'),'zoomed actual cave entrance');
+  for(let i=0;i<4;i++){const p=await state();assert.ok(p.camera.cutaway<.16&&p.metrics.gl===0);await shot('03m-mouth-orbit-'+i);const prior=await get('v.orbit.yaw');await press('Q');await wait(180);await press('Q',false);await until(()=>get('v.orbit.yaw===v.orbit.target&&Math.abs(v.orbit.yaw-('+prior+'))>20'),'next physical mouth view');}
+  await evaluate('document.querySelector("#volume-dev-camera").click()');await until(()=>get('v.devCamera.enabled'),'entrance DEV');
+  await pointer({x:650,y:500},'mousePressed',{button:'middle',buttons:4,clickCount:1});await pointer({x:650,y:360},'mouseMoved',{button:'middle',buttons:4});await pointer({x:650,y:360},'mouseReleased',{button:'middle',buttons:0,clickCount:1});
+  const low=await until(()=>get('v.camera.pitch<.35&&({pitch:v.camera.pitch,gl:v.renderer.metrics.gl})'),'low-angle real entrance');assert.equal(low.gl,0);await shot('03m-mouth-low');
+  await evaluate('document.querySelector("#volume-dev-camera").click()');await until(()=>get('!v.devCamera.enabled&&v.camera.pitch>.7'),'restore normal entrance camera');for(let i=0;i<Math.ceil((baseDistance-300)/65);i++)await pointer({x:640,y:400},'mouseWheel',{deltaX:0,deltaY:240});await get('(v.distance='+baseDistance+',true)');await until(()=>get('Math.abs(v.visualZoom-580/'+baseDistance+')<.03'),'restore entrance zoom');console.log('VOLUME_MOUTH_ORBIT_PASS',JSON.stringify(low));
+ }
  if(process.env.VOLUME_DECOR_QA==='1'){
   let found=null,turns=0;
   for(let i=0;i<4;i++){await wait(700);const m=await get('v.caveDecorMetrics');console.log('ENTRANCE_DECOR',JSON.stringify(m));
@@ -112,7 +120,7 @@ try{
    const from=mainPath[i-1],len=vlength(vsub(target,from)),steps=Math.ceil(len/44);
    for(let j=1;j<steps;j++)await walk(vadd(from,vscale(vsub(target,from),j/steps)),20);
   }
-  const p=await walk(target,18);await keys('');await wait(400);const s=await state();samples.push(s);console.log('tunnel',i,s.position,s.depth);await shot('04-tunnel-'+i);if(scavengerQA&&i>=forkIndex){for(let j=0;j<3;j++){await observeScavenger();if(scavengerSeen?.phase==='forage')break;await wait(300);}}if(i===1&&stopVideo)await stopVideo();
+  const p=await walk(target,18);await keys('');await wait(400);const s=await state();samples.push(s);console.log('tunnel',i,s.position,s.depth);await shot('04-tunnel-'+i);if(process.env.VOLUME_MOUTH_ORBIT_QA==='1'&&i===0){assert.ok(s.camera.cutaway<.30,'open descent should retain exterior');console.log('VOLUME_OPEN_DESCENT_PASS',s.depth,s.camera.cutaway);}if(scavengerQA&&i>=forkIndex){for(let j=0;j<3;j++){await observeScavenger();if(scavengerSeen?.phase==='forage')break;await wait(300);}}if(i===1&&stopVideo)await stopVideo();
   if(loopBranch&&i===forkIndex){
    undergroundCheckpoint=true;
    await until(()=>get('!document.querySelector("#volume-cave-map").hidden&&v.renderer.metrics.sectionConnectivity?.walkable>0'),'real fork section');

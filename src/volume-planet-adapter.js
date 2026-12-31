@@ -23,7 +23,7 @@ import {attachVolumeShadows} from './volume-shadows.js';
 import {attachVolumeTouchControls,volumeTouchAxes} from './volume-touch-controls.js';
 import {VOLUME_PLAYER_SHOT_INTERVAL,VOLUME_PLAYER_AIM_HOLD} from '../shared/simulation/volume-combat.js';
 import {volumeNatureRange,volumeNatureOpacity,volumeHorizonFade,volumeDistanceFade,volumeSurfaceFade,volumeRetirementOpacity,volumeEditsAffectNature,volumeUnsupportedNature,filterVolumeNature,volumeNatureRequestCurrent} from './volume-nature-stream.js';
-import {createVolumeCameraFollow,updateVolumeCameraFollow} from './volume-camera-follow.js';
+import {createVolumeCameraFollow,updateVolumeCameraFollow,volumeEntranceCutaway} from './volume-camera-follow.js';
 import {attachVolumeLighting} from './volume-lighting.js';
 import {attachVolumeAtmosphere} from './volume-atmosphere.js';
 import {attachVolumeFinish} from './volume-finish.js';
@@ -160,7 +160,9 @@ export function attachVolumePlanet(scene,saved){
  const oldStatus=scene.updateStatus.bind(scene),oldSelect=scene.select.bind(scene);
  const updateCamera=(dt=16)=>{
   size();state.orbit.advance(dt);cameraSettings.yaw=state.orbit.yaw;state.yaw=state.orbit.yaw*Math.PI/180;state.targetYaw=state.orbit.target*Math.PI/180;
-  const depth=volumeDepth(world,actor.position),cut=Math.max(0,Math.min(1,(depth-12)/65));
+  const depth=volumeDepth(world,actor.position),now=performance.now();
+  if(now-(state.cutProbeAt??-Infinity)>75){state.cutProbeAt=now;state.cutProbe=volumeEntranceCutaway(world,actor.position,depth);}
+  const cut=state.cutProbe??0;
   // Continuous camera framing; opening the visible roof never alters the
   // actual solid density or the player's collision and mining authority.
   state.cutaway+=(cut-state.cutaway)*(1-Math.exp(-dt/180));

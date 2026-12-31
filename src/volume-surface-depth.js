@@ -24,7 +24,8 @@ void main(){
  float mouthCoverage=0.;for(int j=0;j<2;j++){vec4 cut=uMouthCuts[j];if(cut.w>35.)mouthCoverage=max(mouthCoverage,1.-smoothstep(cut.w-30.,cut.w+12.,distance(vWorld,cut.xyz)));}
  if(uMode<.5&&uMeshFade<.999&&distance(vWorld,uPlayer)>190.&&h(floor(vWorld/3.2))>uMeshFade)discard;
  float height=length(vWorld)-length(uSectionCenter)-dot(vWorld-uSectionCenter,uCutSlope)-clamp(dot(vWorld-uSectionCenter,uCutRear),0.,100.)*.26;
- float fade=smoothstep(uRoof-4.,uRoof+8.,height)*smoothstep(.06,.68,uCutaway);
+ float clipRoof=uRoof+300.*(1.-smoothstep(.10,.88,uCutaway));
+ float fade=smoothstep(clipRoof-4.,clipRoof+5.,height)*step(.06,uCutaway);
  if(fade>h(floor(vWorld/3.2)))discard;
  float depth=max(0.,3072.-length(vWorld));
  if(uMode<.5&&uDepth<18.&&depth<32.){float blend=smoothstep(uCut+140.,uCut+420.,distance(vWorld,uPlayer))*(1.-mouthCoverage);if(blend>h(floor(vWorld/3.2)))discard;}

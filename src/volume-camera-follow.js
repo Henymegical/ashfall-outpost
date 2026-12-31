@@ -1,5 +1,26 @@
-import {vadd,vsub,vscale,vlength,vdot} from '../shared/simulation/planet-volume.js';
+import {vadd,vsub,vscale,vlength,vdot,vnorm,volumeDepth,sampleVolumeDensity} from '../shared/simulation/planet-volume.js';
 const cap=(v,n)=>{const l=vlength(v);return l>n?vscale(v,n/l):v;};
+const smooth=t=>{t=Math.max(0,Math.min(1,t));return t*t*(3-2*t);};
+// Surface-local depressions are still exterior. Only begin the cave camera
+// cut when a genuine overhang is ahead or above the player's position.
+// Sample the same physical density as collision; no camera-yaw dependence.
+export function volumeEntranceCutaway(world,position,depth=volumeDepth(world,position)){
+ const cut=Math.max(0,Math.min(1,(depth-12)/65));
+ if(cut===0||depth>115)return cut;
+ const m=world.entrances.find(e=>e.entry&&vlength(vsub(e.surface,position))<225);
+ if(!m)return cut;
+ const {forward}=m.entry,roofAt=p=>{
+  const up=vnorm(p),limit=Math.max(54,volumeDepth(world,p)+25);
+  let cover=0;
+  for(let h=22;h<=limit;h+=12)cover=Math.max(cover,smooth((sampleVolumeDensity(world,vadd(p,vscale(up,h)))-2)/12));
+  return cover;
+ };
+ const up=vnorm(position),ahead=d=>vadd(position,vadd(vscale(forward,d),vscale(up,-d*.40)));
+ const a=roofAt(position),b=roofAt(ahead(35)),c=roofAt(ahead(68));
+ // Begin gently under the approaching brow, but not simply because the
+ // player is walking down an open-to-sky slope.
+ return cut*Math.max(a,.30*b,.12*c,smooth((depth-62)/48));
+}
 // A purely visual orbit target with bounded lag and velocity lead. World
 // input, aiming, collision and game state use the real actor position.
 export function createVolumeCameraFollow(){return {focus:null,last:null,lead:[0,0,0]};}

@@ -19,6 +19,10 @@ export function volumeCaveDecorCandidates(world,position){
    const key=id+':'+i,a=(i/count+r)*Math.PI*2,l=extent*(.55+hash(key,world.seed^0x98b)*.25);
    const p=vadd(center,vadd(vscale(frame.right,Math.cos(a)*l),vscale(frame.forward,Math.sin(a)*l))),support=floor(world,p),point=support?.point;
    if(!point||volumeDepth(world,point)<25||vlength(vsub(point,position))>preload-15)continue;
+   // The shallow throat is a recognizable route, not a row of large props
+   // across the approach. Plants and scree keep their genuine side support.
+   const entry=world.entrances.find(e=>e.entry&&vlength(vsub(e.surface,point))<240);
+   if(entry){const q=vsub(point,entry.surface),along=vdot(q,entry.entry.forward)/entry.entry.lengthScale,across=vdot(q,entry.entry.side)/entry.entry.lengthScale;if(along>-100&&along<145&&Math.abs(across)<29)continue;}
    const mineral=volumeGeology(world,vadd(point,vscale(vnorm(point),-3)));
    const biome=caveBiomeAt(world,point),profile=VOLUME_CAVE_BIOMES[biome],roll=hash(key,world.seed^0x11);
    const type=kindHint??(roll>.22?profile.flora:mineral==='stone'||mineral==='ore'?'shale':'mineral');

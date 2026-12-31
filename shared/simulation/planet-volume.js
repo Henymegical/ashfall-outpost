@@ -56,7 +56,7 @@ export function naturalMouth(world,radial=null,index=0){
   branch('side',[tunnel[4],point(460,157,-110),point(470,193,-240),point(550,225,-345)],point(550,225,-345),74,105),
   branch('deep',[last,point(785,271,-68),point(910,321,-154),point(1020,368,-48),point(1150,415,65)],point(1150,415,65),88,122)
  ]:[];
- return {id:'mouth:'+index,index,radial:n,surface,approach:point(-75,0),tunnel,chamber,lobes,branches};
+ return {id:'mouth:'+index,index,radial:n,surface,approach:point(-75,0),tunnel,chamber,lobes,branches,entry:{forward:tangent,side:lateralAxis,lengthScale,depthScale}};
 }
 export function generateVolumeEntrances(world){
  const result=[naturalMouth(world)],golden=2.399963229728653,offset=random(world.seed,5,7,3)*Math.PI*2;
@@ -133,6 +133,21 @@ export function baseVolumeDensity(world,p,features=null){
  // Only one named geological entrance is guaranteed. Other cavities become
  // exposed naturally when erosion or the player opens the actual rock.
  const list=features??featureList(world,volumeChunkKey(p));
+ // A low bedrock outcrop frames the eroded entrance. It is actual density
+ // on the same planet, not an entrance model. The swept tunnel below will
+ // carve the crown and preserve its original air and vertical clearance.
+ // Keep the deposit local, with weathered shoulders and a rounded rock brow
+ // behind the opening, so the mouth is an opening in a slope rather than a
+ // hole in an otherwise flat field.
+ if(shell<32)for(const mouth of list.protectedMouths??[]){
+  if(!mouth.entry)continue;
+  const {forward,side,lengthScale}=mouth.entry,offset=vsub(p,mouth.surface),along=vdot(offset,forward)/lengthScale,across=vdot(offset,side)/lengthScale;
+  if(along<-18||along>275||Math.abs(across)>132)continue;
+  const window=smooth((along+18)/72)*(1-smooth((along-232)/43))*(1-smooth((Math.abs(across)-70)/62));
+  const shoulder=smooth((Math.abs(across)-26)/35),brow=smooth((along-63)/67),variation=.88+.12*Math.sin(across*.047+along*.024+mouth.index);
+  const raised=window*(22*shoulder+56*brow*(1-.46*shoulder))*variation*(1-smooth((shell-12)/20));
+  density=Math.max(density,shell+raised);
+ }
  // Protect the terrain underneath the starter ramp from unrelated random
  // cavities. The chamber itself joins the network at a normal floor level.
  // Excavation edits still apply afterwards and can open new connections.
@@ -155,6 +170,19 @@ export function baseVolumeDensity(world,p,features=null){
    cave=(Math.sqrt(horizontal/(f.rh*f.rh)+vertical*vertical/(f.r*f.r))-1)*f.r+rough;
   }else cave=Math.sqrt(segmentDistanceSquared(p,f.a,f.b))-f.r;
   density=Math.min(density,f.mouth?cave:cave+(64-cave)*protection);
+ }
+ // Expose an eroded, directional approach above the existing tunnel. This
+ // only removes stone in a small surface-local wedge; the true tunnel floor,
+ // roof further inside and the underground network remain authoritative.
+ // Longitudinal grade and side talus meet the undisturbed surface at zero
+ // depth instead of presenting a round vertical hole to the approaching actor.
+ for(const mouth of list.protectedMouths??[]){
+  if(!mouth.entry||shell>70)continue;
+  const {forward,side,lengthScale,depthScale}=mouth.entry,offset=vsub(p,mouth.surface),along=vdot(offset,forward)/lengthScale,across=vdot(offset,side)/lengthScale;
+  if(along<-130||along>144||Math.abs(across)>100)continue;
+  const bend=5*Math.sin(along*.023+mouth.index),width=52+9*Math.sin(along*.035+mouth.index*.8),edge=Math.abs(across-bend),grade=clamp((along+130)/206,0,1)*46*depthScale;
+  const taper=1-smooth((along-76)/68),floorDepth=grade*taper*Math.max(0,1-Math.pow(edge/width,2.1));
+  if(floorDepth>.1)density=Math.min(density,shell-floorDepth);
  }
  // Mineral-weathered chamber walls have coherent roughness, not a voxel
  // checkerboard. Keep boundary values world-locked across chunk seams.

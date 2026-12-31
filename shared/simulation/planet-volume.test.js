@@ -45,7 +45,26 @@ test('chunk-local mouth protection retains exact pre-optimization density across
  // including starter branches, remote entrances and neighbouring chunks.
  for(const seed of [7,54,10000]){
   const w=createPlanetVolume(seed),points=[...w.mouth.tunnel,...w.mouth.branches.flatMap(b=>b.path),...w.entrances.slice(1,3).flatMap(m=>m.tunnel)];
+  // Keep the older checksum as an independent test of the unchanged
+  // protected network, before the intentionally added surface entry wedge.
+  for(const mouth of w.entrances)mouth.entry=null;
   const keys=[...new Set(points.map(volumeChunkKey))];for(const k of keys.slice(0,5)){const [x,y,z]=k.split(':').map(Number);keys.push([x,y+1,z].join(':'));}
   const h=createHash('sha256');for(const id of keys)h.update(Buffer.from(volumeChunk(w,id).values.buffer));assert.equal(h.digest('hex'),expected[seed]);
+ }
+});
+
+test('natural mouth exposes a graded directional approach without altering the deep cave',async()=>{
+ const {raycastVolume}=await import('./planet-volume-mesh.js');
+ for(const seed of [7,54,10000]){
+  const w=createPlanetVolume(seed),old=createPlanetVolume(seed),m=w.mouth,{forward,side}=m.entry;
+  for(const e of old.entrances)e.entry=null;
+  const hit=(world,along,across)=>{const n=vnorm(vadd(m.surface,vadd(vscale(forward,along),vscale(side,across)))),r=planetSurfaceRadius(world,n),h=raycastVolume(world,vscale(n,r+60),vscale(n,-1),220);assert.ok(h);return r-Math.hypot(...h.point);};
+  let prev=hit(w,-140,0);
+  for(let a=-120;a<=100;a+=20){const depth=hit(w,a,0);assert.ok(depth>=prev-1&&depth-prev<13,`walkable grade ${seed} ${a}: ${prev} to ${depth}`);prev=depth;}
+  assert.ok(hit(w,-40,0)>hit(old,-40,0)+10);assert.ok(hit(w,-40,0)>hit(w,-40,75)+12);assert.ok(Math.abs(hit(w,-40,75)-hit(old,-40,75))<.2);
+  // The actual rock brow connects continuously to the buried terrain: no
+  // thin isolated floating cap with another opening immediately behind it.
+  for(let a=160;a<=260;a+=20)assert.ok(hit(w,a,0)<0,`continuous roof ${seed} ${a}`);
+  for(const p of [...m.tunnel.slice(3),m.chamber,...m.branches.flatMap(b=>b.path)])for(const d of [-48,0,48]){const q=vadd(p,vscale(vnorm(p),d));assert.equal(baseVolumeDensity(w,q),baseVolumeDensity(old,q));}
  }
 });
