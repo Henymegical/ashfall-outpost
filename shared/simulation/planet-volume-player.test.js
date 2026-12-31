@@ -40,7 +40,12 @@ test('starter cave has an actual walkable slope in both directions across seeds'
 });
 test('a player can actually circumnavigate the compact globe on foot without a coordinate wrap or teleport',()=>{
  for(const seed of [7,54,10000]){
-  const w=createPlanetVolume(seed),p=createVolumePlayer(w),start=[...p.position];let closest=Infinity,south=false,maxStep=0;
+  const w=createPlanetVolume(seed);
+  // Pick a walkable great circle rather than deliberately falling into one
+  // of the new natural entrances. The actor never changes charts or teleports.
+  const routes=Array.from({length:180},(_,i)=>[Math.cos(i*Math.PI/180),Math.sin(i*Math.PI/180),0]).map(h=>({h,clear:Math.min(...w.entrances.flatMap(m=>m.tunnel.slice(0,3).map(p=>Math.abs(vdot(p,[-h[1],h[0],0])))))}));
+  const forward=routes.sort((a,b)=>b.clear-a.clear)[0].h;
+  assert.ok(forward);const p=createVolumePlayer(w,{forward}),start=[...p.position];let closest=Infinity,south=false,maxStep=0;
   for(let i=0;i<1650;i++){
    const distance=stepVolumePlayer(w,p,{y:1,x:0},50);maxStep=Math.max(maxStep,distance);
    if(p.position[2]<-w.radius*.95)south=true;
@@ -48,4 +53,18 @@ test('a player can actually circumnavigate the compact globe on foot without a c
   }
   assert.ok(south);assert.ok(closest<12,'return to actual outpost on seed '+seed);assert.ok(maxStep<25,'no teleport');assert.ok(p.health>95);
  }
+});
+test('multiple natural mouths scattered over the planet enter the same volume and a remote one is walkable both ways',()=>{
+ const w=createPlanetVolume(7);assert.ok(w.entrances.length>=12);
+ const m=w.entrances.find(e=>e.index>0&&e.radial[2]<0),p=createVolumePlayer(w,{position:vadd(m.approach,vscale(vnorm(m.approach),5))});
+ assert.ok(vlength(vsub(p.position,m.approach))<25);
+ const walk=goal=>{
+  for(let i=0;i<800;i++){const d=vsub(goal,p.position),h=vsub(d,vscale(p.frame.up,vdot(d,p.frame.up)));if(vlength(h)<17)return;
+   const length=vlength(h);stepVolumePlayer(w,p,{x:vdot(h,p.frame.right)/length,y:vdot(h,p.frame.forward)/length},32);}
+  assert.fail('remote mouth blocked at '+volumeDepth(w,p.position));
+ };
+ for(const point of m.tunnel.slice(1))walk(point);
+ assert.ok(volumeDepth(w,p.position)>120);
+ for(const point of m.tunnel.slice(0,-1).reverse())walk(point);
+ walk(m.approach);assert.ok(volumeDepth(w,p.position)<28);
 });

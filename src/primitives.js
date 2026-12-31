@@ -1221,12 +1221,12 @@ function torso(g,facing,bob,leanX=0,leanY=0){
   poly(g,0x382b3a,[p(-6,-16),p(6,-16),p(5,-13),p(-5,-13)]);
   g.fillStyle(0xaf8874).fillRect(-1.6+leanX,-16-bob+leanY,3.2,3.2);
 }
-function explorer(g,facing,{moving=false,time=0,moveFacing=facing,mining=0,equipment='carbine',aiming=false,slope=0,recoil=0,terrainPose=false,gear}={}) {
+function explorer(g,facing,{moving=false,time=0,moveFacing=facing,mining=0,equipment='carbine',aiming=false,slope=0,recoil=0,terrainPose=false,gear,gait:motionGait,walkPhase}={}) {
   shadow(g,26,15);
   const grade=terrainPose&&moving?slope:0;
   const leanX=moveFacing.x*grade*8,leanY=moveFacing.y*grade*3;
   const strideGain=1-Math.max(0,slope)*(terrainPose?.62:.3)+Math.max(0,-slope)*(terrainPose?.24:.12);
-  const gait=moving?Math.sin(time/83)*strideGain:0,bob=moving?Math.abs(gait)*2.5:Math.sin(time/420)*.85,
+  const amplitude=motionGait??(moving?1:0),gait=Math.sin(walkPhase??time/83)*strideGain*amplitude,bob=Math.abs(gait)*2.5+(1-amplitude)*Math.sin(time/420)*.85,
     rear=facing.y<-.45,side=facing.x<0,profile=Math.abs(facing.x);
   const shoulderSpan=8-profile*3;
   const walk=[];

@@ -272,7 +272,7 @@ class Planet extends Phaser.Scene {
 
   drawProp(p){
     if(p.kind==='cave')drawCaveMouth(this,p);
-    else createProp(this,p,Boolean(this.volumeMode));
+    else createProp(this,p,false);
   }
 
   hasCore(){ return this.units.some(p=>p.kind==='relay') }
@@ -341,7 +341,7 @@ class Planet extends Phaser.Scene {
     if(this.building){
       const p=this.ghost=unit(kind,0,0,this.dir,this.portLane);
       this.portLane=p.portLane;
-      createProp(this,p,Boolean(this.volumeMode)).disableInteractive().setDepth(19998).setVisible(false);
+      createProp(this,p,false).disableInteractive().setDepth(19998).setVisible(false);
       p.powered=true;
       paintEquipment(p);
       p.marker.setVisible(false);

@@ -32,14 +32,30 @@ export function volumeTemperature(world,p){
  return -32+depth*.055+1350*inner;
 }
 export const volumeGravity=(p,magnitude=9.81)=>vscale(vnorm(p),-magnitude);
-export function naturalMouth(world){
- const n=vnorm([.072,.048,1]),surface=vscale(n,planetSurfaceRadius(world,n)),tangent=vnorm(vsub([1,0,0],vscale(n,n[0])));
- const point=(arc,depth)=>{const a=arc/world.radius,direction=vadd(vscale(n,Math.cos(a)),vscale(tangent,Math.sin(a)));return vscale(direction,planetSurfaceRadius(world,direction)-depth);};
+const tangentAt=(n,axis)=>vnorm(vsub(axis,vscale(n,vdot(n,axis))));
+const cross=(a,b)=>[a[1]*b[2]-a[2]*b[1],a[2]*b[0]-a[0]*b[2],a[0]*b[1]-a[1]*b[0]];
+export function naturalMouth(world,radial=null,index=0){
+ const n=radial?vnorm(radial):vnorm([.072,.048,1]),surface=vscale(n,planetSurfaceRadius(world,n));
+ const base=tangentAt(n,Math.abs(n[0])>.90?[0,1,0]:[1,0,0]),normal=vnorm(cross(n,base)),angle=index?random(world.seed^0x9b21,index,1,0)*Math.PI*2:0;
+ const tangent=vnorm(vadd(vscale(base,Math.cos(angle)),vscale(normal,Math.sin(angle))));
+ const lengthScale=index?.85+random(world.seed,index,7,9)*.35:1,depthScale=index?.75+random(world.seed,index,9,7)*.30:1;
+ const point=(arc,depth)=>{const a=arc*lengthScale/world.radius,direction=vadd(vscale(n,Math.cos(a)),vscale(tangent,Math.sin(a)));return vscale(direction,planetSurfaceRadius(world,direction)-depth*depthScale);};
  // The entrance is an ordinary sloped passage in the same rock, not a
  // vertical shaft: every section is deliberately traversable both ways.
  const tunnel=[point(0,-28),point(72,0),point(175,42),point(290,85),point(410,132),point(535,181),point(660,225)];
- const last=tunnel.at(-1),chamber=vadd(last,vscale(vnorm(last),45));
- return {radial:n,surface,approach:point(-75,0),tunnel,chamber};
+ const last=tunnel.at(-1),up=vnorm(last),side=vnorm(cross(tangent,up)),chamber=vadd(last,vscale(up,45));
+ const lobes=[{center:vadd(vadd(last,vscale(side,82)),vscale(up,21)),r:64,rh:83},{center:vadd(vadd(last,vscale(side,-76)),vscale(up,17)),r:60,rh:73}];
+ return {id:'mouth:'+index,index,radial:n,surface,approach:point(-75,0),tunnel,chamber,lobes};
+}
+export function generateVolumeEntrances(world){
+ const result=[naturalMouth(world)],golden=2.399963229728653,offset=random(world.seed,5,7,3)*Math.PI*2;
+ // Deterministic, widely distributed natural entrances all belong to the same
+ // density field. They are actual open rock and have no transition trigger.
+ for(let i=0;i<15;i++){
+  const z=1-2*(i+.5)/15,r=Math.sqrt(1-z*z),a=i*golden+offset,n=[r*Math.cos(a),r*Math.sin(a),z];
+  if(vdot(n,result[0].radial)>.94)continue;result.push(naturalMouth(world,n,i+1));
+ }
+ return result;
 }
 function segmentDistanceSquared(p,a,b){
  const d=vsub(b,a),v=vsub(p,a),l=vdot(d,d),t=l?clamp(vdot(v,d)/l,0,1):0;return vdot(vsub(v,vscale(d,t)),vsub(v,vscale(d,t)));
@@ -65,10 +81,15 @@ function featureList(world,chunk){
    const r=28+h%23;if(relevant(a.center,b.center,r))features.push({a:a.center,b:b.center,r});
   }
  }
- const mouth=world.mouth;
- for(let i=1;i<mouth.tunnel.length;i++){const a=mouth.tunnel[i-1],b=mouth.tunnel[i],r=43;if(relevant(a,b,r))features.push({a,b,r,mouth:true});}
- const last=mouth.chamber,r=88;if(relevant(last,last,r))features.push({a:last,b:last,r,mouth:true});
- world.features.set(chunk,features);if(world.features.size>MAX_FEATURE_CACHE)world.features.delete(world.features.keys().next().value);return features;
+ for(const mouth of world.entrances){
+  for(let i=1;i<mouth.tunnel.length;i++){
+   const a=mouth.tunnel[i-1],b=mouth.tunnel[i],r=43,rh=[54,58,66,59,70,62][i-1];
+   if(relevant(a,b,rh))features.push({a,b,r,rh,mouth:mouth.id});
+  }
+  const last=mouth.chamber,r=88,rh=112;if(relevant(last,last,rh))features.push({a:last,b:last,r,rh,mouth:mouth.id});
+  for(const lobe of mouth.lobes)if(relevant(lobe.center,lobe.center,lobe.rh))features.push({a:lobe.center,b:lobe.center,r:lobe.r,rh:lobe.rh,mouth:mouth.id});
+ }
+ features.protectedMouths=world.entrances.filter(m=>features.some(f=>f.mouth===m.id));world.features.set(chunk,features);if(world.features.size>MAX_FEATURE_CACHE)world.features.delete(world.features.keys().next().value);return features;
 }
 export function baseVolumeDensity(world,p,features=null){
  const r=vlength(p);if(r<world.coreRadius)return 64;
@@ -81,17 +102,30 @@ export function baseVolumeDensity(world,p,features=null){
  // cavities. The chamber itself joins the network at a normal floor level.
  // Excavation edits still apply afterwards and can open new connections.
  let protection=0;
- if(list.some(f=>f.mouth)){
-  const path=world.mouth.tunnel;
+ const activeMouths=list.protectedMouths??world.entrances.filter(m=>list.some(f=>f.mouth===m.id));
+ if(activeMouths.length){
   let d=Infinity;
-  for(let i=1;i<path.length;i++)d=Math.min(d,segmentDistanceSquared(p,path[i-1],path[i]));
-  d=Math.min(d,segmentDistanceSquared(p,world.mouth.chamber,world.mouth.chamber));
+  for(const mouth of activeMouths){
+   const path=mouth.tunnel;
+   for(let i=1;i<path.length;i++)d=Math.min(d,segmentDistanceSquared(p,path[i-1],path[i]));
+   d=Math.min(d,segmentDistanceSquared(p,mouth.chamber,mouth.chamber));
+   for(const lobe of mouth.lobes)d=Math.min(d,segmentDistanceSquared(p,lobe.center,lobe.center));
+  }
   protection=1-smooth((Math.sqrt(d)-125)/55);
  }
  for(const f of list){
   // cheap finite bounding test before exact point-to-segment distance
-  if(p.some((v,i)=>v<Math.min(f.a[i],f.b[i])-f.r-64||v>Math.max(f.a[i],f.b[i])+f.r+64))continue;
-  const cave=Math.sqrt(segmentDistanceSquared(p,f.a,f.b))-f.r;
+  const bound=f.rh??f.r;
+  if(p.some((v,i)=>v<Math.min(f.a[i],f.b[i])-bound-64||v>Math.max(f.a[i],f.b[i])+bound+64))continue;
+  let cave;
+  if(f.rh){
+   const axis=vsub(f.b,f.a),l=vdot(axis,axis),t=l?clamp(vdot(vsub(p,f.a),axis)/l,0,1):0,center=vadd(f.a,vscale(axis,t)),delta=vsub(p,center);
+   const vertical=vdot(delta,vnorm(center)),horizontal=Math.max(0,vdot(delta,delta)-vertical*vertical);
+   // Uneven low arch and wider lateral rock, while preserving the original
+   // safe vertical floor. Gentle millimetre-scale variation is geological.
+   const rough=(noise(world.seed^0x84b1,...p,55)-.5)*5;
+   cave=(Math.sqrt(horizontal/(f.rh*f.rh)+vertical*vertical/(f.r*f.r))-1)*f.r+rough;
+  }else cave=Math.sqrt(segmentDistanceSquared(p,f.a,f.b))-f.r;
   density=Math.min(density,f.mouth?cave:cave+(64-cave)*protection);
  }
  // Mineral-weathered chamber walls have coherent roughness, not a voxel
@@ -113,7 +147,7 @@ export function volumeGeology(world,p){
 }
 export function createPlanetVolume(seed=10000,raw={}){
  const world={seed:Number(seed)>>>0,radius:VOLUME_RADIUS,coreRadius:VOLUME_CORE_RADIUS,edits:new Map(),mined:new Set(),features:new Map(),editChunks:new Map(),baseNodes:new Map(),chunks:new Map(),revisions:new Map()};
- world.mouth=naturalMouth(world);
+ world.entrances=generateVolumeEntrances(world);world.mouth=world.entrances[0];
  const validIndex=p=>p.length===3&&p.every(v=>Number.isSafeInteger(v)&&Math.abs(v)<Math.ceil((world.radius+220)/VOLUME_VOXEL));
  for(const [id,d] of Array.isArray(raw.edits)?raw.edits:[]){if(world.edits.size>=MAX_EDIT_NODES)break;const p=vec(String(id));if(validIndex(p)&&Number.isSafeInteger(d)&&d>=-1024&&d<=1024&&vlength(p.map(v=>v*VOLUME_VOXEL))>world.coreRadius+16)world.edits.set(id,d);}
  for(const id of world.edits.keys())invalidateVolumeNode(world,...vec(id),new Set());
@@ -197,7 +231,7 @@ export function volumeHabitats(world,position,range=620){
  for(let z=a[2]-n;z<=a[2]+n;z++)for(let y=a[1]-n;y<=a[1]+n;y++)for(let x=a[0]-n;x<=a[0]+n;x++){
   const h=featureNode(world,x,y,z);if(!h||vlength(vsub(h.center,position))>range||sampleVolumeDensity(world,h.center)>-16)continue;
   // Do not seed an inaccessible animal inside the protected starter passage.
-  if(world.mouth.tunnel.some(p=>vlength(vsub(p,h.center))<105))continue;
+  if(world.entrances.some(m=>m.tunnel.some(p=>vlength(vsub(p,h.center))<105)))continue;
   out.push({id:'cave:'+key(x,y,z),center:h.center,radius:h.radius,hash:h.h,depth:volumeDepth(world,h.center)});
  }
  return out;

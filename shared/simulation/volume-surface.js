@@ -13,7 +13,7 @@ export function volumeSurfaceProps(world,position,overrides=new Map(),radius=VOL
  const radial=vnorm(position),cells=localPlanetCells(radial,{cell:VOLUME_PROP_CELL,span:radius*1.65,size:VOLUME_GRID_SIZE}),found=new Map();
  for(const a of cells){
   const n=chartRadial(a.face,(a.i+.5)*VOLUME_PROP_CELL,(a.j+.5)*VOLUME_PROP_CELL,VOLUME_GRID_SIZE),point=vscale(n,planetSurfaceRadius(world,n));
-  if(vlength(vsub(point,position))>radius+60||vlength(vsub(point,world.mouth.surface))<100||vlength(vsub(point,[0,0,world.radius]))<250)continue;
+  if(vlength(vsub(point,position))>radius+60||world.entrances.some(m=>vlength(vsub(point,m.surface))<115)||vlength(vsub(point,[0,0,world.radius]))<250)continue;
   const seed=h(world.seed,a.face,a.i,a.j),biome=volumeSurfaceBiome(n,world.seed);
   const count=seed%10<4?0:seed%10<9?1:2;
   for(let k=0;k<count;k++){

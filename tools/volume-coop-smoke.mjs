@@ -56,7 +56,13 @@ try{
   const before=await state(),ground=projectPlanetPoint(before.camera,vadd(before.position,vscale(before.frame.forward,45)));
   assert.ok(ground);await pointer(ground);await tap('F');await until(()=>get('v.world.edits.size>0'),'actual volume excavation',500);await shot('04-real-excavation');
   const mined=await state();assert.ok(mined.edits>0);
-  await tap('S');await press('S');await until(async()=>{const p=await state();return p.travel>before.travel+100;},'ordinary radial walk');await press('S',false);await wait(200);
+  // The freshly built generator or crate may obstruct a cardinal direction.
+  // Choose a passable ordinary walking direction rather than teleporting.
+  for(const key of ['A','S','D','W']){
+   await press(key);for(let n=0;n<12;n++){await wait(150);const p=await state();if(vlength(vsub(p.position,before.position))>110)break;}await press(key,false);await wait(100);
+   if(vlength(vsub((await state()).position,before.position))>100)break;
+  }
+  await until(async()=>{const p=await state();return vlength(vsub(p.position,before.position))>90;},'ordinary radial walk',12);await wait(200);
   const end=await state();await shot('05-physical-world');assert.ok(vlength(vsub(end.position,before.position))>50);
   assert.deepEqual(errors,[]);
   const snapshot=await get("({world:s.snapshot.worldMode,players:Object.keys(s.snapshot.volumeActors),revision:s.snapshot.volumeRevision,stock:s.stock.machine,bag:s.snapshot.bag})");
