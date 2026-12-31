@@ -1,5 +1,6 @@
 import {buildingMeshModel,buildingMechanismModel} from './building-mesh-models.js';
 import {VOLUME_FOG_GLSL_COLOR} from './volume-distance-fog.js';
+import {createVolumePixelDepthLayer,volumePixelStep} from './volume-pixel-depth-layer.js';
 
 const STRIDE=14;
 const vertex=`precision highp float;
@@ -20,16 +21,17 @@ function makeProgram(gl){const p=gl.createProgram(),v=compile(gl,gl.VERTEX_SHADE
 export function createVolumeRigidBatch(scene,state){
  const renderer=scene.game.renderer,gl=renderer.gl,params=new URLSearchParams(location.search);
  if(!gl||params.get('rigidBatch')==='0'||params.get('render')==='2d')return null;
- const ext=gl.getExtension('ANGLE_instanced_arrays'),instanced=gl.drawArraysInstanced?.bind(gl)??ext?.drawArraysInstancedANGLE.bind(ext),divisor=gl.vertexAttribDivisor?.bind(gl)??ext?.vertexAttribDivisorANGLE.bind(ext);if(!instanced||!divisor)return null;
+ const rawPixels=params.get('rigidPixel')==='0',pixels=rawPixels?null:createVolumePixelDepthLayer(renderer);if(!rawPixels&&!pixels)return null;
+ const ext=gl.getExtension('ANGLE_instanced_arrays'),instanced=gl.drawArraysInstanced?.bind(gl)??ext?.drawArraysInstancedANGLE.bind(ext),divisor=gl.vertexAttribDivisor?.bind(gl)??ext?.vertexAttribDivisorANGLE.bind(ext);if(!instanced||!divisor){pixels?.destroy();return null;}
  let program,attrs,u,frame=0,available=true;
  const groups=new Map();
  let metrics={instances:0,bodyGroups:0,detailGroups:0,drawCalls:0,bytes:0,submissionMs:0};
  const init=()=>{program=makeProgram(gl);attrs=Object.fromEntries(['Position','Color','Origin','X','Y','Z','FadeFog'].map(k=>[k,gl.getAttribLocation(program,'a'+k)]));u=Object.fromEntries(['Eye','View','Right','Up','Size','Scale','Near','Far','Distance','Perspective','Bias'].map(k=>[k,gl.getUniformLocation(program,'u'+k)]));};
- try{init();}catch(e){console.warn('Direct rigid fallback',e.message);return null;}
+ try{init();}catch(e){console.warn('Direct rigid fallback',e.message);pixels?.destroy();return null;}
  const upload=data=>{const b=gl.createBuffer();gl.bindBuffer(gl.ARRAY_BUFFER,b);gl.bufferData(gl.ARRAY_BUFFER,data,gl.STATIC_DRAW);return b;};
  const group=(key,detail,make)=>{let g=groups.get(key);if(!g){const model=make();if(!model)return null;g={model,detail,frame,count:0,capacity:16,data:new Float32Array(16*STRIDE),instances:gl.createBuffer(),body:upload(model.vertices),ink:upload(model.lines)};groups.set(key,g);}g.frame=frame;return g;};
  const add=(g,point,axes,opacity,fog)=>{if(!g)return;if(g.count>=g.capacity){g.capacity*=2;const data=new Float32Array(g.capacity*STRIDE);data.set(g.data);g.data=data;}const i=g.count++*STRIDE;g.data.set(point,i);g.data.set(axes.chartX,i+3);g.data.set(axes.chartY,i+6);for(let j=0;j<3;j++)g.data[i+9+j]=axes.up[j]*Math.SQRT2;g.data[i+12]=opacity;g.data[i+13]=fog;};
- const api={get enabled(){return available&&!renderer.contextLost;},get metrics(){return metrics;},
+ const api={get enabled(){return available&&!renderer.contextLost&&(!pixels||pixels.enabled);},get metrics(){return metrics;},
   begin(){frame++;for(const g of groups.values())g.count=0;},
   get reference(){return params.get('rigidReference')==='1';},
   prepare(unit,mechanism){
@@ -48,15 +50,16 @@ export function createVolumeRigidBatch(scene,state){
  const remove=g=>{for(const b of [g.instances,g.body,g.ink])if(b)gl.deleteBuffer(b);};
  pass.renderWebGL=r=>{
   const c=state.camera,m={instances:0,bodyGroups:0,detailGroups:0,drawCalls:0,bytes:0,submissionMs:0};metrics=m;
-  if(!api.enabled||!c||!state.surfaceDepthReady)return;const start=performance.now();r.pipelines.clear();
+  if(!api.enabled||!c||!state.surfaceDepthReady)return;let any=false;for(const g of groups.values())if(g.count){any=true;break;}if(!any)return;const start=performance.now();r.pipelines.clear();let pixelContext=null;
   try{
+   if(pixels&&volumePixelStep(c)>1){pixelContext=pixels.begin(c);if(!pixelContext)return;Object.assign(m,{pixelWidth:pixelContext.pixelWidth,pixelHeight:pixelContext.pixelHeight,pixelStep:pixelContext.step});}else m.pixelStep=1;
    gl.useProgram(program);gl.colorMask(true,true,true,true);gl.enable(gl.DEPTH_TEST);gl.depthFunc(gl.LEQUAL);gl.disable(gl.CULL_FACE);gl.enable(gl.BLEND);gl.blendFunc(gl.ONE,gl.ONE_MINUS_SRC_ALPHA);
    gl.uniform3fv(u.Eye,c.eye);gl.uniform3fv(u.View,c.view);gl.uniform3fv(u.Right,c.right);gl.uniform3fv(u.Up,c.up);gl.uniform2f(u.Size,c.width,c.height);gl.uniform1f(u.Scale,c.scale);gl.uniform1f(u.Near,c.near);gl.uniform1f(u.Far,c.far);gl.uniform1f(u.Distance,c.distance);gl.uniform1f(u.Perspective,c.perspective??1);
    const base=(b,mode,count,n)=>{if(!count)return;gl.bindBuffer(gl.ARRAY_BUFFER,b);gl.enableVertexAttribArray(attrs.Position);gl.vertexAttribPointer(attrs.Position,3,gl.FLOAT,false,28,0);gl.enableVertexAttribArray(attrs.Color);gl.vertexAttribPointer(attrs.Color,4,gl.FLOAT,false,28,12);instanced(mode,0,count/7,n);m.drawCalls++;};
    for(const g of groups.values())if(g.count){if(g.detail)m.detailGroups++;else {m.instances+=g.count;m.bodyGroups++;}m.bytes+=g.count*STRIDE*4;gl.bindBuffer(gl.ARRAY_BUFFER,g.instances);gl.bufferData(gl.ARRAY_BUFFER,g.data.subarray(0,g.count*STRIDE),gl.DYNAMIC_DRAW);}
    // Submit every solid triangle before any ink, so an outline behind
    // another building cannot draw over the nearer opaque structure.
-   for(const ink of [false,true]){gl.depthMask(!ink);gl.uniform1f(u.Bias,ink?.12:0);if(ink)gl.lineWidth(1);
+   for(const ink of [false,true]){gl.depthMask(Boolean(pixelContext)||!ink);gl.uniform1f(u.Bias,ink?.12:0);if(ink)gl.lineWidth(1);
     for(const g of groups.values())if(g.count){
      gl.bindBuffer(gl.ARRAY_BUFFER,g.instances);for(const [name,n,offset] of [['Origin',3,0],['X',3,12],['Y',3,24],['Z',3,36],['FadeFog',2,48]]){const a=attrs[name];gl.enableVertexAttribArray(a);gl.vertexAttribPointer(a,n,gl.FLOAT,false,STRIDE*4,offset);divisor(a,1);}
      base(ink?g.ink:g.body,ink?gl.LINES:gl.TRIANGLES,ink?g.model.lines.length:g.model.vertices.length,g.count);
@@ -65,9 +68,10 @@ export function createVolumeRigidBatch(scene,state){
    // Dynamic turret poses can be unique per frame. Never retain an
    // unbounded history of now-inactive mechanism GPU buffers.
    for(const [key,g] of groups)if(!g.count&&(frame-g.frame>(g.detail?16:180)||groups.size>384)){remove(g);groups.delete(key);}
-  }finally{for(const a of Object.values(attrs)){divisor(a,0);gl.disableVertexAttribArray(a);}gl.depthMask(false);gl.disable(gl.DEPTH_TEST);gl.enable(gl.BLEND);r.pipelines.rebind();gl.depthMask(true);m.submissionMs=performance.now()-start;}
+   if(pixelContext){for(const a of Object.values(attrs)){divisor(a,0);gl.disableVertexAttribArray(a);}pixels.composite(pixelContext);m.compositeDraws=1;}
+  }finally{if(pixelContext)pixels.restore(pixelContext);for(const a of Object.values(attrs)){divisor(a,0);gl.disableVertexAttribArray(a);}gl.depthMask(false);gl.disable(gl.DEPTH_TEST);gl.enable(gl.BLEND);r.pipelines.rebind();if(pixelContext){gl.viewport(0,0,pixelContext.width,pixelContext.height);r.resetScissor?.();}gl.depthMask(true);m.submissionMs=performance.now()-start;}
  };
- const reset=()=>{groups.clear();try{init();available=true;}catch{available=false;}};
- renderer.on('restorewebgl',reset);scene.events.once('shutdown',()=>{renderer.off('restorewebgl',reset);for(const g of groups.values())remove(g);groups.clear();gl.deleteProgram(program);});
+ const reset=()=>{groups.clear();try{init();pixels?.reset();available=true;}catch{available=false;}};
+ renderer.on('restorewebgl',reset);scene.events.once('shutdown',()=>{renderer.off('restorewebgl',reset);for(const g of groups.values())remove(g);groups.clear();gl.deleteProgram(program);pixels?.destroy();});
  return api;
 }
