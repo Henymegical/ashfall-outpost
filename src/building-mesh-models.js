@@ -136,7 +136,7 @@ class Model {
     this.beam([bx-7,by+2,34],[bx-7,by+2,47],1.6,C.steel);
     this.cylinder(bx-7,by+2,47,3,2,0xb7d2c3,0x6d8784,8);
   }
-  belt(w,h,{dir=0,inDir=dir}={}){
+  belt(w,h,{dir=0,inDir=dir,bodyOnly=false}={}){
     const sample=(u,v,z)=>beltTrackPoint(dir,inDir,u,v,z),segments=dir===inDir?1:12;
     // Segmented low-profile steel carrier bed, continuous inner belt and
     // real raised rails. Geometry follows the original 2.5D curve.
@@ -153,7 +153,7 @@ class Model {
         this.line(sample(a,sign*12,6.1),sample(b,sign*12,6.1),C.ink);
       }
     }
-    for(let i=0;i<7;i++){const u=i/7;this.line(sample(u,-8.5,5),sample(u,8.5,5),0x5f5960);if(i%2===0)this.line(sample(u,-7,5.4),sample(u,7,5.4),0x827575);}
+    if(!bodyOnly)for(let i=0;i<7;i++){const u=i/7;this.line(sample(u,-8.5,5),sample(u,8.5,5),0x5f5960);if(i%2===0)this.line(sample(u,-7,5.4),sample(u,7,5.4),0x827575);}
     for(const a of [0,1])this.quad(sample(a,-12,0),sample(a,12,0),sample(a,12,4),sample(a,-12,4),0x453944);
   }
   turret(w,h){

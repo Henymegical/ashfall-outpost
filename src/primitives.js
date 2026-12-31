@@ -532,36 +532,43 @@ function beacon(g,w,h){
 function belt(g){
   // The actual strip is drawn dynamically, including its curved chassis.
 }
-export function beltTrack(g,p,t){
+// The same painter can supply a whole conveyor, its static carrier body,
+// the globally synchronized moving slats, or the individual cargo layer.
+export function beltTrack(g,p,t,options={}){
   const sample=(u,offset=0,z=4)=>point(...beltTrackPoint(p.dir,p.inDir??p.dir,u,offset,z));
   const edge=(offset,z)=>Array.from({length:17},(_,i)=>sample(i/16,offset,z));
   const ribbon=(width,z)=>[...edge(-width,z),...edge(width,z).reverse()];
-  poly(g,0x211c29,ribbon(12.8,0));
-  for(const v of [-12,12])poly(g,0x453944,[...edge(v,0),...edge(v,4).reverse()]);
-  poly(g,0x86736e,ribbon(12,4));
-  poly(g,0x34313b,ribbon(9,4.5));
-  const phase=p.powered?(p.animTime??t*90)/900%1:0;
-  for(let i=0;i<7;i++){
-    const u=(i/7+phase)%1;
-    line(g,0x5f5960,2,sample(u,-8.5,5),sample(u,8.5,5));
-    if(i%2===0)line(g,0x827575,1,sample(u,-7,5.4),sample(u,7,5.4));
+  if(!options.slatsOnly){
+    poly(g,0x211c29,ribbon(12.8,0));
+    for(const v of [-12,12])poly(g,0x453944,[...edge(v,0),...edge(v,4).reverse()]);
+    poly(g,0x86736e,ribbon(12,4));
+    poly(g,0x34313b,ribbon(9,4.5));
   }
-  for(const v of [-11,11]){
+  if(!options.bodyOnly){
+    const phase=p.powered?(p.animTime??t*90)/900%1:0;
+    for(let i=0;i<7;i++){
+      const u=(i/7+phase)%1;
+      line(g,0x5f5960,2,sample(u,-8.5,5),sample(u,8.5,5));
+      if(i%2===0)line(g,0x827575,1,sample(u,-7,5.4),sample(u,7,5.4));
+    }
+  }
+  if(!options.slatsOnly)for(const v of [-11,11]){
     path(g,0x302a35,3,edge(v,5));
     path(g,v<0?0xbaa098:0x81706e,1.3,edge(v,6));
   }
-  // Conveyed ore follows the same curved centreline as the moving slats.
-  const cargo=Object.keys(materialColors).find(k=>p[k]>0);
-  if(cargo){
-    const a=sample(Math.min(1,p.elapsed/900),0,8);
-    const c=materialColors[cargo];
-    if(cargo==='wire'){ellipse(g,a.x,a.y-1,8,5,0x302932,true);ellipse(g,a.x,a.y-2,6,3,c,true);ellipse(g,a.x,a.y-2,2.4,1.5,0x483e43,false);}
-    else if(cargo==='cell'){g.fillStyle(0x302932).fillRect(a.x-3,a.y-6,6,8);g.fillStyle(c).fillRect(a.x-2,a.y-5,4,5);g.fillStyle(0xe4d2a4).fillRect(a.x-1,a.y-6,2,1);}
-    else if(['circuit','contact','mechanism'].includes(cargo)){poly(g,0x302932,[xy(a.x-5,a.y-1),xy(a.x+1,a.y-5),xy(a.x+5,a.y-2),xy(a.x-1,a.y+3)]);poly(g,c,[xy(a.x-4,a.y-1),xy(a.x+1,a.y-4),xy(a.x+4,a.y-2),xy(a.x-1,a.y+1)]);g.fillStyle(0xe0c598).fillRect(a.x-1,a.y-2,2,1);}
-    else {poly(g,0x302932,[xy(a.x-4,a.y),xy(a.x-2,a.y-4),xy(a.x+3,a.y-3),xy(a.x+5,a.y),xy(a.x+1,a.y+2)]);
+  if(!options.bodyOnly&&!options.slatsOnly&&!options.noCargo)paintBeltCargo(g,p,sample);
+}
+export function beltCargoKey(p){return Object.keys(materialColors).find(k=>p[k]>0)??null;}
+export function paintBeltCargoArt(g,cargo,a){
+  const c=materialColors[cargo];if(c===undefined)return;
+  if(cargo==='wire'){ellipse(g,a.x,a.y-1,8,5,0x302932,true);ellipse(g,a.x,a.y-2,6,3,c,true);ellipse(g,a.x,a.y-2,2.4,1.5,0x483e43,false);}
+  else if(cargo==='cell'){g.fillStyle(0x302932).fillRect(a.x-3,a.y-6,6,8);g.fillStyle(c).fillRect(a.x-2,a.y-5,4,5);g.fillStyle(0xe4d2a4).fillRect(a.x-1,a.y-6,2,1);}
+  else if(['circuit','contact','mechanism'].includes(cargo)){poly(g,0x302932,[xy(a.x-5,a.y-1),xy(a.x+1,a.y-5),xy(a.x+5,a.y-2),xy(a.x-1,a.y+3)]);poly(g,c,[xy(a.x-4,a.y-1),xy(a.x+1,a.y-4),xy(a.x+4,a.y-2),xy(a.x-1,a.y+1)]);g.fillStyle(0xe0c598).fillRect(a.x-1,a.y-2,2,1);}
+  else {poly(g,0x302932,[xy(a.x-4,a.y),xy(a.x-2,a.y-4),xy(a.x+3,a.y-3),xy(a.x+5,a.y),xy(a.x+1,a.y+2)]);
     poly(g,c,[xy(a.x-2,a.y-3),xy(a.x+2,a.y-4),xy(a.x+4,a.y-1),xy(a.x-2,a.y+1)]);}
-
-  }
+}
+export function paintBeltCargo(g,p,sample=(u,offset,z)=>point(...beltTrackPoint(p.dir,p.inDir??p.dir,u,offset,z))){
+ const cargo=beltCargoKey(p);if(cargo)paintBeltCargoArt(g,cargo,sample(Math.min(1,p.elapsed/900),0,8));
 }
 function transport(g,p,t){
   if(p.kind==='belt')beltTrack(g,p,t);

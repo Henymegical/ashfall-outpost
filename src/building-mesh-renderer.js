@@ -1,3 +1,4 @@
+import {fillBeltSlatVertices,BELT_SLAT_VERTEX_FLOATS} from './belt-track-geometry.js';
 import {sampledActorCoverage} from './surface-occlusion.js';
 import {buildingMeshModel,buildingMeshEligible} from './building-mesh-models.js';
 import {basis,cameraSettings} from './projection.js';
@@ -43,12 +44,12 @@ function context(scene){
    // Phaser tells us when the context is restored. Polling isProgram /
    // isFramebuffer every camera step forces a GPU synchronization on ANGLE.
    const restore=()=>{
-     c.shader=null;for(const m of c.models.values()){const yaw=m.yaw;m.fbo=null;m.yaw=NaN;draw(c,m,Number.isFinite(yaw)?yaw:cameraSettings.yaw);}
+     c.shader=null;for(const m of c.models.values()){const yaw=m.yaw,phase=m.phase??0;m.fbo=null;m.yaw=NaN;m.phase=-1;draw(c,m,Number.isFinite(yaw)?yaw:cameraSettings.yaw,phase);}
    };
    renderer.on('restorewebgl',restore);
    scene.game.events.once('destroy',()=>{
      renderer.off('restorewebgl',restore);
-     for(const m of c.models.values()){gl.deleteBuffer(m.buffer);gl.deleteBuffer(m.shadowBuffer);gl.deleteBuffer(m.lineBuffer);gl.deleteFramebuffer(m.fbo);gl.deleteRenderbuffer(m.depth);}
+     for(const m of c.models.values()){gl.deleteBuffer(m.buffer);gl.deleteBuffer(m.shadowBuffer);gl.deleteBuffer(m.lineBuffer);if(m.motionBuffer)gl.deleteBuffer(m.motionBuffer);gl.deleteFramebuffer(m.fbo);gl.deleteRenderbuffer(m.depth);}
      if(c.shader)gl.deleteProgram(c.shader.p);
    });
  }
@@ -57,13 +58,14 @@ function context(scene){
 function upload(gl,data){const b=gl.createBuffer();gl.bindBuffer(gl.ARRAY_BUFFER,b);gl.bufferData(gl.ARRAY_BUFFER,data,gl.STATIC_DRAW);return b;}
 function allocate(c,m){
  const {gl}=c;m.buffer=upload(gl,m.model.vertices);m.shadowBuffer=upload(gl,m.model.shadow);m.lineBuffer=upload(gl,m.model.lines);
+ if(m.animated){m.motionBuffer=gl.createBuffer();gl.bindBuffer(gl.ARRAY_BUFFER,m.motionBuffer);m.motionData=new Float32Array(BELT_SLAT_VERTEX_FLOATS);gl.bufferData(gl.ARRAY_BUFFER,m.motionData.byteLength,gl.DYNAMIC_DRAW);m.phase=-1;}
  m.fbo=gl.createFramebuffer();m.depth=gl.createRenderbuffer();
  gl.bindFramebuffer(gl.FRAMEBUFFER,m.fbo);gl.framebufferTexture2D(gl.FRAMEBUFFER,gl.COLOR_ATTACHMENT0,gl.TEXTURE_2D,m.tex.webGLTexture,0);
  gl.bindRenderbuffer(gl.RENDERBUFFER,m.depth);gl.renderbufferStorage(gl.RENDERBUFFER,gl.DEPTH_COMPONENT16,m.width,m.height);gl.framebufferRenderbuffer(gl.FRAMEBUFFER,gl.DEPTH_ATTACHMENT,gl.RENDERBUFFER,m.depth);
  if(gl.checkFramebufferStatus(gl.FRAMEBUFFER)!==gl.FRAMEBUFFER_COMPLETE)throw Error('Building mesh framebuffer incomplete');
 }
-function draw(c,m,yaw){
- if(m.yaw===yaw&&m.fbo)return;
+function draw(c,m,yaw,phase=0){
+ if(m.yaw===yaw&&m.fbo&&(!m.animated||m.phase===phase))return;
  const {gl,renderer}=c;if(renderer.contextLost)return;
  // Called exclusively from scene create/update, never from an active draw.
  // Flush Phaser first, restore its state and never touch its camera target.
@@ -85,6 +87,7 @@ function draw(c,m,yaw){
   gl.enable(gl.DEPTH_TEST);gl.depthFunc(gl.LEQUAL);gl.depthMask(true);gl.disable(gl.BLEND);pass(m.buffer,m.model.vertices.length);
   // Depth-tested ink and bevel lines, offset only enough to avoid z-fighting.
   gl.enable(gl.BLEND);gl.blendFunc(gl.ONE,gl.ONE_MINUS_SRC_ALPHA);gl.depthMask(false);gl.uniform1f(shader.bias,.0015);gl.lineWidth(1);pass(m.lineBuffer,m.model.lines.length,gl.LINES);
+  if(m.animated){if(m.phase!==phase){fillBeltSlatVertices(m.dir,m.inDir,phase,m.motionData);gl.bindBuffer(gl.ARRAY_BUFFER,m.motionBuffer);gl.bufferSubData(gl.ARRAY_BUFFER,0,m.motionData);m.phase=phase;}pass(m.motionBuffer,m.motionData.length,gl.LINES);}
   gl.disableVertexAttribArray(0);gl.disableVertexAttribArray(1);
   m.yaw=yaw;m.projected=null;m.draws++;c.draws++;
  }finally{
@@ -93,20 +96,20 @@ function draw(c,m,yaw){
  }
 }
 export function createBuildingMeshView(scene,kind,w,h,x,y,artHeight,options={}){
- const c=context(scene),{gl,renderer}=c,key='gpu-building-inked-'+kind+'-'+w+'-'+h+(kind==='belt'?'-'+(options.dir??0)+'-'+(options.inDir??options.dir??0):'');
+ const c=context(scene),{gl,renderer}=c,key='gpu-building-inked-'+kind+'-'+w+'-'+h+(kind==='belt'?'-'+(options.dir??0)+'-'+(options.inDir??options.dir??0)+(options.bodyOnly?'-body':'')+(options.animated?'-animated':''):'');
  let m=c.models.get(key);
  if(!m){
    const radius=Math.hypot(w,h)/2+18,dy=radius*Math.SQRT1_2+9;
    const ox=Math.ceil(radius/PIXEL_SIZE),oy=Math.ceil((dy+artHeight+18)/PIXEL_SIZE),width=2*ox,height=oy+Math.ceil((dy+18)/PIXEL_SIZE);
    const tex=renderer.createTexture2D(0,gl.NEAREST,gl.NEAREST,gl.CLAMP_TO_EDGE,gl.CLAMP_TO_EDGE,gl.RGBA,null,width,height,true,true,false);
    scene.textures.addGLTexture(key,tex);
-   m={model:buildingMeshModel(kind,w,h,options),tex,width,height,ox,oy,yaw:NaN,draws:0};c.models.set(key,m);
+   m={model:buildingMeshModel(kind,w,h,{...options,bodyOnly:options.bodyOnly||options.animated}),tex,width,height,ox,oy,yaw:NaN,draws:0,animated:kind==='belt'&&Boolean(options.animated),dir:options.dir??0,inDir:options.inDir??options.dir??0,phase:-1};c.models.set(key,m);
  }
  draw(c,m,cameraSettings.yaw);
  const view=scene.add.image(x,y,key).setScale(PIXEL_SIZE).setOrigin(m.ox/m.width,m.oy/m.height);
  view.gpuMesh=m;return view;
 }
-export function updateBuildingMeshView(view,yaw){draw(context(view.scene),view.gpuMesh,yaw);}
+export function updateBuildingMeshView(view,yaw,time=0){const m=view.gpuMesh;draw(context(view.scene),m,yaw,m.animated?(Math.floor(Math.max(0,time)/33)*33/900)%1:0);}
 function projected(m){
  if(m.projected)return m.projected;
  const {c,s,tilt}=basis(m.yaw),v=m.model.vertices,out=[];
