@@ -1,3 +1,4 @@
+import {retireVolumeMovement} from './volume-input.js';
 import {restoredVolumeIdentity} from './volume-save-state.js';
 import {upgradeVolumeFieldGear} from './volume-field-gear.js';
 import {initializeVolumeCombat,serializeVolumeCombat,fireVolumePlayer,startVolumeRaid} from './volume-combat.js';
@@ -76,8 +77,7 @@ export function attachVolumeActor(match,player,raw={}){
  return player;
 }
 export function clearVolumeActor(player){
- if(!player.volumeActor)return;
- player.volumeQueue.length=0;player.volumeMove={...player.volumeMove,x:0,y:0,jump:false,received:-Infinity};player.volumeMine=null;player.volumeTerraform=null;
+ retireVolumeMovement(player);
 }
 function syncVolumeCoordinates(match,player){
  const actor=player.volumeActor,p=radialToVolumeGrid(actor.position),depth=volumeDepth(match.volumeWorld,actor.position),surface=depth<30;

@@ -1,3 +1,4 @@
+import {retireVolumeMovement} from './volume-input.js';
 import {recordVolumeEvidence,createVolumeSurvey} from './volume-programme.js';
 import {VOLUME_SURFACE_BIOMES,surfaceBiomeAt,surfaceBiomeFauna,caveBiomeFauna} from './volume-biome.js';
 import {orientVolumePlayer} from './planet-volume-player.js';
@@ -198,7 +199,7 @@ function pursuitPoint(e,point,dist,reach){
 }
 function harmPlayer(match,p,amount){
  const actor=p.volumeActor,hp=Math.max(0,actor.health-gearDamage(p.gear,amount));
- if(!hp){const fresh=createVolumePlayer(match.volumeWorld);Object.assign(actor,fresh);p.health=100;p.volumeMine=null;p.volumeQueue.length=0;p.volumeSurvey=createVolumeSurvey({},actor.position);}else{p.health=hp;actor.health=hp;}
+ if(!hp){const fresh=createVolumePlayer(match.volumeWorld);Object.assign(actor,fresh);p.health=100;retireVolumeMovement(p);p.volumeSurvey=createVolumeSurvey({},actor.position);}else{p.health=hp;actor.health=hp;}
  p.flashUntil=match.time+220;
 }
 function harmUnit(match,p,amount,destroy){
