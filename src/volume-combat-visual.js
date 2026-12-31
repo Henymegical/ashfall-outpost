@@ -56,15 +56,16 @@ export function attachVolumeCombatVisual(scene,state){
    // A negative target means fade; it must not also hard-hide the sprite.
    // Only the actual viewport bounds may reject it immediately.
    if(!q||v.volumeVisibilityAlpha<.015||q.x< -160||q.y< -160||q.x>state.camera.width+160||q.y>state.camera.height+160){v.setVisible(false);continue;}
-   v.setVisible(true).setAlpha(v.volumeVisibilityAlpha);if(!e.cave){surfaceVisible++;farVisible=Math.max(farVisible,distance);}if(v.volumeVisibilityAlpha>.015&&v.volumeVisibilityAlpha<.985)transitioning++;const direction=screenDirection(position,e.direction),aim=screenDirection(position,e.aim),charge=e.phase==='windup'?clamp((clock-e.windupStart)/Math.max(1,e.windupUntil-e.windupStart)):0,impact=clamp((e.flashUntil-clock)/180);
+   v.setVisible(true).setAlpha(v.volumeVisibilityAlpha);const direction=screenDirection(position,e.direction),aim=screenDirection(position,e.aim),charge=e.phase==='windup'?clamp((clock-e.windupStart)/Math.max(1,e.windupUntil-e.windupStart)):0,impact=clamp((e.flashUntil-clock)/180);
    if(e.cave){
     placeActor(v,{x:q.x,y:q.y},null,impact>0,{species:e.kind,time,direction,moving:e.moving,gait:e.moving?1:0,walkPhase:e.walkPhase,attack:charge,brace:charge,dash:e.phase==='charge'?1:0,impact,exposed:clock<e.exposedUntil?1:0,fury:e.health<e.maxHp/2});
    }else renderSurfaceCreature(v,{x:q.x,y:q.y},{...e,dx:direction.x,dy:direction.y,aimX:aim.x,aimY:aim.y,screenHeading:e.phase==='windup'?aim:direction},time,clock);
    v.setScale(q.scale).setDepth(volumeRenderDepth(state.camera,q));
+   if(v.visible&&!e.cave){surfaceVisible++;farVisible=Math.max(farVisible,distance);}if(v.visible&&v.volumeVisibilityAlpha>.015&&v.volumeVisibilityAlpha<.985)transitioning++;
    if(!retired&&v.volumeVisibilityAlpha>.4)drawTell(e,position,clock);
    if(!retired&&v.volumeVisibilityAlpha>.4&&e.health<e.maxHp){const width=e.maxHp>10?44:23,y=q.y-31*q.scale;fx.fillStyle(0x30222b,.9).fillRect(q.x-width/2,y,width,4);fx.fillStyle(e.cave?0xd4b38e:0xd9a479,1).fillRect(q.x-width/2,y,width*e.health/e.maxHp,4);}
   }
-  state.combatMetrics={loaded:enemyViews.size,surfaceVisible,farVisible,transitioning};
+  state.combatMetrics={loaded:enemyViews.size,surfaceVisible,farVisible,transitioning,drawn:[...enemyViews.values()].filter(v=>v.visible).length};
   for(const [id,p] of Object.entries(shots)){
    const m=projectileMotion.get(id),head=m?sampleVolumeProjectile(m,performance.now()):p.position,tail=vsub(head,vscale(p.direction,p.kind==='spore'?7:14));
    const a=project(tail),b=project(head);if(!a||!b||vlength(vsub(p.position,actor.position))>800||!state.renderer.isSectionVisible(head,state.camera))continue;

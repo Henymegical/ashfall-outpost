@@ -1,3 +1,4 @@
+import {volumeBrowserGpu} from './volume-browser-gpu.mjs';
 import {beginVolumeScreencast} from './volume-screencast.mjs';
 import {createMatch,addPlayer} from '../shared/simulation/match.js';
 import {serializeVolumeMatch,reconcileVolumeSurface} from '../shared/simulation/volume-match.js';
@@ -24,11 +25,11 @@ const server=createServer(async(req,res)=>{try{
  res.setHeader('content-type',mime[extname(f)]||'application/octet-stream');res.end(data);
 }catch{res.writeHead(404);res.end();}});
 await new Promise(r=>server.listen(0,'127.0.0.1',r));const base='http://127.0.0.1:'+server.address().port;
-const browser=spawn(chrome,['--headless=new','--remote-debugging-port=0','--remote-debugging-address=127.0.0.1','--no-first-run','--disable-extensions','--disable-background-networking','--user-data-dir='+profile,'--window-size=1280,800','about:blank'],{stdio:'ignore',windowsHide:true});
+const browser=spawn(chrome,['--headless=new',...(process.env.VOLUME_GPU_QA==='1'&&process.platform==='win32'?['--enable-gpu','--use-angle=d3d11']:[]),'--remote-debugging-port=0','--remote-debugging-address=127.0.0.1','--no-first-run','--disable-extensions','--disable-background-networking','--user-data-dir='+profile,'--window-size=1280,800','about:blank'],{stdio:'ignore',windowsHide:true});
 const wait=ms=>new Promise(r=>setTimeout(r,ms));let socket;
 try{
  console.log('browser launched');let port;for(let i=0;i<80;i++){try{port=(await readFile(join(profile,'DevToolsActivePort'),'utf8')).split('\n')[0];if(port)break;}catch{}await wait(250);}
- assert.ok(port);console.log('CDP ready');const pages=await(await fetch('http://127.0.0.1:'+port+'/json/list')).json();socket=new WebSocket(pages.find(x=>x.type==='page').webSocketDebuggerUrl);
+ assert.ok(port);if(process.env.VOLUME_GPU_QA==='1')await volumeBrowserGpu(port);console.log('CDP ready');const pages=await(await fetch('http://127.0.0.1:'+port+'/json/list')).json();socket=new WebSocket(pages.find(x=>x.type==='page').webSocketDebuggerUrl);
  await new Promise((r,j)=>{socket.addEventListener('open',r,{once:true});socket.addEventListener('error',j,{once:true});});let id=0;const pending=new Map(),errors=[];
  socket.addEventListener('message',e=>{const m=JSON.parse(e.data);if(m.id){const p=pending.get(m.id);pending.delete(m.id);m.error?p?.reject(m.error):p?.resolve(m.result);}else if(m.method==='Runtime.consoleAPICalled'&&['warning','error'].includes(m.params.type)){console.log('CONSOLE',m.params.args.map(a=>a.value??a.description).join(' '));}else if(m.method==='Runtime.exceptionThrown'){errors.push(m.params.exceptionDetails.exception?.description??m.params.exceptionDetails.text);console.log('JSERROR',errors.at(-1));}});
  const call=(method,params={})=>new Promise((resolve,reject)=>{const i=++id;pending.set(i,{resolve,reject});socket.send(JSON.stringify({id:i,method,params}));setTimeout(()=>{if(pending.delete(i))reject(Error('CDP timeout '+method));},60000).unref();});
@@ -85,7 +86,7 @@ try{
   const before=await get('({anchor:v.natureAnchor,range:v.natureRange,count:v.natural.size,prepare:v.naturePrepareMs,metrics:v.natureMetrics,fauna:v.combatMetrics})');
   for(let i=0;i<10;i++)await pointer({x:640,y:400},'mouseWheel',{deltaX:0,deltaY:240});await until(()=>get('v.distance===1150&&Math.abs(v.visualZoom-580/1150)<.02'),'maximum zoom out');await shot('01d-far-nature');
   const start=await get('v.actor.travel');await press('W');await until(()=>get('v.actor.travel>'+ (start+170)),'move rapidly through far streaming region',900);await press('W',false);await until(()=>get('!v.natureBusy&&v.natureAnchor&&Math.hypot(...v.natureAnchor.map((a,i)=>a-('+JSON.stringify(before.anchor)+')[i]))>120'),'predictive worker catches up while moving',600);
-  const after=await get('({anchor:v.natureAnchor,count:v.natural.size,prepare:v.naturePrepareMs,range:v.natureRange,metrics:v.natureMetrics,fauna:v.combatMetrics,farVisible:[...v.natural.values()].filter(p=>p.volumeNatural&&p.view?.visible&&Math.hypot(...p.volumeApprox.map((n,i)=>n-v.actor.position[i]))>=v.natureRange.fadeEnd).every(p=>p.view.alpha<.02)})');assert.ok(after.farVisible);assert.ok(after.metrics.views<after.metrics.generated*.8,'preloaded props do not all allocate render views');console.log('VOLUME_NATURE_PASS',JSON.stringify({before,after}));await shot('01e-moving-far-nature');
+  const after=await get('({anchor:v.natureAnchor,count:v.natural.size,prepare:v.naturePrepareMs,range:v.natureRange,metrics:v.natureMetrics,fauna:v.combatMetrics,farVisible:[...v.natural.values()].filter(p=>p.volumeNatural&&p.view?.visible&&Math.hypot(...p.volumeApprox.map((n,i)=>n-v.actor.position[i]))>=v.natureRange.fadeEnd).every(p=>p.view.alpha<.02)})');assert.ok(after.farVisible);assert.ok(after.fauna?.surfaceVisible>0&&after.fauna.drawn>=after.fauna.surfaceVisible,'actual creature views remain rendered independently of legacy camera cull');assert.ok(after.metrics.views<after.metrics.generated*.8,'preloaded props do not all allocate render views');console.log('VOLUME_NATURE_PASS',JSON.stringify({before,after}));await shot('01e-moving-far-nature');
   for(let i=0;i<15;i++)await pointer({x:640,y:400},'mouseWheel',{deltaX:0,deltaY:-240});await until(()=>get('v.distance===300'),'zoom controls still respond');
  }
  await tap('I');await until(()=>evaluate("!document.querySelector('#shade').hidden&&document.querySelector('#cards')?.children.length>0"),'actual existing inventory');await shot('02-existing-inventory');await tap('Escape');

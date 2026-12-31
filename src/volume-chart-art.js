@@ -36,10 +36,16 @@ export function volumeChartPose(camera,point,axes,baseYaw){
  const ray=planetScreenRay(camera,q.x,q.y),normal=axes.up;
  const p=projectPlanetPoint(camera,vadd(point,vscale(normal,24))),e=projectPlanetPoint(camera,vadd(point,vscale(axes.east,24)));
  const pitch=Math.max(8,Math.min(82,Math.asin(Math.max(.10,Math.min(.99,-vdot(normal,ray.direction))))*180/Math.PI));
- const sharedPitch=Math.max(10,Math.min(80,45+Math.round((pitch-45)/5)*5));
+ const sharedPitch=pitch;
  const roll=p?Math.atan2(p.x-q.x,q.y-p.y):0,c=Math.cos(roll),s=Math.sin(roll);
  const tilt=Math.sin(sharedPitch*Math.PI/180),dx=e?e.x-q.x:1,dy=e?e.y-q.y:0;
  const actual=Math.atan2((-s*dx+c*dy)/tilt,c*dx+s*dy)*180/Math.PI,offset=((actual-baseYaw+540)%360)-180;
- const sharedOffset=Math.round(offset/5)*5;
- return {yaw:baseYaw+sharedOffset,pitch:sharedPitch,roll,offset:sharedOffset,actualPitch:pitch};
+ return {yaw:baseYaw+offset,pitch:sharedPitch,roll,offset,actualPitch:pitch};
+}
+
+// A stable spatial sharing key. The angle itself is continuous, not a bucket
+// which would replace the texture when walking or zooming.
+export function volumeArtGroup(p){
+ const size=p.kind==='belt'?128:256,face=gridFaceAt(p.x,p.y)?.face??'pz',x=Math.floor(p.x/size)*size,y=Math.floor(p.y/size)*size;
+ return {face,x,y,size,variant:[face,x,y,p.kind==='belt'?'terrain':'radial'].join(':')};
 }

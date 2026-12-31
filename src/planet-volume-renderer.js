@@ -7,12 +7,21 @@ const MAX_MESHES=64,DESIRED_MESHES=48;
 const vertex=`
 attribute vec3 aPosition;attribute vec3 aNormal;attribute vec3 aColor;
 uniform vec3 uEye;uniform vec3 uView;uniform vec3 uRight;uniform vec3 uUp;
-uniform vec2 uSize;uniform float uScale;uniform float uFarClip;uniform float uPerspective;uniform float uCameraDistance;
+uniform vec2 uSize;uniform float uScale;uniform float uFarClip;uniform float uPerspective;uniform float uCameraDistance;uniform float uMode;uniform vec4 uMouthCuts[2];
 varying vec3 vWorld;varying vec3 vNormal;varying vec3 vColor;varying float vDistance;
 void main(){
  vec3 rel=aPosition-uEye;float z=dot(rel,uView),near=3.0;
  float w=mix(uCameraDistance,z,uPerspective);
- float depth=(2.0*(z-near)/(uFarClip-near)-1.0)*w;
+ float layerBias=0.;
+ if(uMode>.5&&uMode<1.5){
+  // Keep the coarse backdrop's depth slightly behind the genuine terrain.
+  // Near prepared mouths, allow their physical inset floor/walls to win
+  // without cutting the background into a black circle or revealing unrelated
+  // deep geometry on the far side of the planet.
+  layerBias=15.;
+  for(int j=0;j<2;j++){vec4 cut=uMouthCuts[j];if(cut.w>35.)layerBias=max(layerBias,15.+85.*(1.-smoothstep(cut.w*.45,cut.w+35.,distance(aPosition,cut.xyz))));}
+ }
+ float depth=(2.0*(z+layerBias-near)/(uFarClip-near)-1.0)*w;
  gl_Position=vec4(dot(rel,uRight)*2.0*uScale/uSize.x,dot(rel,uUp)*2.0*uScale/uSize.y,depth,w);
  vWorld=aPosition;vNormal=aNormal;vColor=aColor;vDistance=z;
 }`;
@@ -27,11 +36,12 @@ void main(){
  if(uMode>1.5&&uCutaway>.92&&length(vWorld)<2882.&&uGrade<.5&&uGrain<.5&&(vColor.r<.018||distance(vWorld,uPlayer)>=350.)){
   gl_FragColor=vec4(floor(vec3(.054,.049,.075)*96.)/96.,1.);return;
  }
- // A coarse spherical surface cannot represent a real tunnel opening.
- // Match the far cut and the actual near terrain's coverage in the same patch.
- bool mouthCovered=false;
- for(int j=0;j<2;j++){vec4 cut=uMouthCuts[j];if(cut.w>1.0&&distance(vWorld,cut.xyz)<cut.w+12.0)mouthCovered=true;}
- if(uMode>0.5&&uMode<1.5&&(distance(vWorld,uPlayer)<uCut||uCutaway>.92||mouthCovered))discard;
+ // The low LOD is an uninterrupted background layer, NOT a cut sphere.
+ // Real near geometry is drawn in front of it with fresh depth. Feather the
+ // actual mouth coverage instead of making a circle of empty sky.
+ float mouthCoverage=0.;
+ for(int j=0;j<2;j++){vec4 cut=uMouthCuts[j];if(cut.w>35.)mouthCoverage=max(mouthCoverage,1.-smoothstep(cut.w-30.,cut.w+12.,distance(vWorld,cut.xyz)));}
+ if(uMode>0.5&&uMode<1.5&&uCutaway>.92)discard;
  if(uMode<.5&&uCutaway>.65&&smoothstep(335.,505.,distance(vWorld,uPlayer))*smoothstep(.65,.97,uCutaway)>h(floor(vWorld/3.2)))discard;
  if(uMode<.5&&uMeshFade<.999&&distance(vWorld,uPlayer)>190.0&&h(floor(vWorld/3.2))>uMeshFade)discard;
  vec3 n=normalize(vNormal),radial=normalize(vWorld);
@@ -55,7 +65,7 @@ void main(){
  else detail=texture2D(uMaterial,texPoint.yz).rgb*weight.x+texture2D(uMaterial,texPoint.xz).rgb*weight.y+texture2D(uMaterial,texPoint.xy).rgb*weight.z;
  float grain=(detail.r-.5)*.49+(h(floor(vWorld/3.2))-.5)*.013;
  float depth=max(0.0,3072.0-length(vWorld));
- if(uMode<.5&&!mouthCovered&&uDepth<18.0&&depth<32.0){float blend=smoothstep(uCut+140.0,uCut+365.0,distance(vWorld,uPlayer));if(blend>h(floor(vWorld/3.2)))discard;}
+ if(uMode<.5&&uDepth<18.0&&depth<32.0){float blend=smoothstep(uCut+140.0,uCut+420.0,distance(vWorld,uPlayer))*(1.-mouthCoverage);if(blend>h(floor(vWorld/3.2)))discard;}
  float underground=smoothstep(35.0,190.0,depth);
  // Distinct mineral and moisture fields break the uniform purple plane.
  // Stable XYZ fields follow the actual terrain through every rotation.
@@ -87,8 +97,9 @@ void main(){
   color=mix(color,color*vec3(1.12,1.04,.98)+vec3(.023,.014,.006),approach*.55);
   color=mix(color,color*vec3(1.31,1.20,1.12)+vec3(.032,.024,.016),exposed*.75);
   color+=exposed*seams*vec3(.07,.046,.026);
-  float inset=smoothstep(0.,26.,-dot(offset,up))*mouthZone*(1.-smoothstep(30.,65.,across));
-  color*=1.-inset*.42;
+  float inset=smoothstep(2.,43.,-dot(offset,up))*mouthZone*(1.-smoothstep(35.,70.,across));
+  // Dark exposed interior is actual shaded stone and floor, not the sky.
+  color=mix(color,vec3(.055,.051,.071)+grain*.12,inset*.83);
  }
  // Coloured micro-art remains crisp, but gentle in underground stone.
  color+=(detail-vec3(detail.r))*(.51-.25*underground);
@@ -195,7 +206,7 @@ export function createVolumeTerrainRenderer(canvas,world){
   // loaded near volume. Clip only inside a proven fully covered ball.
   for(let dz=-2;dz<=2;dz++)for(let dy=-2;dy<=2;dy++)for(let dx=-2;dx<=2;dx++){
    const cell=[center[0]+dx,center[1]+dy,center[2]+dz],id=cell.join(':');
-   if(mesh.has(id)&&performance.now()-mesh.get(id).installedAt>180)continue;
+   if(mesh.has(id)&&performance.now()-mesh.get(id).installedAt>400)continue;
    const d=Math.hypot(...cell.map((n,i)=>Math.max(0,n*VOLUME_CHUNK-position[i],position[i]-(n+1)*VOLUME_CHUNK)));
    radius=Math.min(radius,Math.max(0,d-12));
   }
@@ -238,7 +249,7 @@ export function createVolumeTerrainRenderer(canvas,world){
    for(let i=0;i<Math.min(8,lights.length);i++){lightPositions.set(lights[i].position,i*3);strengths[i]=lights[i].strength;lightColors.set(lights[i].color??[.12,.078,.038],i*3);lightRanges[i]=lights[i].radius??75;}
    gl.uniform3fv(lightLocation,lightPositions);gl.uniform1fv(strengthLocation,strengths);gl.uniform3fv(colorLocation,lightColors);gl.uniform1fv(radiusLocation,lightRanges);gl.uniform1f(u.Grade,camera.grade?1:0);gl.uniform1f(u.Grain,camera.grain?1:0);gl.uniform1i(u.LightCount,Math.min(8,lights.length));gl.uniform1f(u.Fog,camera.fog===false?0:1);gl.uniform1f(u.Time,performance.now()/1000);gl.activeTexture(gl.TEXTURE0);gl.bindTexture(gl.TEXTURE_2D,materialTexture);gl.uniform1i(u.Material,0);gl.uniform1f(u.MeshFade,1);
    const cut=camera.cutaway??0,desiredHeight=cut<.03?430:Math.max(40,(depth+60)*(1-cut)+40*cut);
-   let nearest=null,nearestDistance=380;for(const m of world.entrances){const d=vlength(vsub(m.surface,position));if(d<nearestDistance){nearest=m;nearestDistance=d;}}
+   let nearest=null,nearestDistance=2200;for(const m of world.entrances){const d=vlength(vsub(m.surface,position));if(d<nearestDistance){nearest=m;nearestDistance=d;}}
    gl.uniform1f(u.MouthActive,nearest?1:0);
    if(nearest){const forward=vsub(nearest.tunnel[1],nearest.tunnel[0]),flat=vsub(forward,vscale(nearest.radial,vdot(forward,nearest.radial)));gl.uniform3fv(u.Mouth,nearest.surface);gl.uniform3fv(u.MouthForward,vnorm(flat));}
    if(cut>.35){
@@ -255,12 +266,14 @@ export function createVolumeTerrainRenderer(canvas,world){
     }
    }else if(section){release(section);section=null;}
    const activeSection=section&&cut>.35;gl.uniform3fv(u.SectionCenter,activeSection?sectionPosition:position);gl.uniform1f(u.Roof,activeSection?sectionHeight:desiredHeight);gl.uniform3fv(u.CutSlope,activeSection?sectionSlope:(camera.cutSlope??[0,0,0]));gl.uniform3fv(u.CutRear,activeSection?(sectionRear??[0,0,0]):(camera.cutRear??[0,0,0]));
-   mouthCuts.fill(0);for(let i=0;i<mouthPatches.length;i++){const m=mouthPatches[i],cut=readyMouthCut(m.center,id=>mesh.has(id)&&performance.now()-mesh.get(id).installedAt>=180);m.cut=cut;mouthCuts.set([...m.center,cut],i*4);}gl.uniform4fv(mouthCutLoc,mouthCuts);
-   if(depth<100){gl.uniform1f(u.Mode,1);gl.uniform1f(u.Cut,safeFarCut(position));gl.enable(gl.CULL_FACE);gl.cullFace(gl.BACK);draw(far);gl.disable(gl.CULL_FACE);}
+   mouthCuts.fill(0);for(let i=0;i<mouthPatches.length;i++){const m=mouthPatches[i],cut=readyMouthCut(m.center,id=>mesh.has(id)&&performance.now()-mesh.get(id).installedAt>=400);m.cut=cut;mouthCuts.set([...m.center,cut],i*4);}gl.uniform4fv(mouthCutLoc,mouthCuts);
+   if(depth<100){gl.uniform1f(u.Mode,1);gl.uniform1f(u.Cut,safeFarCut(position));gl.enable(gl.CULL_FACE);gl.cullFace(gl.BACK);
+    // Continuous coarse depth behind the near shell; no circular aperture cut.
+    draw(far);gl.disable(gl.CULL_FACE);}
    gl.uniform1f(u.Mode,0);for(const m of mesh.values()){
     const rel=vsub(m.center,camera.eye),z=vdot(rel,camera.view),r=VOLUME_CHUNK*.88,w=camera.distance*(1-(camera.perspective??1))+Math.max(3,z+r)*(camera.perspective??1);
     if(z+r<3||z-r>camera.far||Math.abs(vdot(rel,camera.right))>camera.width*w/(2*camera.scale)+r||Math.abs(vdot(rel,camera.up))>camera.height*w/(2*camera.scale)+r)continue;
-    gl.uniform1f(u.MeshFade,Math.min(1,(performance.now()-m.installedAt)/180));draw(m);
+    gl.uniform1f(u.MeshFade,Math.min(1,(performance.now()-m.installedAt)/400));draw(m);
    }gl.uniform1f(u.MeshFade,1);
    if(activeSection){gl.uniform1f(u.Mode,2);draw(section);}
 

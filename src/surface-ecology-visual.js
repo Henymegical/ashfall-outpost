@@ -128,7 +128,7 @@ export function surfaceCreatureCharge(enemy,clock){
   return enemy.windupUntil>clock?clamp((clock-enemy.windupStart)/Math.max(1,enemy.windupUntil-enemy.windupStart)):0;
 }
 export function renderSurfaceCreature(view,point,enemy,time,clock=time){
-  const visible=nearCamera(view.scene,point.x,point.y,110);
+  const visible=view.scene.volumeMode||nearCamera(view.scene,point.x,point.y,110);
   view.setPosition(point.x,point.y).setDepth(10000+point.y+.01).setVisible(visible);
   if(!visible)return;
   const moving=enemy.moving,charge=surfaceCreatureCharge(enemy,clock),impact=creatureImpact(enemy.flashUntil,clock);

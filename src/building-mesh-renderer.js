@@ -64,8 +64,9 @@ function allocate(c,m){
  gl.bindRenderbuffer(gl.RENDERBUFFER,m.depth);gl.renderbufferStorage(gl.RENDERBUFFER,gl.DEPTH_COMPONENT16,m.width,m.height);gl.framebufferRenderbuffer(gl.FRAMEBUFFER,gl.DEPTH_ATTACHMENT,gl.RENDERBUFFER,m.depth);
  if(gl.checkFramebufferStatus(gl.FRAMEBUFFER)!==gl.FRAMEBUFFER_COMPLETE)throw Error('Building mesh framebuffer incomplete');
 }
-function draw(c,m,yaw,phase=0){
- if(m.yaw===yaw&&m.fbo&&(!m.animated||m.phase===phase))return;
+function draw(c,m,yaw,phase=0,pitchValue=m.pitch??cameraSettings.pitch){
+ const epsilon=m.dynamicPitch?.015:0;
+ if(m.fbo&&Math.abs(m.yaw-yaw)<=epsilon&&Math.abs((m.pitch??45)-pitchValue)<=epsilon&&(!m.animated||m.phase===phase))return;
  const {gl,renderer}=c;if(renderer.contextLost)return;
  // Called exclusively from scene create/update, never from an active draw.
  // Flush Phaser first, restore its state and never touch its camera target.
@@ -76,7 +77,7 @@ function draw(c,m,yaw,phase=0){
  try{
   if(!c.shader)c.shader=program(gl);
   if(!m.fbo)allocate(c,m);
-  const a=basis(yaw),pitch=(m.pitch??cameraSettings.pitch)*Math.PI/180,shader=c.shader;
+  const a=basis(yaw),pitch=pitchValue*Math.PI/180,shader=c.shader;
   gl.bindFramebuffer(gl.FRAMEBUFFER,m.fbo);gl.viewport(0,0,m.width,m.height);
   gl.disable(gl.SCISSOR_TEST);gl.disable(gl.STENCIL_TEST);gl.disable(gl.CULL_FACE);gl.colorMask(true,true,true,true);
   gl.depthMask(true);gl.clearColor(0,0,0,0);gl.clearDepth(1);gl.clear(gl.COLOR_BUFFER_BIT|gl.DEPTH_BUFFER_BIT);
@@ -89,7 +90,7 @@ function draw(c,m,yaw,phase=0){
   gl.enable(gl.BLEND);gl.blendFunc(gl.ONE,gl.ONE_MINUS_SRC_ALPHA);gl.depthMask(false);gl.uniform1f(shader.bias,.0015);gl.lineWidth(1);pass(m.lineBuffer,m.model.lines.length,gl.LINES);
   if(m.animated){if(m.phase!==phase){fillBeltSlatVertices(m.dir,m.inDir,phase,m.motionData);gl.bindBuffer(gl.ARRAY_BUFFER,m.motionBuffer);gl.bufferSubData(gl.ARRAY_BUFFER,0,m.motionData);m.phase=phase;}pass(m.motionBuffer,m.motionData.length,gl.LINES);}
   gl.disableVertexAttribArray(0);gl.disableVertexAttribArray(1);
-  m.yaw=yaw;m.projected=null;m.draws++;c.draws++;
+  m.yaw=yaw;m.pitch=pitchValue;m.projected=null;m.draws++;c.draws++;
  }finally{
   gl.bindFramebuffer(gl.FRAMEBUFFER,previous?.webGLFramebuffer??null);gl.depthMask(true);gl.disable(gl.DEPTH_TEST);gl.enable(gl.BLEND);
   renderer.pipelines.rebind();gl.viewport(0,0,vw,vh);renderer.resetScissor();
@@ -99,17 +100,17 @@ export function createBuildingMeshView(scene,kind,w,h,x,y,artHeight,options={},r
  const c=context(scene),{gl,renderer}=c,key='gpu-building-inked-'+kind+'-'+w+'-'+h+(kind==='belt'?'-'+(options.dir??0)+'-'+(options.inDir??options.dir??0)+(options.bodyOnly?'-body':'')+(options.animated?'-animated':''):'-bodydir-'+(options.bodyDir??2))+(options.variant?'-'+options.variant:'');
  let m=c.models.get(key);
  if(!m){
-   const radius=Math.hypot(w,h)/2+18,pitch=(options.pitch??cameraSettings.pitch)*Math.PI/180,dy=radius*Math.max(Math.SQRT1_2,Math.sin(pitch))+9,vertical=Math.max(1,Math.cos(pitch)/Math.SQRT1_2);
+   const radius=Math.hypot(w,h)/2+18,pitch=(options.pitch??cameraSettings.pitch)*Math.PI/180,dy=radius*(options.dynamicPitch?1:Math.max(Math.SQRT1_2,Math.sin(pitch)))+9,vertical=options.dynamicPitch?Math.SQRT2:Math.max(1,Math.cos(pitch)/Math.SQRT1_2);
    const ox=Math.ceil(radius/PIXEL_SIZE),oy=Math.ceil((dy+artHeight*vertical+18)/PIXEL_SIZE),width=2*ox,height=oy+Math.ceil((dy+18)/PIXEL_SIZE);
    const tex=renderer.createTexture2D(0,gl.NEAREST,gl.NEAREST,gl.CLAMP_TO_EDGE,gl.CLAMP_TO_EDGE,gl.RGBA,null,width,height,true,true,false);
    scene.textures.addGLTexture(key,tex);
-   m={model:buildingMeshModel(kind,w,h,{...options,bodyOnly:options.bodyOnly||options.animated}),tex,width,height,ox,oy,yaw:NaN,draws:0,animated:kind==='belt'&&Boolean(options.animated),dir:options.dir??0,inDir:options.inDir??options.dir??0,phase:-1,bodyDir:options.bodyDir??2,variant:options.variant??null,pitch:options.pitch??cameraSettings.pitch};c.models.set(key,m);
+   m={model:buildingMeshModel(kind,w,h,{...options,bodyOnly:options.bodyOnly||options.animated}),tex,width,height,ox,oy,yaw:NaN,draws:0,animated:kind==='belt'&&Boolean(options.animated),dir:options.dir??0,inDir:options.inDir??options.dir??0,phase:-1,bodyDir:options.bodyDir??2,variant:options.variant??null,pitch:options.pitch??cameraSettings.pitch,dynamicPitch:Boolean(options.dynamicPitch)};c.models.set(key,m);
  }
- draw(c,m,cameraSettings.yaw);
+ draw(c,m,cameraSettings.yaw,0,options.pitch??m.pitch);
  const view=reuse??scene.add.image(x,y,key);if(view.texture?.key!==key)view.setTexture(key);if(!reuse)view.setScale(PIXEL_SIZE);view.setOrigin(m.ox/m.width,m.oy/m.height);
  view.gpuMesh=m;return view;
 }
-export function updateBuildingMeshView(view,yaw,time=0){const m=view.gpuMesh;draw(context(view.scene),m,yaw,m.animated?(Math.floor(Math.max(0,time)/33)*33/900)%1:0);}
+export function updateBuildingMeshView(view,yaw,time=0,pitch=null){const m=view.gpuMesh;draw(context(view.scene),m,yaw,m.animated?(Math.floor(Math.max(0,time)/33)*33/900)%1:0,pitch??m.pitch);}
 function projected(m){
  if(m.projected)return m.projected;
  const {c,s}=basis(m.yaw),pitch=(m.pitch??cameraSettings.pitch)*Math.PI/180,tilt=Math.sin(pitch),height=Math.cos(pitch)/Math.SQRT1_2,v=m.model.vertices,out=[];

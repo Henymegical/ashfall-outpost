@@ -1,3 +1,4 @@
+import {volumeBrowserGpu} from './volume-browser-gpu.mjs';
 import {beginVolumeScreencast} from './volume-screencast.mjs';
 import {createServer} from 'node:http';
 import {readFile,mkdtemp,writeFile,mkdir,rm} from 'node:fs/promises';
@@ -19,11 +20,11 @@ const server=createServer(async(req,res)=>{try{
  res.setHeader('content-type',mime[extname(f)]||'application/octet-stream');res.end(data);
 }catch{res.writeHead(404);res.end();}});
 await new Promise(r=>server.listen(0,'127.0.0.1',r));const base='http://127.0.0.1:'+server.address().port;
-const browser=spawn(chrome,['--headless=new','--remote-debugging-port=0','--remote-debugging-address=127.0.0.1','--no-first-run','--disable-extensions','--disable-background-networking','--user-data-dir='+profile,'--window-size=1280,800','about:blank'],{stdio:'ignore',windowsHide:true});
+const browser=spawn(chrome,['--headless=new',...(process.env.VOLUME_GPU_QA==='1'&&process.platform==='win32'?['--enable-gpu','--use-angle=d3d11']:[]),'--remote-debugging-port=0','--remote-debugging-address=127.0.0.1','--no-first-run','--disable-extensions','--disable-background-networking','--user-data-dir='+profile,'--window-size=1280,800','about:blank'],{stdio:'ignore',windowsHide:true});
 const wait=ms=>new Promise(r=>setTimeout(r,ms));let socket;
 try{
  console.log('browser launched');let port;for(let i=0;i<80;i++){try{port=(await readFile(join(profile,'DevToolsActivePort'),'utf8')).split('\n')[0];if(port)break;}catch{}await wait(250);}
- assert.ok(port);console.log('CDP ready');const pages=await(await fetch('http://127.0.0.1:'+port+'/json/list')).json();socket=new WebSocket(pages.find(x=>x.type==='page').webSocketDebuggerUrl);
+ assert.ok(port);if(process.env.VOLUME_GPU_QA==='1')await volumeBrowserGpu(port);console.log('CDP ready');const pages=await(await fetch('http://127.0.0.1:'+port+'/json/list')).json();socket=new WebSocket(pages.find(x=>x.type==='page').webSocketDebuggerUrl);
  await new Promise((r,j)=>{socket.addEventListener('open',r,{once:true});socket.addEventListener('error',j,{once:true});});let id=0;const pending=new Map(),errors=[];
  socket.addEventListener('message',e=>{const m=JSON.parse(e.data);if(m.id){const p=pending.get(m.id);pending.delete(m.id);m.error?p?.reject(m.error):p?.resolve(m.result);}else if(m.method==='Runtime.consoleAPICalled'&&['warning','error'].includes(m.params.type)){console.log('CONSOLE',m.params.args.map(a=>a.value??a.description).join(' '));}else if(m.method==='Runtime.exceptionThrown'){errors.push(m.params.exceptionDetails.exception?.description??m.params.exceptionDetails.text);console.log('JSERROR',errors.at(-1));}});
  const call=(method,params={})=>new Promise((resolve,reject)=>{const i=++id;pending.set(i,{resolve,reject});socket.send(JSON.stringify({id:i,method,params}));setTimeout(()=>{if(pending.delete(i))reject(Error('CDP timeout '+method));},60000).unref();});
@@ -75,12 +76,14 @@ try{
   const machine=await get("(()=>{const p=s.units.find(p=>p.kind==='machine');return {x:p.view.x,y:p.view.y,dir:p.dir}})()");let selected=false;for(const [dx,dy] of [[0,-15],[0,-25],[-8,-15],[8,-15],[0,0]]){await pointer({x:machine.x+dx,y:machine.y+dy});await wait(180);if(await get('v.hoverUnit?.kind==="machine"')){selected=true;break;}}assert.ok(selected,'actual pointed generator mesh');await tap('R');await until(()=>get('s.units.some(p=>p.kind==="machine"&&p.dir!=='+machine.dir+'&&p.view.gpuMesh.bodyDir===p.dir)'),'placed generator chassis rotates');await shot('08-building-body-turn');console.log('VOLUME_ROTATION_PASS');
  }
  if(process.env.VOLUME_PERSPECTIVE_QA==='1'){
-  const pose=()=>get("s.units.filter(p=>p.view?.gpuMesh&&p.view.visible&&p.kind!=='belt').map(p=>({kind:p.kind,pitch:p.view.gpuMesh.pitch,rotation:p.view.rotation,yaw:p.view.gpuMesh.yaw}))");
+  const pose=()=>get("s.units.filter(p=>p.view?.gpuMesh&&p.view.visible&&p.kind!=='belt').map(p=>({kind:p.kind,pitch:p.view.gpuMesh.pitch,rotation:p.view.rotation,yaw:p.view.gpuMesh.yaw,texture:p.view.texture.key}))");
   const original=await pose(),start=await get('v.actor.position'),oldCamera=await get('v.camera.target');await shot('09-local-view-before-walk');
   let done=false;for(const k of ['A','S','D','W']){await press(k);for(let i=0;i<30;i++){await wait(100);const position=await get('v.actor.position');if(Math.hypot(...position.map((v,i)=>v-start[i]))>150){done=true;break;}}await press(k,false);if(done)break;}
   assert.ok(done,'ordinary walking changes viewpoint');await until(async()=>{const p=await get('v.camera.target');return Math.hypot(...p.map((v,i)=>v-oldCamera[i]))>100;},'camera follows actual translated player');
-  await wait(600);const after=await pose();console.log('PERSPECTIVE_SAMPLE',JSON.stringify({original,after}));assert.ok(after.some(p=>original.some(q=>q.kind===p.kind&&(Math.abs(p.pitch-q.pitch)>=5||Math.abs(p.rotation-q.rotation)>.015))),'same physical structure changes local perspective without Q/E');
-  await shot('10-local-view-after-walk');console.log('VOLUME_PERSPECTIVE_PASS',JSON.stringify({original,after}));
+  await wait(600);const after=await pose();console.log('PERSPECTIVE_SAMPLE',JSON.stringify({original,after}));assert.ok(after.some(p=>original.some(q=>q.kind===p.kind&&(Math.abs(p.pitch-q.pitch)>.75||Math.abs(p.rotation-q.rotation)>.015))),'same physical structure changes local perspective without Q/E');assert.ok(after.every(p=>original.find(q=>q.kind===p.kind)?.texture===p.texture),'stable shared texture during viewpoint motion');
+  await shot('10-local-view-after-walk');const beforeZoom=await pose();for(let i=0;i<4;i++)await pointer({x:640,y:400},'mouseWheel',{deltaX:0,deltaY:240});await wait(700);const zoomed=await pose();
+  assert.ok(zoomed.some(p=>beforeZoom.find(q=>q.kind===p.kind))&&zoomed.filter(p=>beforeZoom.find(q=>q.kind===p.kind)).every(p=>beforeZoom.find(q=>q.kind===p.kind).texture===p.texture),'zoom does not swap stable mesh texture');
+  await shot('11-local-view-zoomed');console.log('VOLUME_PERSPECTIVE_PASS',JSON.stringify({original,after,zoomed}));
  }
  assert.deepEqual(errors,[]);console.log('BASIC_FACTORY_PASS',JSON.stringify({meshInfo,poses,factory,errors}));
 }finally{socket?.close();browser.kill();server.close();await wait(200);await rm(profile,{recursive:true,force:true}).catch(()=>{});}

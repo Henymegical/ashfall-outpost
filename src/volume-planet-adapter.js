@@ -1,5 +1,5 @@
 import {volumeLevelPlan,volumeLevelGuard} from '../shared/simulation/volume-leveling.js';
-import {volumeChartArtYaw,volumeGroundFootprint,projectVolumeFootprint,volumeChartScale,bodyQuarterTurn,volumeChartAxes,volumeChartPose} from './volume-chart-art.js';
+import {volumeChartArtYaw,volumeGroundFootprint,projectVolumeFootprint,volumeChartScale,bodyQuarterTurn,volumeChartAxes,volumeChartPose,volumeArtGroup} from './volume-chart-art.js';
 import {attachVolumeShadows} from './volume-shadows.js';
 import {attachVolumeTouchControls,volumeTouchAxes} from './volume-touch-controls.js';
 import {VOLUME_PLAYER_SHOT_INTERVAL,VOLUME_PLAYER_AIM_HOLD} from '../shared/simulation/volume-combat.js';
@@ -137,7 +137,7 @@ export function attachVolumePlanet(scene,saved){
    const slope=dn>.45?vscale(tangent,-Math.min(1/dn,.58/Math.max(.001,vlength(tangent)))):[0,0,0];
    state.cutSlope=vadd(state.cutSlope,vscale(vsub(slope,state.cutSlope),1-Math.exp(-dt/240)));
   }else state.cutSlope=[0,0,0];
-  state.camera.cutSlope=state.cutSlope;const rear=vsub(state.camera.view,vscale(actor.frame.up,vdot(state.camera.view,actor.frame.up)));state.camera.cutRear=state.cutaway>.12?vnorm(rear):[0,0,0];state.chartYaws=new Map();
+  state.camera.cutSlope=state.cutSlope;const rear=vsub(state.camera.view,vscale(actor.frame.up,vdot(state.camera.view,actor.frame.up)));state.camera.cutRear=state.cutaway>.12?vnorm(rear):[0,0,0];state.chartYaws=new Map();state.artGroupPoses=new Map();
   return state.camera;
  };
  const orbit=(key,sign)=>scene.input.keyboard.on('keydown-'+key,event=>{if(!event.repeat&&!scene.inBag)state.orbit.turn(sign);});
@@ -148,13 +148,18 @@ export function attachVolumePlanet(scene,saved){
   if(!point){point=volumeUnitCenter(world,p,{accurate:true});state.anchors.set(k,point);if(state.anchors.size>3000)state.anchors.delete(state.anchors.keys().next().value);}
   return point;
  }
- const artAxesCache=new Map();
+ const artAxesCache=new Map(),artGroupCache=new Map();
  function artFrame(p){
   const face=gridFaceAt(p.x,p.y)?.face??'pz';let base=state.chartYaws?.get(face);if(base===undefined){base=volumeChartArtYaw(state.camera,face);state.chartYaws?.set(face,base);}
   const point=anchor(p),key=[p.kind,p.x,p.y,p.w,p.h,state.worldEditRevision??0].join(':');
   if(p.volumeArtAxesKey!==key){p.volumeArtAxesKey=key;let axes=artAxesCache.get(key);if(!axes){axes=volumeChartAxes(world,p,point,{terrain:p.kind==='belt',accurate:p.kind==='belt'&&world.edits.size>0&&vlength(vsub(point,actor.position))<300});if(artAxesCache.size>=1800)artAxesCache.clear();artAxesCache.set(key,axes);}p.volumeArtAxes=axes;}
-  const pose=volumeChartPose(state.camera,point,p.volumeArtAxes,base);
-  return {...pose,face,variant:[face,pose.pitch,pose.offset].join(':'),bodyYaw:pose.yaw+(p.kind==='belt'?0:bodyQuarterTurn(p.dir))};
+  const local=volumeChartPose(state.camera,point,p.volumeArtAxes,base),group=volumeArtGroup(p),groupKey=group.variant+':'+(state.worldEditRevision??0);
+  let pose=state.artGroupPoses?.get(group.variant);
+  if(!pose){let reference=artGroupCache.get(groupKey);if(!reference){const ref={kind:p.kind,x:group.x,y:group.y,w:group.size,h:group.size},anchor=volumeUnitCenter(world,ref);reference={point:anchor,axes:volumeChartAxes(world,ref,anchor,{terrain:p.kind==='belt'})};if(artGroupCache.size>=1200)artGroupCache.clear();artGroupCache.set(groupKey,reference);}
+   pose=volumeChartPose(state.camera,reference.point,reference.axes,base);state.artGroupPoses?.set(group.variant,pose);}
+  // Geometry texture is stable for the local area. The per-object screen
+  // lean is still exact and continuously evaluated from its real radial.
+  return {...pose,roll:local.roll,face,variant:group.variant,bodyYaw:pose.yaw+(p.kind==='belt'?0:bodyQuarterTurn(p.dir))};
  }
  function positionProp(p,dt=16,time=scene.time.now){
   const v=p.view;if(!v?.scene)return;const depth=state.frameDepth??volumeDepth(world,actor.position),approx=p.volumeApprox??=volumeUnitCenter(world,p);
@@ -170,8 +175,8 @@ export function attachVolumePlanet(scene,saved){
   // flora and rocks retain coherent natural billboards.
   const oldYaw=p.viewYaw;
   if(v.gpuMesh){const {variant,pitch,roll,yaw,bodyYaw}=artFrame(p),dir=p.dir??2,inDir=p.inDir??dir,animated=p.kind==='belt'&&Boolean(p.powered),signature=[variant,p.w,p.h,dir,p.kind==='belt'?inDir:0,animated].join(':');
-   if(p.volumeMeshSignature!==signature){withYaw(yaw,()=>createBuildingMeshView(scene,p.kind,p.w,p.h,v.x,v.y,p.artHeight??5,{dir,inDir,animated,bodyOnly:animated,bodyDir:dir,variant,pitch},v));p.volumeMeshSignature=signature;if(p.kind==='belt')p.volumeBeltSignature=dir+':'+inDir+':'+animated;}
-   if(v.gpuMesh.animated||p.meshYaw!==yaw||p.kind==='belt'){updateBuildingMeshView(v,yaw,time);p.meshYaw=yaw;}p.chartArtYaw=yaw;p.viewYaw=bodyYaw;p.volumeArtPitch=pitch;v.setRotation(roll);
+   if(p.volumeMeshSignature!==signature){withYaw(yaw,()=>createBuildingMeshView(scene,p.kind,p.w,p.h,v.x,v.y,p.artHeight??5,{dir,inDir,animated,bodyOnly:animated,bodyDir:dir,variant,pitch,dynamicPitch:true},v));p.volumeMeshSignature=signature;if(p.kind==='belt')p.volumeBeltSignature=dir+':'+inDir+':'+animated;}
+   if(v.gpuMesh.animated||p.meshYaw!==yaw||p.meshPitch!==pitch||p.kind==='belt'){updateBuildingMeshView(v,yaw,time,pitch);p.meshYaw=yaw;p.meshPitch=pitch;}p.chartArtYaw=yaw;p.viewYaw=bodyYaw;p.volumeArtPitch=pitch;v.setRotation(roll);
   }
   else if(p.viewYaw!==propArtAngle(p,true)&&p.kind!=='deposit'){withYaw(propArtAngle(p,true),()=>createProp(scene,p,false,v));}
   p.crystalLight?.setVisible(false);
@@ -294,8 +299,8 @@ export function attachVolumePlanet(scene,saved){
    const placed={...p,x:cell.x,y:cell.y,volumeGrid:true},q=projectPlanetPoint(state.camera,volumeUnitCenter(world,placed));if(!q){p.view.setVisible(false);return;}
    const {variant,pitch,roll,yaw,bodyYaw}=artFrame(placed);if(p.kind==='belt')p.inDir=beltInput(placed,scene.units);
    if(p.view.gpuMesh){const dir=p.dir??2,inDir=p.inDir??dir,sig=[variant,p.w,p.h,dir,p.kind==='belt'?inDir:0].join(':');
-    if(p.previewSignature!==sig){withYaw(yaw,()=>createBuildingMeshView(scene,p.kind,p.w,p.h,p.view.x,p.view.y,p.artHeight??5,{dir,inDir,bodyDir:dir,variant,pitch},p.view));p.previewSignature=sig;p.previewDir=dir;p.previewInDir=inDir;}
-    updateBuildingMeshView(p.view,yaw);p.viewYaw=bodyYaw;p.chartArtYaw=yaw;p.volumeArtPitch=pitch;p.view.setRotation(roll);
+    if(p.previewSignature!==sig){withYaw(yaw,()=>createBuildingMeshView(scene,p.kind,p.w,p.h,p.view.x,p.view.y,p.artHeight??5,{dir,inDir,bodyDir:dir,variant,pitch,dynamicPitch:true},p.view));p.previewSignature=sig;p.previewDir=dir;p.previewInDir=inDir;}
+    updateBuildingMeshView(p.view,yaw,scene.time.now,pitch);p.viewYaw=bodyYaw;p.chartArtYaw=yaw;p.volumeArtPitch=pitch;p.view.setRotation(roll);
    }else if(p.viewYaw!==propArtAngle(p,true)){withYaw(propArtAngle(p,true),()=>createProp(scene,p,false,p.view));}
    p.ghostScale??={x:p.view.scaleX,y:p.view.scaleY};const f=q.scale*(p.view.gpuMesh?volumeChartScale(world,placed):1),reason=scene.placementError(cell);p.view.setVisible(true).setPosition(q.x,q.y).setScale(p.ghostScale.x*f,p.ghostScale.y*f).setDepth(19000);p.view.setAlpha(reason?.4:.85);
    state.previewFootprint=outline(placed,reason?0xef8676:0x9bdabc,.9,2);outputOutline(placed);

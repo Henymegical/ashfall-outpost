@@ -1,3 +1,4 @@
+import {volumeBrowserGpu} from './volume-browser-gpu.mjs';
 import {beginVolumeScreencast} from './volume-screencast.mjs';
 import {createServer} from 'node:http';
 import {readFile,mkdtemp,writeFile,mkdir,rm} from 'node:fs/promises';
@@ -20,11 +21,11 @@ const server=createServer(async(req,res)=>{try{
  res.setHeader('content-type',mime[extname(f)]||'application/octet-stream');res.end(data);
 }catch{res.writeHead(404);res.end();}});
 await new Promise(r=>server.listen(0,'127.0.0.1',r));const base='http://127.0.0.1:'+server.address().port;
-const browser=spawn(chrome,['--headless=new','--remote-debugging-port=0','--remote-debugging-address=127.0.0.1','--no-first-run','--disable-extensions','--disable-background-networking','--user-data-dir='+profile,'--window-size=1280,800','about:blank'],{stdio:'ignore',windowsHide:true});
+const browser=spawn(chrome,['--headless=new',...(process.env.VOLUME_GPU_QA==='1'&&process.platform==='win32'?['--enable-gpu','--use-angle=d3d11']:[]),'--remote-debugging-port=0','--remote-debugging-address=127.0.0.1','--no-first-run','--disable-extensions','--disable-background-networking','--user-data-dir='+profile,'--window-size=1280,800','about:blank'],{stdio:'ignore',windowsHide:true});
 const wait=ms=>new Promise(r=>setTimeout(r,ms));let socket;
 try{
  let port;for(let i=0;i<80;i++){try{port=(await readFile(join(profile,'DevToolsActivePort'),'utf8')).split('\n')[0];if(port)break;}catch{}await wait(250);}
- assert.ok(port);const pages=await(await fetch('http://127.0.0.1:'+port+'/json/list')).json();socket=new WebSocket(pages.find(x=>x.type==='page').webSocketDebuggerUrl);
+ assert.ok(port);if(process.env.VOLUME_GPU_QA==='1')await volumeBrowserGpu(port);const pages=await(await fetch('http://127.0.0.1:'+port+'/json/list')).json();socket=new WebSocket(pages.find(x=>x.type==='page').webSocketDebuggerUrl);
  await new Promise((r,j)=>{socket.addEventListener('open',r,{once:true});socket.addEventListener('error',j,{once:true});});let id=0;const pending=new Map(),errors=[];
  socket.addEventListener('message',e=>{const m=JSON.parse(e.data);if(m.id){const p=pending.get(m.id);pending.delete(m.id);m.error?p?.reject(m.error):p?.resolve(m.result);}else if(m.method==='Runtime.exceptionThrown'){errors.push(m.params.exceptionDetails.exception?.description??m.params.exceptionDetails.text);console.log('JSERROR',errors.at(-1));}});
  const call=(method,params={})=>new Promise((resolve,reject)=>{const i=++id;pending.set(i,{resolve,reject});socket.send(JSON.stringify({id:i,method,params}));setTimeout(()=>{if(pending.delete(i))reject(Error('CDP timeout '+method));},60000).unref();});
@@ -54,6 +55,14 @@ try{
    const target=(Math.abs(x)>.42*Math.abs(y)?(x<0?'A':'D'):'')+(Math.abs(y)>.42*Math.abs(x)?(y<0?'S':'W'):'');await keys(target);await wait(80);
   }
   await keys('');throw Error('Stuck on physical route '+JSON.stringify([goal,await state()]));
+ }
+ if(process.env.VOLUME_MOUTH_FAR_QA==='1'){
+  const initial=await state(),up=initial.frame.up,toward=vsub(mouth.surface,initial.position),away=vnorm(vscale(vsub(toward,vscale(up,vdot(toward,up))),-1)),goal=vscale(vnorm(vadd(initial.position,vscale(away,360))),world.radius);
+  await walk(goal,22);for(let i=0;i<10;i++)await pointer({x:640,y:400},'mouseWheel',{deltaX:0,deltaY:240});
+  await until(()=>get('v.distance===1150&&Math.abs(v.visualZoom-580/1150)<.025'),'far zoom');
+  const far=await until(()=>get('v.renderer.metrics.mouthCuts?.find(m=>m.cut>=180&&m.distance>420)'),'same actual mouth remains prepared from far away',600);
+  console.log('VOLUME_MOUTH_FAR_PASS',JSON.stringify(far));await shot('01b-mouth-far-no-ring');
+  await get('(v.distance=580,true)');await until(()=>get('Math.abs(v.visualZoom-1)<.025'),'restore original optical zoom');
  }
  await walk(mouth.approach,17);await shot('03-natural-mouth');const approach=await state();samples.push(approach);console.log('approach',approach.position,approach.depth);
  if(process.env.VOLUME_DECOR_QA==='1'){

@@ -23,6 +23,7 @@ export async function beginVolumeScreencast(socket,call,out,label,{seconds=18}={
   if(frames.length<2){console.warn('VIDEO_TOO_FEW_FRAMES',frames.length);return null;}
   const manifest=frames.map((f,i)=>"file '"+f.name+"'\nduration "+Math.max(.042,Math.min(1,(frames[i+1]?.time??f.time+.1)-f.time)).toFixed(3)).join('\n')+"\nfile '"+frames.at(-1).name+"'\n";
   await writeFile(join(folder,'frames.txt'),manifest);
+  if(process.env.VOLUME_CAPTURE_ONLY==='1'){console.log('VOLUME_CAPTURE_ONLY',JSON.stringify({frames:frames.length,folder}));return folder;}
   const target=join(out,label+'.mp4');
   await new Promise((ok,fail)=>{const ff=spawn('ffmpeg',['-hide_banner','-loglevel','error','-y','-f','concat','-safe','0','-i','frames.txt','-vf','fps=24,scale=trunc(iw/2)*2:trunc(ih/2)*2','-an','-c:v','libx264','-preset','fast','-crf','25','-maxrate','1600k','-bufsize','3200k','-pix_fmt','yuv420p','-movflags','+faststart',target],{cwd:folder,stdio:'inherit'});ff.on('error',fail);ff.on('close',code=>code===0?ok():fail(Error('ffmpeg '+code)));});
   const size=(await stat(target)).size;if(size>20_000_000)throw Error('Recording exceeds 20 MB');

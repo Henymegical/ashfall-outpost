@@ -50,6 +50,7 @@ function spawnAround(match,center,kind,id,angle,reach,cave=false,raid=false){
  for(let i=0;i<12;i++){
   const a=angle+i*2.399963,offset=vadd(vscale(frame.right,Math.cos(a)*reach),vscale(frame.forward,Math.sin(a)*reach)),p=vadd(center,offset),point=floorPoint(match.volumeWorld,p,cave);
   if(!point||distance(point,center)>reach+100)continue;
+  if(!raid&&[...match.players.values()].some(p=>p.connected&&p.volumeActor&&distance(point,p.volumeActor.position)<(cave?80:280)))continue;
   if([...match.volumeCombat.enemies.values()].some(e=>distance(e.actor.position,point)<32))continue;
   const e=createEnemy(match,id,kind,point,cave,raid);if(e){match.volumeCombat.enemies.set(id,e);return e;}
  }
