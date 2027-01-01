@@ -1,3 +1,4 @@
+import {WALK_MASK_START,WALK_MASK_FULL,WALK_ROOF_END} from './volume-section-view.js';
 import {createSurfaceLightTexture} from './volume-surface-light-field.js';
 import {createVolumeStarShadowMap} from './volume-star-shadow-map.js';
 import {starTintHex} from './volume-star-visual.js';
@@ -23,11 +24,27 @@ void main(){
 }`;
 const fragment=`
 precision highp float;varying vec3 vWorld;uniform vec3 uPlayer,uSectionCenter,uCutSlope,uCutRear;
-uniform float uMode,uMeshFade,uCut,uDepth,uCutaway,uRoof;
+uniform float uMode,uMeshFade,uCut,uDepth,uCutaway,uRoof,uCavePass,uWalkSection,uSectionBase,uSectionSide,uSectionStep;
+uniform vec3 uSectionRadial,uSectionRight,uSectionForward;uniform sampler2D uSectionRoof;
 uniform vec4 uMouthCuts[2];
 float h(vec3 p){p=fract(p*0.1031);p+=dot(p,p.yzx+33.33);return fract((p.x+p.y)*p.z);}
 void main(){
- if(uMode>1.5){gl_FragColor=vec4(0.);return;}
+ if(uMode>2.5){gl_FragColor=vec4(0.);return;} // true opaque ore packet
+ if(uCavePass>.5){
+  // Match the exact rock/cap visibility in the world color pass, including
+  // the camera-only cut through the connected walk aperture. Black sealed
+  // rock still writes depth, just as in the actual terrain renderer.
+  if(uMode>1.5){if(uCutaway<.48||uDepth<50.)discard;if(uWalkSection>.5&&smoothstep(.48,.70,uCutaway)<h(floor(vWorld/3.2)))discard;gl_FragColor=vec4(0.);return;}
+  if(uMode>.5&&uCutaway>.92)discard;
+  if(uMode<.5&&uWalkSection<.5&&uCutaway>.97&&distance(vWorld,uPlayer)>345.){gl_FragColor=vec4(0.);return;}
+  if(uMode<.5&&uWalkSection<.5&&uMeshFade<.999&&distance(vWorld,uPlayer)>190.&&h(floor(vWorld/3.2))>uMeshFade)discard;
+  float height=length(vWorld)-length(uSectionCenter)-dot(vWorld-uSectionCenter,uCutSlope)-clamp(dot(vWorld-uSectionCenter,uCutRear),0.,100.)*.26,roof=uRoof,coverage=1.;
+  if(uWalkSection>.5){float d=dot(vWorld,uSectionRadial);vec2 chart=vec2(dot(vWorld,uSectionRight),dot(vWorld,uSectionForward))/max(1.,d)*uSectionBase/uSectionStep;vec2 uv=chart/uSectionSide+vec2(.5);vec4 f=texture2D(uSectionRoof,uv);height=length(vWorld)-(uSectionBase+2.*(f.r*255.-127.));roof=0.;coverage=f.g*step(0.,uv.x)*step(uv.x,1.)*step(0.,uv.y)*step(uv.y,1.);}
+  float connectedBlend=smoothstep(${WALK_MASK_START},${WALK_MASK_FULL},uCutaway),roofEnd=mix(.88,${WALK_ROOF_END},uWalkSection),clipRoof=roof+300.*(1.-smoothstep(.10,roofEnd,uCutaway)),fade=smoothstep(clipRoof-4.,clipRoof+5.,height)*step(.06,uCutaway);
+  if(uWalkSection>.5&&uMode<.5&&coverage<.025&&connectedBlend>h(floor(vWorld/3.2)))discard;
+  if(uMode<1.5&&uCutaway>.06&&((uCutaway>.92&&height>roof+.5)||(uCutaway<=.92&&fade>h(floor(vWorld/3.2)))))discard;
+  gl_FragColor=vec4(0.);return;
+ }
  float mouthCoverage=0.;for(int j=0;j<2;j++){vec4 cut=uMouthCuts[j];if(cut.w>35.)mouthCoverage=max(mouthCoverage,1.-smoothstep(cut.w-30.,cut.w+12.,distance(vWorld,cut.xyz)));}
  if(uMode<.5&&uMeshFade<.999&&distance(vWorld,uPlayer)>190.&&h(floor(vWorld/3.2))>uMeshFade)discard;
  float height=length(vWorld)-length(uSectionCenter)-dot(vWorld-uSectionCenter,uCutSlope)-clamp(dot(vWorld-uSectionCenter,uCutRear),0.,100.)*.26;
@@ -42,12 +59,12 @@ function compile(gl,type,src){const s=gl.createShader(type);gl.shaderSource(s,sr
 export function createVolumeSurfaceDepthPass(scene,state){
  const renderer=scene.game.renderer,gl=renderer.gl;if(!gl)return null;
  const program=gl.createProgram(),vs=compile(gl,gl.VERTEX_SHADER,vertex),fs=compile(gl,gl.FRAGMENT_SHADER,fragment);gl.attachShader(program,vs);gl.attachShader(program,fs);gl.linkProgram(program);gl.deleteShader(vs);gl.deleteShader(fs);if(!gl.getProgramParameter(program,gl.LINK_STATUS))throw Error(gl.getProgramInfoLog(program));
- const attr=gl.getAttribLocation(program,'aPosition'),u=Object.fromEntries(['Eye','View','Right','Up','Size','Scale','Near','Far','Distance','Perspective','Mode','MouthCuts','Player','MeshFade','Cut','Depth','Cutaway','Roof','SectionCenter','CutSlope','CutRear'].map(k=>[k,gl.getUniformLocation(program,k==='MouthCuts'?'uMouthCuts[0]':'u'+k)]));
+ const attr=gl.getAttribLocation(program,'aPosition'),u=Object.fromEntries(['Eye','View','Right','Up','Size','Scale','Near','Far','Distance','Perspective','Mode','MouthCuts','Player','MeshFade','Cut','Depth','Cutaway','Roof','SectionCenter','CutSlope','CutRear','CavePass','WalkSection','SectionRoof','SectionBase','SectionSide','SectionStep','SectionRadial','SectionRight','SectionForward'].map(k=>[k,gl.getUniformLocation(program,k==='MouthCuts'?'uMouthCuts[0]':'u'+k)]));
  let starShadow=null;try{starShadow=createVolumeStarShadowMap(gl,{preserveTarget:true});}catch(e){console.warn('Star shadow receiver fallback',e.message);}state.phaserStarShadow=starShadow;const localField=createSurfaceLightTexture(gl);state.phaserSurfaceLight=localField;
- const cache=new Map(),orePacket=createVolumeOreDepthPacket();let frame=0,oreBuffer=gl.createBuffer(),oreRevision=-1;
+ const cache=new Map(),orePacket=createVolumeOreDepthPacket();let frame=0,oreBuffer=gl.createBuffer(),oreRevision=-1,roofSource=null;const roofTexture=gl.createTexture();gl.activeTexture(gl.TEXTURE2);gl.bindTexture(gl.TEXTURE_2D,roofTexture);gl.texImage2D(gl.TEXTURE_2D,0,gl.RGBA,1,1,0,gl.RGBA,gl.UNSIGNED_BYTE,new Uint8Array([127,0,0,255]));gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MIN_FILTER,gl.LINEAR);gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MAG_FILTER,gl.LINEAR);gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_WRAP_S,gl.CLAMP_TO_EDGE);gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_WRAP_T,gl.CLAMP_TO_EDGE);gl.activeTexture(gl.TEXTURE0);
  const pre=scene.add.graphics().setDepth(-20000).setName('volume-terrain-depth-prepass');
  pre.renderWebGL=(r)=>{
-  state.surfaceDepthReady=false;if(state.surfaceDepthPipeline)state.surfaceDepthPipeline.surfaceDepthEnabled=false;const c=state.camera,g=state.renderer.surfaceDepthGeometry;if(!g||!c||c.cutaway>.35||r.contextLost){state.surfaceDepthMetrics={active:false,triangles:0,uploads:0};return;}
+  state.surfaceDepthReady=false;if(state.surfaceDepthPipeline)state.surfaceDepthPipeline.surfaceDepthEnabled=false;const c=state.camera,g=state.renderer.surfaceDepthGeometry;if(!g||!c||r.contextLost){state.surfaceDepthMetrics={active:false,triangles:0,uploads:0};return;}
   frame++;const start=performance.now();let uploads=0,triangles=0,drawCalls=0,oreTriangles=0;
   // Called as the first object of the scene, not during the terrain pass
   // or before Phaser binds the camera's post-processing framebuffer.
@@ -63,24 +80,25 @@ export function createVolumeSurfaceDepthPass(scene,state){
    }
    gl.colorMask(false,false,false,false);gl.depthMask(true);gl.clearDepth(1);gl.clear(gl.DEPTH_BUFFER_BIT);gl.enable(gl.DEPTH_TEST);gl.depthFunc(gl.LEQUAL);gl.disable(gl.BLEND);
    gl.useProgram(program);gl.uniform3fv(u.Eye,c.eye);gl.uniform3fv(u.View,c.view);gl.uniform3fv(u.Right,c.right);gl.uniform3fv(u.Up,c.up);gl.uniform2f(u.Size,c.width,c.height);gl.uniform1f(u.Scale,c.scale);gl.uniform1f(u.Near,c.near);gl.uniform1f(u.Far,c.far);gl.uniform1f(u.Distance,c.distance);gl.uniform1f(u.Perspective,c.perspective??1);
-   gl.uniform3fv(u.Player,state.actor.position);gl.uniform1f(u.Depth,g.depth);gl.uniform1f(u.Cut,g.cut);gl.uniform1f(u.Cutaway,c.cutaway??0);gl.uniform1f(u.Roof,g.roof);gl.uniform3fv(u.SectionCenter,g.center);gl.uniform3fv(u.CutSlope,g.slope);gl.uniform3fv(u.CutRear,g.rear);gl.uniform4fv(u.MouthCuts,g.mouthCuts);
+   gl.uniform3fv(u.Player,state.actor.position);gl.uniform1f(u.Depth,g.depth);gl.uniform1f(u.Cut,g.cut);gl.uniform1f(u.Cutaway,c.cutaway??0);gl.uniform1f(u.Roof,g.roof);gl.uniform3fv(u.SectionCenter,g.center);gl.uniform3fv(u.CutSlope,g.slope);gl.uniform3fv(u.CutRear,g.rear);gl.uniform4fv(u.MouthCuts,g.mouthCuts);gl.uniform1f(u.CavePass,g.cave?1:0);gl.uniform1f(u.WalkSection,g.walk?1:0);gl.uniform1i(u.SectionRoof,2);gl.activeTexture(gl.TEXTURE2);gl.bindTexture(gl.TEXTURE_2D,roofTexture);
+   if(g.walk){const {aperture:a,pixels}=g.walk;if(roofSource!==a&&pixels){gl.texImage2D(gl.TEXTURE_2D,0,gl.RGBA,a.side,a.side,0,gl.RGBA,gl.UNSIGNED_BYTE,pixels);roofSource=a;uploads++;}gl.uniform1f(u.SectionBase,a.base);gl.uniform1f(u.SectionSide,a.side);gl.uniform1f(u.SectionStep,a.step);gl.uniform3fv(u.SectionRadial,a.radial);gl.uniform3fv(u.SectionRight,a.right);gl.uniform3fv(u.SectionForward,a.forward);}gl.activeTexture(gl.TEXTURE0);
    for(const m of g.meshes){
     if(!m.positions?.length)continue;let b=cache.get(m.positions);if(!b){b={buffer:gl.createBuffer(),frame};gl.bindBuffer(gl.ARRAY_BUFFER,b.buffer);gl.bufferData(gl.ARRAY_BUFFER,m.positions,gl.STATIC_DRAW);cache.set(m.positions,b);uploads++;}b.frame=frame;
     gl.bindBuffer(gl.ARRAY_BUFFER,b.buffer);gl.enableVertexAttribArray(attr);gl.vertexAttribPointer(attr,3,gl.FLOAT,false,0,0);gl.uniform1f(u.Mode,m.mode);gl.uniform1f(u.MeshFade,m.fade);
-    if(m.mode>.5){gl.enable(gl.CULL_FACE);gl.cullFace(gl.BACK);}else gl.disable(gl.CULL_FACE);
+    if(m.mode>.5&&m.mode<1.5){gl.enable(gl.CULL_FACE);gl.cullFace(gl.BACK);}else gl.disable(gl.CULL_FACE);
     gl.drawArrays(gl.TRIANGLES,0,m.positions.length/3);triangles+=m.positions.length/9;drawCalls++;
    }
    const ore=orePacket(g.ores);oreTriangles=ore.positions.length/9;
    if(oreTriangles){
     gl.bindBuffer(gl.ARRAY_BUFFER,oreBuffer);if(oreRevision!==ore.revision){gl.bufferData(gl.ARRAY_BUFFER,ore.positions,gl.DYNAMIC_DRAW);oreRevision=ore.revision;uploads++;}
-    gl.vertexAttribPointer(attr,3,gl.FLOAT,false,0,0);gl.enableVertexAttribArray(attr);gl.uniform1f(u.Mode,2);gl.disable(gl.CULL_FACE);gl.drawArrays(gl.TRIANGLES,0,ore.positions.length/3);triangles+=oreTriangles;drawCalls++;
+    gl.vertexAttribPointer(attr,3,gl.FLOAT,false,0,0);gl.enableVertexAttribArray(attr);gl.uniform1f(u.Mode,3);gl.disable(gl.CULL_FACE);gl.drawArrays(gl.TRIANGLES,0,ore.positions.length/3);triangles+=oreTriangles;drawCalls++;
    }
    for(const [data,b] of cache)if(frame-b.frame>180){gl.deleteBuffer(b.buffer);cache.delete(data);}
    state.surfaceDepthReady=drawCalls>0;if(state.surfaceDepthPipeline)state.surfaceDepthPipeline.surfaceDepthEnabled=state.surfaceDepthReady;
   }finally{gl.disableVertexAttribArray(attr);gl.disable(gl.CULL_FACE);gl.colorMask(true,true,true,true);gl.depthMask(false);gl.disable(gl.DEPTH_TEST);gl.enable(gl.BLEND);r.pipelines.rebind();gl.depthMask(true);}
-  state.surfaceDepthMetrics={active:state.surfaceDepthReady,triangles,uploads,drawCalls,oreTriangles,buffers:cache.size,starShadow:starShadow?.metrics??null,localField:localField.metrics,ms:performance.now()-start};
+  state.surfaceDepthMetrics={active:state.surfaceDepthReady,cave:Boolean(g.cave),triangles,uploads,drawCalls,oreTriangles,buffers:cache.size,starShadow:starShadow?.metrics??null,localField:localField.metrics,ms:performance.now()-start};
  };
- scene.events.once('shutdown',()=>{starShadow?.destroy();localField.destroy();state.phaserStarShadow=null;state.phaserSurfaceLight=null;pre.destroy();for(const b of cache.values())gl.deleteBuffer(b.buffer);cache.clear();gl.deleteBuffer(oreBuffer);gl.deleteProgram(program);});
+ scene.events.once('shutdown',()=>{starShadow?.destroy();localField.destroy();state.phaserStarShadow=null;state.phaserSurfaceLight=null;pre.destroy();for(const b of cache.values())gl.deleteBuffer(b.buffer);cache.clear();gl.deleteBuffer(oreBuffer);gl.deleteTexture(roofTexture);gl.deleteProgram(program);});
  return pre;
 }
 // Measured support normal once per actual ground revision, not every frame.
