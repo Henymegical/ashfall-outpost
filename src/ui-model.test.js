@@ -65,3 +65,8 @@ test('cargo line presentation distinguishes a gap, healthy empty line, traffic a
  assert.equal(cargoRouteDiagnostic(drill,units).tone,'positive');assert.match(cargoRouteDiagnostic(drill,units).detail,/На выходе: 2 · в пути: 1/);
  warehouse.ore=120;assert.match(cargoRouteDiagnostic(drill,units).title,/заполнен/);assert.match(cargoRouteDiagnostic(drill,units).detail,/Гематит: нет места/);
 });
+test('cooling panel shows actual accumulated programme work, without rounding early verification up',()=>{
+ const f={...unit('furnace',3136,3040),volumeGrid:true,powered:true,thermalD:650},c={...unit('cooler',3072,3040),volumeGrid:true,powered:true,water:4};
+ const status=buildingStatus(c,{units:[f,c],online:true,volumeProgramme:{coolingVerified:0,coolingDisplayMs:9600}});
+ assert.match(status.detail,/Проверка этапа: 9,6 \/ 10 с/);assert.doesNotMatch(buildingStatus(c,{units:[f,c],volumeProgramme:{coolingVerified:1,coolingDisplayMs:10000}}).detail,/Проверка этапа/);
+});

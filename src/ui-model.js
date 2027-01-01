@@ -108,6 +108,7 @@ export function buildingStatus(p,{coreHealth,health=100,units=[],online,powerOve
     case 'cooler': {
       const r=volumeCoolerStatus(units,p),n=r.water;title=({off:'Контур отключён','no-furnace':'Нет соседней плавильни',paired:'Плавильня уже подключена',dry:'Нужны 4 порции воды','no-power':'Нет питания',blocked:'Радиатор перекрыт',warming:'Размораживание и прогрев',overheat:'Защита от перегрева воды',standby:'Ожидает нагрева',cooling:'Отводит тепло'})[r.mode];
       detail='Замкнутый контур · резерв 8 кВт · просвет радиатора '+Math.round(r.open*100)+'%'+(r.target?' · Плавильня '+Math.round(volumeFurnaceTemperature(r.target))+'°C':' · Поставь вплотную к корпусу')+(r.water===4?' · Вода '+Math.round(r.temperature)+'°C':'')+(r.transfer>0?' · отвод '+r.transfer.toFixed(1).replace('.',',')+' кВт':'')+' · вода не расходуется';
+      if(Number.isFinite(volumeProgramme?.coolingDisplayMs)&&volumeProgramme.coolingVerified!==1)detail+=' · Проверка этапа: '+(volumeProgramme.coolingDisplayMs/1000).toFixed(1).replace('.',',')+' / 10 с';
       progress=clamp(n/VOLUME_COOLANT_CAPACITY);progressLabel='Теплоноситель '+n+' / '+VOLUME_COOLANT_CAPACITY;break;
     }
     case 'battery': {

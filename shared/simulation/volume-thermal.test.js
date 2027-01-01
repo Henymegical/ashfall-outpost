@@ -49,3 +49,10 @@ test('cold water circuit must melt and warm before transfer; thermostat prevents
  const {volumeCoolantTemperature,volumeCoolerStatus}=await import('./volume-thermal.js');const world=createPlanetVolume(7),f=U('furnace',3136,3040),c=U('cooler',3072,3040),units=[f,c];f.thermalD=620;c.water=4;f.ore=8;restoreVolumeThermal(world,c);assert.ok(volumeCoolantTemperature(c)<0);let plateau=0,steps=0;while(c.process!=='cooling'&&steps++<300){advanceVolumeThermal(world,units,100);if(volumeCoolantTemperature(c)===0)plateau++;if(c.process==='warming')assert.equal(c.elapsed,0);}
  assert.ok(plateau>=30,'latent fusion must take time');assert.ok(steps>=70&&steps<200);assert.equal(c.process,'cooling');assert.ok(volumeCoolantTemperature(c)>=5);assert.ok(volumeCoolerStatus(units,c).transfer>0);const initial=c.coolantE;for(let i=0;i<200;i++){advanceVolumeThermal(world,units,100);assert.ok(volumeCoolantTemperature(c)>=4.99);assert.equal(c.water,4);}c.enabled=false;for(let i=0;i<50;i++)advanceVolumeThermal(world,units,100);assert.equal(c.process,'off');assert.equal(c.elapsed,0);assert.ok(c.coolantE<initial+20);c.enabled=true;c.coolantE=39;c.thermalD=780;f.thermalD=1500;advanceVolumeThermal(world,units,100);assert.equal(c.process,'overheat');assert.equal(c.elapsed,0);assert.ok(c.thermalD<780);
 });
+test('network programme projection reports surviving cooler work without storing or granting qualification',async()=>{
+ const {projectedResearch}=await import('../protocol/match-state.js');
+ const m={research:{volume:{coolingVerified:0}},units:[{kind:'cooler',hp:100,coolingWorkMs:9650},{kind:'cooler',hp:0,coolingWorkMs:9999}]};
+ assert.equal(projectedResearch(m).volume.coolingDisplayMs,9600);assert.equal(m.research.volume.coolingVerified,0);assert.equal(m.research.volume.coolingDisplayMs,undefined);
+ m.units[0].hp=0;assert.equal(projectedResearch(m).volume.coolingDisplayMs,0);
+ m.research.volume.coolingVerified=1;assert.equal(projectedResearch(m).volume.coolingDisplayMs,10000);
+});

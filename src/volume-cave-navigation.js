@@ -93,6 +93,7 @@ export function attachVolumeCaveNavigation(scene,state){
  let industrialGuide=false,open=true,lastDraw=-Infinity,lastSave=-Infinity,trail={surface:null,points:[],known:false},aperture=null,points=[];const key=volumeTrailKey(state.world.seed,volumeTestRequested(location.search)),solo=!new URLSearchParams(location.search).has('coop');
  if(solo)try{const raw=JSON.parse(localStorage.getItem(key));trail=restoreCaveTrail(raw);}catch{}
  const saveTrail=()=>{if(solo&&!state.restarting&&state.session&&scene.snapshot?.worldMode==='volume')try{localStorage.setItem(key,JSON.stringify(trail));}catch{}};window.addEventListener('pagehide',saveTrail);
+ state.caveReturnTrail=()=>({known:trail.known,surface:trail.surface,length:routeLength(trail,state.actor.position)});
  state.setIndustrialGuide=value=>{industrialGuide=Boolean(value);lastDraw=-Infinity;};
  state.resetCaveNavigation=(discard=false)=>{trail={surface:null,points:[],known:false};aperture=null;points=[];lastDraw=-Infinity;lastSave=-Infinity;state.caveMapMetrics=null;panel.hidden=true;if(discard&&solo)try{localStorage.removeItem(key);}catch{};};
  function toggle(){if(panel.hidden)return;open=!open;map.hidden=!open;description.hidden=!open;button.setAttribute('aria-expanded',String(open));button.blur();}

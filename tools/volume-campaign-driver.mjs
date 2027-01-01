@@ -168,18 +168,20 @@ if(stage==='return-surface'){
  }else if(stage==='restore-haul'){
  assert.ok(match.volumeHaul?.head&&match.coreHealth>100);
  assert.ok(worksiteWalk(3296,2960),'approach lost freight station');
- const store=unitAt('crate',3200,2976)??build('crate',3200,2976,0),freight=unitAt('freight',3200,3008)??build('freight',3200,3008,0),belt1=unitAt('belt',3264,3008)??build('belt',3264,3008,3),belt2=unitAt('belt',3264,2976)??build('belt',3264,2976,2);assert.ok(store.powered&&freight.powered&&belt1.powered&&belt2.powered);
+ const store=unitAt('crate',3200,2976)??build('crate',3200,2976,0),freight=unitAt('freight',3200,3008)??build('freight',3200,3008,0),belt1=unitAt('belt',3264,3008)??build('belt',3264,3008,3),belt2=unitAt('belt',3264,2976)??build('belt',3264,2976,2);if(!freight.enabled)assert.equal(command('power',{unitId:unitId(freight)}).error,null);assert.ok(store.powered&&freight.powered&&belt1.powered&&belt2.powered);
  let collected=0;for(let i=0;i<3200&&player.bag.resonite<8;i++){if(i%20===0){const waste=store.stone??0;if(waste>=8)transfer(store,'stone','withdraw',Math.min(waste,24));if(store.resonite>0){const r=transfer(store,'resonite','withdraw',store.resonite);collected+=r.moved??0;}}tick();}
  console.log('CAMPAIGN_RESTORED_HAUL',JSON.stringify({collected,graphite:player.bag.resonite,core:match.coreHealth,head:match.volumeHaul.head.reason,buffer:match.volumeHaul.head.buffer}));
  assert.ok(player.bag.resonite>=2,'actual graphite from restored physical freight');
  }else if(stage==='quartz-and-tin'){
- assert.ok(player.bag.cassiterite>=8&&player.bag.sulfur>=4&&match.coreHealth>100);
+ assert.ok(player.bag.cassiterite>=8&&player.bag.sulfur>=4&&match.coreHealth>100);const freight=unitAt('freight',3200,3008);if(freight?.enabled){assert.ok(worksiteWalk(3296,2960),'reach lift for temporary quiet');assert.equal(command('power',{unitId:unitId(freight)}).error,null);}
  const seek=()=>{const eye=vadd(actor.position,vscale(actor.frame.up,16)),choices=[];for(let i=0;i<32;i++)for(const slope of [-1.4,-1,-.65,-.4,-.2]){const direction=vnorm(vadd(vadd(vscale(actor.frame.right,Math.cos(i*Math.PI/16)),vscale(actor.frame.forward,Math.sin(i*Math.PI/16))),vscale(actor.frame.up,slope))),hit=raycastVolume(world,eye,direction,78);if(!hit||hit.material!=='crystal')continue;const plan=manualVolumeDigPlan(world,hit),d=vlength(vsub(plan.center,actor.position));if(d<35||d>VOLUME_DIG_REACH)continue;let n=0;const lo=plan.center.map(x=>Math.floor((x-plan.radius)/16)),hi=plan.center.map(x=>Math.ceil((x+plan.radius)/16));for(let z=lo[2];z<hi[2];z++)for(let y=lo[1];y<hi[1];y++)for(let x=lo[0];x<hi[0];x++){const q=[(x+.5)*16,(y+.5)*16,(z+.5)*16];if(vlength(vsub(q,plan.center))<=plan.radius&&!world.mined.has([x,y,z].join(':'))&&volumeGeology(world,q)==='crystal'&&sampleVolumeDensity(world,q)>0&&sampleVolumeDensityAfterCut(world,q,plan.center,plan.radius)<=0)n++;}if(n)choices.push({direction,n});}return choices.sort((a,b)=>b.n-a.n)[0];};
  for(const [x,y] of [[3264,2784],[3296,2720],[3360,2720],[3392,2848],[3136,2688],[3072,2848]]){if(player.bag.crystal>=8)break;if(!worksiteWalk(x,y))continue;for(let i=0;i<8&&player.bag.crystal<8;i++){const choice=seek();if(!choice)break;const before=player.bag.crystal;assert.equal(command('volume-mine',{direction:choice.direction}).error,null);for(let t=0;t<45&&player.bag.crystal===before&&player.volumeMine;t++)tick();assert.equal(command('volume-mine-stop').error,null);console.log('QUARTZ_CUT',JSON.stringify({crystal:player.bag.crystal,expected:choice.n,core:match.coreHealth,health:player.health}));}}
  assert.ok(player.bag.crystal>=5,'actual quartz for silicon and later scientific component');
  assert.ok(worksiteWalk(3120,2920),'return to physical process line');const f=unitAt('furnace',3104,2976),out=unitAt('crate',3040,2944);assert.ok(f&&out);if(!f.enabled)assert.equal(command('power',{unitId:unitId(f)}).error,null);assert.ok(f.powered);
  assert.ok(f.cuprite>=0);if(f.cuprite)transfer(f,'cuprite','withdraw',f.cuprite);assert.ok(player.bag.resonite>=8);
- for(let i=0;i<1600&&(match.research.volume.tinDelivered<6||match.research.volume.siliconDelivered<2);i++){if(i%20===0){for(const [k,target] of [['cassiterite',6],['crystal',2]]){if((k==='cassiterite'?match.research.volume.tinDelivered:match.research.volume.siliconDelivered)>=target)continue;const n=Math.min(player.bag[k]-(k==='crystal'?1:0),8-(f[k]??0));if(n>0)transfer(f,k,'deposit',n);}const need=Math.max(0,8-(f.resonite??0));if(need>0&&player.bag.resonite>0)transfer(f,'resonite','deposit',Math.min(need,player.bag.resonite));}tick();}
+ const budget={cassiterite:12,crystal:4,resonite:8},fed={cassiterite:0,crystal:0,resonite:0};
+ for(let i=0;i<2400&&(match.research.volume.tinDelivered<6||match.research.volume.siliconDelivered<2);i++){if(i%20===0){for(const k of Object.keys(budget)){const n=Math.min(player.bag[k]-(k==='crystal'?1:0),8-(f[k]??0),budget[k]-fed[k]);if(n>0)fed[k]+=transfer(f,k,'deposit',n).moved??0;}}tick();}
+ console.log('TIN_SILICON_FINAL',JSON.stringify({tin:match.research.volume.tinDelivered,silicon:match.research.volume.siliconDelivered,core:match.coreHealth,phase:match.phase,furnace:{hp:f.hp,powered:f.powered,process:f.process,cassiterite:f.cassiterite,crystal:f.crystal,resonite:f.resonite,tin:f.tin,silicon:f.silicon},out:{hp:out.hp,tin:out.tin,silicon:out.silicon},bag:player.bag}));
  assert.ok(match.research.volume.tinDelivered>=4&&match.research.volume.siliconDelivered>=2,'actual fresh tin and silicon delivered');
  console.log('CAMPAIGN_TIN_SILICON',JSON.stringify({tin:match.research.volume.tinDelivered,silicon:match.research.volume.siliconDelivered,core:match.coreHealth,health:player.health,quartz:player.bag.crystal}));
  }else if(stage==='departure-ready'){
@@ -325,9 +327,18 @@ if(stage==='return-surface'){
  }else if(stage==='workshop'){
  assert.ok(match.research.volume.copperDelivered>=4);const north=unitAt('crate',3040,2944);assert.ok(north&&north.copper>=4&&north.iron>=4);
  assert.equal(transfer(north,'copper','withdraw',4).moved,4);assert.equal(transfer(north,'iron','withdraw',4).moved,4);
- assert.ok(worksiteWalk(3040,3360),'southern materials worksite');const f=unitAt('furnace',2944,3232);assert.ok(f&&f.metal>=4);
- assert.equal(transfer(f,'metal','withdraw',4).moved,4);if(f.resonite>0)transfer(f,'resonite','withdraw',f.resonite);
- assert.ok(worksiteWalk(3264,3072),'workshop pad access');const assembler=build('assembler',3136,3040,1),belt=build('belt',3136,3104,1),out=unitAt('crate',3136,3136);assert.ok(assembler.powered&&belt.powered&&out.powered);
+ assert.ok(worksiteWalk(3040,3360),'southern materials worksite');const f=unitAt('furnace',2944,3232);assert.ok(f);
+ if(player.bag.metal<4)assert.equal(transfer(f,'metal','withdraw',4-player.bag.metal).error,null);if(f.resonite>0)transfer(f,'resonite','withdraw',f.resonite);
+ assert.ok(worksiteWalk(3264,3072),'workshop pad access');
+ const obstacle=unitAt('turret',3136,3040);if(obstacle){
+  assert.equal(command('demolish',{unitId:unitId(obstacle)}).error,null);let replacement=null;
+  for(const [x,y] of [[3008,3136],[3008,3264],[3200,3072],[3200,3136],[3136,3200],[3072,3200],[3072,3136],[3072,3040],[3136,2976]]){
+   const p={...unit('turret',x,y),volumeGrid:true};if(!volumePlacementLevel(world,p)||match.units.some(u=>volumeFootprintsOverlap(u,p)))continue;if(!worksiteWalk(x+80,y+32))continue;
+   const r=command('build',{kind:'turret',x,y,dir:0,portLane:0});if(!r.error){replacement=unitAt('turret',x,y);break;}
+  }
+  assert.ok(replacement?.powered,'legally relocate local defense for workshop layout');
+ }
+ assert.ok(worksiteWalk(3264,3072),'return to workshop pad');const assembler=build('assembler',3136,3040,1),belt=build('belt',3136,3104,1),out=unitAt('crate',3136,3136)??build('crate',3136,3136);assert.ok(assembler.powered&&belt.powered&&out.powered);
  assert.equal(command('assembly-process',{unitId:unitId(assembler),process:'wire'}).error,null);assert.equal(transfer(assembler,'copper','deposit',4).moved,4);
  waitFor(()=>match.research.volume.wireDelivered>=8&&out.wire>=8,1200,'physical conductor output and delivery');
  assert.equal(transfer(out,'wire','withdraw',2).moved,2);assert.equal(command('assembly-process',{unitId:unitId(assembler),process:'mechanism'}).error,null);
@@ -339,7 +350,7 @@ if(stage==='return-surface'){
  const route=[[3296,3168],[3328,3120],[3328,3088],[3296,3056],[3296,3032],[3296,3008],[3296,2984],[3296,2960],[3280,2944],[3256,2944],[3232,2936],[3216,2920],[3192,2920],[3120,2920]];
  for(const [x,y] of route)if(!walk(grid(x,y),16))assert.ok(worksiteWalk(x,y),'return to processing site '+JSON.stringify({x,y,at:radialToVolumeGrid(actor.position)}));
  const repair=unitAt('repairbay',3040,2976);if(repair&&repair.stone<8){const qty=8-repair.stone;assert.equal(transfer(repair,'stone','deposit',qty).moved,qty);}
- const f=unitAt('furnace',3104,2976)??build('furnace',3104,2976,3),out=unitAt('crate',3040,2944),belt=unitAt('belt',3104,2944)??build('belt',3104,2944,2);assert.ok(f.powered&&out.powered&&belt.powered);
+ const f=unitAt('furnace',3104,2976)??build('furnace',3104,2976,3),out=unitAt('crate',3040,2944),belt=unitAt('belt',3104,2944)??build('belt',3104,2944,2);if(!f.enabled)assert.equal(command('power',{unitId:unitId(f)}).error,null);assert.ok(f.powered&&out.powered&&belt.powered);
  for(let i=0;i<2000&&match.research.volume.copperDelivered<8;i++){
   if(i%20===0){for(const k of ['cuprite','resonite']){const n=Math.min(player.bag[k],8-(f[k]??0));if(n>0)transfer(f,k,'deposit',n);}}
   tick();
@@ -373,8 +384,16 @@ if(stage==='return-surface'){
  }
  assert.ok(match.phase!=='wave'&&match.coreHealth>=145,'base genuinely survived and recovered');
  console.log('CAMPAIGN_BASE_SECURED',JSON.stringify({core:match.coreHealth,health:player.health,raid:match.wave}));
- }else if(stage==='water-cooling'){
+ }else if(['water-cooling','water-cooling-preview'].includes(stage)){
  assert.ok(match.research.volume.waterDelivered>=4&&player.bag.water>=4);
+ const freight=unitAt('freight',3200,3008);if(freight?.enabled){assert.ok(worksiteWalk(3296,2960),'reach active freight switch');assert.equal(command('power',{unitId:unitId(freight)}).error,null);}
+ assert.ok(worksiteWalk(2848,3104),'reach core for local industrial standby');assert.equal(command('industry-hold',{hold:true}).error,null);
+ for(let t=0;t<14000&&(match.volumeCombat.raidClock>20000||match.phase==='wave');t++){
+  if(match.coreHealth<140&&player.bag.stone>=6)command('repair');
+  if(match.phase==='wave'&&t%40===0){const e=[...match.volumeCombat.enemies.values()].filter(e=>e.raid&&e.health>0).sort((a,b)=>vlength(vsub(a.actor.position,actor.position))-vlength(vsub(b.actor.position,actor.position)))[0];if(e){const d=vsub(e.actor.position,actor.position);if(vlength(d)>80&&match.coreHealth>=120)walk(vadd(actor.position,vscale(vnorm(d),Math.min(50,vlength(d)-50))),18);}}
+  tick();
+ }
+ assert.ok(match.phase==='prepare'&&match.volumeCombat.raidClock<=20000,'genuine quiet industrial window');console.log('COOLING_QUIET_WINDOW',JSON.stringify({raidClock:match.volumeCombat.raidClock,core:match.coreHealth}));
  // A new physical regolith bore supplies enough continuous hot work to
  // observe the water loop. Existing iron logistics remain intact.
  assert.ok(worksiteWalk(2880,3392),'reach southern regolith shelf');
@@ -386,13 +405,16 @@ if(stage==='return-surface'){
  const f=build('furnace',2944,3232,3);assert.ok(f.powered);assert.ok(worksiteWalk(3040,3360),'stand outside coolant footprint');
  let c=null;for(const [x,y] of [[2944,3296],[2912,3296],[2880,3264]]){const p={...unit('cooler',x,y,0),volumeGrid:true};if(!volumePlacementLevel(world,p)||match.props.some(q=>q.kind!=='deposit'&&q.hp!==0&&volumeFootprintsOverlap(p,q)))continue;const r=command('build',{kind:'cooler',x,y,dir:0,portLane:0});console.log('COOLER_PAD',JSON.stringify({x,y,error:r.error}));if(!r.error){c=unitAt('cooler',x,y);break;}}assert.ok(c?.powered,'legal adjacent powered liquid cooler');assert.equal(transfer(c,'water','deposit',4).moved,4);
  waitFor(()=>c.process==='standby'||c.process==='cooling',500,'actual water loop warms before heating work');
+ const guardCoolingRaid=()=>{assert.ok(worksiteWalk(2848,3104),'return to core when actual raid starts');for(let t=0;t<2200&&match.phase==='wave';t++){if(match.coreHealth<130&&player.bag.stone>=6)command('repair');if(t%40===0){for(const p of match.units.filter(u=>u.kind==='repairbay'&&u.hp>0&&u.powered&&(u.stone??0)<3))if(player.bag.stone>=3)transfer(p,'stone','deposit',Math.min(8-p.stone,player.bag.stone));const enemy=[...match.volumeCombat.enemies.values()].filter(e=>e.raid&&e.health>0).sort((a,b)=>vlength(vsub(a.actor.position,actor.position))-vlength(vsub(b.actor.position,actor.position)))[0];if(enemy){const d=vsub(enemy.actor.position,actor.position);if(vlength(d)>80)walk(vadd(actor.position,vscale(vnorm(d),Math.min(55,vlength(d)-50))),18);}}tick();}assert.ok(match.phase!=='wave','actual raid repelled before resuming industrial work');assert.ok(worksiteWalk(3040,3360),'return to water cooling loop');};
  for(let i=0;i<1800&&match.research.volume.coolingVerified<1;i++){
-  if(i%20===0){for(const k of ['ore','hematite','resonite','cuprite','ice']){const n=Math.min(player.bag[k],8-(f[k]??0));if(n>0)transfer(f,k,'deposit',n);}
+  if(stage==='water-cooling-preview'&&(c.coolingWorkMs??0)>=9600)break;
+  if(match.phase==='wave')guardCoolingRaid();
+  if(i%20===0){if(f.metal>0)transfer(f,'metal','withdraw',f.metal);if(f.iron>=6)transfer(f,'iron','withdraw',f.iron);for(const k of ['ore','hematite','resonite','cuprite','ice']){const n=Math.min(player.bag[k],8-(f[k]??0));if(n>0)transfer(f,k,'deposit',n);}
    if(i%100===0)console.log('COOLING_PROGRESS',JSON.stringify({time:match.time,phase:match.phase,core:match.coreHealth,heat:f.thermalD,cooler:c.process,fluid:c.thermalD,work:c.coolingWorkMs,iron:f.iron,ore:f.hematite,carbon:f.resonite}));}
   tick();
  }
- assert.equal(match.research.volume.coolingVerified,1,'real fluid transfer during live furnace work');
- assert.equal(c.water,4);console.log('CAMPAIGN_COOLING_PASS',JSON.stringify({cooling:match.research.volume.coolingVerified,water:c.water,core:match.coreHealth,health:player.health,mode:c.process,iron:f.iron}));
+ if(stage==='water-cooling-preview'){assert.ok(c.coolingWorkMs>=9600&&c.coolingWorkMs<10000);assert.equal(match.research.volume.coolingVerified,0);}else assert.equal(match.research.volume.coolingVerified,1,'real fluid transfer during live furnace work');
+ assert.equal(c.water,4);assert.ok(match.units.includes(f)&&match.units.includes(c)&&f.hp>0&&c.hp>0);console.log('CAMPAIGN_COOLING_PASS',JSON.stringify({cooling:match.research.volume.coolingVerified,water:c.water,core:match.coreHealth,health:player.health,mode:c.process,iron:f.iron}));
  }else if(stage==='expedition-medical'){
  assert.ok(player.bag.fiber>=4&&match.coreHealth>80);const route=[[2880,2960],[2880,2920],[2912,2920],[2944,2920],[2976,2920],[3008,2920],[3040,2920],[3088,2920],[3120,2920],[3192,2920],[3216,2920],[3232,2936],[3256,2944],[3280,2944],[3296,2960],[3296,2984],[3296,3008],[3296,3032],[3296,3056],[3328,3088],[3328,3120],[3296,3168],[3264,3200],[3296,3232]];
  for(const [x,y] of route)assert.ok(walk(grid(x,y),16),'medbay route '+JSON.stringify({x,y,at:radialToVolumeGrid(actor.position)}));

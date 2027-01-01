@@ -22,6 +22,14 @@ export function projectedUnitValue(unit,key){
   default:return unit[key];
  }
 }
+// Progress for the programme is a display-only projection of the best
+// surviving physical cooling circuit, not another stored research flag.
+export function projectedResearch(match){
+ const research=match.research;if(!research?.volume)return research??null;
+ const volume=research.volume;let work=volume.coolingVerified===1?10000:0;
+ if(work<10000)for(const u of match.units)if(u.kind==='cooler'&&u.hp>0)work=Math.max(work,Math.min(10000,Math.floor((Number(u.coolingWorkMs)||0)/100)*100));
+ return {...research,volume:{...volume,coolingDisplayMs:work}};
+}
 export function projectMatch(match,{includeUnits=true}={}) {
   const haul=projectVolumeHaul(match);
   const {points:haulPoints=[],...haulState}=haul??{};
@@ -41,7 +49,7 @@ export function projectMatch(match,{includeUnits=true}={}) {
     powerOverride: Boolean(match.powerOverride),
     hasCore: match.hasCore,
     threatLevel: match.threatLevel??0,
-    research:JSON.stringify(match.research??null),
+    research:JSON.stringify(projectedResearch(match)),
     raidFocus:JSON.stringify((match.phase==='wave'?match.volumeCombat?.raidFocus:match.volumeCombat?.raidCandidate)??null),
     players: Object.fromEntries([...match.players].map(([id, player]) => [id, {
       ...player,
