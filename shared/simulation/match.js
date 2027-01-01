@@ -169,6 +169,7 @@ export function transferCargo(match, player, request) {
 
 function build(match, player, command) {
   const { kind, x, y, dir, portLane } = command;
+  if(kind==='cooler'&&!match.volumeWorld)return 'unavailable';
   if (x % CELL || y % CELL) return 'outside-grid';
   if(kind==='dock'&&match.rocketModules<DOCK_STAGE)return 'research-incomplete';
   if (!player.stock[kind]) return 'no-stock';
@@ -574,7 +575,7 @@ function advance(match,dt){
   syncRemoteSurface(match);
   if(match.volumeWorld)reconcileVolumeSurface(match);
   if(match.units.some(u=>u.kind==='battery'))match.online=advanceEnergy(match.units,dt,match.powerOverride,match.research);
-  if(match.volumeWorld){advanceVolumeHaulMatch(match,dt);advanceVolumeThermal(match.volumeWorld,match.units,dt);}
+  if(match.volumeWorld){advanceVolumeHaulMatch(match,dt);advanceVolumeThermal(match.volumeWorld,match.units,dt,{programme:match.research.volume,powerOverride:match.powerOverride});}
   if (match.hasCore||match.powerOverride) tick(match.units, dt, match.oreCells,match);
   stepSurfaceTransport(match.units,match.surfaceTransport,dt,match.research);
   if(match.ecology){

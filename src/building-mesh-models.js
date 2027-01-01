@@ -1,7 +1,7 @@
 import {beltTrackPoint} from './belt-track-geometry.js';
 // Rigid low-poly visual bodies. Coordinates are in the same world units as
 // the existing sprite artists; no simulation or placement fields are changed.
-export const MESH_KINDS=Object.freeze(['relay','drill','furnace','machine','turret','dock','belt','crate','lamp','freight','feeder','battery']);
+export const MESH_KINDS=Object.freeze(['relay','drill','furnace','machine','turret','dock','belt','crate','lamp','freight','feeder','battery','cooler']);
 export const isMeshKind=kind=>MESH_KINDS.includes(kind);
 // Design rule, not a list of arbitrary exceptions: a rigid modeled object
 // must occupy strictly more than four construction-grid cells.
@@ -152,6 +152,18 @@ class Model {
     for(const y of [-8,5])this.box(10,y,5,3,7,4,[0xb19c79,0x837057,0x574b47]);
     for(let i=0;i<4;i++)this.box(-13+i*2,-6,1,12,7.02,.35,[0x706b6b,0x706b6b,0x706b6b]);
   }
+  cooler(w,h){
+    // Open radiator bank, copper manifolds, ceramic pump housing and
+    // shaded gaps through the fins. No decorative particle emitters.
+    this.chassis(w,h);this.box(-26,-23,52,46,6,9,[0x777e81,0x535f69,0x333e4b]);
+    this.box(-25,-22,50,5,15,34,[0x8c9996,0x4e6268,0x3c4651]);this.box(-25,7,50,5,15,34,[0x8c9996,0x4e6268,0x3c4651]);
+    for(let i=0;i<7;i++){const x=-23+i*7.5;this.box(x,-17,2.4,24,16,30,[0x9caeaa,0x627b7c,0x414f5d]);this.line([x+1,-16,46.2],[x+1,6,46.2],0xc6d4c7,.85);}
+    this.box(-25,-20,50,4,47,3,[0xb7bbb0,0x637b7b,0x4a5b65]);this.box(-25,7,50,4,47,3,[0xb7bbb0,0x637b7b,0x4a5b65]);
+    for(const z of [21,38]){this.box(-25,12,50,3,z,3,[0xca9b77,0x8e665c,0x614957]);this.box(24,7,3,7,z,3,[0xdaac83,0x996c58,0x654a54]);}
+    this.box(-24,17,20,10,15,14,[0x9badaa,0x50696e,0x3c535e]);this.box(3,17,20,10,15,11,[0xbab5a3,0x777b76,0x49535a]);this.panels(-21,27.1,14,20,6,0x263e48);
+    this.cylinder(11,21,26,4,2,0xa69179,0x624f53,8);
+    for(const sign of [-1,1])for(const offset of [-9,9]){this.box(sign<0?-31:27,offset-2,4,4,11,4,[0xc3916e,0x845d53,0x4f424b]);this.box(offset-2,sign<0?-31:27,4,4,11,4,[0xc3916e,0x845d53,0x4f424b]);}
+  }
   battery(w,h){
     // Squat modular landed accumulator: three steel cassettes on a common
     // frame, ceramic insulators and protected busbar, pixel-inked geometry.
@@ -275,6 +287,10 @@ export function buildingMechanismModel(kind,w,h,bodyDir=2,state={}){
   lens(0,12.6,9,7,3,on&&active?0x9fe5c2:amber);
   const t=active?Math.max(0,Math.min(1,phase)):0;
   m.box(5-t*12,-4,3.8,8,7.5,2,[on?0x95b6a6:0x647677,0x596d6a,0x3c474d]);
+ }else if(kind==='cooler'){
+  const wet=Math.max(0,Math.min(4,Number(state.charge)||0)),mode=state.mode;
+  for(let i=0;i<4;i++)m.panels(-21+i*3.4,27.3,2.6,20,5,i<wet?0x8fc7cc:0x344953);
+  m.panels(7,27.3,9,20,4,mode==='cooling'?0xa4dcc9:mode==='blocked'||mode==='dry'||mode==='warming'||mode==='overheat'?0xd49b72:0x374850);
  }else if(kind==='battery'){
   const charge=Math.max(0,Math.min(3,Number(state.charge)||0)),mode=state.mode;
   const color=mode==='discharging'?0xf1ba87:0x9fe5c2;

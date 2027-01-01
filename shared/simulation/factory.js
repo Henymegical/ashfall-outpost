@@ -1,6 +1,6 @@
 import {volumeFurnaceRate} from './volume-thermal.js';
 import {takeVolumeAutoWitness,addVolumeAutoWitness} from './volume-auto-witness.js';
-import {recordVolumeEvidence,volumeFeederUnlocked,volumeBatteryUnlocked} from './volume-programme.js';
+import {recordVolumeEvidence,volumeFeederUnlocked,volumeBatteryUnlocked,volumeCoolerUnlocked} from './volume-programme.js';
 import {supplyVolumePower,advanceVolumeEnergy} from './volume-power.js';
 import {advanceVolumeDrill} from './volume-industry.js';
 import {volumeGridOutput,volumeFootprintCells,volumeGridNeighbor} from './volume-grid.js';
@@ -37,14 +37,15 @@ items.assembler=['Сборочная мастерская',10,'Выбери те
 items.freight=['Грузовой подъёмник',12,'Устанавливается рядом с природным входом. Принимает загруженное в пещере сырьё и физически доставляет его в поверхностный буфер; нужен источник питания. Глубина расширяется модернизациями.'];
 items.caveprobe=['Полевой экстрактор',11,'Переносной модуль только для пещеры. Подведи грузовую линию кабелем, установи на открытой грани и забери сырьё из его буфера.'];
 items.dock=['Грузовой терминал',14,'После 4-й технологической ступени. Заряжается от сети, отправляет реальную партию до 8 единиц выбранного материала в другой терминал. В режиме приёма выдаёт груз на конвейер.'];
+items.cooler=['Жидкостный радиатор',6,'Замкнутый водяной контур: установи вплотную к плавильне, залей 4 порции технической воды, подай питание. Радиатору нужен свободный отвод тепла.'];
 export const slots=Object.keys(items);
 // The planet's first factory slice intentionally exposes only the seven basic
 // machines plus the existing relay. Deferred equipment remains serializable.
 export const VOLUME_BASIC_BUILDINGS=Object.freeze(['drill','belt','furnace','crate','machine','turret','relay','lamp']);
-export const volumeBuildAvailable=(kind,programme)=>VOLUME_BASIC_BUILDINGS.includes(kind)||(kind==='feeder'&&volumeFeederUnlocked(programme))||(kind==='battery'&&volumeBatteryUnlocked(programme));
+export const volumeBuildAvailable=(kind,programme)=>VOLUME_BASIC_BUILDINGS.includes(kind)||(kind==='feeder'&&volumeFeederUnlocked(programme))||(kind==='battery'&&volumeBatteryUnlocked(programme))||(kind==='cooler'&&volumeCoolerUnlocked(programme));
 export const directions=[[1,0],[0,1],[-1,0],[0,-1]];
 export const outputs=['drill','belt','furnace','synth','feeder','fabricator','assembler','freight','dock'];
-export const footprints={belt:[1,1],crate:[2,1],drill:[2,2],furnace:[2,2],machine:[2,2],turret:[2,2],relay:[4,4],lamp:[1,1],synth:[2,2],medbay:[2,2],repairbay:[2,2],battery:[2,2],dampener:[2,2],feeder:[1,1],workbench:[2,2],fabricator:[2,2],beacon:[1,1],assembler:[2,2],freight:[2,2],caveprobe:[1,1],dock:[3,2]};
+export const footprints={belt:[1,1],crate:[2,1],drill:[2,2],furnace:[2,2],machine:[2,2],turret:[2,2],relay:[4,4],lamp:[1,1],synth:[2,2],medbay:[2,2],repairbay:[2,2],battery:[2,2],cooler:[2,2],dampener:[2,2],feeder:[1,1],workbench:[2,2],fabricator:[2,2],beacon:[1,1],assembler:[2,2],freight:[2,2],caveprobe:[1,1],dock:[3,2]};
 export function outputLanes(p){return (p.dir%2===0?p.h:p.w)/CELL;}
 function laneOf(p){return Math.max(0,Math.min(outputLanes(p)-1,p.portLane??0));}
 export function outputCell(p){

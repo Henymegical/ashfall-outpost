@@ -1,3 +1,4 @@
+import {VOLUME_COOLANT_CAPACITY} from './volume-thermal.js';
 import {takeVolumeAutoWitness} from './volume-auto-witness.js';
 import {DOCK_BUFFER,dockMaterials} from './surface-transport.js';
 import {surfaceRawMaterials} from './surface-geology.js';
@@ -36,7 +37,8 @@ export const recipes={
 };
 // Planetary storage uses real assembled energy cells; the old flat recipe stays intact.
 export const VOLUME_BATTERY_RECIPE=Object.freeze({ingredients:Object.freeze({iron:4,copper:2,cell:2}),yield:1});
-export const recipeFor=(kind,volume=false)=>volume&&kind==='battery'?VOLUME_BATTERY_RECIPE:recipes[kind];
+export const VOLUME_COOLER_RECIPE=Object.freeze({ingredients:Object.freeze({iron:3,copper:3,metal:2}),yield:1});
+export const recipeFor=(kind,volume=false)=>kind==='cooler'?(volume?VOLUME_COOLER_RECIPE:null):volume&&kind==='battery'?VOLUME_BATTERY_RECIPE:recipes[kind];
 export function craftLimit(kind,bag,volume=false){
   const recipe=recipeFor(kind,volume);
   if(!recipe)return 0;
@@ -55,9 +57,10 @@ export function totalCargo(p){
   return resourceKeys.reduce((n,key)=>n+(p[key]??0),0);
 }
 export function machineResources(p){
-  return p.kind==='crate'?resourceKeys:['belt','feeder'].includes(p.kind)?conveyorResources:p.kind==='furnace'?(p.volumeGrid?[...VOLUME_SMELTING_MATERIALS,...VOLUME_FURNACE_BYPASS]:smeltingMaterials):p.kind==='assembler'?assemblyMaterials:p.kind==='freight'?(p.volumeGrid?[...freightResources,'ice']:freightResources):p.kind==='dock'?dockMaterials:p.kind==='drill'?(p.volumeGrid?VOLUME_DRILL_MATERIALS:surfaceRawMaterials):p.kind==='synth'?['metal','crystal','alloy']:p.kind==='fabricator'?['resonite','membrane','alloy','matrix']:p.kind==='medbay'?['fiber']:p.kind==='repairbay'?['ore']:p.kind==='dampener'?['crystal']:[];
+  return p.kind==='cooler'&&p.volumeGrid?['water']:p.kind==='crate'?resourceKeys:['belt','feeder'].includes(p.kind)?conveyorResources:p.kind==='furnace'?(p.volumeGrid?[...VOLUME_SMELTING_MATERIALS,...VOLUME_FURNACE_BYPASS]:smeltingMaterials):p.kind==='assembler'?assemblyMaterials:p.kind==='freight'?(p.volumeGrid?[...freightResources,'ice']:freightResources):p.kind==='dock'?dockMaterials:p.kind==='drill'?(p.volumeGrid?VOLUME_DRILL_MATERIALS:surfaceRawMaterials):p.kind==='synth'?['metal','crystal','alloy']:p.kind==='fabricator'?['resonite','membrane','alloy','matrix']:p.kind==='medbay'?['fiber']:p.kind==='repairbay'?['ore']:p.kind==='dampener'?['crystal']:[];
 }
 export function capacity(p,key){
+  if(p.kind==='cooler'&&p.volumeGrid&&key==='water')return VOLUME_COOLANT_CAPACITY;
   if(p.kind==='crate'&&resourceKeys.includes(key))return STORAGE_CAPACITY;
   if(p.kind==='dock'&&dockMaterials.includes(key))return DOCK_BUFFER;
   if((p.kind==='freight'&&(freightResources.includes(key)||p.volumeGrid&&key==='ice'))||(p.kind==='assembler'&&assemblyMaterials.includes(key))||(p.kind==='furnace'&&((p.volumeGrid?VOLUME_SMELTING_MATERIALS:smeltingMaterials).includes(key)||p.volumeGrid&&VOLUME_FURNACE_BYPASS.includes(key)))||(p.kind==='drill'&&(p.volumeGrid?VOLUME_DRILL_MATERIALS:surfaceRawMaterials).includes(key)))return BUFFER_CAPACITY;
@@ -69,7 +72,7 @@ export function freeCapacity(p,key){
   return Math.max(0,capacity(p,key)-(p.kind==='crate'||p.kind==='drill'||p.kind==='dock'||['belt','feeder'].includes(p.kind)?totalCargo(p):p[key]??0));
 }
 export function acceptsDeposit(p,key){
-  return (p.kind==='crate'&&resourceKeys.includes(key))||(p.kind==='dock'&&dockMaterials.includes(key))||(p.kind==='furnace'&&((p.volumeGrid?VOLUME_SMELTING_INPUTS:smeltingInputs).includes(key)||p.volumeGrid&&VOLUME_FURNACE_BYPASS.includes(key)))||(p.kind==='assembler'&&assemblyAccepts(p,key))||(p.kind==='synth'&&['metal','crystal'].includes(key))||(p.kind==='medbay'&&key==='fiber')||(p.kind==='repairbay'&&key==='ore')||(p.kind==='dampener'&&key==='crystal')||(p.kind==='fabricator'&&['resonite','membrane','alloy'].includes(key));
+  return (p.kind==='cooler'&&p.volumeGrid&&key==='water')||(p.kind==='crate'&&resourceKeys.includes(key))||(p.kind==='dock'&&dockMaterials.includes(key))||(p.kind==='furnace'&&((p.volumeGrid?VOLUME_SMELTING_INPUTS:smeltingInputs).includes(key)||p.volumeGrid&&VOLUME_FURNACE_BYPASS.includes(key)))||(p.kind==='assembler'&&assemblyAccepts(p,key))||(p.kind==='synth'&&['metal','crystal'].includes(key))||(p.kind==='medbay'&&key==='fiber')||(p.kind==='repairbay'&&key==='ore')||(p.kind==='dampener'&&key==='crystal')||(p.kind==='fabricator'&&['resonite','membrane','alloy'].includes(key));
 }
 const quantity=n=>n===Infinity?Infinity:Number.isSafeInteger(n)&&n>0?n:0;
 export function depositResource(p,bag,key,n=Infinity){

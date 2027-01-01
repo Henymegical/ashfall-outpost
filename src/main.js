@@ -165,7 +165,7 @@ class Planet extends Phaser.Scene {
     this.nextShot = 0;
 
 
-    this.keys = this.input.keyboard.addKeys('W,A,S,D,UP,LEFT,DOWN,RIGHT,G,R,L,Y,T,F,B,N,P,ESC,SPACE,I,X,Z,C,V,H,K,ONE,TWO,THREE,FOUR,FIVE,SIX,SEVEN,EIGHT,NINE,ZERO');
+    this.keys = this.input.keyboard.addKeys('W,A,S,D,UP,LEFT,DOWN,RIGHT,G,R,L,Y,T,F,B,N,P,O,ESC,SPACE,I,X,Z,C,V,H,K,ONE,TWO,THREE,FOUR,FIVE,SIX,SEVEN,EIGHT,NINE,ZERO');
     this.input.keyboard.addCapture(['UP', 'LEFT', 'DOWN', 'RIGHT']);
     if(!this.volumeMode)bindOrbit(this);
     this.keys.G.on('down', (_, event) => {
@@ -233,7 +233,7 @@ class Planet extends Phaser.Scene {
     });
     bind('SPACE',()=>{if(this.volumeMode){if(this.volumePlanet)this.volumePlanet.jumpPending=true;return;}if(this.phase==='prepare' && this.hasCore())this.startWave()});
     bind('B',()=>this.select('turret'));
-    bind('N',()=>this.select('drill'));bind('P',()=>{if(this.volumeMode)this.select('battery');});
+    bind('N',()=>this.select('drill'));bind('P',()=>{if(this.volumeMode)this.select('battery');});bind('O',()=>{if(this.volumeMode)this.select('cooler');});
     ['ONE','TWO','THREE','FOUR','FIVE','SIX','SEVEN','EIGHT','NINE','ZERO'].forEach((key,i)=>bind(key,()=>this.select(this.volumeMode&&i===8?'feeder':this.volumeMode&&i===9?'freight':slots[i])));
     bind('F',()=>this.mine());
     bind('K',()=>this.useFieldMedgel());
@@ -337,6 +337,7 @@ class Planet extends Phaser.Scene {
   }
 
   select(kind,force=false){
+    if(kind==='cooler'&&!this.volumeMode)return;
     this.ghost?.view.destroy();
     this.ghost?.marker?.destroy();
     this.ghost?.portMarker?.destroy();

@@ -1,4 +1,4 @@
-import {volumeFurnaceTemperature,volumeFurnaceRate,volumeFurnaceClearance} from '../shared/simulation/volume-thermal.js';
+import {volumeFurnaceTemperature,volumeFurnaceRate,volumeFurnaceCooling,volumeCoolerStatus,VOLUME_COOLANT_CAPACITY} from '../shared/simulation/volume-thermal.js';
 import {volumeProgrammeStages} from '../shared/simulation/volume-programme.js';
 import {VOLUME_POWER_RADIUS,volumePowerInRange,volumePowerPlan,volumeBatteryEnergy,volumeBatteryChargeFraction,volumeBatteryMode,VOLUME_BATTERY_ENERGY_KJ,VOLUME_BATTERY_CHARGE_KW,VOLUME_BATTERY_EFFICIENCY,VOLUME_RESERVE_CAPACITY_KW} from '../shared/simulation/volume-power.js';
 import {DOCK_BUFFER,DOCK_CHARGE_MS,dockKey,activeDockCarrier} from '../shared/simulation/surface-transport.js';
@@ -16,13 +16,13 @@ import {CORE_HEALTH,distanceToProp} from '../shared/simulation/world.js';
 const categoryNames={
   drill:'Добыча',belt:'Логистика',furnace:'Производство',crate:'Хранение',
   machine:'Энергия',turret:'Оборона',relay:'Штаб',lamp:'Освещение',
-  synth:'Производство',medbay:'Снабжение',repairbay:'Обслуживание',battery:'Энергия',dampener:'Оборона',feeder:'Логистика',workbench:'Исследования',fabricator:'Производство',beacon:'Разведка',assembler:'Производство',freight:'Логистика',caveprobe:'Подземное освоение',dock:'Логистика',
+  synth:'Производство',medbay:'Снабжение',repairbay:'Обслуживание',battery:'Энергия',cooler:'Теплоотвод',dampener:'Оборона',feeder:'Логистика',workbench:'Исследования',fabricator:'Производство',beacon:'Разведка',assembler:'Производство',freight:'Логистика',caveprobe:'Подземное освоение',dock:'Логистика',
 };
 const roles={
   drill:'Автоматическая добыча',belt:'Транспорт',furnace:'Переработка руды',
   crate:'Общее хранилище',machine:'Источник энергии',turret:'Автономная защита',
   relay:'Центр аванпоста',lamp:'Локальный свет',
-  synth:'Резонансный сплав',medbay:'Восстановление здоровья',repairbay:'Автономный ремонт базы',battery:'Резервное энергоснабжение',dampener:'Подавление фауны',feeder:'Автоматическая загрузка из склада',workbench:'Персональные модернизации',fabricator:'Углеродный композит',beacon:'Удалённая картография',assembler:'Сборка компонентов',freight:'Доставка из пещеры',caveprobe:'Подземная добыча',dock:'Грузовая магистраль поверхности',
+  synth:'Резонансный сплав',medbay:'Восстановление здоровья',repairbay:'Автономный ремонт базы',battery:'Резервное энергоснабжение',cooler:'Замкнутый водяной контур',dampener:'Подавление фауны',feeder:'Автоматическая загрузка из склада',workbench:'Персональные модернизации',fabricator:'Углеродный композит',beacon:'Удалённая картография',assembler:'Сборка компонентов',freight:'Доставка из пещеры',caveprobe:'Подземная добыча',dock:'Грузовая магистраль поверхности',
 };
 export const isInspectableBuilding=p=>Boolean(p&&Object.hasOwn(items,p.kind));
 export function buildingProfile(kind){
@@ -100,7 +100,7 @@ export function buildingStatus(p,{coreHealth,scanner,health=100,rocketModules,sa
       {const plan=smeltingPlan(p),job=plan.running;detail=smeltingDescription(job);
       if(p.volumeGrid&&(p.stone||p.sulfur))detail+=' · Отвод породы '+((p.stone??0)+(p.sulfur??0));
       if(connected){title=job?job.name:plan.blocked?'Выход заполнен':p.volumeGrid&&(p.stone||p.sulfur)?'Отвод породы':'Ожидает сырьё';}
-      if(p.volumeGrid){const rate=volumeFurnaceRate(p),air=volumeFurnaceClearance(units,p);detail+=' · Корпус '+Math.round(volumeFurnaceTemperature(p))+'°C · теплоотвод '+Math.round(air.relative*100)+'%'+(rate<1?' · темп '+Math.round(rate*100)+'%':'')+(air.relative<.8?' · Освободи вентиляцию':'');if(connected&&job&&rate<1)title=rate<=0?'Пауза охлаждения':'Ограничение теплоотводом';}
+      if(p.volumeGrid){const rate=volumeFurnaceRate(p),air=volumeFurnaceCooling(units,p);detail+=' · Корпус '+Math.round(volumeFurnaceTemperature(p))+'°C · теплоотвод '+Math.round(air.relative*100)+'%'+(rate<1?' · темп '+Math.round(rate*100)+'%':'')+(air.assisted?.extra>0?' · Радиатор +'+air.assisted.transfer.toFixed(1).replace('.',',')+' кВт':air.relative<.8?' · Освободи вентиляцию':'');if(connected&&job&&rate<1)title=rate<=0?'Пауза охлаждения':'Ограничение теплоотводом';}
       progress=clamp((p.elapsed??0)/(job?.ms??3000));progressLabel='Цикл переработки';}
       break;
     case 'synth':
@@ -135,6 +135,11 @@ export function buildingStatus(p,{coreHealth,scanner,health=100,rocketModules,sa
     case 'workbench':
       detail='Три уровня костюма и резака · модернизации остаются с исследователем';
       if(connected)title=['installed','open'].includes(sampleStage)?'Мастерская готова':'Нужен установленный анализатор';break;
+    case 'cooler': {
+      const r=volumeCoolerStatus(units,p),n=r.water;title=({off:'Контур отключён','no-furnace':'Нет соседней плавильни',paired:'Плавильня уже подключена',dry:'Нужны 4 порции воды','no-power':'Нет питания',blocked:'Радиатор перекрыт',warming:'Размораживание и прогрев',overheat:'Защита от перегрева воды',standby:'Ожидает нагрева',cooling:'Отводит тепло'})[r.mode];
+      detail='Замкнутый контур · резерв 8 кВт · просвет радиатора '+Math.round(r.open*100)+'%'+(r.target?' · Плавильня '+Math.round(volumeFurnaceTemperature(r.target))+'°C':' · Поставь вплотную к корпусу')+(r.water===4?' · Вода '+Math.round(r.temperature)+'°C':'')+(r.transfer>0?' · отвод '+r.transfer.toFixed(1).replace('.',',')+' кВт':'')+' · вода не расходуется';
+      progress=clamp(n/VOLUME_COOLANT_CAPACITY);progressLabel='Теплоноситель '+n+' / '+VOLUME_COOLANT_CAPACITY;break;
+    }
     case 'battery': {
       if(p.volumeGrid){const energy=volumeBatteryEnergy(p),{mode,rate}=volumeBatteryMode(p),fmt=n=>n.toFixed(2).replace('.',','),stored=fmt(energy/3600);
        detail='Ёмкость 4 кВт·ч · заряд до '+VOLUME_BATTERY_CHARGE_KW+' кВт · отдача до '+VOLUME_RESERVE_CAPACITY_KW+' кВт · КПД '+Math.round(VOLUME_BATTERY_EFFICIENCY*100)+'%';

@@ -45,7 +45,7 @@ export function attachVolumeHaulVisual(scene,state){
   const abandoned=h?.mode==='trace'&&!scene.snapshot?.players?.[h.owner]?.connected;
   const nearHead=h?.head&&near(p,h.head.base,40);
   const nearStation=station&&volumeDistanceToFootprint(p,station,state.world.radius)<=42,upper=h?.points?.[0],lower=h?.points?.at(-1),atUpper=near(point,upper),atLower=h?.mode!=='trace'&&near(point,lower),deep=volumeDepth(state.world,p),atTrace=own&&h?.mode==='trace';
-  panel.hidden=!unlocked||scene.inBag||state.menuOpen||(!h&&!nearStation&&Boolean(station))||(!h&&!station&&deep>24)||Boolean(h&&!atTrace&&!atUpper&&!atLower&&!nearStation&&!nearHead);
+  panel.hidden=!unlocked||scene.inBag||state.menuOpen||Boolean(scene.building&&scene.building!=='freight'&&!atTrace)||(!h&&!nearStation&&Boolean(station))||(!h&&!station&&deep>24)||Boolean(h&&!atTrace&&!atUpper&&!atLower&&!nearStation&&!nearHead);
   if(panel.hidden)return;stationId=station?.id??null;
   const cargo=VOLUME_HAUL_RAW.reduce((n,k)=>n+(h?.cargo?.[k]??0),0),buffer=VOLUME_HAUL_RAW.reduce((n,k)=>n+(h?.upperBuffer?.[k]??0),0);
   text(panel.querySelector('[data-haul-status]'),h?(h.powered?'● ПИТАНИЕ':'○ НЕТ ПИТАНИЯ'):'1 ЛИНИЯ');

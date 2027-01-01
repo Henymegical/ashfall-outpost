@@ -138,10 +138,10 @@ body.volume-world.volume-touch-mode #render-controls{bottom:8px}body.volume-worl
 /* Reserve a separate strip for camera/touch controls above the ninth tile. */
 @media (min-width:651px) and (max-width:1450px) and (min-height:501px){body.volume-world #render-controls{bottom:100px}}
 
-/* Keep the ten active/deferred modules together on desktop, with the
-   existing compact mobile layout unchanged. */
-@media (min-width:951px){body.volume-world #slots.many-buildings{grid-template-columns:repeat(11,minmax(0,1fr))}body.volume-world #slots.many-buildings .slot{width:clamp(46px,5.7vw,62px)}}
-@media (min-width:651px) and (max-width:950px){body.volume-world #slots.many-buildings{grid-template-columns:repeat(5,minmax(0,1fr))}}
+/* Keep twelve tiles balanced and clear of separate camera controls. */
+@media (min-width:951px){body.volume-world #slots.many-buildings{grid-template-columns:repeat(6,minmax(0,1fr))}body.volume-world #slots.many-buildings .slot{width:clamp(46px,5.7vw,62px)}}
+@media (min-width:1451px){body.volume-world #slots.many-buildings{grid-template-columns:repeat(12,minmax(0,1fr))}}
+@media (min-width:651px) and (max-width:950px){body.volume-world #slots.many-buildings{grid-template-columns:repeat(6,minmax(0,1fr))}}
 body.volume-world #volume-test-badge{border-color:#b6a079;color:#f0d7a5;background:#2c383a;padding:6px 8px;display:grid;align-content:center;font:10px Consolas,monospace;white-space:nowrap}
 
 /* Surface survey lead is optional and uses the real local bearing. */

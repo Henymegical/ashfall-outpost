@@ -148,3 +148,7 @@ test('planet battery shows actual energy in kWh and rate; new recipe requires ce
 test('hot planetary furnace shows casing temperature, thermal rejection and reduced throughput',()=>{
  const p={...unit('furnace',3136,3040),volumeGrid:true,powered:true,ore:8,thermalD:623},block={...unit('machine',3072,3040),volumeGrid:true},s=buildingStatus(p,{units:[p,block],online:true});assert.match(s.detail,/Корпус 62°C/);assert.match(s.detail,/теплоотвод 84%/);assert.match(s.detail,/темп 59%/);assert.equal(s.title,'Ограничение теплоотводом');
 });
+
+test('radiator communicates dry, paired, active and actual retained coolant',()=>{
+ const f={...unit('furnace',3136,3040),volumeGrid:true,powered:true,thermalD:650},c={...unit('cooler',3072,3040),volumeGrid:true,powered:true,water:0};const units=[f,c];let s=buildingStatus(c,{units,online:true});assert.equal(s.title,'Нужны 4 порции воды');assert.match(s.progressLabel,/0 \/ 4/);c.water=4;c.thermalD=100;c.elapsed=9000;c.process='cooling';s=buildingStatus(c,{units,online:true});assert.equal(s.title,'Отводит тепло');assert.match(s.detail,/Плавильня 65°C/);assert.match(s.detail,/вода не расходуется/);assert.match(buildingStatus(f,{units,online:true}).detail,/Радиатор \+/);c.enabled=false;assert.equal(buildingStatus(c,{units,online:true}).title,'Контур отключён');assert.equal(recipeState('cooler',1,{iron:3,copper:3,metal:2},{},true).canCraft,true);assert.equal(recipeState('cooler',1,{},{}),null);
+});

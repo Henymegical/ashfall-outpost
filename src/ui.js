@@ -116,8 +116,8 @@ export function setupUI(scene,{bag=soloBag,dispatch}={}){
   scene.stock ??= createStock();
   scene.selected=slots.includes('drill')?'drill':slots[0];
   const programme=()=> (scene.snapshot?.research??scene.research)?.volume,recipe=k=>recipeFor(k,scene.volumeMode),limit=(kind,b)=>craftLimit(kind,b,scene.volumeMode),stockRecipe=(kind,n,b,stock)=>recipeState(kind,n,b,stock,scene.volumeMode);
-  const available=k=>!scene.volumeMode||(k==='freight'?volumeHaulUnlocked(programme()):volumeBuildAvailable(k,programme())),present=k=>!scene.volumeMode||volumeBuildAvailable(k)||k==='feeder'||k==='freight'||k==='battery',hasRecipe=k=>Boolean(recipe(k)&&!(scene.volumeMode&&k==='freight')),recipeKinds=slots.filter(k=>hasRecipe(k)&&present(k));
-  const lockReason=k=>k==='freight'?'Первая шахта: гематит, графит, выпуск и доставка железа':k==='feeder'?'Подземная автоматизация: 8 ед. сырья, в том числе 2 гематита':k==='battery'?'Автоматический выпуск и доставка 30 ед. железа':'Будущий этап';
+  const available=k=>!scene.volumeMode||(k==='freight'?volumeHaulUnlocked(programme()):volumeBuildAvailable(k,programme())),present=k=>scene.volumeMode?(volumeBuildAvailable(k)||['feeder','freight','battery','cooler'].includes(k)):k!=='cooler',hasRecipe=k=>Boolean(recipe(k)&&!(scene.volumeMode&&k==='freight')),recipeKinds=slots.filter(k=>hasRecipe(k)&&present(k));
+  const lockReason=k=>k==='freight'?'Первая шахта: гематит, графит, выпуск и доставка железа':k==='feeder'?'Подземная автоматизация: 8 ед. сырья, в том числе 2 гематита':k==='battery'?'Автоматический выпуск и доставка 30 ед. железа':k==='cooler'?'Четыре порции технической воды на складе':'Будущий этап';
   const description=k=>scene.volumeMode&&k==='freight'?'Одна физическая шахтная лебёдка. После монтажа проложи кабель до нижней площадки.':scene.volumeMode&&k==='battery'?'Резерв 4 кВт·ч. Заряд от свободных 60 кВт генератора; при дефиците отдаёт до 96 кВт. Пять заводских комплектов в посадочном запасе; новые требуют энергетических ячеек.':buildingProfile(k).description;
   let tab='bag',recipeKind=recipeKinds.includes('belt')?'belt':recipeKinds[0],batch=1,transferAmount=1;
   let filter='all',category='all',returnFocus=null;
@@ -155,17 +155,17 @@ export function setupUI(scene,{bag=soloBag,dispatch}={}){
   for(const button of resourcePanel.querySelectorAll('[data-resource-filter]'))button.onclick=()=>{resourceFilter=button.dataset.resourceFilter;refreshResources();};
   el('slots').replaceChildren();el('cards').replaceChildren();
   for(const id of ['slots','cards'])el(id).classList.toggle('many-buildings',slots.filter(present).length>8);
-  if(scene.volumeMode){el('build-kit').open=!matchMedia('(pointer:coarse)').matches;el('build-kit').querySelector('summary span').textContent='1–9/0/P';}
+  if(scene.volumeMode){el('build-kit').open=!matchMedia('(pointer:coarse)').matches;el('build-kit').querySelector('summary span').textContent='1–9/0/P/O';}
   const vital=(key,label,max)=>'<span class="vital vital-'+key+'"><span>'+label+'</span><strong data-vital="'+key+'">—</strong><i class="hud-meter"><b data-hud-meter="'+key+'"></b></i></span>';
   el('stats').innerHTML=vital('health','ЗДОРОВЬЕ',100)+vital('coreHealth','ЯДРО',150)
     +['ore','metal','crystal','fiber','stone','alloy','medgel'].map(k=>'<span class="vital vital-'+k+' hud-resource" '+(k==='medgel'?'hidden title="K — использовать биогель"':'title="'+resources[k]+'"')+'>'+image(resourceIcons[k])+'<strong data-vital="'+k+'">0</strong></span>').join('')+'<div id="hud-cargo-summary" hidden></div>';
-  const displaySlots=scene.volumeMode?[...slots.filter(k=>k!=='battery'&&present(k)),'battery']:slots;
+  const displaySlots=scene.volumeMode?[...slots.filter(k=>!['battery','cooler'].includes(k)&&present(k)),'battery','cooler']:slots;
   for(const kind of displaySlots){
     const i=slots.indexOf(kind);if(!present(kind))continue;
     for(const id of ['slots','cards']){
       const button=document.createElement('button');
       button.type='button';button.className='slot';button.dataset.item=kind;button.title=items[kind][0]+' — '+(available(kind)?description(kind):lockReason(kind));button.disabled=id==='slots'&&!available(kind);button.classList.toggle('deferred',!available(kind));
-      button.innerHTML=(scene.volumeMode&&kind==='feeder'?'<kbd>9</kbd>':scene.volumeMode&&kind==='freight'?'<kbd>0</kbd>':scene.volumeMode&&kind==='battery'?'<kbd>P</kbd>':i<10?'<kbd>'+((i+1)%10)+'</kbd>':'')+image(icons[kind])+'<small>'+items[kind][0]+'</small><b></b>';
+      button.innerHTML=(scene.volumeMode&&kind==='feeder'?'<kbd>9</kbd>':scene.volumeMode&&kind==='freight'?'<kbd>0</kbd>':scene.volumeMode&&kind==='battery'?'<kbd>P</kbd>':scene.volumeMode&&kind==='cooler'?'<kbd>O</kbd>':i<10?'<kbd>'+((i+1)%10)+'</kbd>':'')+image(icons[kind])+'<small>'+items[kind][0]+'</small><b></b>';
       button.onclick=()=>{
         scene.selected=kind;
         if(id==='slots'){scene.select(kind);button.blur();}
@@ -531,7 +531,7 @@ export function setupUI(scene,{bag=soloBag,dispatch}={}){
       const k=row.dataset.resource,accepts=acceptsDeposit(p,k);
       setText(row.querySelector('[data-player]'),bag[k]??0);
       setText(row.querySelector('[data-machine]'),(p[k]??0)+(s.sharedCargo?'':' / '+capacity(p,k)));
-      setText(row.querySelector('[data-role]'),p.kind==='crate'?'Хранение':p.kind==='belt'?'Перенос':accepts?'Вход':p.kind==='assembler'?'Буфер / выход':'Выход');
+      setText(row.querySelector('[data-role]'),p.kind==='crate'?'Хранение':p.kind==='belt'?'Перенос':p.kind==='cooler'?'Теплоноситель':accepts?'Вход':p.kind==='assembler'?'Буфер / выход':'Выход');
       row.querySelector('[data-take]').disabled=!(p[k]>0)||(k==='medgel'&&(bag.medgel??0)>=FIELD_MEDGEL_LIMIT);
       row.querySelector('[data-put]').hidden=!accepts;
       row.querySelector('[data-put]').disabled=!(bag[k]>0&&freeCapacity(p,k)>0);

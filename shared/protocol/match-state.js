@@ -15,7 +15,7 @@ import { naturalResources, propId } from '../simulation/world.js';
 export function projectedUnitValue(unit,key){
  switch(key){
   case 'volumeGrid':return Boolean(unit.volumeGrid);
-  case 'thermalD':return unit.volumeGrid&&unit.kind==='furnace'?Math.round(Number.isFinite(unit.thermalD)?unit.thermalD:-320):0;
+  case 'thermalD':return unit.volumeGrid&&['furnace','cooler'].includes(unit.kind)?Math.round(Number.isFinite(unit.thermalD)?unit.thermalD:-320):0;
   case 'elapsed':return unit.volumeGrid&&['battery','furnace'].includes(unit.kind)?Math.floor(unit.elapsed??0):unit.elapsed;
   case 'inDir':return unit.inDir??unit.dir;
   case 'flashUntil':return unit.flashUntil??0;

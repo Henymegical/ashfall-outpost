@@ -7,7 +7,7 @@ export const VOLUME_POWER_RADIUS=480,VOLUME_GENERATOR_CAPACITY=240,VOLUME_RESERV
 export const VOLUME_BATTERY_ENERGY_KJ=14400,VOLUME_BATTERY_CHARGE_KW=60,VOLUME_BATTERY_EFFICIENCY=.90,VOLUME_POWER_STEP_MS=50;
 const threshold=Math.cos(VOLUME_POWER_RADIUS/VOLUME_RADIUS);
 const enabled=p=>Boolean(p.enabled&&p.hp>0);
-const DECK=Object.freeze({relay:6,belt:1,crate:1,drill:18,furnace:30,freight:24,feeder:4,turret:6,lamp:0,machine:0,battery:0,synth:22,assembler:14,fabricator:28,medbay:3,repairbay:7,dampener:5,workbench:2,beacon:4,caveprobe:16,dock:24});
+const DECK=Object.freeze({relay:6,belt:1,crate:1,drill:18,furnace:30,freight:24,feeder:4,turret:6,lamp:0,machine:0,battery:0,cooler:8,synth:22,assembler:14,fabricator:28,medbay:3,repairbay:7,dampener:5,workbench:2,beacon:4,caveprobe:16,dock:24});
 export const volumePowerDemand=p=>DECK[p?.kind]??2;
 export const volumeBatteryEnergy=p=>Math.max(0,Math.min(VOLUME_BATTERY_ENERGY_KJ,Number.isFinite(p?.elapsed)?p.elapsed:0));
 export const volumeBatteryChargeFraction=p=>volumeBatteryEnergy(p)/VOLUME_BATTERY_ENERGY_KJ;

@@ -415,6 +415,15 @@ function medbay(g,w,h){
 }
 // Two utility machines have distinct profiles: squat numbered storage
 // cells versus a tall resonant coil. Both remain sprites on a 2×2 footprint.
+function cooler(g,w,h){
+  chassis(g,w,h);box(g,-26,-23,52,46,6,9,[0x777e81,0x535f69,0x333e4b]);
+  box(g,-25,-22,50,5,15,34,[0x8c9996,0x4e6268,0x3c4651]);
+  for(let i=0;i<7;i++)box(g,-23+i*7.5,-17,2.8,24,16,30,[0x9caeaa,0x627b7c,0x414f5d]);
+  box(g,-25,7,50,5,15,34,[0x8c9996,0x4e6268,0x3c4651]);
+  for(const z of [21,38])box(g,-25,12,50,3,z,3,[0xca9b77,0x8e665c,0x614957]);
+  box(g,-24,17,20,10,15,14,[0x9badaa,0x50696e,0x3c535e]);box(g,3,17,20,10,15,11,[0xbab5a3,0x777b76,0x49535a]);
+  panel(g,-21,27.1,14,20,6,0x5c979b);
+}
 function battery(g,w,h){
   chassis(g,w,h);
   box(g,-25,-23,50,46,6,16,[0x777e81,0x535f69,0x333e4b]);
@@ -809,7 +818,7 @@ function tree(g,w,h,r) {
     poly(g,0x64364e,[xy(0,2),xy(x-4,-3),xy(x+j*5,-10),xy(x+5,-3)],true);
   }
 }
-const heights = {relay:100,machine:52,crate:36,belt:5,furnace:70,drill:63,turret:34,ruin:99,rock:24,tree:54,crystal:35,deposit:0,lamp:43,synth:62,medbay:47,repairbay:52,battery:54,dampener:74,feeder:34,workbench:64,fabricator:66,beacon:84,assembler:64,freight:68,caveprobe:36,dock:49};
+const heights = {relay:100,machine:52,crate:36,belt:5,furnace:70,drill:63,turret:34,ruin:99,rock:24,tree:54,crystal:35,deposit:0,lamp:43,synth:62,medbay:47,repairbay:52,battery:54,cooler:50,dampener:74,feeder:34,workbench:64,fabricator:66,beacon:84,assembler:64,freight:68,caveprobe:36,dock:49};
 const equipment = new Set(Object.keys(items));
 export const isEquipmentProp=kind=>equipment.has(kind);
 export function artAngle({kind,x,y}){
@@ -858,7 +867,7 @@ export function createProp(scene,prop,forceSprite=false,reuse=null,textureOnly=f
       else if(kind==='deposit') ore(g,w,h,r,surfaceOreKey(prop));
       else if(kind==='rock'||kind==='crystal') rock(g,w,h,r,kind==='crystal',style);
       else if(kind==='tree') style==='standard'?tree(g,w,h,r):frontierPlant(g,w,h,r,style);
-      else ({relay,machine,drill,turret,ruin,crate,belt,furnace,lamp:lantern,synth,medbay,repairbay,battery,dampener,feeder,workbench,fabricator,beacon,assembler,freight,caveprobe,dock})[kind](g,w,h);
+      else ({relay,machine,drill,turret,ruin,crate,belt,furnace,lamp:lantern,synth,medbay,repairbay,battery,cooler,dampener,feeder,workbench,fabricator,beacon,assembler,freight,caveprobe,dock})[kind](g,w,h);
     },reuse,scene.surfaceRelief&&kind!=='deposit'&&kind!=='belt',textureOnly,Boolean(scene.volumePlanet&&(isSurfaceBillboard(kind)||isSurfaceDecal(kind))));
   if(textureOnly)return view;
   prop.view=view;

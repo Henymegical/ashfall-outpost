@@ -6,7 +6,7 @@ import { slots } from '../simulation/factory.js';
 import { resourceKeys,conveyorResources } from '../simulation/inventory.js';
 
 // Physical mine cable now also carries an authoritative portable extraction head and automatic load commands.
-export const PROTOCOL_VERSION = 47;
+export const PROTOCOL_VERSION = 48;
 export const ROOM_NAME = 'outpost';
 export const COMMAND_MESSAGE = 'command';
 export const RESULT_MESSAGE = 'command-result';
