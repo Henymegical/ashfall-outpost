@@ -1,3 +1,7 @@
+import {volumeStarGLSL} from './volume-star-visual.js';
+import {volumeBodyNormals,starBodyNormalGLSL} from './volume-star-normals.js';
+import {starShadowGLSL,bindStarShadowUniforms} from './volume-star-shadow-map.js';
+import {localSurfaceLightGLSL,localLampFacingGLSL,bindLocalSurfaceLight} from './volume-surface-light-field.js';
 import {starTintHex} from './volume-star-visual.js';
 import {fillBeltSlatVertices,BELT_SLAT_VERTEX_FLOATS} from './belt-track-geometry.js';
 import {sampledActorCoverage} from './surface-occlusion.js';
@@ -16,10 +20,14 @@ export function meshEnabled(scene,kind,w,h){
     new URLSearchParams(location.search).get('render')!=='2d';
 }
 const V=`precision highp float;
-attribute vec3 aPosition;attribute vec4 aColor;
+attribute vec3 aPosition,aNormal;attribute vec4 aColor;
 uniform float uPhysical;uniform vec3 uPhysicalX;uniform vec3 uPhysicalY;uniform vec3 uPhysicalDepth;uniform vec3 uPhysicalW;
 uniform vec2 uAxis;uniform float uTilt;uniform float uVertical;uniform vec2 uDepthAxis;uniform vec2 uExtent;uniform vec2 uOrigin;uniform float uDepthBias;
-varying vec4 vColor;
+uniform float uLightingActive,uFallbackExposure,uShadowActive;uniform vec3 uLightOrigin,uLightX,uLightY,uLightZ,uStar;
+varying vec4 vColor;varying vec3 vWorld,vNormal,vMaterialColor;varying float vDay,vLampFacing;
+${volumeStarGLSL()}
+${starBodyNormalGLSL}
+${localLampFacingGLSL()}
 void main(){
  float d=aPosition.x*uAxis.y+aPosition.y*uAxis.x;
  vec2 p=vec2(aPosition.x*uAxis.x-aPosition.y*uAxis.y,d*uTilt-aPosition.z*uVertical);
@@ -32,9 +40,13 @@ void main(){
   // ground projection. Interpolation respects the physical depth axis.
   gl_Position=vec4((offset+uOrigin*w)/uExtent*2.0-w,dot(aPosition,uPhysicalDepth)/212.132034-uDepthBias*w,w);
  }else gl_Position=vec4((p+uOrigin)/uExtent*2.0-1.0,-dot(vec2(d,aPosition.z),uDepthAxis)/212.132034-uDepthBias,1.0);
- vColor=aColor;
+ vColor=aColor;vWorld=vec3(0.,0.,1.);vNormal=vec3(0.,0.,1.);vMaterialColor=aColor.rgb;vDay=0.;vLampFacing=0.;
+ if(uLightingActive>.5){vec3 p=uLightOrigin+uLightX*aPosition.x+uLightY*aPosition.y+uLightZ*aPosition.z;vWorld=p;vNormal=length(aNormal)>.5?worldBodyNormal(aNormal,uLightX,uLightY,uLightZ):normalize(uLightOrigin);vDay=starDay(normalize(uLightOrigin),uStar);vLampFacing=localLampFacing(p,vNormal);float shade=length(aNormal)>.5?starBodyShade(uLightOrigin,vNormal,uStar):1.;vColor.rgb=aColor.rgb*starObjectTint(normalize(uLightOrigin),uStar,0.)*shade*mix(1.,.77+.23*uFallbackExposure,vDay*(1.-uShadowActive));}
 }`;
-const F=`precision mediump float;varying vec4 vColor;void main(){gl_FragColor=vec4(vColor.rgb*vColor.a,vColor.a);}`;
+const F=`precision highp float;uniform float uLightingActive;varying vec4 vColor;varying vec3 vWorld,vNormal,vMaterialColor;varying float vDay,vLampFacing;
+${starShadowGLSL()}
+${localSurfaceLightGLSL()}
+void main(){vec3 reflected=vColor.rgb;if(uLightingActive>.5){float visibility=starShadowVisibility(vWorld,normalize(vNormal));reflected*=mix(1.,.73+.27*visibility,vDay);reflected+=localSurfaceLight(vWorld)*(.20+.65*vMaterialColor)*vLampFacing;}gl_FragColor=vec4(clamp(reflected,0.,1.)*vColor.a,vColor.a);}`;
 function program(gl){
  const p=gl.createProgram();
  for(const [type,src] of [[gl.VERTEX_SHADER,V],[gl.FRAGMENT_SHADER,F]]){
@@ -42,31 +54,31 @@ function program(gl){
    if(!gl.getShaderParameter(shader,gl.COMPILE_STATUS))throw Error(gl.getShaderInfoLog(shader));
    gl.attachShader(p,shader);gl.deleteShader(shader);
  }
- gl.bindAttribLocation(p,0,'aPosition');gl.bindAttribLocation(p,1,'aColor');gl.linkProgram(p);
+ gl.bindAttribLocation(p,0,'aPosition');gl.bindAttribLocation(p,1,'aColor');gl.bindAttribLocation(p,2,'aNormal');gl.linkProgram(p);
  if(!gl.getProgramParameter(p,gl.LINK_STATUS))throw Error(gl.getProgramInfoLog(p));
- return {p,physical:gl.getUniformLocation(p,'uPhysical'),physicalX:gl.getUniformLocation(p,'uPhysicalX'),physicalY:gl.getUniformLocation(p,'uPhysicalY'),physicalDepth:gl.getUniformLocation(p,'uPhysicalDepth'),physicalW:gl.getUniformLocation(p,'uPhysicalW'),axis:gl.getUniformLocation(p,'uAxis'),tilt:gl.getUniformLocation(p,'uTilt'),vertical:gl.getUniformLocation(p,'uVertical'),depthAxis:gl.getUniformLocation(p,'uDepthAxis'),extent:gl.getUniformLocation(p,'uExtent'),origin:gl.getUniformLocation(p,'uOrigin'),bias:gl.getUniformLocation(p,'uDepthBias')};
+ return {p,...Object.fromEntries(['LightingActive','FallbackExposure','LightOrigin','LightX','LightY','LightZ','Star','StarShadow','ShadowCenter','ShadowRight','ShadowUp','ShadowStar','ShadowActive','LocalField','LocalActive','LocalRadius','LocalSpan','LocalRadial','LocalRight','LocalForward','LampSources','LampCount'].map(k=>[k,gl.getUniformLocation(p,k==='LampSources'?'uLampSources[0]':'u'+k)])),physical:gl.getUniformLocation(p,'uPhysical'),physicalX:gl.getUniformLocation(p,'uPhysicalX'),physicalY:gl.getUniformLocation(p,'uPhysicalY'),physicalDepth:gl.getUniformLocation(p,'uPhysicalDepth'),physicalW:gl.getUniformLocation(p,'uPhysicalW'),axis:gl.getUniformLocation(p,'uAxis'),tilt:gl.getUniformLocation(p,'uTilt'),vertical:gl.getUniformLocation(p,'uVertical'),depthAxis:gl.getUniformLocation(p,'uDepthAxis'),extent:gl.getUniformLocation(p,'uExtent'),origin:gl.getUniformLocation(p,'uOrigin'),bias:gl.getUniformLocation(p,'uDepthBias')};
 }
 function context(scene){
  const renderer=scene.game.renderer,gl=renderer.gl;let c=cache.get(renderer);
  if(!c){
-   c={renderer,gl,models:new Map(),shader:program(gl),draws:0};cache.set(renderer,c);
+   c={renderer,gl,models:new Map(),shader:program(gl),neutral:null,draws:0};cache.set(renderer,c);
    // Phaser tells us when the context is restored. Polling isProgram /
    // isFramebuffer every camera step forces a GPU synchronization on ANGLE.
    const restore=()=>{
-     c.shader=null;for(const m of c.models.values()){const yaw=m.yaw,phase=m.phase??0;m.fbo=null;m.yaw=NaN;m.phase=-1;draw(c,m,Number.isFinite(yaw)?yaw:cameraSettings.yaw,phase);}
+     c.shader=null;c.neutral=null;for(const m of c.models.values()){const yaw=m.yaw,phase=m.phase??0;m.fbo=null;m.yaw=NaN;m.phase=-1;draw(c,m,Number.isFinite(yaw)?yaw:cameraSettings.yaw,phase);}
    };
    renderer.on('restorewebgl',restore);
    scene.game.events.once('destroy',()=>{
      renderer.off('restorewebgl',restore);
-     for(const m of c.models.values()){gl.deleteBuffer(m.buffer);gl.deleteBuffer(m.shadowBuffer);gl.deleteBuffer(m.lineBuffer);if(m.motionBuffer)gl.deleteBuffer(m.motionBuffer);if(m.mechanismBuffer)gl.deleteBuffer(m.mechanismBuffer);if(m.mechanismLineBuffer)gl.deleteBuffer(m.mechanismLineBuffer);gl.deleteFramebuffer(m.fbo);gl.deleteRenderbuffer(m.depth);}
-     if(c.shader)gl.deleteProgram(c.shader.p);
+     for(const m of c.models.values()){gl.deleteBuffer(m.buffer);if(m.normalBuffer)gl.deleteBuffer(m.normalBuffer);gl.deleteBuffer(m.shadowBuffer);gl.deleteBuffer(m.lineBuffer);if(m.motionBuffer)gl.deleteBuffer(m.motionBuffer);if(m.mechanismBuffer)gl.deleteBuffer(m.mechanismBuffer);if(m.mechanismNormalBuffer)gl.deleteBuffer(m.mechanismNormalBuffer);if(m.mechanismLineBuffer)gl.deleteBuffer(m.mechanismLineBuffer);gl.deleteFramebuffer(m.fbo);gl.deleteRenderbuffer(m.depth);}
+     if(c.shader)gl.deleteProgram(c.shader.p);if(c.neutral)gl.deleteTexture(c.neutral);
    });
  }
  return c;
 }
 function upload(gl,data){const b=gl.createBuffer();gl.bindBuffer(gl.ARRAY_BUFFER,b);gl.bufferData(gl.ARRAY_BUFFER,data,gl.STATIC_DRAW);return b;}
 function allocate(c,m){
- const {gl}=c;m.buffer=upload(gl,m.model.vertices);m.shadowBuffer=upload(gl,m.model.shadow);m.lineBuffer=upload(gl,m.model.lines);
+ const {gl}=c;m.buffer=upload(gl,m.model.vertices);m.normalBuffer=null;m.mechanismNormalBuffer=null;m.shadowBuffer=upload(gl,m.model.shadow);m.lineBuffer=upload(gl,m.model.lines);
  if(m.animated){m.motionBuffer=gl.createBuffer();gl.bindBuffer(gl.ARRAY_BUFFER,m.motionBuffer);m.motionData=new Float32Array(BELT_SLAT_VERTEX_FLOATS);gl.bufferData(gl.ARRAY_BUFFER,m.motionData.byteLength,gl.DYNAMIC_DRAW);m.phase=-1;}
  if(m.mechanism){m.mechanismBuffer=gl.createBuffer();m.mechanismLineBuffer=gl.createBuffer();m.mechanismKey=null;}
  m.fbo=gl.createFramebuffer();m.depth=gl.createRenderbuffer();
@@ -74,10 +86,10 @@ function allocate(c,m){
  gl.bindRenderbuffer(gl.RENDERBUFFER,m.depth);gl.renderbufferStorage(gl.RENDERBUFFER,gl.DEPTH_COMPONENT16,m.width,m.height);gl.framebufferRenderbuffer(gl.FRAMEBUFFER,gl.DEPTH_ATTACHMENT,gl.RENDERBUFFER,m.depth);
  if(gl.checkFramebufferStatus(gl.FRAMEBUFFER)!==gl.FRAMEBUFFER_COMPLETE)throw Error('Building mesh framebuffer incomplete');
 }
-function draw(c,m,yaw,phase=0,pitchValue=m.pitch??cameraSettings.pitch,mechanismState=m.mechanismState,physical=m.physical??null){
+function draw(c,m,yaw,phase=0,pitchValue=m.pitch??cameraSettings.pitch,mechanismState=m.mechanismState,physical=m.physical??null,lighting=null){
  const mechanismKey=m.mechanism?JSON.stringify(mechanismState??{}):null;
- const epsilon=m.dynamicPitch?.015:0;
- if(m.fbo&&Math.abs(m.yaw-yaw)<=epsilon&&Math.abs((m.pitch??45)-pitchValue)<=epsilon&&(!m.animated||m.phase===phase)&&mechanismKey===m.mechanismKey&&sameVolumeBuildingProjection(m.physical??null,physical))return;
+ const epsilon=m.dynamicPitch?.015:0,lit=Boolean(lighting?.axes&&lighting?.point&&lighting?.star),lightKey=lit?[...lighting.star.map(v=>Math.round(v*256)),lighting.shadow?.metrics?.updates??0,lighting.shadow?.frame?1:0,lighting.localField?.field?.revision??0,Math.round((lighting.exposure??1)*20)].join(':'):'';
+ if(m.fbo&&Math.abs(m.yaw-yaw)<=epsilon&&Math.abs((m.pitch??45)-pitchValue)<=epsilon&&(!m.animated||m.phase===phase)&&mechanismKey===m.mechanismKey&&lightKey===m.lightKey&&sameVolumeBuildingProjection(m.physical??null,physical))return;
  const {gl,renderer}=c;if(renderer.contextLost)return;
  // Called exclusively from scene create/update, never from an active draw.
  // Flush Phaser first, restore its state and never touch its camera target.
@@ -94,25 +106,31 @@ function draw(c,m,yaw,phase=0,pitchValue=m.pitch??cameraSettings.pitch,mechanism
   gl.depthMask(true);gl.clearColor(0,0,0,0);gl.clearDepth(1);gl.clear(gl.COLOR_BUFFER_BIT|gl.DEPTH_BUFFER_BIT);
   gl.useProgram(shader.p);gl.uniform2f(shader.axis,a.c,a.s);gl.uniform1f(shader.tilt,Math.sin(pitch));gl.uniform1f(shader.vertical,Math.cos(pitch)/Math.SQRT1_2);gl.uniform2f(shader.depthAxis,Math.cos(pitch),Math.sin(pitch));gl.uniform2f(shader.extent,m.width*PIXEL_SIZE,m.height*PIXEL_SIZE);gl.uniform2f(shader.origin,m.ox*PIXEL_SIZE,m.oy*PIXEL_SIZE);
   gl.uniform1f(shader.physical,physical?1:0);if(physical){gl.uniform3fv(shader.physicalX,physical.x);gl.uniform3fv(shader.physicalY,physical.y);gl.uniform3fv(shader.physicalDepth,physical.depth);gl.uniform3fv(shader.physicalW,physical.w);}
-  gl.uniform1f(shader.bias,0);
-  const pass=(b,count,mode=gl.TRIANGLES)=>{gl.bindBuffer(gl.ARRAY_BUFFER,b);gl.enableVertexAttribArray(0);gl.vertexAttribPointer(0,3,gl.FLOAT,false,28,0);gl.enableVertexAttribArray(1);gl.vertexAttribPointer(1,4,gl.FLOAT,false,28,12);gl.drawArrays(mode,0,count/7);};
-  gl.disable(gl.DEPTH_TEST);gl.depthMask(false);gl.enable(gl.BLEND);gl.blendFunc(gl.ONE,gl.ONE_MINUS_SRC_ALPHA);pass(m.shadowBuffer,m.model.shadow.length);
-  gl.enable(gl.DEPTH_TEST);gl.depthFunc(gl.LEQUAL);gl.depthMask(true);gl.disable(gl.BLEND);pass(m.buffer,m.model.vertices.length);
+  // Both samplers must have harmless complete textures even when lighting
+  // is inactive: don't leave the FBO's own color texture bound for sampling.
+  if(!c.neutral){c.neutral=gl.createTexture();gl.activeTexture(gl.TEXTURE0);gl.bindTexture(gl.TEXTURE_2D,c.neutral);gl.texImage2D(gl.TEXTURE_2D,0,gl.RGBA,1,1,0,gl.RGBA,gl.UNSIGNED_BYTE,new Uint8Array([0,0,0,255]));gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MIN_FILTER,gl.NEAREST);gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MAG_FILTER,gl.NEAREST);}
+  gl.activeTexture(gl.TEXTURE0);gl.bindTexture(gl.TEXTURE_2D,c.neutral);gl.activeTexture(gl.TEXTURE1);gl.bindTexture(gl.TEXTURE_2D,c.neutral);gl.activeTexture(gl.TEXTURE0);
+  gl.uniform1f(shader.bias,0);gl.uniform1f(shader.LightingActive,lit?1:0);gl.uniform1f(shader.FallbackExposure,lighting?.exposure??1);bindStarShadowUniforms(gl,shader,lit?lighting.shadow:null,0);bindLocalSurfaceLight(gl,shader,lit?lighting.localField:null,1,lit?lighting.lamps??[]:[]);
+  if(lit){const a=lighting.axes;gl.uniform3fv(shader.LightOrigin,lighting.point);gl.uniform3fv(shader.LightX,a.chartX);gl.uniform3fv(shader.LightY,a.chartY);gl.uniform3fv(shader.LightZ,a.up.map(v=>v*Math.SQRT2));gl.uniform3fv(shader.Star,lighting.star);}
+  const pass=(b,count,mode=gl.TRIANGLES,normals=null)=>{gl.bindBuffer(gl.ARRAY_BUFFER,b);gl.enableVertexAttribArray(0);gl.vertexAttribPointer(0,3,gl.FLOAT,false,28,0);gl.enableVertexAttribArray(1);gl.vertexAttribPointer(1,4,gl.FLOAT,false,28,12);if(lit&&normals){gl.bindBuffer(gl.ARRAY_BUFFER,normals);gl.enableVertexAttribArray(2);gl.vertexAttribPointer(2,3,gl.FLOAT,false,0,0);}else{gl.disableVertexAttribArray(2);gl.vertexAttrib3f(2,0,0,0);}gl.drawArrays(mode,0,count/7);};
+  if(!lit){gl.disable(gl.DEPTH_TEST);gl.depthMask(false);gl.enable(gl.BLEND);gl.blendFunc(gl.ONE,gl.ONE_MINUS_SRC_ALPHA);pass(m.shadowBuffer,m.model.shadow.length);}
+  if(lit&&!m.normalBuffer)m.normalBuffer=upload(gl,volumeBodyNormals(m.model.vertices));gl.enable(gl.DEPTH_TEST);gl.depthFunc(gl.LEQUAL);gl.depthMask(true);gl.disable(gl.BLEND);pass(m.buffer,m.model.vertices.length,gl.TRIANGLES,m.normalBuffer);
   if(m.mechanism){
    if(m.mechanismKey!==mechanismKey){
     const detail=buildingMechanismModel(m.kind,m.w,m.h,m.bodyDir,mechanismState??{});
     m.mechanismVertices=detail?.vertices??new Float32Array(0);m.mechanismCount=m.mechanismVertices.length;m.mechanismLineCount=detail?.lines.length??0;
     gl.bindBuffer(gl.ARRAY_BUFFER,m.mechanismBuffer);gl.bufferData(gl.ARRAY_BUFFER,detail?.vertices??new Float32Array(0),gl.DYNAMIC_DRAW);
+    if(lit||m.mechanismNormalBuffer){m.mechanismNormalBuffer??=gl.createBuffer();gl.bindBuffer(gl.ARRAY_BUFFER,m.mechanismNormalBuffer);gl.bufferData(gl.ARRAY_BUFFER,volumeBodyNormals(m.mechanismVertices),gl.DYNAMIC_DRAW);}
     gl.bindBuffer(gl.ARRAY_BUFFER,m.mechanismLineBuffer);gl.bufferData(gl.ARRAY_BUFFER,detail?.lines??new Float32Array(0),gl.DYNAMIC_DRAW);
     m.mechanismKey=mechanismKey;m.mechanismState=mechanismState;
    }
-   if(m.mechanismCount)pass(m.mechanismBuffer,m.mechanismCount);
+   if(m.mechanismCount){if(lit&&!m.mechanismNormalBuffer)m.mechanismNormalBuffer=upload(gl,volumeBodyNormals(m.mechanismVertices));pass(m.mechanismBuffer,m.mechanismCount,gl.TRIANGLES,m.mechanismNormalBuffer);}
   }
   // Depth-tested ink and bevel lines, offset only enough to avoid z-fighting.
   gl.enable(gl.BLEND);gl.blendFunc(gl.ONE,gl.ONE_MINUS_SRC_ALPHA);gl.depthMask(false);gl.uniform1f(shader.bias,.0015);gl.lineWidth(1);pass(m.lineBuffer,m.model.lines.length,gl.LINES);if(m.mechanismLineCount)pass(m.mechanismLineBuffer,m.mechanismLineCount,gl.LINES);
   if(m.animated){if(m.phase!==phase){fillBeltSlatVertices(m.dir,m.inDir,phase,m.motionData);gl.bindBuffer(gl.ARRAY_BUFFER,m.motionBuffer);gl.bufferSubData(gl.ARRAY_BUFFER,0,m.motionData);m.phase=phase;}pass(m.motionBuffer,m.motionData.length,gl.LINES);}
-  gl.disableVertexAttribArray(0);gl.disableVertexAttribArray(1);
-  m.yaw=yaw;m.pitch=pitchValue;m.physical=physical;m.projected=null;m.draws++;c.draws++;
+  gl.disableVertexAttribArray(0);gl.disableVertexAttribArray(1);gl.disableVertexAttribArray(2);
+  m.lit=lit;m.lightKey=lightKey;m.yaw=yaw;m.pitch=pitchValue;m.physical=physical;m.projected=null;m.draws++;c.draws++;
  }finally{
   gl.bindFramebuffer(gl.FRAMEBUFFER,previous?.webGLFramebuffer??null);gl.depthMask(true);gl.disable(gl.DEPTH_TEST);gl.enable(gl.BLEND);
   renderer.pipelines.rebind();gl.viewport(0,0,vw,vh);renderer.resetScissor();
@@ -136,12 +154,12 @@ export function createBuildingMeshView(scene,kind,w,h,x,y,artHeight,options={},r
  // The per-instance animated textures are stable while a structure exists.
  // Retire only old, truly unused textures; shared belts remain reusable.
  if(c.models.size>512){for(const [id,old] of c.models){if(c.models.size<=480)break;if(old.users?.size||performance.now()-old.lastUsed<30000)continue;
-  for(const buffer of [old.buffer,old.shadowBuffer,old.lineBuffer,old.motionBuffer,old.mechanismBuffer,old.mechanismLineBuffer])if(buffer)gl.deleteBuffer(buffer);
+  for(const buffer of [old.buffer,old.normalBuffer,old.shadowBuffer,old.lineBuffer,old.motionBuffer,old.mechanismBuffer,old.mechanismNormalBuffer,old.mechanismLineBuffer])if(buffer)gl.deleteBuffer(buffer);
   if(old.fbo)gl.deleteFramebuffer(old.fbo);if(old.depth)gl.deleteRenderbuffer(old.depth);scene.textures.remove(id);c.models.delete(id);
  }}
  return view;
 }
-export function updateBuildingMeshView(view,yaw,time=0,pitch=null,mechanismState=null,physical=null){const m=view.gpuMesh;m.lastUsed=performance.now();draw(context(view.scene),m,yaw,m.animated?(Math.floor(Math.max(0,time)/33)*33/900)%1:0,pitch??m.pitch,mechanismState??m.mechanismState,physical);}
+export function updateBuildingMeshView(view,yaw,time=0,pitch=null,mechanismState=null,physical=null,lighting=null){const m=view.gpuMesh;m.lastUsed=performance.now();draw(context(view.scene),m,yaw,m.animated?(Math.floor(Math.max(0,time)/33)*33/900)%1:0,pitch??m.pitch,mechanismState??m.mechanismState,physical,lighting);}
 function projected(m){
  if(m.projected)return m.projected;
  const {c,s}=basis(m.yaw),pitch=(m.pitch??cameraSettings.pitch)*Math.PI/180,tilt=Math.sin(pitch),height=Math.cos(pitch)/Math.SQRT1_2,out=[];

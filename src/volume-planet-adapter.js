@@ -1,3 +1,4 @@
+import {attachVolumeSolarPreview} from './volume-solar-preview.js';
 import {resolveVolumeHeadlamp,createVolumeCaveExposure} from './volume-cave-exposure.js';
 import {createVolumeStarExposure} from './volume-star-exposure.js';
 import {createVolumeStarCasters} from './volume-star-casters.js';
@@ -112,7 +113,7 @@ export function attachVolumePlanet(scene,saved){
  attachVolumeFinish(scene,grid);const fogButton=document.querySelector('#fog-toggle');if(fogButton)grid.append(fogButton);
  const lock=document.createElement('button');lock.type='button';lock.id='camera-lock-toggle';lock.className='panel';lock.dataset.effect='cameraLock';lock.textContent='Фиксация камеры';lock.title='Строго держать героя в центре вместо мягкого следования';
  lock.onclick=()=>{graphicsSettings.set('cameraLock',!graphicsSettings.enabled('cameraLock'));lock.blur();};const unsubscribeLock=graphicsSettings.subscribe(s=>lock.setAttribute('aria-pressed',String(s.cameraLock)));scene.events.once('shutdown',unsubscribeLock);
- dock.append(lock,details);document.body.append(dock);attachVolumeTouchControls(scene,state,dock);attachVolumeDevCamera(scene,state,dock);attachVolumePauseMenu(scene,state,details);
+ dock.append(lock,details);document.body.append(dock);attachVolumeTouchControls(scene,state,dock);attachVolumeDevCamera(scene,state,dock);attachVolumeSolarPreview(scene,state,dock);attachVolumePauseMenu(scene,state,details);
  state.beginMissionView=id=>{if(graphicsSettings.enabled('cameraLock'))return false;state.missionViewControls={distance:state.distance,orbit:state.orbit.target,yaw:state.devCamera.targetYaw,pitch:state.devCamera.targetPitch,health:actor.health};return beginVolumeMissionView(state.missionView,id);};
  state.resetMissionView=()=>{resetVolumeMissionView(state.missionView);state.missionViewControls=null;};
  scene.events.once('shutdown',()=>{if(fogButton)document.body.append(fogButton);dock.remove();});
@@ -203,7 +204,7 @@ export function attachVolumePlanet(scene,saved){
   const observation=watch.unitId||watch.strength>0?advanceVolumeMissionView(watch,{focus,unit:watchUnit,point:watchUnit?anchor(watchUnit):null,dt,manual,locked,baseZoom:state.visualZoom}):{focus,zoom:1};
   if(!watch.unitId&&!watch.strength)state.missionViewControls=null;
   state.camera=makePlanetCamera(observation.focus,actor.frame,{yaw:viewPose.yaw,distance:dist,pitch:viewPose.pitch,perspective:.16,near:devCameraNear(state.devCamera,viewPose.pitch,state.cutaway,dist),zoom:state.visualZoom*(1-.05*state.cutaway)*observation.zoom,width:state.logicalWidth,height:state.logicalHeight});
-  state.camera.cutaway=state.cutaway;state.camera.cutTarget=cut;state.camera.starDirection=volumeStarDirection(scene.snapshot?.solarClock??0);state.camera.starPhase=volumeSolarPhase(scene.snapshot?.solarClock??0);state.camera.starAir=volumeStarAir(actor.position,state.camera.starDirection);state.camera.starShadows=graphicsSettings.enabled('starShadows');state.camera.caveShadows=graphicsSettings.enabled('caveShadows');state.camera.localLights=graphicsSettings.enabled('lights');state.camera.headForward=actor.facingWorld??actor.frame.forward;state.camera.headlamp=resolveVolumeHeadlamp(world,actor.position,state.camera);state.camera.atmosphereTime=performance.now()/1000;state.camera.fog=fogPreference.enabled;state.camera.grade=graphicsSettings.enabled('grade');state.camera.grain=graphicsSettings.enabled('grain');
+  const visualSolarClock=state.solarPreview?.advance(scene.snapshot?.solarClock??0,dt??0)??(scene.snapshot?.solarClock??0);state.camera.cutaway=state.cutaway;state.camera.cutTarget=cut;state.camera.starDirection=volumeStarDirection(visualSolarClock);state.camera.starPhase=volumeSolarPhase(visualSolarClock);state.camera.solarClock=visualSolarClock;state.updateSolarPreviewUI?.();state.camera.starAir=volumeStarAir(actor.position,state.camera.starDirection);state.camera.starShadows=graphicsSettings.enabled('starShadows');state.camera.caveShadows=graphicsSettings.enabled('caveShadows');state.camera.localLights=graphicsSettings.enabled('lights');state.camera.headForward=actor.facingWorld??actor.frame.forward;state.camera.headlamp=resolveVolumeHeadlamp(world,actor.position,state.camera);state.camera.atmosphereTime=performance.now()/1000;state.camera.fog=fogPreference.enabled;state.camera.grade=graphicsSettings.enabled('grade');state.camera.grain=graphicsSettings.enabled('grain');
   if(state.cutaway>.06){
    const feet=actor.position,epsilon=5,normal=vnorm([0,1,2].map(i=>{const a=[...feet],b=[...feet];a[i]-=epsilon;b[i]+=epsilon;return sampleVolumeDensity(world,a)-sampleVolumeDensity(world,b);}));
    const dn=vdot(normal,actor.frame.up),tangent=vsub(normal,vscale(actor.frame.up,dn));
@@ -279,7 +280,8 @@ export function attachVolumePlanet(scene,saved){
  function updatePropMesh(p,v,frame,time,motion){
   const {variant,pitch,roll,yaw,bodyYaw,physical,warp}=frame,dir=p.dir??2,inDir=p.inDir??dir,animated=p.kind==='belt'&&Boolean(p.powered),signature=[variant,p.w,p.h,dir,p.kind==='belt'?inDir:0,animated].join(':');
    if(p.volumeMeshSignature!==signature){withYaw(yaw,()=>createBuildingMeshView(scene,p.kind,p.w,p.h,v.x,v.y,p.artHeight??5,{dir,inDir,animated,bodyOnly:animated,bodyDir:dir,variant,pitch,physical,dynamicPitch:true,mechanism:p.kind!=='belt'},v));p.volumeMeshSignature=signature;if(p.kind==='belt')p.volumeBeltSignature=dir+':'+inDir+':'+animated;}
-   if(v.gpuMesh.mechanism||v.gpuMesh.animated||p.meshYaw!==yaw||p.meshPitch!==pitch||p.kind==='belt'){updateBuildingMeshView(v,yaw,time,pitch,v.gpuMesh.mechanism?(motion??mechanismState(p,time)):null,physical);p.meshYaw=yaw;p.meshPitch=pitch;}p.chartArtYaw=yaw;p.viewYaw=bodyYaw;p.volumeArtPitch=pitch;v.setRotation(roll);if(p.kind==='belt')setVolumeBeltWarp(v,warp??null);
+   const lighting=p.kind!=='belt'&&physical&&state.camera.cutaway<.35&&p.volumeLastPoint&&p.volumeArtAxes?{point:p.volumeLastPoint,axes:p.volumeArtAxes,star:state.camera.starDirection,shadow:state.phaserStarShadow,localField:state.phaserSurfaceLight,lamps:state.localLampDirections??[],exposure:state.starExposure.sample(p,p.volumeLastPoint,Math.min(35,(p.artHeight??24)*.45))}:null;
+   if(lighting||v.gpuMesh.mechanism||v.gpuMesh.animated||p.meshYaw!==yaw||p.meshPitch!==pitch||p.kind==='belt'){updateBuildingMeshView(v,yaw,time,pitch,v.gpuMesh.mechanism?(motion??mechanismState(p,time)):null,physical,lighting);p.meshYaw=yaw;p.meshPitch=pitch;}if(v.gpuMesh?.lit){v.volumeStarTint=[1,1,1];v.setTint(0xffffff);}p.chartArtYaw=yaw;p.viewYaw=bodyYaw;p.volumeArtPitch=pitch;v.setRotation(roll);if(p.kind==='belt')setVolumeBeltWarp(v,warp??null);
  }
  function updatePositionedBeltCargo(p,v,factor){
   const now=state.frameNow??performance.now(),elapsed=Math.min(900,(p.elapsed??0)+(p.powered?Math.max(0,Math.min(80,now-(p.volumeCargoUpdatedAt??now))):0));
@@ -322,6 +324,7 @@ export function attachVolumePlanet(scene,saved){
    v.volumeDirectRigid=state.rigidBatch.add(rigidPrepared,point,p.volumeArtAxes,v.alpha,p.volumeFog,sunExposure);
    if(!v.volumeDirectRigid&&!state.rigidBatch.reference)updatePropMesh(p,v,rigidFrame,time,rigidMotion);
   }
+  if(v.gpuMesh?.lit&&!v.volumeDirectRigid){v.volumeStarTint=[1,1,1];v.setTint(0xffffff);}
   if(p.kind==='tree'||p.kind==='rock'||p.kind==='crystal'){
    if(p.volumeDepthNormalRevision!==(p.volumeGroundRevision??0)||!p.volumeDepthNormal){p.volumeDepthNormalRevision=p.volumeGroundRevision??0;p.volumeDepthNormal=volumeSurfaceSupportNormal(world,point);}
    bindVolumeSurfaceDepthSprite(v,state,point,p.volumeDepthNormal,proj);
