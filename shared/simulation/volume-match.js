@@ -28,7 +28,7 @@ import {canStand,propId} from './world.js';
 import {registerPropIndex} from './prop-index.js';
 import {unit} from './factory.js';
 import {BUILD_RANGE} from './actions.js';
-import {volumeLevelPlan,applyVolumeLevel,VOLUME_LEVEL_COOLDOWN,applyVolumeTerraform,VOLUME_BRUSH_RADII,VOLUME_BRUSH_INTERVAL,VOLUME_BRUSH_REACH} from './volume-leveling.js';
+import {volumeLevelPlan,applyVolumeLevel,VOLUME_LEVEL_COOLDOWN,applyVolumeTerraform,VOLUME_BRUSH_RADII,VOLUME_BRUSH_INTERVAL,VOLUME_BRUSH_REACH,applyVolumeCaveFill,VOLUME_CAVE_FILL_RADII,VOLUME_CAVE_FILL_REACH,VOLUME_CAVE_FILL_INTERVAL} from './volume-leveling.js';
 
 // World-space authority extends the established Ashfall match (same bags,
 // construction, research, factory). No actor or rock edit is client-owned.
@@ -109,13 +109,14 @@ export function parseVolumeCommand(raw){
   if(!Number.isSafeInteger(raw.seq)||raw.seq<1||![-1,0,1].includes(raw.x)||![-1,0,1].includes(raw.y)||!Number.isFinite(raw.yaw)||Math.abs(raw.yaw)>Math.PI*10000)return null;
   return {type:raw.type,seq:raw.seq,x:raw.x,y:raw.y,yaw:raw.yaw%(Math.PI*2),jump:raw.jump===true};
  }
- if(!['volume-mine','volume-mine-stop','volume-mine-cancel','volume-fire','volume-level'].includes(raw.type)||!Number.isSafeInteger(raw.id)||raw.id<1)return null;
- if(!['volume-mine','volume-fire','volume-level'].includes(raw.type))return {type:raw.type,id:raw.id};
+ if(!['volume-mine','volume-mine-stop','volume-mine-cancel','volume-fire','volume-level','volume-backfill'].includes(raw.type)||!Number.isSafeInteger(raw.id)||raw.id<1)return null;
+ if(!['volume-mine','volume-fire','volume-level','volume-backfill'].includes(raw.type))return {type:raw.type,id:raw.id};
  if(raw.targetId!==undefined&&(typeof raw.targetId!=='string'||raw.targetId.length>64))return null;
  if(!Array.isArray(raw.direction)||raw.direction.length!==3||!raw.direction.every(Number.isFinite)||vlength(raw.direction)<.8||vlength(raw.direction)>1.2)return null;
+ if(raw.type==='volume-backfill'&&!VOLUME_CAVE_FILL_RADII.includes(raw.radius))return null;
  if(raw.type==='volume-level'&&(!Number.isSafeInteger(raw.x)||!Number.isSafeInteger(raw.y)||raw.x%32||raw.y%32||raw.x<0||raw.y<0||raw.x>32768||raw.y>32768))return null;
  if(raw.type==='volume-level'&&raw.stroke!==undefined&&(!Number.isSafeInteger(raw.stroke)||raw.stroke<1||!VOLUME_BRUSH_RADII.includes(raw.radius)||typeof raw.sample!=='boolean'))return null;
- return {type:raw.type,id:raw.id,direction:vnorm(raw.direction),...(raw.targetId?{targetId:raw.targetId}:{}),...(raw.type==='volume-level'?{x:raw.x,y:raw.y,...(raw.stroke!==undefined?{stroke:raw.stroke,radius:raw.radius,sample:raw.sample}:{})}:{})};
+ return {type:raw.type,id:raw.id,direction:vnorm(raw.direction),...(raw.targetId?{targetId:raw.targetId}:{}),...(raw.type==='volume-backfill'?{radius:raw.radius}:{}),...(raw.type==='volume-level'?{x:raw.x,y:raw.y,...(raw.stroke!==undefined?{stroke:raw.stroke,radius:raw.radius,sample:raw.sample}:{})}:{})};
 }
 export function volumeCommand(match,player,command){
  if(!player?.connected||!player.volumeActor)return {error:'wrong-zone'};
@@ -134,6 +135,17 @@ export function volumeCommand(match,player,command){
   player.volumeLastAction=command.id;
   if(command.type==='volume-haul')return commandVolumeHaul(match,player,command);
   if(command.type==='volume-fire')return fireVolumePlayer(match,player,command.direction);
+  if(command.type==='volume-backfill'){
+   if(player.zone!=='volume')return {error:'wrong-zone'};if(match.time<(player.volumeLevelAt??0))return {error:'cooldown'};
+   const actor=player.volumeActor,hit=aimVolume(match.volumeWorld,actor,command.direction,VOLUME_CAVE_FILL_REACH);
+   if(!hit)return {error:'no-target'};
+   const others=[...match.players.values()].filter(p=>p!==player&&p.connected&&p.volumeActor).map(p=>p.volumeActor.position);
+   const result=applyVolumeCaveFill(match.volumeWorld,hit,actor.position,command.radius,others,match.volumeHaul,player.bag.stone??0);
+   if(result.error)return {error:result.error};
+   player.volumeMine=null;player.volumeLevelAt=match.time+VOLUME_CAVE_FILL_INTERVAL;player.bag.stone-=result.spent;
+   for(const id of result.dirty)match.volumeUpdates.add(id);match.volumeRevision++;
+   return {error:null,moved:result.changed};
+  }
   if(command.type==='volume-level'){
    if(player.zone!=='surface')return {error:'wrong-zone'};
    const actor=player.volumeActor;

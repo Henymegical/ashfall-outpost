@@ -1,7 +1,7 @@
 import {canonicalVolumeCell,physicalVolumeGridGround,volumeDistanceToFootprint} from './volume-grid.js';
 import {planetTangentBasis} from './planet-camera.js';
 import {raycastVolume} from './planet-volume-mesh.js';
-import {VOLUME_DIG_REACH,planetSurfaceRadius,volumeDepth,vadd,vscale,vnorm,vlength,vsub,gradeVolumeSurface,terraformVolumeSurface} from './planet-volume.js';
+import {VOLUME_DIG_REACH,planetSurfaceRadius,volumeDepth,vadd,vscale,vnorm,vlength,vsub,vdot,gradeVolumeSurface,terraformVolumeSurface,backfillVolumeCave} from './planet-volume.js';
 export const VOLUME_LEVEL_RADIUS=48,VOLUME_LEVEL_COOLDOWN=950;
 const groundAt=(world,point)=>{const n=vnorm(point),r=planetSurfaceRadius(world,n),hit=raycastVolume(world,vscale(n,r+80),vscale(n,-1),140);return hit&&volumeDepth(world,hit.point)<30?hit.point:null;};
 export function volumeLevelPlan(world,hit){
@@ -47,4 +47,26 @@ export function volumeTerraformGuard(world,plan,player,props=[],otherPlayers=[])
 export function applyVolumeTerraform(world,plan,player,props=[],others=[],stone=0){
  const error=volumeTerraformGuard(world,plan,player,props,others);
  return error?{error,reward:{},dirty:[],changed:0,spent:0}:terraformVolumeSurface(world,plan.center,plan.targetRadius,plan.radius,stone,{canEdit:volumeTerraformMask(world,plan,player,props,others),regolith:true});
+}
+
+// A small, fill-only brush in existing underground galleries. The target is
+// the actual visible floor hit, not a projected surface cell or client height.
+export const VOLUME_CAVE_FILL_RADII=Object.freeze([24,36,48]),VOLUME_CAVE_FILL_REACH=85,VOLUME_CAVE_FILL_INTERVAL=400;
+const pointSegmentDistance=(p,a,b)=>{const d=vsub(b,a),den=vdot(d,d);if(!den)return vlength(vsub(p,a));const t=Math.max(0,Math.min(1,vdot(vsub(p,a),d)/den));return vlength(vsub(p,vadd(a,vscale(d,t))));};
+export function volumeCaveFillGuard(world,hit,player,radius,haul=null){
+ if(!hit?.point||!hit.normal||volumeDepth(world,player)<30||volumeDepth(world,hit.point)<30)return 'wrong-zone';
+ if(!VOLUME_CAVE_FILL_RADII.includes(radius)||vlength(vsub(hit.point,player))>VOLUME_CAVE_FILL_REACH)return 'out-of-range';
+ if(vdot(vnorm(hit.point),hit.normal)<.35)return 'cave-floor-required';
+ if(world.entrances.some(m=>vlength(vsub(m.surface,hit.point))<radius+70||vlength(vsub(m.tunnel[1],hit.point))<radius+45))return 'protected-mouth';
+ return null;
+}
+export function volumeCaveFillMask(hit,player,others=[],haul=null){
+ const actors=[player,...others].map(p=>vadd(p,vscale(vnorm(p),12))).filter(p=>vlength(vsub(p,hit.point))<120),points=haul?.points??haul?.route?.points??[];
+ const segments=[];for(let i=1;i<points.length;i++)if(pointSegmentDistance(hit.point,points[i-1],points[i])<120)segments.push([points[i-1],points[i]]);
+ const base=haul?.head?.base;
+ return p=>!actors.some(a=>vlength(vsub(p,a))<44)&&!(base&&vlength(vsub(p,base))<48)&&!segments.some(([a,b])=>pointSegmentDistance(p,a,b)<28);
+}
+export function applyVolumeCaveFill(world,hit,player,radius,others=[],haul=null,stone=0){
+ const error=volumeCaveFillGuard(world,hit,player,radius,haul);
+ return error?{error,reward:{},dirty:[],changed:0,spent:0}:backfillVolumeCave(world,hit.point,radius,stone,{canEdit:volumeCaveFillMask(hit,player,others,haul)});
 }

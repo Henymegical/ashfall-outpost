@@ -467,6 +467,36 @@ export function terraformVolumeSurface(world,center,targetRadius,radius=36,stone
  for(const c of cut){if(regolith){if(world.filled.delete(c.id)||!world.mined.has(c.id)){world.mined.add(c.id);reward.stone=(reward.stone??0)+1;}}else rewardExcavatedCell(world,c.id,c.p,reward);}for(const c of filled){world.mined.add(c.id);world.filled.add(c.id);}
  return {error:null,reward,dirty:[...dirty],changed:selected.size,spent,fillBlocked,filled:filled.length,cut:cut.length};
 }
+// Paid local backfill for a cave floor. Unlike surface grading it only adds
+// regolith, and every new solid cell is marked as placed material. A patch
+// raises existing nearby floor by a small step; it cannot create a hanging
+// bridge, erase a mineral vein, or turn the roof into an artificial floor.
+export function backfillVolumeCave(world,center,radius,stone=0,{canEdit=()=>true}={}){
+ const fail=error=>({error,reward:{},dirty:[],changed:0,spent:0});
+ if(!Array.isArray(center)||center.length!==3||!center.every(Number.isFinite)||![24,36,48].includes(radius)||volumeDepth(world,center)<30||!Number.isFinite(stone))return fail('invalid');
+ if(volumeTemperature(world,center)>VOLUME_MAX_DIG_HEAT||vlength(center)-48<world.coreRadius+32)return fail('core-heat');
+ if(stone<1)return fail('soil-needed');
+ const base=vlength(center),up=vnorm(center),extent=radius+32,lo=center.map(v=>Math.floor((v-extent)/VOLUME_VOXEL)),hi=center.map(v=>Math.ceil((v+extent)/VOLUME_VOXEL)),changes=new Map(),groundCache=new Map();
+ const patch=p=>{const off=vsub(p,center),along=vdot(off,up);return {r:vlength(p),d:vlength(vsub(off,vscale(up,along)))};};
+ function localFloor(p){const n=vnorm(p),k=n.map(v=>Math.round(v*world.radius/8)).join(':');if(groundCache.has(k))return groundCache.get(k);let high=base+24,previous=sampleVolumeDensity(world,vscale(n,high));
+  for(let low=high-4;low>=base-40;high=low,low-=4){const d=sampleVolumeDensity(world,vscale(n,low));if(previous<0&&d>=0){let a=low,b=high;for(let i=0;i<8;i++){const mid=(a+b)*.5;if(sampleVolumeDensity(world,vscale(n,mid))>=0)a=mid;else b=mid;}const ground=(a+b)*.5;groundCache.set(k,ground);return ground;}previous=d;}
+  groundCache.set(k,null);return null;
+ }
+ for(let z=lo[2];z<=hi[2];z++)for(let y=lo[1];y<=hi[1];y++)for(let x=lo[0];x<=hi[0];x++){
+  const p=[x*VOLUME_VOXEL,y*VOLUME_VOXEL,z*VOLUME_VOXEL],{r,d}=patch(p);if(d>=radius||r<base-50||r>base+30||!canEdit(p))continue;
+  const floor=localFloor(p);if(floor===null||r<floor-12||r>floor+24)continue;
+  const height=floor+12*(1-smooth((d-radius*.50)/(radius*.50))),old=densityNode(world,x,y,z),desired=quantize(Math.min(height-r,radius-d,r-(floor-16))),next=Math.max(old,desired),id=key(x,y,z);
+  if(next>old&&(world.edits.size+changes.size<MAX_EDIT_NODES||world.edits.has(id)))changes.set(id,{old,next});
+ }
+ if(!changes.size)return fail('already-level');
+ const filled=[];for(let z=lo[2]-1;z<=hi[2];z++)for(let y=lo[1]-1;y<=hi[1];y++)for(let x=lo[0]-1;x<=hi[0];x++){
+  const p=[(x+.5)*VOLUME_VOXEL,(y+.5)*VOLUME_VOXEL,(z+.5)*VOLUME_VOXEL],{r,d}=patch(p);if(d>radius+16||r<base-65||r>base+48||sampleVolumeDensity(world,p)>0)continue;
+  const after=sampleVolumeDensityWith(p,v=>changes.get(key(...v))?.next??densityNode(world,...v));if(after>0)filled.push(key(x,y,z));
+ }
+ const spent=Math.max(1,filled.length);if(spent>Math.floor(stone))return fail('soil-needed');
+ const dirty=new Set();for(const [id,e] of changes)writeVolumeEdit(world,id,e.next,dirty);for(const id of filled){world.mined.add(id);world.filled.add(id);}
+ return {error:null,reward:{},dirty:[...dirty],changed:changes.size,spent,filled:filled.length,cut:0};
+}
 const versionedEdit=(world,id)=>world.nodeVersions.has(id)?[id,world.edits.get(id),world.nodeVersions.get(id)]:[id,world.edits.get(id)];
 export function serializePlanetVolume(world){return {version:1,seed:world.seed,radius:world.radius,edits:[...world.edits.keys()].map(id=>versionedEdit(world,id)),mined:[...world.mined],filled:[...world.filled]};}
 

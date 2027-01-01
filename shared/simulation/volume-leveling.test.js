@@ -49,3 +49,24 @@ test('real authoritative grading accepts a reachable clear surface, edits rock a
  assert.ok(success,'at least one ordinary sight line reaches the real slope');
  const after=volumeLevelPlan(w,plan.center);assert.ok(after.high-after.low<=7,'resulting construction pad is level');
 });
+
+test('paid cave floor backfill raises real geometry, preserves actors, and never creates ore',async()=>{
+ const {starterGeologyBodies,sampleVolumeDensity,excavateVolume}=await import('./planet-volume.js'),{stepVolumePlayer,volumeCanOccupy}=await import('./planet-volume-player.js'),{raycastVolume}=await import('./planet-volume-mesh.js'),{applyVolumeCaveFill,volumeCaveFillGuard,volumeCaveFillMask}=await import('./volume-leveling.js');
+ const w=createPlanetVolume(7),actor=createVolumePlayer(w,{position:starterGeologyBodies(w)[1].air});for(let i=0;i<100&&!actor.grounded;i++)stepVolumePlayer(w,actor,{},50);
+ const direction=[0.16314960049033966,-0.9155217090405247,-0.36769852887298776],eye=vadd(actor.position,vscale(actor.frame.up,16)),hit=()=>raycastVolume(w,eye,direction,85),first=hit();
+ assert.equal(volumeCaveFillGuard(w,first,actor.position,24),null);
+ assert.equal(applyVolumeCaveFill(w,first,actor.position,24,[],null,0).error,'soil-needed');assert.equal(w.edits.size,0);
+ const old=createPlanetVolume(7);let spent=0,raised=0;for(let i=0;i<3;i++){const h=hit(),before=vlength(h.point),result=applyVolumeCaveFill(w,h,actor.position,24,[],null,20-spent);if(result.error)break;spent+=result.spent;assert.equal(result.cut,0);assert.deepEqual(result.reward,{});assert.ok(result.changed>0);assert.ok(volumeCanOccupy(w,actor.position));raised+=Math.max(0,vlength(hit().point)-before);}
+ assert.ok(raised>2&&spent>=1&&w.edits.size>0);for(const [id,value] of w.edits){const n=id.split(':').map(Number);assert.ok(value>=densityNode(old,...n));}
+ const saved=createPlanetVolume(7,serializePlanetVolume(w));assert.deepEqual([...saved.filled],[...w.filled]);assert.deepEqual([...saved.edits],[...w.edits]);
+ const actorProtected=volumeCaveFillMask(first,actor.position,[first.point],null);assert.equal(actorProtected(first.point),false);
+ const cableProtected=volumeCaveFillMask(first,actor.position,[],{points:[vadd(first.point,[-50,0,0]),vadd(first.point,[50,0,0])]});assert.equal(cableProtected(first.point),false);
+ const blocked=applyVolumeCaveFill(createPlanetVolume(7),first,actor.position,24,[first.point],null,20);assert.equal(blocked.error,'already-level');
+ const wall={...first,normal:vscale(vnorm(first.point),-1)};assert.equal(volumeCaveFillGuard(w,wall,actor.position,24),'cave-floor-required');
+});
+test('authoritative cave backfill validates radius and actual floor, charges stone and cooldown',async()=>{
+ const {starterGeologyBodies}=await import('./planet-volume.js'),{stepVolumePlayer}=await import('./planet-volume-player.js');
+ const m=createMatch(0,7,{volume:true}),a=addPlayer(m,'a'),w=m.volumeWorld;a.volumeActor=createVolumePlayer(w,{position:starterGeologyBodies(w)[1].air});for(let i=0;i<100&&!a.volumeActor.grounded;i++)stepVolumePlayer(w,a.volumeActor,{},50);a.zone='volume';reconcileVolumeSurface(m,true);a.bag.stone=10;
+ const direction=[0.16314960049033966,-0.9155217090405247,-0.36769852887298776];assert.equal(parseVolumeCommand({type:'volume-backfill',id:1,direction,radius:100}),null);
+ const cmd=parseVolumeCommand({type:'volume-backfill',id:2,direction,radius:24});assert.ok(cmd);const r=applyCommand(m,a,cmd);assert.equal(r.error,null);assert.ok(r.moved>0&&a.bag.stone<10&&m.volumeRevision>0);assert.equal(applyCommand(m,a,{...cmd,id:3}).error,'cooldown');
+});
