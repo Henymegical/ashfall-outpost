@@ -13,7 +13,7 @@ import {createPlanetVolume,vsub,vnorm,vlength,vadd,vscale} from '../shared/simul
 import {planetTangentBasis} from '../shared/simulation/planet-camera.js';
 const root=resolve(process.argv[2]||'dist'),label=process.argv[3]||'current',out=resolve('.dot-reports/volume-terminal-'+label),chrome=process.env.CHROME_PATH;
 if(!chrome||!/^[-\w]+$/.test(label))throw Error('CHROME_PATH and safe label required');
-await mkdir(out,{recursive:true});const profile=await mkdtemp(join(tmpdir(),'ashfall-volume-'));
+await mkdir(out,{recursive:true});const profile=await mkdtemp(join(tmpdir(),'exostratum-volume-'));
 const mime={'.html':'text/html; charset=utf-8','.js':'text/javascript; charset=utf-8','.css':'text/css; charset=utf-8','.png':'image/png'};
 const server=createServer(async(req,res)=>{try{
  const path=new URL(req.url,'http://localhost').pathname,f=resolve(root,'.'+decodeURIComponent(path==='/'?'/index.html':path));if(!f.startsWith(root+sep)){res.writeHead(403);res.end();return;}let data=await readFile(f);
@@ -45,9 +45,9 @@ try{
   // is exercised by the ordinary cave route, mining and save/return tests.
   const raw=serializeVolumeMatch(m);await call('Page.addScriptToEvaluateOnNewDocument',{source:`if(!sessionStorage.getItem('gearFixture')){localStorage.setItem('ashfall.volume.v2.7',${JSON.stringify(JSON.stringify(raw))});sessionStorage.setItem('gearFixture','1');}`});
  }
- await call('Page.navigate',{url:base+'/?world=volume&cameraLegacy=1&seed=7'});
+ await call('Page.navigate',{url:base+'/?cameraLegacy=1&seed=7'});
  await until(async()=>{const p=await state();return p?.metrics?.chunks>=8&&await get('v.session&&s.snapshot&&v.natureMetrics?.views>100')&&p;},'game and HUD ready',700);await wait(700);
- assert.equal(await evaluate('document.querySelectorAll("#slots .slot").length'),8);assert.ok(await evaluate('document.fonts.check("16px AshfallDisplay")'));await shot('01-terminal-hud');
+ assert.equal(await evaluate('document.querySelectorAll("#slots .slot").length'),16);assert.ok(await evaluate('document.fonts.check("16px ExostratumDisplay")'));await shot('01-terminal-hud');
  if(process.env.VOLUME_DEV_CAMERA_QA==='1'){
   const before=await get('({yaw:v.camera.yaw,pitch:v.camera.pitch,normalYaw:v.yaw,pos:v.actor.position,edits:v.world.edits.size})');
   assert.equal(await get('v.devCamera.enabled'),false);
@@ -71,10 +71,10 @@ try{
   await shot('01b-normal-camera-restored');console.log('VOLUME_DEV_CAMERA_PASS',JSON.stringify({before,moved,restored:true}));
  }
 
- await evaluate('document.querySelector("#bag").click()');await until(()=>evaluate('!document.querySelector("#shade").hidden&&document.querySelectorAll("#cards .slot").length===8'),'actual inventory');await shot('02-terminal-inventory');
+ await evaluate('document.querySelector("#bag").click()');await until(()=>evaluate('!document.querySelector("#shade").hidden&&document.querySelectorAll("#cards .slot").length===16'),'actual inventory');await shot('02-terminal-inventory');
  await evaluate('document.querySelector("#craft-tab").click()');await until(()=>evaluate('!document.querySelector("#craft-page").hidden&&document.querySelectorAll("#recipe-list button").length>0'),'actual recipe catalog');await shot('03-terminal-crafting');
  await evaluate('document.querySelector("#journal-tab").click()');await until(()=>evaluate('!document.querySelector("#journal-page").hidden'),'actual journal');if(process.env.VOLUME_PROGRAMME_QA==='1'){
-  assert.equal(await evaluate('document.querySelectorAll("#journal-goals .journal-goal").length'),4);
+  assert.equal(await evaluate('document.querySelectorAll("#journal-goals .journal-goal").length'),18);
   assert.ok(await evaluate('document.querySelector("#journal-goals").textContent.includes("Геологоразведка")&&!document.querySelector("#journal-goals").textContent.includes("подъёмник")'));
  }await shot('04-terminal-journal');await evaluate('document.querySelector("#close").click()');
  const crate=await get('(()=>{const p=s.units.find(p=>p.kind==="crate");return {x:p.view.x,y:p.view.y};})()');let target=null;
@@ -90,7 +90,7 @@ try{
   const relay=await get('(()=>{const p=s.units.find(p=>p.kind==="relay");return {x:p.view.x,y:p.view.y};})()');let point=null;
   for(const [dx,dy] of [[0,-10],[0,-25],[0,-40],[0,-55],[-20,-20],[20,-20],[0,0]]){const pos={x:relay.x+dx,y:relay.y+dy};await call('Input.dispatchMouseEvent',{type:'mouseMoved',...pos});await wait(180);if(await get('s.targetUnit()?.kind==="relay"')){point=pos;break;}}
   assert.ok(point,'physical relay picked under cursor');await call('Input.dispatchMouseEvent',{type:'mousePressed',...point,button:'right',buttons:2,clickCount:1});await call('Input.dispatchMouseEvent',{type:'mouseReleased',...point,button:'right',buttons:0,clickCount:1});
-  await until(()=>evaluate('!document.querySelector("#research-checklist")?.hidden&&document.querySelectorAll("#research-list h4").length===4'),'real relay programme');
+  await until(()=>evaluate('!document.querySelector("#research-checklist")?.hidden&&document.querySelectorAll("#research-list h4").length===18'),'real relay programme');
   assert.equal(await evaluate('!!document.querySelector("#machine-rocket")||!!document.querySelector("#machine-scanner")'),false);
   assert.ok(await evaluate('!document.querySelector("#machine-action-hint").textContent.includes("Сканер")&&document.querySelectorAll("#research-list details[open]").length===1'));
   await evaluate('document.querySelector("#research-list details:not([open]) summary").click()');assert.equal(await evaluate('document.querySelectorAll("#research-list details[open]").length'),2);
@@ -110,14 +110,14 @@ try{
   }else await evaluate('document.querySelector("#close").click()');
  }
 
- await evaluate('document.querySelector("#ashfall-menu-toggle").click()');await until(()=>get('v.menuOpen&&s.snapshot'),'pause open');await wait(300);const frozen=await get('s.snapshot.time');await wait(400);assert.equal(await get('s.snapshot.time'),frozen,'authoritative solo clock is actually paused');await shot('05-terminal-pause');await evaluate('document.querySelector("#terminal-save").click()');await until(()=>evaluate('document.querySelector("#pause-notice").textContent==="Сохранено локально"'),'confirmed worker save');
+ await evaluate('document.querySelector("#exostratum-menu-toggle").click()');await until(()=>get('v.menuOpen&&s.snapshot'),'pause open');await wait(300);const frozen=await get('s.snapshot.time');await wait(400);assert.equal(await get('s.snapshot.time'),frozen,'authoritative solo clock is actually paused');await shot('05-terminal-pause');await evaluate('document.querySelector("#terminal-save").click()');await until(()=>evaluate('document.querySelector("#pause-notice").textContent==="Сохранено локально"'),'confirmed worker save');
  await evaluate('document.querySelector("[data-menu-page=graphics]").click()');await until(()=>evaluate('!document.querySelector("[data-menu-content=graphics]").hidden'),'graphics panel');await evaluate('document.querySelector("[data-effect=grade]").click()');await until(()=>get('v.camera.grade'),'real graphics toggle');await shot('06-terminal-settings');await evaluate('document.querySelector("#terminal-graphics-reset").click()');await until(()=>get('!v.camera.grade'),'graphics reset');
  await evaluate('document.querySelector("[data-menu-page=controls]").click()');await until(()=>evaluate('!document.querySelector("[data-menu-content=controls]").hidden'),'controls panel');await shot('07-terminal-controls');await evaluate('document.querySelector("#pause-close").click()');await until(()=>get('!v.menuOpen&&s.snapshot.time>'+frozen),'resume authoritative game');
  await call('Emulation.setDeviceMetricsOverride',{width:844,height:390,deviceScaleFactor:1,mobile:true});await call('Emulation.setTouchEmulationEnabled',{enabled:true,maxTouchPoints:5});await wait(600);if(!await get('v.touchEnabled'))await evaluate('document.querySelector("#touch-controls-toggle").click()');await until(()=>get('v.touchEnabled'),'actual landscape touch controls');await shot('08-terminal-mobile-hud');
- await evaluate('document.querySelector("#ashfall-menu-toggle").click()');await until(()=>get('v.menuOpen'),'mobile pause');await shot('09-terminal-mobile-pause');await evaluate('document.querySelector("[data-menu-page=graphics]").click()');await shot('10-terminal-mobile-settings');await evaluate('document.querySelector("#pause-close").click()');
+ await evaluate('document.querySelector("#exostratum-menu-toggle").click()');await until(()=>get('v.menuOpen'),'mobile pause');await shot('09-terminal-mobile-pause');await evaluate('document.querySelector("[data-menu-page=graphics]").click()');await shot('10-terminal-mobile-settings');await evaluate('document.querySelector("#pause-close").click()');
  await call('Emulation.setDeviceMetricsOverride',{width:390,height:844,deviceScaleFactor:1,mobile:true});await wait(600);await shot('11-terminal-portrait-hud');assert.ok(await evaluate('(()=>{const a=document.querySelector("#vitals").getBoundingClientRect(),b=document.querySelector("#right").getBoundingClientRect();return a.right<=b.left+1;})()'),'portrait HUD and controls do not overlap');
  await evaluate('document.querySelector("#bag").click()');await until(()=>evaluate('!document.querySelector("#shade").hidden'),'portrait inventory');await shot('12-terminal-portrait-inventory');await evaluate('document.querySelector("#close").click()');
- const resumed=await get('s.snapshot.time');await call('Emulation.setDeviceMetricsOverride',{width:1280,height:800,deviceScaleFactor:1,mobile:false});await call('Emulation.setTouchEmulationEnabled',{enabled:false});await call('Page.navigate',{url:base+'/?world=volume&cameraLegacy=1&seed=7&coop=local'});
- await until(async()=>{const p=await state();return p?.metrics?.chunks>=8&&await get('v.session&&s.snapshot')&&await evaluate('document.querySelector("#terminal-save").hidden')&&p;},'shared session UI ready');await evaluate('document.querySelector("#ashfall-menu-toggle").click()');const live=await get('s.snapshot.time');await until(()=>get('v.menuOpen&&s.snapshot.time>'+live),'cooperative menu does not pause world');assert.ok(await evaluate('document.querySelector("#pause-status").textContent.includes("продолжает жить")'));await shot('13-terminal-coop-menu');
+ const resumed=await get('s.snapshot.time');await call('Emulation.setDeviceMetricsOverride',{width:1280,height:800,deviceScaleFactor:1,mobile:false});await call('Emulation.setTouchEmulationEnabled',{enabled:false});await call('Page.navigate',{url:base+'/?cameraLegacy=1&seed=7&coop=local'});
+ await until(async()=>{const p=await state();return p?.metrics?.chunks>=8&&await get('v.session&&s.snapshot')&&await evaluate('document.querySelector("#terminal-save").hidden')&&p;},'shared session UI ready');await evaluate('document.querySelector("#exostratum-menu-toggle").click()');const live=await get('s.snapshot.time');await until(()=>get('v.menuOpen&&s.snapshot.time>'+live),'cooperative menu does not pause world');assert.ok(await evaluate('document.querySelector("#pause-status").textContent.includes("продолжает жить")'));await shot('13-terminal-coop-menu');
  assert.deepEqual(errors,[]);console.log('VOLUME_TERMINAL_UI_PASS',JSON.stringify({frozen,resumed,coopContinues:true,errors}));
 }finally{socket?.close();browser.kill();server.close();await wait(200);await rm(profile,{recursive:true,force:true}).catch(()=>{});}

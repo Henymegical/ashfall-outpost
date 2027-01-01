@@ -15,7 +15,7 @@ import {planetTangentBasis} from '../shared/simulation/planet-camera.js';
 import {volumeAtmosphereAmount} from '../src/volume-distance-fog.js';
 const root=resolve(process.argv[2]||'dist'),label=process.argv[3]||'atmosphere',out=resolve('.dot-reports/volume-distance-fog-'+label),chrome=process.env.CHROME_PATH;
 if(!chrome||!/^[-\w]+$/.test(label))throw Error('CHROME_PATH and safe label required');
-await mkdir(out,{recursive:true});const profile=await mkdtemp(join(tmpdir(),'ashfall-volume-fog-'));
+await mkdir(out,{recursive:true});const profile=await mkdtemp(join(tmpdir(),'exostratum-volume-fog-'));
 const mime={'.html':'text/html; charset=utf-8','.js':'text/javascript; charset=utf-8','.css':'text/css; charset=utf-8','.png':'image/png'};
 const server=createServer(async(req,res)=>{try{const path=new URL(req.url,'http://localhost').pathname,f=resolve(root,'.'+decodeURIComponent(path==='/'?'/index.html':path));if(!f.startsWith(root+sep)){res.writeHead(403);res.end();return;}let data=await readFile(f);if(/[/\\]assets[/\\]index-[^/\\]+\.js$/.test(f))data=Buffer.from(data.toString('utf8').replace(/new ([\w$]+)\.Game\(\{type:\1\.AUTO,parent:"game"/,'window.__ashTestGame=new $1.Game({type:$1.AUTO,parent:"game"'));res.setHeader('content-type',mime[extname(f)]||'application/octet-stream');res.end(data);}catch{res.writeHead(404);res.end();}});
 await new Promise(r=>server.listen(0,'127.0.0.1',r));const base='http://127.0.0.1:'+server.address().port;
@@ -32,7 +32,7 @@ try{
  const shot=async label=>{const r=await call('Page.captureScreenshot',{format:'png'});await writeFile(join(out,label+'.png'),Buffer.from(r.data,'base64'));return r.data;};
  const match=createMatch(0,7,{volume:true}),player=addPlayer(match,'local'),world=match.volumeWorld;
  const far={...unit('furnace',2112,2976,0),volumeGrid:true,id:'fog-far-furnace'};assert.ok(volumePlacementLevel(world,far));match.units.push(far);match.unitsById.set(far.id,far);const raw=serializeVolumeMatch(match);
- await call('Page.enable');await call('Runtime.enable');await call('Emulation.setDeviceMetricsOverride',{width:1280,height:800,deviceScaleFactor:1,mobile:false});await call('Page.addScriptToEvaluateOnNewDocument',{source:`if(!sessionStorage.getItem('fogFixture')){localStorage.setItem('ashfall.volume.v2.7',${JSON.stringify(JSON.stringify(raw))});sessionStorage.setItem('fogFixture','1');}`});await call('Page.navigate',{url:base+'/?world=volume&cameraLegacy=1&seed=7&fog=on'});
+ await call('Page.enable');await call('Runtime.enable');await call('Emulation.setDeviceMetricsOverride',{width:1280,height:800,deviceScaleFactor:1,mobile:false});await call('Page.addScriptToEvaluateOnNewDocument',{source:`if(!sessionStorage.getItem('fogFixture')){localStorage.setItem('ashfall.volume.v2.7',${JSON.stringify(JSON.stringify(raw))});sessionStorage.setItem('fogFixture','1');}`});await call('Page.navigate',{url:base+'/?cameraLegacy=1&seed=7&fog=on'});
  await until(async()=>{const p=await state();return p?.nature?.views>60&&p?.mist?.surfaceVisible>0&&p?.camera?.fog&&p;},'surface initialized',500);await shot('00-ordinary-clouds');
  for(let i=0;i<10;i++)await call('Input.dispatchMouseEvent',{type:'mouseWheel',x:640,y:400,deltaX:0,deltaY:240});
  const ready=async()=>until(async()=>{const p=await state();return p?.camera?.fog&&p?.distance===1150&&Math.abs(p.zoom-580/1150)<.02&&p.props.filter(q=>q.dist>650).length>=8&&p.units.some(q=>q.id==='fog-far-furnace')&&p.enemies.some(q=>q.distance>400)&&p;},'max zoom, far natural art, building and fauna',500);

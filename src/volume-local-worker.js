@@ -1,4 +1,4 @@
-import {connectLocal} from '../coop-build/src/coop/local-session.js';
+import {connectLocal} from './session/local-session.js';
 let session=null,lastRevision=-1,lastSave=-Infinity,lastTime=0;
 const send=(kind,data)=>self.postMessage({kind,data});
 function save(force=false){if(!session?.save)return;if(force||lastTime-lastSave>=400){lastSave=lastTime;send('save',session.save());}}

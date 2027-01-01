@@ -20,7 +20,7 @@ import {RIFT_PROFILE} from '../shared/simulation/volume-rift-facility.js';
 const mode=undefined;
 const root=resolve(process.argv[2]||'dist'),label=process.argv[3]||'current',out=resolve('.dot-reports/volume-district-'+label),chrome=process.env.CHROME_PATH;
 if(!chrome||!/^[-\w]+$/.test(label))throw Error('CHROME_PATH and safe label required');
-await mkdir(out,{recursive:true});const profile=await mkdtemp(join(tmpdir(),'ashfall-volume-'));
+await mkdir(out,{recursive:true});const profile=await mkdtemp(join(tmpdir(),'exostratum-volume-'));
 const mime={'.html':'text/html; charset=utf-8','.js':'text/javascript; charset=utf-8','.css':'text/css; charset=utf-8','.png':'image/png'};
 const server=createServer(async(req,res)=>{try{
  const path=new URL(req.url,'http://localhost').pathname,f=resolve(root,'.'+decodeURIComponent(path==='/'?'/index.html':path));if(!f.startsWith(root+sep)){res.writeHead(403);res.end();return;}let data=await readFile(f);
@@ -59,10 +59,10 @@ try{
  const save=serializeVolumeMatch(m);
  await call('Page.enable');await call('Runtime.enable');await call('Emulation.setDeviceMetricsOverride',{width:1280,height:800,deviceScaleFactor:1,mobile:false});
  await call('Page.addScriptToEvaluateOnNewDocument',{source:"try{if(!localStorage.getItem('ashfall.volume.v2.7'))localStorage.setItem('ashfall.volume.v2.7',"+JSON.stringify(JSON.stringify(save))+");}catch{}"});
- await call('Page.navigate',{url:base+'/?world=volume&seed=7'});
- const warning=await until(()=>get("v.session&&s.snapshot.phase==='prepare'&&s.snapshot?.cave?.volumeRaidFocus?.remote&&!document.querySelector('#volume-raid-status').hidden&&({focus:s.snapshot.cave.volumeRaidFocus,text:document.querySelector('#volume-raid-status').textContent,phase:s.snapshot.phase})"),'real remote district warning',700);
+ await call('Page.navigate',{url:base+'/?seed=7'});
+ const warning=await until(()=>get("v.session&&s.snapshot.phase==='prepare'&&s.snapshot?.raidFocus?.remote&&!document.querySelector('#volume-raid-status').hidden&&({focus:s.snapshot.raidFocus,text:document.querySelector('#volume-raid-status').textContent,phase:s.snapshot.phase})"),'real remote district warning',700);
  await shot('01-remote-district-warning');console.log('DISTRICT_WARNING',JSON.stringify(warning));
- const raid=await until(()=>get("s.snapshot.phase==='wave'&&Object.values(s.snapshot.volumeEnemies).some(e=>e.raid)&&({focus:s.snapshot.cave.volumeRaidFocus,raiders:Object.values(s.snapshot.volumeEnemies).filter(e=>e.raid),health:s.health,core:s.snapshot.coreHealth,gl:v.renderer.metrics.gl})"),'actual local raid spawn',500);
+ const raid=await until(()=>get("s.snapshot.phase==='wave'&&Object.values(s.snapshot.volumeEnemies).some(e=>e.raid)&&({focus:s.snapshot.raidFocus,raiders:Object.values(s.snapshot.volumeEnemies).filter(e=>e.raid),health:s.health,core:s.snapshot.coreHealth,gl:v.renderer.metrics.gl})"),'actual local raid spawn',500);
  assert.ok(raid.focus.remote&&raid.raiders.every(e=>vlength(vsub(e.position,raid.focus.position))<760));assert.equal(raid.gl,0);
  await shot('02-remote-fauna');console.log('DISTRICT_ACTUAL_RAID',JSON.stringify({focus:raid.focus,raiders:raid.raiders.map(e=>({id:e.id,position:e.position})),core:raid.core}));
  const hp=await until(()=>get("s.units.some(u=>u.id.startsWith('qa-')&&u.hp<u.maxHp)&&({units:s.units.filter(u=>u.id.startsWith('qa-')).map(u=>({id:u.id,hp:u.hp,max:u.maxHp})),core:s.snapshot.coreHealth,gl:v.renderer.metrics.gl})"),'actual remote infrastructure damage',1000);

@@ -10,4 +10,4 @@ const root=process.cwd(),version=JSON.parse(readFileSync(resolve(root,'package.j
 const exactHash=value=>typeof value==='string'&&/^[a-f0-9]{40}$/i.test(value)?value.toLowerCase():null;
 let revision=exactHash(process.env.RENDER_GIT_COMMIT);
 if(!revision&&existsSync(resolve(root,'.git')))try{revision=exactHash(execFileSync('git',['rev-parse','--verify','HEAD'],{cwd:root,encoding:'utf8',stdio:['ignore','pipe','ignore']}).trim());}catch{}
-export default defineConfig({define:{__ASHFALL_VERSION__:JSON.stringify(version),__ASHFALL_COMMIT__:JSON.stringify(revision?.slice(0,7)??'dev')},build:{rollupOptions:{input:{index:resolve(root,'index.html'),sphere:resolve(root,'sphere.html'),rendererBench:resolve(root,'renderer-bench.html')}}}});
+export default defineConfig({define:{__EXOSTRATUM_VERSION__:JSON.stringify(version),__EXOSTRATUM_COMMIT__:JSON.stringify(revision?.slice(0,7)??'dev')},build:{rollupOptions:{input:{index:resolve(root,'index.html')}}}});

@@ -3,7 +3,7 @@ import {unit,volumeBuildAvailable,tick,supply} from './factory.js';import {repai
 const U=(...args)=>({...unit(...args),volumeGrid:true});
 test('planetary maintenance recognizes adjacent chart faces while excluding remote chart addresses, spends finite mineral stock, never resurrects',()=>{
  const s=U('repairbay',6080,3040),core=U('relay',19392,6016),remote=U('crate',8192,0),base={coreHealth:110,powerOverride:false};s.powered=true;s.stone=8;remote.hp=10;
- assert.equal(repairStationTarget(s,[s,core,remote],base),core);assert.deepEqual(repairStationSupply(s),{key:'stone',amount:3});assert.equal(acceptsDeposit(s,'stone'),true);assert.equal(capacity(s,'stone'),8);assert.equal(acceptsDeposit(unit('repairbay',0,0),'stone'),false);
+ assert.equal(repairStationTarget(s,[s,core,remote],base),core);assert.deepEqual(repairStationSupply(s),{key:'stone',amount:3});assert.equal(acceptsDeposit(s,'stone'),true);assert.equal(capacity(s,'stone'),8);assert.equal(acceptsDeposit(unit('repairbay',0,0),'stone'),true);
  assert.equal(advanceRepairStation(s,[s,core,remote],REPAIR_TIME-1,base),false);assert.equal(base.coreHealth,110);base.powerOverride=true;assert.equal(advanceRepairStation(s,[s,core,remote],REPAIR_TIME,base),false);base.powerOverride=false;assert.equal(advanceRepairStation(s,[s,core,remote],1,base),true);assert.equal(base.coreHealth,125);assert.equal(s.stone,5);assert.equal(remote.hp,10);
  advanceRepairStation(s,[s,core,remote],REPAIR_TIME,base);assert.equal(base.coreHealth,140);assert.equal(s.stone,2);assert.equal(advanceRepairStation(s,[s,core,remote],REPAIR_TIME,base),false);s.ore=1;base.coreHealth=0;assert.equal(advanceRepairStation(s,[s,core,remote],REPAIR_TIME,base),false);assert.equal(s.ore,1);
 });

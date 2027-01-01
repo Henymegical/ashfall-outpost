@@ -7,10 +7,10 @@ export const MATERIALS=Object.freeze({
  stone:{name:'Базальт',short:'Базальт',color:0x938a99,source:'Камни и стены пещеры',description:'Твёрдая строительная порода.'},
  fiber:{name:'Биоволокно',short:'Волокно',color:0xc1aa83,source:'Местная флора',description:'Волокнистый органический материал.'},
  crystal:{name:'Кварц',short:'Кварц',color:0xb6d5ca,source:'Кристаллические наросты и дальние кварцевые залежи',description:'Диоксид кремния, силикатное и оптическое сырьё.'},
- alloy:{name:'Силикатный композит',short:'Композит',color:0xc6c2df,source:'Синтезатор',description:'Упрочнённая стеклокерамическая матрица.'},
+ alloy:{name:'Силикатный композит',short:'Композит',color:0xc6c2df,source:'Сохранённые запасы; серийное производство пока недоступно',description:'Упрочнённая стеклокерамическая матрица.'},
  resonite:{name:'Графит',short:'Графит',color:0x727d88,source:'Графитовые прослойки и жилы пещер',description:'Углеродное сырьё для металлургических и композитных процессов.'},
  membrane:{name:'Биополимерное сырьё',short:'Биополимер',color:0xc99079,source:'Фауна и плотные растительные ткани',description:'Природный полимер инопланетной экосистемы.'},
- matrix:{name:'Углеродный композит',short:'Углекомпозит',color:0x94afa0,source:'Композитный реактор',description:'Высокопрочный материал на основе углерода и полимерной матрицы.'},
+ matrix:{name:'Углеродный композит',short:'Углекомпозит',color:0x94afa0,source:'Сохранённые запасы; серийное производство пока недоступно',description:'Высокопрочный материал на основе углерода и полимерной матрицы.'},
  medgel:{name:'Биогель',short:'Биогель',color:0x91ce9b,source:'Медстанция',description:'Расходный лечебный материал.'},
  hematite:{name:'Гематит',short:'Гематит',color:0xb66e63,source:'Железооксидные линзы и глубокие жилы; редкие дальние обнажения',description:'Оксид железа; металлическое железо требует переработки.'},
  cuprite:{name:'Куприт',short:'Куприт',color:0xb97856,source:'Медные жилы пещеры и дальние выветренные термальные районы',description:'Оксид меди; сырьё для медной металлургии.'},
@@ -48,8 +48,8 @@ export const SMELTING=Object.freeze([
  {id:'silicon',name:'Переработка кварца',input:{crystal:2,resonite:1},output:'silicon',ms:6800},
 ]);
 export const VOLUME_SMELTING=Object.freeze([...SMELTING,{id:'melt-water',name:'Плавление льда',input:{ice:1},output:'water',ms:3600,rejectKW:5},{id:'steel',name:'Конструкционная сталь',input:{iron:2,resonite:1},output:'steel',ms:8200,manual:true}]);
-export const smeltingRecipes=p=>p?.volumeGrid?VOLUME_SMELTING:SMELTING;
-export const volumeFurnaceMode=p=>p?.volumeGrid&&p.filter==='steel'?'steel':'auto';
+export const smeltingRecipes=()=>VOLUME_SMELTING;
+export const volumeFurnaceMode=p=>p?.filter==='steel'?'steel':'auto';
 export const volumeSmeltingSelected=p=>smeltingRecipes(p).filter(r=>volumeFurnaceMode(p)==='steel'?r.id==='steel':!r.manual);
 export const volumeFurnaceAccepts=(p,key)=>volumeSmeltingSelected(p).some(r=>Object.hasOwn(r.input,key));
 export const volumeFurnaceOutput=(p,key)=>volumeFurnaceMode(p)!=='steel'||key!=='iron';
@@ -102,15 +102,15 @@ export const VOLUME_ASSEMBLY=Object.freeze([...ASSEMBLY.map(r=>r.id==='mechanism
  {id:'seal',name:'Уплотнительный комплект',input:{membrane:1,tin:1},output:'seal',qty:1,ms:5100},
  {id:'scienceKit',name:'Научный комплект',input:{circuit:1,cell:1,crystal:1},output:'scienceKit',qty:1,ms:9000},
 ]);
-export const assemblyRecipes=station=>station?.volumeGrid?VOLUME_ASSEMBLY:ASSEMBLY;
+export const assemblyRecipes=()=>VOLUME_ASSEMBLY;
 export const assemblyRecipe=(id,station)=>assemblyRecipes(station).find(r=>r.id===id)??null;
 export const assemblyInputs=[...new Set(ASSEMBLY.flatMap(r=>Object.keys(r.input)))];
 export const assemblyOutputs=ASSEMBLY.map(r=>r.output);
 export const assemblyMaterials=[...new Set([...assemblyInputs,...assemblyOutputs])];
 const volumeAssemblyOutputs=VOLUME_ASSEMBLY.map(r=>r.output);
-export const assemblyOutputsFor=station=>station?.volumeGrid?volumeAssemblyOutputs:assemblyOutputs;
+export const assemblyOutputsFor=()=>volumeAssemblyOutputs;
 const volumeAssemblyMaterials=[...new Set([...VOLUME_ASSEMBLY.flatMap(r=>Object.keys(r.input)),...volumeAssemblyOutputs])];
-export const assemblyMaterialsFor=station=>station?.volumeGrid?volumeAssemblyMaterials:assemblyMaterials;
+export const assemblyMaterialsFor=()=>volumeAssemblyMaterials;
 export const assemblyAccepts=(station,key)=>Boolean(assemblyRecipe(station.process||'wire',station)?.input[key]);
 export const assemblyState=(station)=>{
  const recipe=assemblyRecipe(station.process||'wire',station);

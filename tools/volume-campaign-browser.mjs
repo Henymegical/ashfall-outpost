@@ -17,7 +17,7 @@ import {RIFT_PROFILE} from '../shared/simulation/volume-rift-facility.js';
 const mode=undefined;
 const root=resolve(process.argv[2]||'dist'),label=process.argv[3]||'current',out=resolve('.dot-reports/volume-campaign-'+label),chrome=process.env.CHROME_PATH;
 if(!chrome||!/^[-\w]+$/.test(label))throw Error('CHROME_PATH and safe label required');
-await mkdir(out,{recursive:true});const profile=await mkdtemp(join(tmpdir(),'ashfall-volume-'));
+await mkdir(out,{recursive:true});const profile=await mkdtemp(join(tmpdir(),'exostratum-volume-'));
 const mime={'.html':'text/html; charset=utf-8','.js':'text/javascript; charset=utf-8','.css':'text/css; charset=utf-8','.png':'image/png'};
 const server=createServer(async(req,res)=>{try{
  const path=new URL(req.url,'http://localhost').pathname,f=resolve(root,'.'+decodeURIComponent(path==='/'?'/index.html':path));if(!f.startsWith(root+sep)){res.writeHead(403);res.end();return;}let data=await readFile(f);
@@ -47,7 +47,7 @@ try{
  const save=JSON.parse(await readFile(process.env.VOLUME_CAMPAIGN_ORIGIN_SAVE??'.dot-reports/volume-mission-yard-ordinary-departure45-view-exact/ordinary-departed-save.json','utf8'));assert.equal(save.research.volume.firstDeparture,1);assert.equal(save.players.local.bag.iron,2);
  await call('Page.enable');await call('Runtime.enable');await call('Emulation.setDeviceMetricsOverride',{width:1280,height:800,deviceScaleFactor:1,mobile:false});
  await call('Page.addScriptToEvaluateOnNewDocument',{source:"try{if(!localStorage.getItem('ashfall.volume.v2.7'))localStorage.setItem('ashfall.volume.v2.7',"+JSON.stringify(JSON.stringify(save))+");}catch{}"});
- await call('Page.navigate',{url:base+'/?world=volume&seed=7'});
+ await call('Page.navigate',{url:base+'/?seed=7'});
  const start=await until(()=>get("v.session&&s.snapshot?.research?.volume?.firstDeparture===1&&!document.querySelector('#volume-campaign-travel').hidden&&({seed:v.world.seed,bag:s.snapshot.bag.iron,units:s.units.length,edits:v.world.edits.size})"),'normal departed yard with travel panel',700);
  await shot('01-origin-embarkation');console.log('CAMPAIGN_ORIGIN',JSON.stringify(start));assert.equal(start.bag,2);
  await evaluate("document.querySelector('#volume-campaign-travel select').value='iron';document.querySelector('#volume-campaign-travel input').value='2';document.querySelector('#volume-campaign-travel button').click()");

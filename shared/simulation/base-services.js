@@ -1,5 +1,3 @@
-import {technologyOpen} from './expedition.js';
-import {researchReady} from './ground-research.js';
 import {distanceToProp,CORE_HEALTH} from './world.js';
 import {INTERACT_RANGE} from './actions.js';
 import {volumeGridToRadial,volumeDistanceToFootprint} from './volume-grid.js';
@@ -12,20 +10,6 @@ export const MED_READY=4500;
 export const REPAIR_TIME=5000;
 export const REPAIR_RANGE=224;
 export const REPAIR_AMOUNT=15;
-export const ROCKET_STAGES=Object.freeze([
- Object.freeze({name:'Материальная лаборатория',cost:Object.freeze({alloy:2,crystal:1,metal:2})}),
- Object.freeze({name:'Резервный контур',cost:Object.freeze({alloy:1,crystal:2,metal:3})}),
- Object.freeze({name:'Металлургическая линия',cost:Object.freeze({alloy:3,crystal:2,metal:1})}),
- Object.freeze({name:'Механическая линия',cost:Object.freeze({mechanism:2,wire:4,iron:3})}),
- Object.freeze({name:'Глубинный узел',cost:Object.freeze({cell:2,contact:4,copper:2})}),
- Object.freeze({name:'Лаборатория автоматики',cost:Object.freeze({circuit:2,mechanism:2,silicon:2})}),
- Object.freeze({name:'Композитная лаборатория',cost:Object.freeze({matrix:4,wire:3,mechanism:2})}),
- Object.freeze({name:'Магистраль недр',cost:Object.freeze({circuit:4,cell:4,matrix:3})}),
- Object.freeze({name:'Квалификационный комплекс',cost:Object.freeze({mechanism:4,circuit:4,contact:6,cell:4,matrix:5})}),
-
-]);
-export const ROCKET_MODULES=ROCKET_STAGES.length;
-export const rocketModuleRecipe=stage=>ROCKET_STAGES[stage]??null;
 export const synthesisReady=p=>p.powered&&p.metal>=2&&p.crystal>=1&&p.alloy<8;
 export function healAtStation(station,player,distance=null){
  if(!station||station.kind!=='medbay')return {error:'no-target'};
@@ -35,16 +19,6 @@ export function healAtStation(station,player,distance=null){
  if(!station.fiber||station.elapsed<MED_READY)return {error:'not-ready'};
  const moved=Math.min(40,100-player.health);station.fiber--;station.elapsed=0;player.health+=moved;station.pulse=6;return {error:null,moved};
 }
-export function assembleRocketModule(stage,expedition,bag,qualification=null){
- if(!technologyOpen(expedition))return {error:'analyzer-required'};
- if(stage>=ROCKET_MODULES)return {error:'full'};
- const recipe=rocketModuleRecipe(stage);if(!recipe)return {error:'unavailable'};
- if(qualification&&!researchReady(stage,qualification.research,qualification.units))return {error:'research-incomplete'};
- if(Object.entries(recipe.cost).some(([k,n])=>(bag[k]??0)<n))return {error:'materials'};
- for(const [k,n] of Object.entries(recipe.cost))bag[k]-=n;
- return {error:null,moved:1};
-}
-
 // The field maintenance station spends real conveyor-fed ore; it does not
 // resurrect destroyed structures or grant passive infinite healing.
 const repairDistance=(a,b)=>{if(a.volumeGrid&&b.volumeGrid){const ar=volumeGridToRadial(a.x+a.w/2,a.y+a.h/2),br=volumeGridToRadial(b.x+b.w/2,b.y+b.h/2);return ar&&br?planetDistance(ar,br,VOLUME_RADIUS):Infinity;}if(a.volumeGrid!==b.volumeGrid&&(a.volumeGrid||b.volumeGrid))return Infinity;return Math.hypot(a.x+a.w/2-b.x-b.w/2,a.y+a.h/2-b.y-b.h/2);};
@@ -65,7 +39,7 @@ export function advanceRepairStation(station,units,dt,base){
   station[supply.key]-=supply.amount;station.elapsed=0;station.pulse=6;return true;
 }
 // Manual spherical repair chooses a genuinely damaged object within physical
-// footprint reach, even across a chart seam; old flat repair stays unchanged.
+// footprint reach, even across a chart seam.
 export function repairVolumeNearest(match,player){
  const actor=player?.volumeActor;if(!actor||player.zone!=='surface'||match.coreHealth<=0)return 'no-target';
  const near=match.units.filter(p=>p.volumeGrid&&p.hp>0&&volumeDistanceToFootprint(actor.position,p,match.volumeWorld.radius)<=INTERACT_RANGE);

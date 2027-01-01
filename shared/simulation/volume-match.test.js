@@ -62,8 +62,8 @@ test('the authoritative build command places a conveyor on a real moderately til
 });
 test('obsolete flat-world scanner and rocket commands do not bypass the spherical field programme',()=>{
  const m=createMatch(0,7,{volume:true}),a=addPlayer(m,'a');const stock={...a.bag};
- for(const type of ['scanner','rocket-module'])assert.equal(applyCommand(m,a,{type,id:1}).error,'unavailable');
- assert.deepEqual(a.bag,stock);assert.equal(m.rocketModules,0);
+ for(const type of ['scanner','rocket-module']){assert.equal(parseCommand({type,id:1}),null);assert.equal(applyCommand(m,a,{type,id:1}).error,'unavailable');}
+ assert.deepEqual(a.bag,stock);assert.equal(m.rocketModules,undefined);
 });
 
 test('death and old blocked spawn save relocate to a real nearby surface beside a paid structure, not inside it',async()=>{

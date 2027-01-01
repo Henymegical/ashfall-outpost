@@ -47,7 +47,7 @@ export function attachVolumeLighting(scene,state,anchor){
   const key=v.texture.key;if(templates.has(key))return templates.get(key);
   const src=v.texture.getSourceImage(),ctx=src?.getContext?.('2d');if(!ctx){templates.set(key,null);return null;}
   const started=performance.now(),art=volumeEmissionArt(ctx.getImageData(0,0,src.width,src.height).data,src.width,src.height,{threshold:key.startsWith('tree')?.69:.57});maskMs+=performance.now()-started;if(!art.energy){templates.set(key,null);return null;}
-  const texKey='ashfall-emissive-'+key;let tex=scene.textures.exists(texKey)?scene.textures.get(texKey):null;
+  const texKey='exostratum-emissive-'+key;let tex=scene.textures.exists(texKey)?scene.textures.get(texKey):null;
   if(!tex){tex=scene.textures.createCanvas(texKey,art.width,art.height);const data=tex.context.createImageData(art.width,art.height);data.data.set(art.rgba);tex.context.putImageData(data,0,0);tex.refresh();tex.setFilter(0);}
   const result={key:texKey,width:art.width,height:art.height,pad:art.pad,color:art.color,centroid:art.centroid};templates.set(key,result);return result;
  }

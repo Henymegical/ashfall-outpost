@@ -1,11 +1,5 @@
 import {test} from 'node:test';import assert from 'node:assert/strict';
 import {journalState} from './expedition-journal.js';
-test('journal is derived from real solo and server progress, not an independent checklist',()=>{
- const scene={expedition:{sample:{stage:'installed'},levels:{1:{roomEvents:new Set(['x'])},2:{roomEvents:new Set(['y'])}}},gear:{suit:2,cutter:1},surfaceFinds:[{collected:true},{collected:false}],units:[{kind:'machine',enabled:true},{kind:'turret',powered:true},{kind:'feeder'}]};
- let j=journalState(scene);assert.equal(j.depth,2);assert.equal(j.roomClaims,2);assert.equal(j.finds,1);assert.equal(j.goals[0].done,true);assert.equal(j.goals[1].done,true);assert.equal(j.goals[2].done,false);
- scene.snapshot={cave:{expedition:{stage:'carried'},expeditionSummary:{depths:[1,2,3],roomClaims:7},surfaceFinds:[{collected:true}],rocketModules:1}};j=journalState(scene);assert.equal(j.depth,3);assert.equal(j.roomClaims,7);assert.equal(j.goals[1].done,false);assert.equal(j.goals[2].done,true);assert.equal(j.modules,1);
-});
-
 test('spherical journal describes actual physical milestones, not obsolete lifts or rocket unlocks',()=>{
  const scene={volumeMode:true,snapshot:{research:{volume:{handMined:8,depth:160,returnedSurveys:1}}},units:[]};const j=journalState(scene);assert.equal(j.volume,true);assert.equal(j.depth,160);assert.equal(j.returned,1);assert.equal(j.goals[0].done,true);assert.equal(j.stageCount,18);assert.equal(j.structuralLead,false);assert.equal(j.goals[4].title,'Первая шахта');assert.equal(j.goals[4].done,false);assert.equal(j.goals[5].title,'Грузовая линия');assert.equal(j.goals[5].done,false);assert.ok(!JSON.stringify(j).includes('подъёмник'));
  Object.assign(scene.snapshot.research.volume,{deepHematiteReturned:2,deepGraphiteReturned:1,ironProduced:1,ironDelivered:1});assert.equal(journalState(scene).goals[4].done,true);Object.assign(scene.snapshot.research.volume,{cellDelivered:2,circuitDelivered:2});assert.equal(journalState(scene).structuralLead,true);

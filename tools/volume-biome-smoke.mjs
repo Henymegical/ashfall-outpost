@@ -9,7 +9,7 @@ import {createPlanetVolume,vsub,vnorm,vlength,vadd,vscale} from '../shared/simul
 import {planetTangentBasis} from '../shared/simulation/planet-camera.js';
 const root=resolve(process.argv[2]||'dist'),label=process.argv[3]||'current',out=resolve('.dot-reports/volume-biomes-'+label),chrome=process.env.CHROME_PATH;
 if(!chrome||!/^[-\w]+$/.test(label))throw Error('CHROME_PATH and safe label required');
-await mkdir(out,{recursive:true});const profile=await mkdtemp(join(tmpdir(),'ashfall-volume-'));
+await mkdir(out,{recursive:true});const profile=await mkdtemp(join(tmpdir(),'exostratum-volume-'));
 const mime={'.html':'text/html; charset=utf-8','.js':'text/javascript; charset=utf-8','.css':'text/css; charset=utf-8','.png':'image/png'};
 const server=createServer(async(req,res)=>{try{
  const path=new URL(req.url,'http://localhost').pathname,f=resolve(root,'.'+decodeURIComponent(path==='/'?'/index.html':path));if(!f.startsWith(root+sep)){res.writeHead(403);res.end();return;}let data=await readFile(f);
@@ -51,7 +51,7 @@ try{
   const raw=serializeVolumeMatch(worldMatch),saveKey='ashfall.volume.v2.7';
   if(previousScript)await call('Page.removeScriptToEvaluateOnNewDocument',{identifier:previousScript});
   const script=await call('Page.addScriptToEvaluateOnNewDocument',{source:'localStorage.setItem('+JSON.stringify(saveKey)+','+JSON.stringify(JSON.stringify(raw))+')'});previousScript=script.identifier;
-  await call('Page.navigate',{url:base+'/?world=volume&seed=7&biomefixture='+biome});
+  await call('Page.navigate',{url:base+'/?seed=7&biomefixture='+biome});
   const search=await until(async()=>{const p=await state();return p?.metrics?.chunks>=8&&p.status.includes(VOLUME_SURFACE_BIOMES[biome].name)&&await get('v.natureMetrics?.views>100&&v.combatMetrics?.loaded>0')&&p;},'actual saved biome '+biome,700);
   assert.ok(vlength(vsub(search.position,ground))<25);await wait(800);await shot(biome);
   const data=await get('({nature:v.natureMetrics,combat:v.combatMetrics,fauna:Object.values(s.snapshot?.volumeEnemies??{}).map(e=>e.kind),status:document.querySelector("#game-status").textContent})');

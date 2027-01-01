@@ -27,7 +27,7 @@ export function createVolumeMaterialPixels(size=256,seed=7){
   }
   mark(x,y-r,22);mark(x+r,y+1,-22);
  }
- // The old Ashfall's small, clustered green lichen and rose mineral
+ // The old Exostratum's small, clustered green lichen and rose mineral
  // chips are integrated into the actual rock material as tiny shaded facets.
  // They are not detachable camera-facing objects.
  for(let k=0;k<88;k++){

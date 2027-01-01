@@ -1,6 +1,7 @@
 services:
   - type: web
     name: ashfall-private-preview
+    branch: main
     runtime: docker
     plan: free
     autoDeployTrigger: "off"

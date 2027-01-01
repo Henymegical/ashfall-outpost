@@ -9,7 +9,7 @@ import {createPlanetVolume,vsub,vnorm,vlength,vadd,vscale} from '../shared/simul
 import {planetTangentBasis} from '../shared/simulation/planet-camera.js';
 const root=resolve(process.argv[2]||'dist'),label=process.argv[3]||'current',out=resolve('.dot-reports/volume-mouth-'+label),chrome=process.env.CHROME_PATH;
 if(!chrome||!/^[-\w]+$/.test(label))throw Error('CHROME_PATH and safe label required');
-await mkdir(out,{recursive:true});const profile=await mkdtemp(join(tmpdir(),'ashfall-volume-'));
+await mkdir(out,{recursive:true});const profile=await mkdtemp(join(tmpdir(),'exostratum-volume-'));
 const mime={'.html':'text/html; charset=utf-8','.js':'text/javascript; charset=utf-8','.css':'text/css; charset=utf-8','.png':'image/png'};
 const server=createServer(async(req,res)=>{try{
  const path=new URL(req.url,'http://localhost').pathname,f=resolve(root,'.'+decodeURIComponent(path==='/'?'/index.html':path));if(!f.startsWith(root+sep)){res.writeHead(403);res.end();return;}let data=await readFile(f);
@@ -38,7 +38,7 @@ try{
   const match=createMatch(0,7,{volume:true}),player=addPlayer(match,'local'),ground=surfaceRoundGround(match.volumeWorld,vnorm(vadd(m.surface,vscale(forward,-d))));player.volumeActor=createVolumePlayer(match.volumeWorld,{position:vadd(ground,vscale(vnorm(ground),1.5))});
   const raw=serializeVolumeMatch(match);if(previousScript)await call('Page.removeScriptToEvaluateOnNewDocument',{identifier:previousScript});
   previousScript=(await call('Page.addScriptToEvaluateOnNewDocument',{source:'localStorage.setItem("ashfall.volume.v2.7",'+JSON.stringify(JSON.stringify(raw))+')'})).identifier;
-  await call('Page.navigate',{url:base+'/?world=volume&seed=7&mouthfixture='+d});
+  await call('Page.navigate',{url:base+'/?seed=7&mouthfixture='+d});
   const first=await until(async()=>{const p=await state();return p?.metrics?.chunks>=8&&vlength(vsub(p.position,ground))<28&&await get('v.session&&s.snapshot&&v.natureMetrics?.views>100')&&p;},'valid actual surface fixture '+d,700);
   await get('(v.distance=1150,true)');await until(()=>get('Math.abs(v.visualZoom-580/1150)<.025'),'far zoom');
   await until(()=>get('v.renderer.metrics.mouthCuts?.find(m=>m.cut>=180&&m.distance>180)'),'prepared physical mouth '+d,700);

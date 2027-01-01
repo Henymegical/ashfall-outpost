@@ -16,7 +16,7 @@ import {planetTangentBasis} from '../shared/simulation/planet-camera.js';
 
 const root=resolve(process.argv[2]||'dist'),label=process.argv[3]||'stress',out=resolve('.dot-reports/volume-pixel-look-'+label),chrome=process.env.CHROME_PATH;
 if(!chrome||!/^[-\w]+$/.test(label))throw Error('CHROME_PATH and safe label required');
-await mkdir(out,{recursive:true});const profile=await mkdtemp(join(tmpdir(),'ashfall-volume-render-stress-'));
+await mkdir(out,{recursive:true});const profile=await mkdtemp(join(tmpdir(),'exostratum-volume-render-stress-'));
 const mime={'.html':'text/html; charset=utf-8','.js':'text/javascript; charset=utf-8','.css':'text/css; charset=utf-8','.png':'image/png'};
 const server=createServer(async(req,res)=>{try{const path=new URL(req.url,'http://localhost').pathname,f=resolve(root,'.'+decodeURIComponent(path==='/'?'/index.html':path));if(!f.startsWith(root+sep)){res.writeHead(403);res.end();return;}let data=await readFile(f);if(/[/\\]assets[/\\]index-[^/\\]+\.js$/.test(f))data=Buffer.from(data.toString('utf8').replace(/new ([\w$]+)\.Game\(\{type:\1\.AUTO,parent:"game"/,'window.__ashTestGame=new $1.Game({type:$1.AUTO,parent:"game"'));res.setHeader('content-type',mime[extname(f)]||'application/octet-stream');res.end(data);}catch{res.writeHead(404);res.end();}});
 await new Promise(r=>server.listen(0,'127.0.0.1',r));const base='http://127.0.0.1:'+server.address().port;
@@ -45,7 +45,7 @@ try{
  assert.ok(match.units.length>=5);match.powerOverride=true;const raw=serializeVolumeMatch(match);
  await call('Page.enable');await call('Runtime.enable');await call('Emulation.setDeviceMetricsOverride',{width:1280,height:800,deviceScaleFactor:1,mobile:false});await call('Page.addScriptToEvaluateOnNewDocument',{source:`if(location.origin===${JSON.stringify(base)})localStorage.setItem('ashfall.volume.v2.7',${JSON.stringify(JSON.stringify(raw))});`});
  const comparisons=[];for(const [mode,query] of [['raw','&rigidPixel=0'],['pixel',''],['reference','&rigidBatch=0']]){
-  await call('Page.navigate',{url:base+'/?world=volume&seed=7&fog=off'+query});const ready=await until(async()=>{const p=await state();return p?.rigids===match.units.length&&p.visible>=5&&p.terrain?.chunks>=4&&(mode==='reference'||p.direct>=4)&&p;},'actual '+mode+' structures ready',500);await wait(250);
+  await call('Page.navigate',{url:base+'/?seed=7&fog=off'+query});const ready=await until(async()=>{const p=await state();return p?.rigids===match.units.length&&p.visible>=5&&p.terrain?.chunks>=4&&(mode==='reference'||p.direct>=4)&&p;},'actual '+mode+' structures ready',500);await wait(250);
   if(mode==='pixel')assert.ok(ready.batch.pixelStep>=2&&ready.batch.compositeDraws===1);if(mode==='raw')assert.equal(ready.batch.pixelStep,1);if(mode==='reference')assert.equal(ready.direct,0);
   await shot(mode+'-normal');
   for(let i=0;i<5;i++)await call('Input.dispatchMouseEvent',{type:'mouseWheel',x:640,y:400,deltaX:0,deltaY:-240});const close=await until(async()=>{const p=await state();return p?.distance===300&&Math.abs(p.zoom-580/300)<.03&&p;},'actual close zoom',400);await wait(250);

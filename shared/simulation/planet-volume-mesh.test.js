@@ -16,7 +16,7 @@ test('perspective radial camera actually shows curvature at distance and its scr
  const a=projectPlanetPoint(camera,far),b=projectPlanetPoint(camera,flat);assert.ok(a&&b&&Math.abs(a.y-b.y)>25,'curvature is visible in perspective');
  const center=planetScreenRay(camera,640,400),hit=raycastVolume(w,center.origin,center.direction,1500);assert.ok(hit);assert.ok(Math.abs(sampleVolumeDensity(w,hit.point))<.1);
 });
-test('Ashfall isometric framing preserves the familiar 45-degree look, slight real curvature and correct cursor rays',()=>{
+test('Exostratum isometric framing preserves the familiar 45-degree look, slight real curvature and correct cursor rays',()=>{
  const w=createPlanetVolume(7),p=[0,0,VOLUME_RADIUS],frame=planetTangentBasis(p,[1,0,0]),camera=makePlanetCamera(p,frame,{distance:580,pitch:Math.PI/4,perspective:.16,width:1280,height:800});
  const center=projectPlanetPoint(camera,p),side=projectPlanetPoint(camera,[0,100,VOLUME_RADIUS]),far=projectPlanetPoint(camera,[100,0,VOLUME_RADIUS]);
  assert.ok(Math.abs((center.y-far.y)/Math.abs(side.x-center.x)-Math.SQRT1_2)<.06);

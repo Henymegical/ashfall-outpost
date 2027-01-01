@@ -5,7 +5,7 @@ import {footprints} from '../shared/simulation/factory.js';
 import {CELL} from '../shared/simulation/world.js';
 test('only modeled rigid structures strictly larger than four grid cells use 3D',()=>{
  const active=Object.entries(footprints).filter(([kind,[w,h]])=>buildingMeshEligible(kind,w*CELL,h*CELL,CELL)).map(([kind])=>kind);
- assert.deepEqual(active,['relay','dock','missionyard']);
+ assert.deepEqual(active,['relay','missionyard']);
  assert.equal(meshFootprintEligible(4*CELL,CELL,CELL),false);
  assert.equal(meshFootprintEligible(5*CELL,CELL,CELL),true);
  assert.equal(buildingMeshEligible('tree',128,128,CELL),false);
@@ -15,12 +15,6 @@ test('relay mesh contains finite geometry, depth-tested ink and shadow data',()=
  assert.equal(m.vertices.length%21,0);assert.equal(m.lines.length%14,0);assert.equal(m.shadow.length%21,0);
  assert.ok(m.lines.length>0&&m.shadow.length>0&&m.vertices.length>0);
  for(const data of Object.values(m))assert.ok(data.every(Number.isFinite));
-});
-test('large freight dock has bounded solid cradle, guidance posts, true depth and stable shadow mesh',()=>{
- const m=buildingMeshModel('dock',96,64);assert.ok(m.vertices.length>0&&m.shadow.length>0&&m.lines.length>0);
- assert.equal(m.vertices.length%21,0);assert.equal(m.lines.length%14,0);assert.ok(Object.values(m).every(data=>data.every(Number.isFinite)));
- const heights=m.vertices.filter((_,i)=>i%7===2);assert.ok(Math.max(...heights)>=45&&Math.max(...heights)<60);
- assert.equal(buildingMeshEligible('dock',96,64,CELL),true);
 });
 test('conveyor is a true depth-tested model with straight and elbow paths, while production eligibility stays unchanged',()=>{
  const straight=buildingMeshModel('belt',32,32,{dir:0,inDir:0}),elbow=buildingMeshModel('belt',32,32,{dir:1,inDir:0});

@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {setTimeout as delay} from 'node:timers/promises';
-import {connectLocal} from '../coop-build/src/coop/local-session.js';
+import {connectLocal} from '../src/session/local-session.js';
 import {vlength,vsub} from '../shared/simulation/planet-volume.js';
 
 test('solo pause actually freezes authoritative time and motion, then resumes without stale input',async t=>{

@@ -1,13 +1,11 @@
 import {PixelBrush} from './pixel-brush.js';
 import {project} from './projection.js';
-import {projectSurface,terrainLineClear} from '../shared/simulation/terrain.js';
 import {surfaceProfile} from '../shared/simulation/surface-ecology.js';
-import {nearCamera} from './render-culling.js';
 import {creatureImpact} from './creature-motion.js';
 import {placeActor} from './primitives.js';
 
 import {INK,outline,stroke,hull} from './surface-creature-brush.js';
-import {drawSurfaceMimic,mimicPose,mimicLashPoint,mimicTellSegments} from './surface-mimic-art.js';
+import {drawSurfaceMimic,mimicPose} from './surface-mimic-art.js';
 const clamp=(v,l=0,h=1)=>Math.max(l,Math.min(h,v));
 function runner(g,p,time,moving,charge,hit){
   g.fillStyle(0x171820,.48).fillEllipse(1,2,29,11);
@@ -118,7 +116,7 @@ export function paintSurfaceRoottrap(g,p,enemy,point,time,charge,pose,hit){
  const a=p(5,0,19);g.fillStyle(INK).fillEllipse(a.x,a.y,12,10);g.fillStyle(charge?0xeed8a0:0xc4b88e).fillEllipse(a.x,a.y-1,8,6);
  if(pose.attack>0){
    const range=surfaceProfile('roottrap').reach,dx=pose.x,dy=pose.y,len=Math.hypot(dx,dy)||1,reach=range*Math.sin(pose.attack*Math.PI/2);
-   const points=[a];for(let i=1;i<=5;i++){const t=i/5;if(enemy.screenHeading)points.push(p(reach*t,0,5+Math.sin(t*Math.PI)*6));else{const v=projectSurface(enemy.x+dx/len*reach*t,enemy.y+dy/len*reach*t,5+Math.sin(t*Math.PI)*6);points.push({x:v.x-point.x,y:v.y-point.y});}}
+   const points=[a];for(let i=1;i<=5;i++){const t=i/5;points.push(p(reach*t,0,5+Math.sin(t*Math.PI)*6));}
    for(let i=1;i<points.length;i++){stroke(g,points[i-1],points[i],INK,5);stroke(g,points[i-1],points[i],0x9aa174,2.5);}
    const end=points.at(-1);g.fillStyle(0xe4c398).fillRect(end.x-2,end.y-2,4,4);
  }
@@ -138,9 +136,7 @@ export function surfaceCreatureCharge(enemy,clock){
   return enemy.windupUntil>clock?clamp((clock-enemy.windupStart)/Math.max(1,enemy.windupUntil-enemy.windupStart)):0;
 }
 export function renderSurfaceCreature(view,point,enemy,time,clock=time){
-  const visible=view.scene.volumeMode||nearCamera(view.scene,point.x,point.y,110);
-  view.setPosition(point.x,point.y).setDepth(10000+point.y+.01).setVisible(visible);
-  if(!visible)return;
+  view.setPosition(point.x,point.y).setDepth(10000+point.y+.01).setVisible(true);
   const moving=enemy.moving,charge=surfaceCreatureCharge(enemy,clock),impact=creatureImpact(enemy.flashUntil,clock);
   const pose=['mimic','roottrap'].includes(enemy.kind)?mimicPose(enemy,clock):{x:enemy.dx??-1,y:enemy.dy??0,attack:0};
   const d=enemy.screenHeading??project(pose.x,pose.y),len=Math.hypot(d.x,d.y)||1;
@@ -159,21 +155,6 @@ export function renderSurfaceCreature(view,point,enemy,time,clock=time){
   else if(enemy.kind==='shellback')shellback(g,p,travelTime,moving,charge,impact>0);
   else if(enemy.kind==='glider')paintSurfaceGlider(g,p,travelTime,moving,charge,impact>0);
   else if(enemy.kind==='roottrap')paintSurfaceRoottrap(g,p,enemy,point,time,charge,pose,impact>0);
-  else if(enemy.kind==='mimic')drawSurfaceMimic(g,p,time,moving,charge,pose.attack,impact>0,(u,z)=>enemy.screenHeading?p(u,0,z):mimicLashPoint(enemy,pose,u,z,point));
+  else if(enemy.kind==='mimic')drawSurfaceMimic(g,p,time,moving,charge,pose.attack,impact>0,(u,z)=>p(u,0,z));
   else runner(g,p,travelTime,moving,charge,impact>0);
-}
-export function drawSurfaceTell(effects,enemy,clock){
-  if(!enemy.windupUntil||clock>=enemy.windupUntil)return;
-  const amount=surfaceCreatureCharge(enemy,clock),profile=surfaceProfile(enemy.kind),radial=enemy.kind==='bloom';
-  const g=new PixelBrush(effects),heading=Math.atan2(enemy.aimY??enemy.dy,enemy.aimX??enemy.dx),radius=profile.reach+3;
-  const count=radial?9:3,step=radial?Math.PI*2/count:.37,center=radial?0:heading-step*Math.floor(count/2);
-  const mimic=enemy.kind==='mimic',root=enemy.kind==='roottrap',half=root?Math.acos(profile.arc):0,segments=mimic?mimicTellSegments(enemy):root?Array.from({length:5},(_,i)=>({a:heading-half+i*half*.4,b:heading-half+(i+.72)*half*.4,radius:profile.reach})):Array.from({length:count},(_,i)=>({a:center+i*step,b:center+(i+.46)*step,radius}));
-  for(const {a,b,radius} of segments){
-    const start={x:enemy.x+Math.cos(a)*radius,y:enemy.y+Math.sin(a)*radius},end={x:enemy.x+Math.cos(b)*radius,y:enemy.y+Math.sin(b)*radius};
-    // A ridge that blocks the locked lash is not a valid threat endpoint.
-    if((mimic||root)&&(!terrainLineClear(enemy,start,9,9)||!terrainLineClear(enemy,end,9,9)))continue;
-    const p=projectSurface(start.x,start.y,.3),q=projectSurface(end.x,end.y,.3);
-    g.lineStyle(3.2,0xc9644e,.12+.17*amount).lineBetween(p.x,p.y,q.x,q.y);
-    g.lineStyle(1.6,0xffbc82,.34+.43*amount).lineBetween(p.x,p.y,q.x,q.y);
-  }
 }

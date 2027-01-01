@@ -19,7 +19,7 @@ import {volumeSurfaceSupportPoint} from '../shared/simulation/volume-surface.js'
 import {propId} from '../shared/simulation/world.js';
 const root=resolve(process.argv[2]||'dist'),label=process.argv[3]||'current',out=resolve('.dot-reports/volume-main-'+label),chrome=process.env.CHROME_PATH;
 if(!chrome||!/^[-\w]+$/.test(label))throw Error('CHROME_PATH and safe label required');
-await mkdir(out,{recursive:true});const profile=await mkdtemp(join(tmpdir(),'ashfall-volume-'));
+await mkdir(out,{recursive:true});const profile=await mkdtemp(join(tmpdir(),'exostratum-volume-'));
 const mime={'.html':'text/html; charset=utf-8','.js':'text/javascript; charset=utf-8','.css':'text/css; charset=utf-8','.png':'image/png'};
 const server=createServer(async(req,res)=>{try{
  const path=new URL(req.url,'http://localhost').pathname,f=resolve(root,'.'+decodeURIComponent(path==='/'?'/index.html':path));if(!f.startsWith(root+sep)){res.writeHead(403);res.end();return;}let data=await readFile(f);
@@ -68,7 +68,7 @@ try{
   assert.ok(levelFixture,'isolated real sloped terrain fixture');
   await call('Page.addScriptToEvaluateOnNewDocument',{source:`if(!sessionStorage.getItem('levelFixture')){localStorage.setItem('ashfall.volume.v2.7',${JSON.stringify(JSON.stringify(levelFixture.raw))});sessionStorage.setItem('levelFixture','1');}`});
  }
- const forageQa=process.env.VOLUME_FORAGE_QA==='1';await call('Page.navigate',{url:base+'/?world=volume&seed='+(forageQa?3:7)});console.log('navigated');
+ const forageQa=process.env.VOLUME_FORAGE_QA==='1';await call('Page.navigate',{url:base+'/?seed='+(forageQa?3:7)});console.log('navigated');
  let checks=0;const start=await until(async()=>{const p=await state();if(++checks%12===0)console.log('startup waiting',JSON.stringify({p:p?.metrics,session:await get('!!v.session'),body:(await evaluate('document.body.innerText')).slice(0,200)}));return p?.metrics?.chunks>=8&&await get("!!v.session&&s.snapshot?.worldMode==='volume'")&&p;},'actual Planet scene and 3D terrain');
  console.log('startup',JSON.stringify(await get("({worker:v.session?.worker,relay:s.units.find(p=>p.kind==='relay')?.view?.gpuMesh?true:false,units:s.units.length,metrics:v.renderer.metrics})")));assert.equal(start.mode,true);assert.ok(start.metrics.triangles>0);if(process.env.VOLUME_VISUAL_QA==='1'){await until(()=>get("v.session?.worker&&s.units.some(p=>p.kind==='relay'&&!!p.view?.gpuMesh)"),'actual background simulation and GPU large building');}await shot('01-ashfall-volume');console.log('start',JSON.stringify(start));
  if(forageQa){
@@ -82,7 +82,7 @@ try{
  if(saveFixture){
   await until(()=>get('s.snapshot.phase==="wave"&&Object.values(s.snapshot.volumeEnemies).some(e=>e.raid)'),'actual incoming raid after authoritative clock');
   await until(()=>evaluate('!document.querySelector("#volume-raid-status").hidden&&document.querySelector("#volume-raid-status").textContent.includes("Атака")'),'real attack notice in HUD');
-  await evaluate('document.querySelector("#ashfall-menu-toggle").click()');await until(()=>get('v.menuOpen'),'actual pause menu');await wait(250);
+  await evaluate('document.querySelector("#exostratum-menu-toggle").click()');await until(()=>get('v.menuOpen'),'actual pause menu');await wait(250);
   const readRaid='({wave:s.snapshot.wave,attackers:Object.values(s.snapshot.volumeEnemies).filter(e=>e.raid).map(e=>({id:e.id,health:e.health,position:e.position})),ids:s.units.map(p=>p.id),defence:s.snapshot.research.volume.defendedWaves})';
   const before=await get(readRaid);assert.ok(before.attackers.length>0&&before.wave===1);assert.ok(saveFixture.ids.every(id=>before.ids.includes(id)));
   await evaluate('document.querySelector("#terminal-save").click()');await until(()=>evaluate('document.querySelector("#pause-notice").textContent==="Сохранено локально"'),'actual confirmed save during raid');

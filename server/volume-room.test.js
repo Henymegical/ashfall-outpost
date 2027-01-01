@@ -7,7 +7,7 @@ import {createServer} from './server.js';
 import {COMMAND_MESSAGE,RESULT_MESSAGE,ROOM_NAME,PROTOCOL_VERSION} from '../shared/protocol/index.js';
 import {createPlanetVolume,applyVolumeEdits,vlength,vsub,vscale,vnorm} from '../shared/simulation/planet-volume.js';
 async function until(fn,label){for(let i=0;i<350;i++){const value=fn();if(value)return value;await delay(20);}assert.fail('Timeout: '+label);}
-test('actual SDK peers run Ashfall match on one authoritative volume and receive matching excavation chunks',{timeout:20000},async t=>{
+test('actual SDK peers run Exostratum match on one authoritative volume and receive matching excavation chunks',{timeout:20000},async t=>{
  const {server,transport}=createServer({gracefullyShutdown:false});await server.listen(0,'127.0.0.1');t.after(()=>server.gracefullyShutdown(false));
  const endpoint='http://127.0.0.1:'+transport.server.address().port,opts={version:PROTOCOL_VERSION,seed:7,world:'volume'};
  const a=await new Client(endpoint).create(ROOM_NAME,opts),b=await new Client(endpoint).joinById(a.roomId,opts);
@@ -30,7 +30,7 @@ test('actual SDK peers run Ashfall match on one authoritative volume and receive
  assert.equal(b.state.bags.get(b.sessionId).ore,privateBefore);assert.deepEqual([...a.state.bags.keys()],[a.sessionId]);assert.deepEqual([...b.state.bags.keys()],[b.sessionId]);
  const c=await new Client(endpoint).joinById(a.roomId,opts);const cWorld=createPlanetVolume(7);c.onMessage('volume-reset',()=>{});c.onMessage('volume-chunk',msg=>applyVolumeEdits(cWorld,msg.edits));c.onMessage(RESULT_MESSAGE,()=>{});c.send('volume-ready',{});
  await until(()=>cWorld.edits.size>0,'late join receives edited terrain');assert.deepEqual([...cWorld.edits].sort(),[...replicas.get(a).edits].sort());
- a.send(COMMAND_MESSAGE,{type:'cave-door',id:3});await until(()=>results.some(r=>r.id===3&&r.error==='wrong-zone'),'no old transition');
+ a.send(COMMAND_MESSAGE,{type:'cave-door',id:3});a.send(COMMAND_MESSAGE,{type:'equip',id:4});await until(()=>results.some(r=>r.id===4&&!r.error),'current command handled');assert.ok(!results.some(r=>r.id===3),'retired command is not accepted');
  await until(()=>actor(b,a.sessionId).grounded&&Math.abs(actor(b,a.sessionId).vertical)<.01,'settle after physical excavation');
  const sessionId=a.sessionId,beforeDrop=actor(b,a.sessionId).position;let reconnected=false;a.reconnection.minUptime=0;a.onReconnect(()=>{reconnected=true;a.send('volume-ready',{});});a.connection.close(CloseCode.MAY_TRY_RECONNECT);
  await until(()=>!actor(b,sessionId).connected,'drop');await until(()=>reconnected&&actor(b,sessionId).connected,'reconnect');

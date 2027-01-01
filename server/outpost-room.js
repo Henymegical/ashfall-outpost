@@ -1,9 +1,8 @@
 import {parseVolumeCommand} from '../shared/simulation/volume-match.js';
 import {volumeNearbyChunks,volumeChunkEdits} from '../shared/simulation/planet-volume.js';
-import { enterCave } from '../shared/simulation/cave.js';
 import { Room, ServerError } from '@colyseus/core';
 import {
-  COMMAND_MESSAGE, MOVE, parseCommand, PROTOCOL_VERSION, RESULT_MESSAGE,
+  COMMAND_MESSAGE, parseCommand, PROTOCOL_VERSION, RESULT_MESSAGE,
 } from '../shared/protocol/index.js';
 import {
   addPlayer, applyCommand, createMatch, removePlayer, setConnected, STEP_MS, stepMatch,
@@ -17,7 +16,7 @@ export class OutpostRoom extends Room {
     this.maxMessagesPerSecond = 60;
     this.patchRate = STEP_MS;
     const seed=Number.isInteger(options.seed)&&options.seed>=0&&options.seed<=0xffffffff?options.seed:Math.floor(Math.random()*4294967296);
-    this.match=createMatch(0,seed,{volume:options.world==='volume'});
+    this.match=createMatch(0,seed);
     this.volumePeers=new Map();
     this.commands = [];
     this.accumulatedTime = 0;
@@ -25,17 +24,17 @@ export class OutpostRoom extends Room {
     syncRoomState(this.state, this.match);
 
     this.onMessage(COMMAND_MESSAGE, (client, payload) => {
-      const command = this.match.volumeWorld?(parseVolumeCommand(payload)??parseCommand(payload)):parseCommand(payload);
+      const command=parseVolumeCommand(payload)??parseCommand(payload);
       const player = this.match.players.get(client.sessionId);
       if (!command || !player?.connected) return;
-      if (command.type === MOVE || command.type === 'volume-move') {
+      if (command.type === 'volume-move') {
         applyCommand(this.match, player, command);
       } else {
         this.commands.push({ client, command });
       }
     });
 
-    this.onMessage('volume-ready',(client)=>{if(this.match.volumeWorld&&this.match.players.get(client.sessionId)?.connected)this.volumePeers.set(client.sessionId,{chunks:new Map(),epoch:-1,ready:true});});
+    this.onMessage('volume-ready',(client)=>{if(this.match.players.get(client.sessionId)?.connected)this.volumePeers.set(client.sessionId,{chunks:new Map(),epoch:-1,ready:true});});
     this.setSimulationInterval(delta => this.advance(delta), STEP_MS);
   }
 
@@ -43,15 +42,14 @@ export class OutpostRoom extends Room {
     if (options?.version !== PROTOCOL_VERSION) {
       throw new ServerError(4000, 'Несовместимая версия клиента');
     }
-    if(Boolean(this.match.volumeWorld)!==(options?.world==='volume'))throw new ServerError(4000,'Несовместимый тип мира');
+    if(options?.world!==undefined&&options.world!=='volume')throw new ServerError(4000,'Несовместимый тип мира');
     return true;
   }
 
   onJoin(client,options) {
     const player = addPlayer(this.match, client.sessionId);
-    if(!this.match.volumeWorld&&this.constructor.devCaveSpawn===true&&options?.spawn==='cave'){Object.assign(player,this.match.terrain.entry);enterCave(this.match,player);}
     addPlayerView(this.state, client, player);
-    if(this.match.volumeWorld)this.volumePeers.set(client.sessionId,{chunks:new Map(),epoch:-1});
+    this.volumePeers.set(client.sessionId,{chunks:new Map(),epoch:-1});
   }
 
   onDrop(client) {
@@ -62,7 +60,7 @@ export class OutpostRoom extends Room {
 
   onReconnect(client) {
     setConnected(this.match.players.get(client.sessionId), true);
-    if(this.match.volumeWorld)this.volumePeers.set(client.sessionId,{chunks:new Map(),epoch:-1});
+    this.volumePeers.set(client.sessionId,{chunks:new Map(),epoch:-1});
   }
 
   onLeave(client) {
@@ -82,7 +80,7 @@ export class OutpostRoom extends Room {
       this.accumulatedTime -= STEP_MS;
     }
     syncRoomState(this.state, this.match);
-    if(this.match.volumeWorld)this.streamVolume();
+    this.streamVolume();
   }
 
   streamVolume(){

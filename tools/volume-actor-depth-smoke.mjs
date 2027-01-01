@@ -14,7 +14,7 @@ import {volumeCanOccupy} from '../shared/simulation/planet-volume-player.js';
 import {surfaceProfile} from '../shared/simulation/surface-ecology.js';
 const root=resolve(process.argv[2]||'dist'),label=process.argv[3]||'ore',out=resolve('.dot-reports/volume-actor-depth-'+label),chrome=process.env.CHROME_PATH;
 if(!chrome||!/^[-\w]+$/.test(label))throw Error('CHROME_PATH and safe label required');
-await mkdir(out,{recursive:true});const profile=await mkdtemp(join(tmpdir(),'ashfall-volume-fog-'));
+await mkdir(out,{recursive:true});const profile=await mkdtemp(join(tmpdir(),'exostratum-volume-fog-'));
 const mime={'.html':'text/html; charset=utf-8','.js':'text/javascript; charset=utf-8','.css':'text/css; charset=utf-8','.png':'image/png'};
 const server=createServer(async(req,res)=>{try{const path=new URL(req.url,'http://localhost').pathname,f=resolve(root,'.'+decodeURIComponent(path==='/'?'/index.html':path));if(!f.startsWith(root+sep)){res.writeHead(403);res.end();return;}let data=await readFile(f);if(/[/\\]assets[/\\]index-[^/\\]+\.js$/.test(f))data=Buffer.from(data.toString('utf8').replace(/new ([\w$]+)\.Game\(\{type:\1\.AUTO,parent:"game"/,'window.__ashTestGame=new $1.Game({type:$1.AUTO,parent:"game"'));res.setHeader('content-type',mime[extname(f)]||'application/octet-stream');res.end(data);}catch{res.writeHead(404);res.end();}});
 await new Promise(r=>server.listen(0,'127.0.0.1',r));const base='http://127.0.0.1:'+server.address().port;
@@ -41,7 +41,7 @@ try{
  const raw=serializeVolumeMatch(match),profile=surfaceProfile('roottrap'),qaId='qa-saved-roottrap';
  raw.combat.enemies.push({awake:true,id:qaId,kind:'roottrap',cave:false,raid:false,position:point,home:point,health:profile.health,maxHp:profile.health,direction:[1,0,0],walkPhase:0});
  await call('Page.enable');await call('Runtime.enable');await call('Emulation.setDeviceMetricsOverride',{width:1280,height:800,deviceScaleFactor:1,mobile:false});
- await call('Page.addScriptToEvaluateOnNewDocument',{source:`if(!sessionStorage.getItem('actorDepthFixture')){localStorage.setItem('ashfall.volume.v2.7',${JSON.stringify(JSON.stringify(raw))});sessionStorage.setItem('actorDepthFixture','1');}`});await call('Page.navigate',{url:base+'/?world=volume&cameraLegacy=1&seed=7&fog=off'});
+ await call('Page.addScriptToEvaluateOnNewDocument',{source:`if(!sessionStorage.getItem('actorDepthFixture')){localStorage.setItem('ashfall.volume.v2.7',${JSON.stringify(JSON.stringify(raw))});sessionStorage.setItem('actorDepthFixture','1');}`});await call('Page.navigate',{url:base+'/?cameraLegacy=1&seed=7&fog=off'});
  const ready=()=>evaluate(`(()=>{const s=window.__ashTestGame?.scene.getScenes(true)[0],v=s?.volumePlanet,o=s?.children.list.find(x=>x.volumeLast?.id==='${qaId}');return v?.surfaceDepthReady&&o?.visible&&o.alpha>.7&&(o.volumeSurfaceDepthBound||o.volumeDepthGraphicsBound)&&v.renderer.metrics.chunks>=4})()`);
  await until(ready,'real rooted fauna ready',500);
  if(process.env.VOLUME_BLOOM_QA==='1'){assert.ok(await evaluate(`(()=>{const b=document.querySelector('[data-effect="bloom"]');if(!b)throw Error('missing bloom toggle');if(b.getAttribute('aria-pressed')!=='true')b.click();return b.getAttribute('aria-pressed')==='true';})()`));await wait(300);}

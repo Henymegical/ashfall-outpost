@@ -42,14 +42,14 @@ export function resetVolumeFreeCamera(camera){
 export function attachVolumeDevCamera(scene,state,dock){
  const legacy=new URLSearchParams(location.search).get('cameraLegacy')==='1',dev=createVolumeDevCamera({normal:!legacy}),canvas=scene.game.canvas;state.devCamera=dev;
  const button=document.createElement('button');button.type='button';button.id=legacy?'volume-dev-camera':'volume-camera-reset';button.className='panel';button.textContent=legacy?'Камера DEV':'Сброс ракурса';button.title=legacy?'Тест: зажми колёсико и веди мышь. Выключи для обычной камеры.':'Средняя кнопка мыши — свободный ракурс. В пещере камера мягко приподнимается над срезом стен. Нажми для сброса.';if(legacy)button.setAttribute('aria-pressed','false');dock.prepend(button);
- const stop=()=>{dev.dragging=false;canvas.classList.remove('ashfall-dev-drag');};
+ const stop=()=>{dev.dragging=false;canvas.classList.remove('exostratum-dev-drag');};
  const toggle=()=>{stop();if(legacy){setVolumeDevCamera(dev,!dev.enabled);button.setAttribute('aria-pressed',String(dev.enabled));scene.message(dev.enabled?'DEV: зажми колёсико мыши и вращай камеру':'Обычная камера восстановлена');}else {resetVolumeFreeCamera(dev);scene.message('Стандартный ракурс камеры');}button.blur();};
  state.beginTouchOrbit=()=>{if(dev.normal&&!scene.inBag&&!state.menuOpen){dev.dragging=true;return true;}return false;};
  state.dragTouchOrbit=(dx,dy)=>dragVolumeDevCamera(dev,dx,dy,Math.PI/4+state.cutaway*Math.PI/12);
  state.endTouchOrbit=()=>{dev.dragging=false;};
  const down=e=>{
   if(e.button!==1||!dev.enabled||scene.inBag||state.menuOpen||state.touchEnabled)return;
-  e.preventDefault();e.stopPropagation();dev.dragging=true;dev.x=e.clientX;dev.y=e.clientY;canvas.classList.add('ashfall-dev-drag');
+  e.preventDefault();e.stopPropagation();dev.dragging=true;dev.x=e.clientX;dev.y=e.clientY;canvas.classList.add('exostratum-dev-drag');
  };
  const move=e=>{
   if(!dev.dragging||state.touchEnabled)return;if(!(e.buttons&4)||!dev.enabled||scene.inBag||state.menuOpen){stop();return;}

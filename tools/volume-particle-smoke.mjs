@@ -12,7 +12,7 @@ import {physicalVolumeGridGround as volumeGridGround,VOLUME_GRID_SPAWN} from '..
 import {unit} from '../shared/simulation/factory.js';
 const root=resolve(process.argv[2]||'dist'),label=process.argv[3]||'current',out=resolve('.dot-reports/volume-basic-factory-'+label),chrome=process.env.CHROME_PATH;
 if(!chrome||!/^[-\w]+$/.test(label))throw Error('CHROME_PATH and safe label required');
-await mkdir(out,{recursive:true});const profile=await mkdtemp(join(tmpdir(),'ashfall-volume-'));
+await mkdir(out,{recursive:true});const profile=await mkdtemp(join(tmpdir(),'exostratum-volume-'));
 const mime={'.html':'text/html; charset=utf-8','.js':'text/javascript; charset=utf-8','.css':'text/css; charset=utf-8','.png':'image/png'};
 const server=createServer(async(req,res)=>{try{
  const path=new URL(req.url,'http://localhost').pathname,f=resolve(root,'.'+decodeURIComponent(path==='/'?'/index.html':path));if(!f.startsWith(root+sep)){res.writeHead(403);res.end();return;}let data=await readFile(f);
@@ -42,7 +42,7 @@ try{
  const fixture={version:2,seed:7,units:units.map(p=>({...p,volumeGrid:true})),powerOverride:true};
  await call('Page.enable');await call('Runtime.enable');await call('Emulation.setDeviceMetricsOverride',{width:1280,height:800,deviceScaleFactor:1,mobile:false});
  await call('Page.addScriptToEvaluateOnNewDocument',{source:`if(!sessionStorage.getItem('basicFactoryFixture')){localStorage.setItem('ashfall.volume.v2.7',${JSON.stringify(JSON.stringify(fixture))});sessionStorage.setItem('basicFactoryFixture','1');}`});
- await call('Page.navigate',{url:base+'/?world=volume&seed=7'});
+ await call('Page.navigate',{url:base+'/?seed=7'});
 
  const anchorReading=()=>get('(()=>{const p=s.units.find(p=>p.kind==="drill");return p?.volumeLastPoint&&({point:p.volumeLastPoint,edits:v.world.edits.size,revision:v.worldEditRevision??0})})()');
  const firstAnchor=await until(anchorReading,'actual drill support anchor',400);

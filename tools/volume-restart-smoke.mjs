@@ -8,7 +8,7 @@ import {createMatch,addPlayer} from '../shared/simulation/match.js';
 import {serializeVolumeMatch} from '../shared/simulation/volume-match.js';
 const root=resolve(process.argv[2]||'dist'),label=process.argv[3]||'restart',out=resolve('.dot-reports/volume-restart-'+label),chrome=process.env.CHROME_PATH;
 if(!chrome||!/^[-\w]+$/.test(label))throw Error('CHROME_PATH and safe label required');
-await mkdir(out,{recursive:true});const profile=await mkdtemp(join(tmpdir(),'ashfall-volume-restart-'));
+await mkdir(out,{recursive:true});const profile=await mkdtemp(join(tmpdir(),'exostratum-volume-restart-'));
 const mime={'.html':'text/html; charset=utf-8','.js':'text/javascript; charset=utf-8','.css':'text/css; charset=utf-8','.png':'image/png'};
 const server=createServer(async(req,res)=>{try{const path=new URL(req.url,'http://localhost').pathname,f=resolve(root,'.'+decodeURIComponent(path==='/'?'/index.html':path));if(!f.startsWith(root+sep)){res.writeHead(403);res.end();return;}let data=await readFile(f);if(/[/\\]assets[/\\]index-[^/\\]+\.js$/.test(f))data=Buffer.from(data.toString('utf8').replace(/new ([\w$]+)\.Game\(\{type:\1\.AUTO,parent:"game"/,'window.__ashTestGame=new $1.Game({type:$1.AUTO,parent:"game"'));res.setHeader('content-type',mime[extname(f)]||'application/octet-stream');res.end(data);}catch{res.writeHead(404);res.end();}});
 await new Promise(r=>server.listen(0,'127.0.0.1',r));const base='http://127.0.0.1:'+server.address().port;
@@ -29,7 +29,7 @@ try{
  const other=JSON.stringify(serializeVolumeMatch(createMatch(0,8,{volume:true}))),trail=JSON.stringify({surface:[0,0,3072],points:[[0,0,3030]],known:true});
  await call('Page.enable');await call('Runtime.enable');await call('Emulation.setDeviceMetricsOverride',{width:1280,height:800,deviceScaleFactor:1,mobile:false});
  await call('Page.addScriptToEvaluateOnNewDocument',{source:`if(!sessionStorage.getItem('restartFixture')){localStorage.setItem('ashfall.volume.v2.7',${JSON.stringify(JSON.stringify(raw))});localStorage.setItem('ashfall.volume.v2.8',${JSON.stringify(other)});localStorage.setItem('ashfall.cave-trail.v1.7',${JSON.stringify(trail)});sessionStorage.setItem('restartFixture','1');}`});
- await call('Page.navigate',{url:base+'/?world=volume&seed=7'});
+ await call('Page.navigate',{url:base+'/?seed=7'});
  const lost=await until(async()=>{const s=await state();return s?.phase==='lost'&&s.core===0&&!s.resultHidden&&s;},'saved defeated game');await shot('01-defeat');console.log('VOLUME_RESTART_BEFORE',JSON.stringify({phase:lost.phase,core:lost.core,wave:lost.wave,seed:lost.seed}));
  const button=await evaluate(`(()=>{const r=document.querySelector('#restart').getBoundingClientRect();return {x:r.x+r.width/2,y:r.y+r.height/2}})()`);await call('Input.dispatchMouseEvent',{type:'mousePressed',button:'left',clickCount:1,...button});await call('Input.dispatchMouseEvent',{type:'mouseReleased',button:'left',clickCount:1,...button});
  const fresh=await until(async()=>{const s=await state().catch(()=>null);return s&&s.phase==='prepare'&&s.core===150&&s.resultHidden&&s;},'fresh game after actual restart button',140);assert.equal(fresh.seed,7);assert.equal(fresh.wave,0);assert.equal(fresh.edits,0);assert.equal(fresh.other,other);assert.notEqual(fresh.saved?.phase,'lost');await shot('02-restarted');

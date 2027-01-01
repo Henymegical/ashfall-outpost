@@ -17,7 +17,7 @@ import {RIFT_PROFILE} from '../shared/simulation/volume-rift-facility.js';
 const mode=undefined;
 const root=resolve(process.argv[2]||'dist'),label=process.argv[3]||'current',out=resolve('.dot-reports/volume-rift-'+label),chrome=process.env.CHROME_PATH;
 if(!chrome||!/^[-\w]+$/.test(label))throw Error('CHROME_PATH and safe label required');
-await mkdir(out,{recursive:true});const profile=await mkdtemp(join(tmpdir(),'ashfall-volume-'));
+await mkdir(out,{recursive:true});const profile=await mkdtemp(join(tmpdir(),'exostratum-volume-'));
 const mime={'.html':'text/html; charset=utf-8','.js':'text/javascript; charset=utf-8','.css':'text/css; charset=utf-8','.png':'image/png'};
 const server=createServer(async(req,res)=>{try{
  const path=new URL(req.url,'http://localhost').pathname,f=resolve(root,'.'+decodeURIComponent(path==='/'?'/index.html':path));if(!f.startsWith(root+sep)){res.writeHead(403);res.end();return;}let data=await readFile(f);
@@ -48,7 +48,7 @@ try{
  const save=serializeVolumeMatch(fixture);
  await call('Page.enable');await call('Runtime.enable');await call('Emulation.setDeviceMetricsOverride',{width:1280,height:800,deviceScaleFactor:1,mobile:false});
  await call('Page.addScriptToEvaluateOnNewDocument',{source:"try{if(!localStorage.getItem('ashfall.volume.v2.7'))localStorage.setItem('ashfall.volume.v2.7',"+JSON.stringify(JSON.stringify(save))+");}catch{}"});
- await call('Page.navigate',{url:base+'/?world=volume&seed=7'});
+ await call('Page.navigate',{url:base+'/?seed=7'});
  const start=await until(()=>get("v.session&&s.snapshot?.volumeRift&&v.world.riftFacility&&v.renderer.metrics.water.triangles>0&&!document.querySelector('#volume-rift-panel').hidden&&({rift:s.snapshot.volumeRift,metrics:v.renderer.metrics,position:v.actor.position,health:v.actor.health})"),'physical Rift water and local panel',700);
  assert.equal(start.rift.routes[0].unsafe,true);assert.equal(start.rift.routes[1].unsafe,false);assert.equal(start.metrics.gl,0);await shot('01-flooded-archive');console.log('RIFT_BROWSER_INITIAL',JSON.stringify(start));
  await evaluate("document.querySelector('[data-rift-toggle]').click()");

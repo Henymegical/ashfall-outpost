@@ -1,5 +1,4 @@
 import {INK,outline,stroke,hull} from './surface-creature-brush.js';
-import {projectSurface} from '../shared/simulation/terrain.js';
 import {surfaceProfile} from '../shared/simulation/surface-ecology.js';
 // A basalt-dwelling lithovore resembles a squat broken stone while at rest.
 // Opening plates reveal its warm organ, then a short directional tongue snaps
@@ -38,19 +37,4 @@ export function mimicPose(enemy,clock){
   const attack=enemy.lastAttackAt>0&&clock>=enemy.lastAttackAt?Math.max(0,Math.min(1,1-(clock-enemy.lastAttackAt)/260)):0;
   const locked=enemy.windupUntil>clock||attack>0;
   return {x:locked?(enemy.aimX??enemy.dx??-1):(enemy.dx??-1),y:locked?(enemy.aimY??enemy.dy??0):(enemy.dy??0),attack};
-}
-
-// The exact simulated heading and world-space reach, converted to sprite-local
-// coordinates at the same projected foot that was used by the renderer.
-export function mimicLashPoint(enemy,pose,distance,z=3,foot=projectSurface(enemy.x,enemy.y)){
-  const len=Math.hypot(pose.x,pose.y)||1;
-  const p=projectSurface(enemy.x+pose.x/len*distance,enemy.y+pose.y/len*distance,z);
-  return {x:p.x-foot.x,y:p.y-foot.y};
-}
-
-// Five equal warning segments separated by four equal gaps. Their outer
-// endpoints are the two exact cone limits, and the centre spans the lock.
-export function mimicTellSegments(enemy){
-  const profile=surfaceProfile('mimic'),heading=Math.atan2(enemy.aimY??enemy.dy,enemy.aimX??enemy.dx),half=Math.acos(profile.arc),step=half*2/9;
-  return Array.from({length:5},(_,i)=>({a:heading-half+step*i*2,b:heading-half+step*(i*2+1),radius:profile.reach}));
 }

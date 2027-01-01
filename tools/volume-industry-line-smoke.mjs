@@ -15,7 +15,7 @@ import {createVolumePlayer} from '../shared/simulation/planet-volume-player.js';
 import {serializeVolumeMatch,reconcileVolumeSurface} from '../shared/simulation/volume-match.js';
 const root=resolve(process.argv[2]||'dist'),label=process.argv[3]||'current',out=resolve('.dot-reports/volume-industry-line-'+label),chrome=process.env.CHROME_PATH;
 if(!chrome||!/^[-\w]+$/.test(label))throw Error('CHROME_PATH and safe label required');
-await mkdir(out,{recursive:true});const profile=await mkdtemp(join(tmpdir(),'ashfall-volume-'));
+await mkdir(out,{recursive:true});const profile=await mkdtemp(join(tmpdir(),'exostratum-volume-'));
 const mime={'.html':'text/html; charset=utf-8','.js':'text/javascript; charset=utf-8','.css':'text/css; charset=utf-8','.png':'image/png'};
 const server=createServer(async(req,res)=>{try{
  const path=new URL(req.url,'http://localhost').pathname,f=resolve(root,'.'+decodeURIComponent(path==='/'?'/index.html':path));if(!f.startsWith(root+sep)){res.writeHead(403);res.end();return;}let data=await readFile(f);
@@ -45,7 +45,7 @@ try{
  const fixture=serializeVolumeMatch(m);
  await call('Page.enable');await call('Runtime.enable');await call('Emulation.setDeviceMetricsOverride',{width:1280,height:800,deviceScaleFactor:1,mobile:false});
  await call('Page.addScriptToEvaluateOnNewDocument',{source:`if(!sessionStorage.getItem('industryLineFixture')){localStorage.setItem('ashfall.volume.v2.7',${JSON.stringify(JSON.stringify(fixture))});sessionStorage.setItem('industryLineFixture','1');}`});
- await call('Page.navigate',{url:base+'/?world=volume&seed=7'});
+ await call('Page.navigate',{url:base+'/?seed=7'});
  await until(()=>get('v.session&&s.snapshot?.worldMode==="volume"&&s.units.length===2'),'real solo authority');
  const initial=await get('v.actor.position');await until(()=>get('Math.hypot(...v.actor.position.map((x,i)=>x-'+JSON.stringify(a.volumeActor.position)+'[i]))<15'),'saved physical build site');
  const plan=[['drill',3008,2976],['belt',3072,2976],['furnace',3104,2976],['belt',3168,2976],['crate',3200,2976],['machine',3072,3040]];

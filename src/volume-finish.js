@@ -1,7 +1,7 @@
 import Phaser from 'phaser';
 import {finishUniforms,finishFunctions,bindFinishUniforms} from './graphics-finish-shader.js';
 import {graphicsSettings,SHADER_OPTIONS} from './graphics-settings.js';
-const NAME='AshfallVolumeFinish',registered=new WeakSet();
+const NAME='ExostratumVolumeFinish',registered=new WeakSet();
 const fragment=`
 precision mediump float;
 uniform sampler2D uMainSampler;

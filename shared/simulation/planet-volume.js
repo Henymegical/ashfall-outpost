@@ -1,6 +1,6 @@
 import {RIFT_PROFILE,createRiftFacility,riftFacilityDensity,riftStructureProtected} from './volume-rift-facility.js';
 import {volumeIndustrialGeologyPlan} from './volume-industrial-geology-plan.js';
-// Canonical compact planet for the actual Ashfall migration. All material,
+// Canonical compact planet for the actual Exostratum migration. All material,
 // empty space, caves and excavation use stable lattice addresses in one
 // XYZ volume. A chart is never an address for underground simulation.
 // Positive density is solid rock, negative density is traversable air.

@@ -12,7 +12,7 @@ import {physicalVolumeGridGround,radialToVolumeGrid,volumeDistanceToFootprint} f
 import {planetTangentBasis} from '../shared/simulation/planet-camera.js';
 const root=resolve(process.argv[2]||'dist'),label=process.argv[3]||'slide',out=resolve('.dot-reports/volume-slide-'+label),chrome=process.env.CHROME_PATH;
 if(!chrome||!/^[-\w]+$/.test(label))throw Error('CHROME_PATH and safe label required');
-await mkdir(out,{recursive:true});const profile=await mkdtemp(join(tmpdir(),'ashfall-volume-slide-'));
+await mkdir(out,{recursive:true});const profile=await mkdtemp(join(tmpdir(),'exostratum-volume-slide-'));
 const mime={'.html':'text/html; charset=utf-8','.js':'text/javascript; charset=utf-8','.css':'text/css; charset=utf-8','.png':'image/png'};
 const server=createServer(async(req,res)=>{try{const path=new URL(req.url,'http://localhost').pathname,f=resolve(root,'.'+decodeURIComponent(path==='/'?'/index.html':path));if(!f.startsWith(root+sep)){res.writeHead(403);res.end();return;}let data=await readFile(f);if(/[/\\]assets[/\\]index-[^/\\]+\.js$/.test(f))data=Buffer.from(data.toString('utf8').replace(/new ([\w$]+)\.Game\(\{type:\1\.AUTO,parent:"game"/,'window.__ashTestGame=new $1.Game({type:$1.AUTO,parent:"game"'));res.setHeader('content-type',mime[extname(f)]||'application/octet-stream');res.end(data);}catch{res.writeHead(404);res.end();}});
 await new Promise(r=>server.listen(0,'127.0.0.1',r));const base='http://127.0.0.1:'+server.address().port;
@@ -33,7 +33,7 @@ try{
  const ground=physicalVolumeGridGround(world,x,y,{accurate:true}),pos=vadd(ground,vscale(vnorm(ground),3)),target=physicalVolumeGridGround(world,x+80,y+60,{accurate:true}),up=vnorm(pos),delta=vsub(target,pos),heading=vnorm(vsub(delta,vscale(up,vdot(delta,up)))),frame=planetTangentBasis(pos,heading),yaw=-Math.PI/6,forward=vadd(vscale(heading,Math.sin(yaw)),vscale(frame.right,-Math.cos(yaw)));
  player.volumeActor=createVolumePlayer(world,{position:pos,forward});const raw=serializeVolumeMatch(match),expectedVersion=JSON.parse(await readFile(resolve('package.json'),'utf8')).version,expectedCommit=process.env.EXPECTED_COMMIT??'dev';
  await call('Page.enable');await call('Runtime.enable');await call('Emulation.setDeviceMetricsOverride',{width:1280,height:800,deviceScaleFactor:1,mobile:false});
- await call('Page.addScriptToEvaluateOnNewDocument',{source:`if(!sessionStorage.getItem('slideFixture')){localStorage.setItem('ashfall.volume.v2.7',${JSON.stringify(JSON.stringify(raw))});sessionStorage.setItem('slideFixture','1');}`});await call('Page.navigate',{url:base+'/?world=volume&seed=7'});
+ await call('Page.addScriptToEvaluateOnNewDocument',{source:`if(!sessionStorage.getItem('slideFixture')){localStorage.setItem('ashfall.volume.v2.7',${JSON.stringify(JSON.stringify(raw))});sessionStorage.setItem('slideFixture','1');}`});await call('Page.navigate',{url:base+'/?seed=7'});
  const start=await until(async()=>{const s=await state();return s?.position&&s?.label&&s;},'real sphere and HUD');const before=radialToVolumeGrid(start.position);assert.equal(start.label,expectedVersion+' · '+expectedCommit);assert.ok(start.rect.x<20&&start.rect.bottom>start.height-20&&start.rect.width>40);assert.ok(Math.abs(start.yaw-yaw)<.01);assert.ok(Math.abs(before.x-x)<3&&Math.abs(before.y-y)<3);await shot('01-core-before-slide');
  await call('Input.dispatchKeyEvent',{type:'keyDown',code:'KeyD',key:'d',windowsVirtualKeyCode:68});
  let closest=Infinity,samples=0;try{

@@ -14,7 +14,7 @@ import {unit} from '../shared/simulation/factory.js';
 const resume=JSON.parse(await readFile(process.env.VOLUME_COOLER_RESUME,'utf8'));assert.ok(resume.seed===7&&resume.research?.volume?.waterDelivered>=4&&resume.units.some(p=>p.kind==='crate'&&p.water>=4&&p.y<2304),'genuine previous normal water district save');
 const root=resolve(process.argv[2]||'dist'),label=process.argv[3]||'current',out=resolve('.dot-reports/volume-cooler-'+label),chrome=process.env.CHROME_PATH;
 if(!chrome||!/^[-\w]+$/.test(label))throw Error('CHROME_PATH and safe label required');
-await mkdir(out,{recursive:true});const profile=await mkdtemp(join(tmpdir(),'ashfall-volume-'));
+await mkdir(out,{recursive:true});const profile=await mkdtemp(join(tmpdir(),'exostratum-volume-'));
 const mime={'.html':'text/html; charset=utf-8','.js':'text/javascript; charset=utf-8','.css':'text/css; charset=utf-8','.png':'image/png'};
 const server=createServer(async(req,res)=>{try{
  const path=new URL(req.url,'http://localhost').pathname,f=resolve(root,'.'+decodeURIComponent(path==='/'?'/index.html':path));if(!f.startsWith(root+sep)){res.writeHead(403);res.end();return;}let data=await readFile(f);
@@ -39,7 +39,7 @@ qa: try{
  const press=async(code,down=true)=>call('Input.dispatchKeyEvent',{type:down?'keyDown':'keyUp',code:code.length===1?'Key'+code:code,key:code.length===1?code.toLowerCase():code,windowsVirtualKeyCode:code.length===1?code.charCodeAt(0):code==='Escape'?27:0});
  const tap=async(code)=>{await press(code);await press(code,false);await wait(130);};
  const pointer=async(p,type='mouseMoved',extra={})=>call('Input.dispatchMouseEvent',{type,x:p.x,y:p.y,...extra});
- await call('Page.enable');await call('Runtime.enable');await call('Emulation.setDeviceMetricsOverride',{width:1280,height:800,deviceScaleFactor:1,mobile:false});const preload=await call('Page.addScriptToEvaluateOnNewDocument',{source:'if(location.origin==='+JSON.stringify(base)+')localStorage.setItem("ashfall.volume.v2.7",'+JSON.stringify(JSON.stringify(resume))+')'});await call('Page.navigate',{url:base+'/?world=volume&seed=7'});
+ await call('Page.enable');await call('Runtime.enable');await call('Emulation.setDeviceMetricsOverride',{width:1280,height:800,deviceScaleFactor:1,mobile:false});const preload=await call('Page.addScriptToEvaluateOnNewDocument',{source:'if(location.origin==='+JSON.stringify(base)+')localStorage.setItem("ashfall.volume.v2.7",'+JSON.stringify(JSON.stringify(resume))+')'});await call('Page.navigate',{url:base+'/?seed=7'});
  const start=await until(async()=>{const p=await state();return p?.metrics?.chunks>=8&&await get('!!v.session&&!!s.snapshot')&&p;},'normal actual water district');await call('Page.removeScriptToEvaluateOnNewDocument',{identifier:preload.identifier});assert.ok(start.metrics.triangles>0&&start.health>0);assert.equal(await get('s.snapshot.powerOverride'),false);assert.equal(await get('s.snapshot.research.volume.testAccess??false'),false);await shot('01-normal-expedition');
 
  const world=createPlanetVolume(7,resume.volumeWorld),cool={kind:'cooler',x:3392,y:2112},furnace=resume.units.find(p=>p.kind==='furnace'&&p.x===3456&&p.y===2112),warehouse=resume.units.find(p=>p.kind==='crate'&&p.x===3552&&p.y===2112);assert.ok(furnace&&warehouse);

@@ -6,3 +6,7 @@ dist/
 .env
 .env.*
 .dot-reports/
+
+# Local candidate builds and dependency links
+dist-*/
+node_modules

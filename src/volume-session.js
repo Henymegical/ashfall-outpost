@@ -30,13 +30,13 @@ import {invalidatePropIndex} from '../shared/simulation/prop-index.js';
 import {createGear} from '../shared/simulation/expedition-gear.js';
 
 const ERRORS={'repair-required':'Восстанови ядро до 100 и площадку до 80 HP','raid-active':'Дождись окончания атаки','cooling-unavailable':'Подключи действующий водяной контур','no-ore':'Для ручного ремонта нужны 2 реголита или 6 камней','full':'Объект уже исправен','assembly-in-progress':'Готовые секции нельзя разобрать; текущий этап можно отменить','already-working':'Этап уже выполняется','assembly-complete':'Все секции уже собраны','haul-retarget-unavailable':'Сначала подтверди автоматическую доставку 8 единиц, включая 2 гематита','haul-retarget-busy':'Сними пустую головку и дождись пустой капсулы наверху','head-unavailable':'Сначала доставь 8 единиц сырья; нужен свободный бур','mount-on-sidewall':'Головка устанавливается на боковую стену','no-reachable-mineral-face':'Нужна доступная породная грань','no-stable-foundation':'Нужен устойчивый пол под опорами','invalid-head-placement':'Установи головку на нижней площадке','haul-unavailable':'Сначала заверши первую шахту; доступна одна линия','haul-busy':'Капсула занята или ты не у площадки','haul-owner':'Кабель прокладывает другой участник','haul-station-missing':'Восстанови верхнюю лебёдку на прежней площадке','shaft-head-distance':'Нужна лебёдка рядом с оголовком ствола, не над отверстием','haul-blocked':'Кабель упёрся в породу. Смотай или измени маршрут','invalid-landing':'Закрепи кабель на глубине от 70 до 650 м','line-too-long':'Длина кабеля ограничена','rock-in-cable-path':'Кабель упёрся в породу','wrong-zone':'Действие здесь недоступно','no-target':'Нет цели','out-of-range':'Подойди ближе','too-far':'Слишком далеко','uneven-ground':'Нужна ровная площадка','materials':'Не хватает материалов','no-power':'Нужно настоящее питание ядра','research-incomplete':'Сначала подтверди соответствующее полевое испытание','gear-complete':'Этот полевой модуль уже установлен','occupied':'Место занято','no-stock':'Нет в рюкзаке','core-heat':'Слишком горячо','unavailable':'Система ещё недоступна','already-level':'Площадка уже ровная','protected-mouth':'Природный вход нельзя срезать','player-blocking':'Отойди от площадки','cooldown':'Инструмент восстанавливается','soil-needed':'Для засыпки нужен камень','cave-floor-required':'Выбери пол пещеры, а не стену или потолок','sample-height':'Выбери новую опорную высоту','height-range':'Слишком большой перепад высоты'};
-export const volumeSessionRequested=(search=location.search)=>new URLSearchParams(search).get('world')==='volume';
+export const volumeSessionRequested=()=>true;
 export function attachVolumeSession(scene,state){
  const params=new URLSearchParams(location.search),solo=!params.has('coop'),local=solo||params.get('coop')==='local',testAccess=volumeTestRequested(location.search),world=state.world,actor=state.actor,peerViews=new Map(),commands=new Map();
  let sequence=0,action=0,initialized=false,epoch=-1,accumulator=0,pending=[],offset=[0,0,0],ended=false,connected=false,restartPending=false,session=null,latest=null,motion=createVolumeMotion(actor.position);
  const restartButton=document.getElementById('restart'),resultPanel=document.getElementById('game-result');
  const panel=document.getElementById('coop-panel'),status=document.getElementById('coop-status'),invite=document.getElementById('coop-invite'),inviteRow=document.getElementById('coop-invite-row');
- panel.hidden=solo;if(testAccess){const badge=document.createElement('span');badge.className='panel';badge.id='volume-test-badge';badge.textContent='ИСПЫТАНИЯ · КОПИЯ';badge.title='Тестовые модули разблокированы; обычное сохранение не изменяется';document.querySelector('#right').prepend(badge);scene.events.once('shutdown',()=>badge.remove());}panel.querySelector('.mode-link').href='/?world=volume&seed='+scene.seed;
+ panel.hidden=solo;if(testAccess){const badge=document.createElement('span');badge.className='panel';badge.id='volume-test-badge';badge.textContent='ИСПЫТАНИЯ · КОПИЯ';badge.title='Тестовые модули разблокированы; обычное сохранение не изменяется';document.querySelector('#right').prepend(badge);scene.events.once('shutdown',()=>badge.remove());}panel.querySelector('.mode-link').href='/?seed='+scene.seed;
  const setStatus=value=>{connected=value==='connected';status.textContent=value==='connected'?(local?'Локальная сессия · планета':'Кооператив · планета'):value==='reconnecting'?'Переподключение…':value==='closed'?'Соединение закрыто':'Подключение…';if(!connected){pending=[];accumulator=0;restartPending=false;state.headPending=null;}restartButton.disabled=!solo&&(!connected||restartPending);};
  const feedback=message=>{if(scene.inBag)document.getElementById('modal-feedback').textContent=message;else scene.message(message);};
  state.dispatch=(type,fields={},label)=>{if(state.menuOpen||scene.phase==='lost'||scene.phase==='won')return;if(!connected||!session){feedback('Подключение к миру…');return;}const id=++action;commands.set(id,{type,label,action:fields.action});session.send({type,id,...fields});return id;};
@@ -75,8 +75,7 @@ export function attachVolumeSession(scene,state){
   if(s.bag)Object.assign(gameState,s.bag,{coreHealth:s.coreHealth});
   if(s.stock)Object.assign(scene.stock,s.stock);
   state.syncNature?.(s.natural);
-  scene.research=s.research??scene.research;scene.expedition.rocketModules=s.cave.rocketModules??0;scene.expedition.scanner=s.cave.scanner??0;
-  scene.expedition.sample=s.cave.expedition??scene.expedition.sample;
+  scene.research=s.research??scene.research;
   const personal=s.players[session.playerId];if(personal){scene.equipped=personal.equipped;scene.gear=createGear({suit:personal.suitLevel,cutter:personal.cutterLevel});}
   state.serverMining=raw.mining;state.serverMiningDirection=raw.miningDirection??null;state.serverMiningImpact=raw.miningImpact??null;state.syncCombat?.(s);
   resultPanel.hidden=s.phase!=='lost'&&s.phase!=='won';restartButton.disabled=!solo&&(!connected||restartPending)||Boolean(state.restarting);if(s.phase==='lost'){document.getElementById('result-text').textContent='Ядро уничтожено. Создай новую экспедицию.';}
@@ -129,10 +128,10 @@ export function attachVolumeSession(scene,state){
    applyVolumeGraphicsFog(view,volumeDepth(world,view.volumeRender)>40?0:volumeFogAt(state,view.volumeRender));const facing=p.facingWorld?projectPlanetFacing(state.camera,view.volumeRender,p.facingWorld):{x:p.facing[0],y:p.facing[1]};placeActor(view,{x:q.x,y:q.y},facing,false,{equipment:p.mining?'drill':'carbine',moving:p.moving,moveFacing:facing,mining:p.mining/1100,time});view.setScale(q.scale).setDepth(volumeRenderDepth(state.camera,q,.02));
   }
  };
- scene.startWave=()=>state.dispatch('start-wave');scene.repair=()=>state.dispatch('repair',{},()=> 'Ремонт выполнен');scene.useFieldMedgel=()=>state.dispatch('medgel-use');scene.upgradeScanner=()=>state.dispatch('scanner');
+ scene.startWave=()=>state.dispatch('start-wave');scene.repair=()=>state.dispatch('repair',{},()=> 'Ремонт выполнен');scene.useFieldMedgel=()=>state.dispatch('medgel-use');
   const power=document.getElementById('power');power.onclick=()=>{state.dispatch('power-all');power.blur();};
  scene.keys.F.on('up',()=>state.dispatch('volume-mine-stop'));
- const oldInteract=scene.interact.bind(scene);scene.interact=key=>{
+ scene.interact=key=>{
   if(scene.building&&key==='R'&&scene.ghost){const p=rotateBody(scene.ghost);scene.dir=p.dir;scene.portLane=p.portLane;return;}
   if(scene.building&&key==='Z'){const p=scene.ghost;if(p&&outputs.includes(p.kind)){p.volumeGrid=true;rotateOutput(p);scene.dir=p.dir;scene.portLane=p.portLane;scene.updateStatus();}return;}
   const p=scene.openUnit??scene.targetUnit();if(!p?.id)return feedback('Наведи курсор на постройку');
@@ -179,8 +178,8 @@ export function attachVolumeSession(scene,state){
   try{
    if(local){
     try{session=await(await import('./volume-local-session.js')).connectVolumeLocalWorker({...handlers,seed:scene.seed,raw,volumeTestAccess:testAccess});}
-    catch(e){console.warn('Local worker fallback',e);session=(await import('../coop-build/src/coop/local-session.js')).connectLocal({...handlers,volume:true,seed:scene.seed,raw,volumeTestAccess:testAccess});}
-   }else session=await(await import('../coop-build/src/coop/colyseus-session.js')).connectColyseus({...handlers,volume:true,seed:scene.seed,roomId:params.get('room'),endpoint:outpostEndpoint(import.meta.env.VITE_OUTPOST_SERVER)});
+    catch(e){console.warn('Local worker fallback',e);session=(await import('./session/local-session.js')).connectLocal({...handlers,volume:true,seed:scene.seed,raw,volumeTestAccess:testAccess});}
+   }else session=await(await import('./session/colyseus-session.js')).connectColyseus({...handlers,volume:true,seed:scene.seed,roomId:params.get('room'),endpoint:outpostEndpoint(import.meta.env.VITE_OUTPOST_SERVER)});
    if(ended){session.close();return;}
    state.session=session;setStatus('connected');if(latest)applySnapshot(latest);if(state.menuOpen&&solo)session.setPaused?.(true);
    if(session.roomId){const url=new URL(location.href);url.searchParams.set('seed',scene.seed);url.searchParams.set('room',session.roomId);invite.value=url.href;inviteRow.hidden=false;invite.onclick=()=>invite.select();}

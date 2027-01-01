@@ -41,7 +41,7 @@ test('radiator pairs on spherical edges, does not stack or cool through blocked 
 
 test('cooler unlock, stock, inventory, and saved thermal work are authoritative',async()=>{
  const {createMatch,addPlayer}=await import('./match.js');const {serializeVolumeMatch}=await import('./volume-match.js');const {volumeBuildAvailable}=await import('./factory.js');const {recipeFor,recoverCargoForDismantle}=await import('./inventory.js');
- assert.equal(volumeBuildAvailable('cooler',{waterDelivered:3}),false);assert.equal(volumeBuildAvailable('cooler',{waterDelivered:4}),true);assert.equal(recipeFor('cooler',false),null);assert.deepEqual(recipeFor('cooler',true).ingredients,{iron:3,copper:3,metal:2});
+ assert.equal(volumeBuildAvailable('cooler',{waterDelivered:3}),false);assert.equal(volumeBuildAvailable('cooler',{waterDelivered:4}),true);assert.ok(recipeFor('cooler'));assert.deepEqual(recipeFor('cooler',true).ingredients,{iron:3,copper:3,metal:2});
  const m=createMatch(0,7,{volume:true}),a=addPlayer(m,'local');assert.equal(a.stock.cooler,5);const c={...U('cooler',3136,3040),id:'qa-cooler',water:4,coolingWorkMs:6500,coolantE:6,thermalD:120,process:'cooling'};m.units.push(c);m.unitsById.set(c.id,c);const raw=serializeVolumeMatch(m),restored=createMatch(0,7,{volume:true,raw:JSON.parse(JSON.stringify(raw))}),r=restored.units.find(p=>p.kind==='cooler');assert.equal(r.water,4);assert.equal(r.coolingWorkMs,6500);assert.equal(r.process,'');assert.equal(r.coolantE,6);assert.equal(r.thermalD,120);const bag={water:0};assert.ok(recoverCargoForDismantle(r,bag));assert.equal(bag.water,4);assert.equal(r.water,0);
 });
 

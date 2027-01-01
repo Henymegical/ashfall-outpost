@@ -50,7 +50,7 @@ export function createHostedPreview({accessKey,secret,secure=true,dist=resolve('
   // Bind the served HTML to this exact deployment at request time, rather
   // than ask a newer server for a hash after an older script has loaded.
   const deployedCommit=/^[a-f0-9]{40}$/.test(process.env.RENDER_GIT_COMMIT??'')?process.env.RENDER_GIT_COMMIT:null;
-  if(deployedCommit){const page=readFileSync(resolve(dist,'index.html'),'utf8').replace(/<\/head>/i,'<meta name="ashfall-build-commit" content="'+deployedCommit+'"></head>');app.get(['/','/index.html'],(_req,res)=>res.status(200).type('html').send(page));}
+  if(deployedCommit){const page=readFileSync(resolve(dist,'index.html'),'utf8').replace(/<\/head>/i,'<meta name="exostratum-build-commit" content="'+deployedCommit+'"></head>');app.get(['/','/index.html'],(_req,res)=>res.status(200).type('html').send(page));}
   app.use(express.static(dist,{index:'index.html',dotfiles:'deny',fallthrough:true}));
   app.use((_req,res)=>res.status(404).type('text').send('Not found'));
  }});
@@ -77,5 +77,5 @@ export function createHostedPreview({accessKey,secret,secure=true,dist=resolve('
 if(import.meta.url===pathToFileURL(resolve(process.argv[1]??'')).href){
  const local=process.argv.includes('--local-test'),host=local?'127.0.0.1':'0.0.0.0',port=Number(process.env.PORT??8080);
  const preview=createHostedPreview({accessKey:process.env.OUTPOST_ACCESS_KEY,secret:process.env.OUTPOST_COOKIE_SECRET,secure:!local,dist:resolve(process.env.OUTPOST_DIST??'dist')});
- await preview.listen(port,host);console.log('Ashfall protected preview listens on '+host+':'+port);
+ await preview.listen(port,host);console.log('Exostratum protected preview listens on '+host+':'+port);
 }

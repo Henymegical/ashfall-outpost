@@ -1,6 +1,6 @@
 import Phaser from 'phaser';
 import {VOLUME_FOG_GLSL_COLOR} from './volume-distance-fog.js';
-const NAME='AshfallVolumeDistanceFog';
+const NAME='ExostratumVolumeDistanceFog';
 // Phaser's ordinary batched sprite vertex already carries a float tint
 // effect. Values 3..4 encode this material's per-vertex scattering amount,
 // without a new uniform/flush for every plant or machine. Alpha and texture

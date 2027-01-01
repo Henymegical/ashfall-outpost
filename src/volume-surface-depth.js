@@ -112,7 +112,7 @@ export function bindVolumeSurfaceDepthSprite(view,state,point,normal,projection,
  const original=view.renderWebGL;
  view.renderWebGL=(renderer,src,camera,parentMatrix)=>{
   const input=src.volumeSurfaceDepthInput,c=state.camera;
-  if(!state.surfaceDepthReady||!input||!c||src.alpha<=0||src.pipeline?.name!=='AshfallVolumeDistanceFog')return original.call(src,renderer,src,camera,parentMatrix);
+  if(!state.surfaceDepthReady||!input||!c||src.alpha<=0||src.pipeline?.name!=='ExostratumVolumeDistanceFog')return original.call(src,renderer,src,camera,parentMatrix);
   const texture=src.frame,originX=src.displayOriginX,originY=src.displayOriginY,width=texture.cutWidth,height=texture.cutHeight,alpha=Math.max(0,Math.min(1,src.alpha*(camera.alpha??1)));
   const tint=(((alpha*255|0)<<24)|0xffffff)>>>0,m=camera.matrix,r=src.rotation??0,cos=Math.cos(r),sin=Math.sin(r),scale=Math.max(.001,input.projection.scale),ox=src.x-camera.scrollX*(src.scrollFactorX??1),oy=src.y-camera.scrollY*(src.scrollFactorY??1);
   const depth=input.bodyRadius>0?createVolumeFaunaDepthProjector(c,input.point,input.normal,input.bodyRadius):createVolumeSurfaceDepthProjector(c,input.point,input.normal);
