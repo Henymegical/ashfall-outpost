@@ -1,4 +1,4 @@
-import {caveHeadShadowGLSL,bindCaveHeadShadow} from './volume-cave-head-shadow.js';
+import {caveHeadShadowGLSL,bindCaveHeadLighting,CAVE_HEAD_LIGHT_UNIFORMS} from './volume-cave-head-shadow.js';
 import {vnorm,vscale,vadd,vsub,vdot} from '../shared/simulation/planet-volume.js';
 import {projectPlanetPoint} from '../shared/simulation/planet-camera.js';
 
@@ -55,9 +55,9 @@ void main(){
  gl_Position=vec4(dot(r,uRight)*2.*uScale/uSize.x,dot(r,uUp)*2.*uScale/uSize.y,depth,w);vUV=aUV;vOpacity=aOpacity;vWorld=aPosition;
 }`;
 const fragment=`
-precision highp float;uniform sampler2D uTexture;uniform float uHeadActive;varying vec2 vUV;varying float vOpacity;varying vec3 vWorld;
+precision highp float;uniform sampler2D uTexture;varying vec2 vUV;varying float vOpacity;varying vec3 vWorld;
 ${caveHeadShadowGLSL()}
-void main(){vec4 c=texture2D(uTexture,vUV);if(c.a<.025)discard;if(uHeadActive>.5){float fall=exp(-distance(vWorld,uHeadSource)/145.)*caveHeadVisibility(vWorld,normalize(vWorld));c.rgb=min(vec3(1.),c.rgb*(1.+.18*fall));}gl_FragColor=vec4(c.rgb,c.a*vOpacity);}
+void main(){vec4 c=texture2D(uTexture,vUV);if(c.a<.025)discard;if(uHeadActive>.5){float fall=caveHeadIrradiance(vWorld,normalize(vWorld),.2).x;c.rgb=min(vec3(1.),c.rgb*(1.+.20*fall)+vec3(.047,.031,.016)*fall);}gl_FragColor=vec4(c.rgb,c.a*vOpacity);}
 `;
 function compile(gl,type,source){const sh=gl.createShader(type);gl.shaderSource(sh,source);gl.compileShader(sh);if(!gl.getShaderParameter(sh,gl.COMPILE_STATUS))throw Error(gl.getShaderInfoLog(sh));return sh;}
 // The maximum live decor pool is below this fixed atlas. Each authored image
@@ -66,7 +66,7 @@ function compile(gl,type,source){const sh=gl.createShader(type);gl.shaderSource(
 const TILE=64,ATLAS_SIZE=1024,ATLAS_COLS=ATLAS_SIZE/TILE,ATLAS_SLOTS=ATLAS_COLS**2;
 export function createVolumeDepthBillboards(gl){
  const program=gl.createProgram(),vs=compile(gl,gl.VERTEX_SHADER,vertex),fs=compile(gl,gl.FRAGMENT_SHADER,fragment);gl.attachShader(program,vs);gl.attachShader(program,fs);gl.linkProgram(program);gl.deleteShader(vs);gl.deleteShader(fs);if(!gl.getProgramParameter(program,gl.LINK_STATUS))throw Error(gl.getProgramInfoLog(program));
- const pos=gl.getAttribLocation(program,'aPosition'),uv=gl.getAttribLocation(program,'aUV'),opacity=gl.getAttribLocation(program,'aOpacity'),supportBias=gl.getAttribLocation(program,'aSupportBias'),uniform=Object.fromEntries(['Eye','View','Right','Up','Size','Scale','Near','Far','Distance','Perspective','Texture','HeadActive','HeadSource','CaveHeadShadow','CaveShadowSource','CaveShadowActive'].map(s=>[s,gl.getUniformLocation(program,'u'+s)])),buffer=gl.createBuffer(),textures=new Map();
+ const pos=gl.getAttribLocation(program,'aPosition'),uv=gl.getAttribLocation(program,'aUV'),opacity=gl.getAttribLocation(program,'aOpacity'),supportBias=gl.getAttribLocation(program,'aSupportBias'),uniform=Object.fromEntries(['Eye','View','Right','Up','Size','Scale','Near','Far','Distance','Perspective','Texture',...CAVE_HEAD_LIGHT_UNIFORMS].map(s=>[s,gl.getUniformLocation(program,'u'+s)])),buffer=gl.createBuffer(),textures=new Map();
  const vertices=new Float32Array(ATLAS_SLOTS*24*7),free=Array.from({length:ATLAS_SLOTS},(_,i)=>ATLAS_SLOTS-1-i);
  // Zero the atlas on creation and whenever a reused slot is filled, so
  // transparent and padded texels cannot bleed from a former occupant.
@@ -106,7 +106,7 @@ export function createVolumeDepthBillboards(gl){
      if(adjusted)grounded++;drawn++;
     }
     if(drawn){
-     gl.useProgram(program);gl.uniform1f(uniform.HeadActive,headSource?1:0);bindCaveHeadShadow(gl,uniform,caveShadow,headSource??[0,0,0]);gl.uniform3fv(uniform.Eye,camera.eye);gl.uniform3fv(uniform.View,camera.view);gl.uniform3fv(uniform.Right,camera.right);gl.uniform3fv(uniform.Up,camera.up);gl.uniform2f(uniform.Size,camera.width,camera.height);gl.uniform1f(uniform.Scale,camera.scale);gl.uniform1f(uniform.Near,camera.near);gl.uniform1f(uniform.Far,camera.far);gl.uniform1f(uniform.Distance,camera.distance);gl.uniform1f(uniform.Perspective,camera.perspective??1);
+     gl.useProgram(program);bindCaveHeadLighting(gl,uniform,caveShadow,headSource,camera.headForward);gl.uniform3fv(uniform.Eye,camera.eye);gl.uniform3fv(uniform.View,camera.view);gl.uniform3fv(uniform.Right,camera.right);gl.uniform3fv(uniform.Up,camera.up);gl.uniform2f(uniform.Size,camera.width,camera.height);gl.uniform1f(uniform.Scale,camera.scale);gl.uniform1f(uniform.Near,camera.near);gl.uniform1f(uniform.Far,camera.far);gl.uniform1f(uniform.Distance,camera.distance);gl.uniform1f(uniform.Perspective,camera.perspective??1);
      gl.enable(gl.DEPTH_TEST);gl.depthFunc(gl.LEQUAL);gl.depthMask(false);gl.disable(gl.CULL_FACE);gl.enable(gl.BLEND);gl.blendFunc(gl.SRC_ALPHA,gl.ONE_MINUS_SRC_ALPHA);
      gl.uniform1i(uniform.Texture,0);gl.bindBuffer(gl.ARRAY_BUFFER,buffer);gl.bufferData(gl.ARRAY_BUFFER,vertices.subarray(0,verticesUsed*7),gl.DYNAMIC_DRAW);
      gl.enableVertexAttribArray(pos);gl.vertexAttribPointer(pos,3,gl.FLOAT,false,28,0);gl.enableVertexAttribArray(uv);gl.vertexAttribPointer(uv,2,gl.FLOAT,false,28,12);gl.enableVertexAttribArray(opacity);gl.vertexAttribPointer(opacity,1,gl.FLOAT,false,28,20);gl.enableVertexAttribArray(supportBias);gl.vertexAttribPointer(supportBias,1,gl.FLOAT,false,28,24);

@@ -20,7 +20,7 @@ export function caveShadowChunkInFace(center,source,face){const r=vsub(center,so
 const vert=`attribute vec3 aPosition;uniform vec3 uSource,uFace,uRight,uUp;varying vec3 vRay;void main(){vRay=aPosition-uSource;float z=dot(vRay,uFace);gl_Position=vec4(dot(vRay,uRight),dot(vRay,uUp),(${(FAR+NEAR).toFixed(2)}/${(FAR-NEAR).toFixed(2)})*z-(${(2*FAR*NEAR).toFixed(2)}/${(FAR-NEAR).toFixed(2)}),z);}`;
 const frag=`precision highp float;varying vec3 vRay;void main(){float z=min(.99999,length(vRay)/${FAR}.);vec2 p=fract(z*vec2(1.,255.));p.x-=p.y/255.;gl_FragColor=vec4(p,0.,1.);}`;
 export const caveHeadShadowGLSL=()=>`
-uniform samplerCube uCaveHeadShadow;uniform vec3 uCaveShadowSource,uHeadSource;uniform float uCaveShadowActive;
+uniform samplerCube uCaveHeadShadow;uniform vec3 uCaveShadowSource,uHeadSource,uHeadForward;uniform float uCaveShadowActive,uHeadActive;
 float caveDepthSample(vec3 ray){vec2 p=textureCube(uCaveHeadShadow,ray).rg;return p.r+p.g/255.;}
 float caveHeadVisibility(vec3 point,vec3 normal){
  if(uCaveShadowActive<.5)return 1.;vec3 r=point-uCaveShadowSource;float d=length(r);if(d<5.||d>${FAR}.)return 1.;vec3 dir=r/d;
@@ -30,6 +30,16 @@ float caveHeadVisibility(vec3 point,vec3 normal){
  // The moving helmet never snaps to a cached light position. Only its
  // visibility fades when it moved farther than the current shadow cache.
  float reliable=(1.-smoothstep(13.,31.,distance(uHeadSource,uCaveShadowSource)))*(1.-smoothstep(${(FAR*.83).toFixed(1)},${FAR}.,d));return mix(1.,lit*.2,reliable);
+}
+// Common direct-light response, used by terrain, minerals, water, decor and
+// particles. Direction inclines slightly towards the floor, independently
+// from the camera. The soft side fill preserves the readable expedition view.
+vec2 caveHeadIrradiance(vec3 point,vec3 normal,float incidenceWeight){
+ if(uHeadActive<.5)return vec2(0.);vec3 delta=point-uHeadSource;float d=length(delta);if(d>=260.)return vec2(0.);
+ vec3 ray=delta/max(.001,d),radial=normalize(uHeadSource),heading=normalize(uHeadForward-radial*.24);
+ float incidence=max(0.,dot(normal,-ray)),beam=.42+.58*smoothstep(-.18,.82,dot(ray,heading));
+ float fall=exp(-d/145.)*(1.-smoothstep(185.,260.,d));
+ return vec2(fall*beam*mix(1.,.35+.65*incidence,incidenceWeight)*caveHeadVisibility(point,normal),incidence);
 }
 `;
 function compile(gl,type,src){const s=gl.createShader(type);gl.shaderSource(s,src);gl.compileShader(s);if(!gl.getShaderParameter(s,gl.COMPILE_STATUS))throw Error(gl.getShaderInfoLog(s));return s;}
@@ -62,3 +72,6 @@ export function createCaveHeadShadowFallback(gl){
  gl.texParameteri(gl.TEXTURE_CUBE_MAP,gl.TEXTURE_MIN_FILTER,gl.NEAREST);gl.texParameteri(gl.TEXTURE_CUBE_MAP,gl.TEXTURE_MAG_FILTER,gl.NEAREST);gl.bindTexture(gl.TEXTURE_CUBE_MAP,null);
  return {texture,source:null,metrics:{supported:false,active:false,updates:0},update(){},destroy(){gl.deleteTexture(texture);}};
 }
+
+export const CAVE_HEAD_LIGHT_UNIFORMS=['HeadActive','HeadForward','HeadSource','CaveHeadShadow','CaveShadowSource','CaveShadowActive'];
+export function bindCaveHeadLighting(gl,u,shadow,source,heading){gl.uniform1f(u.HeadActive,source?1:0);gl.uniform3fv(u.HeadForward,heading??[1,0,0]);bindCaveHeadShadow(gl,u,shadow,source??[0,0,1]);}

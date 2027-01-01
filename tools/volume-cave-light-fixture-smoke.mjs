@@ -39,6 +39,8 @@ try{
  await call('Page.addScriptToEvaluateOnNewDocument',{source:`if(!sessionStorage.getItem('caveLightFixture')){localStorage.setItem('ashfall.volume.v2.7',${JSON.stringify(JSON.stringify(raw))});sessionStorage.setItem('caveLightFixture','1');}`});await call('Page.navigate',{url:base+'/?seed=7'});
  const ready=await until(async()=>{const p=await state();return p?.metrics?.chunks>=30&&p.metrics.caveShadow?.active&&p.metrics.caveShadow.triangles>0&&await get('v.session&&s.snapshot&&v.camera.cutaway>.8&&v.renderer.metrics.sectionConnectivity?.reachable>0')&&p;},'actual occupied cave with physical shadows',700);
  assert.ok(vlength(vsub(ready.position,position))<20&&ready.depth>250);assert.equal(ready.metrics.gl,0);await wait(850);
+ const particles=await until(()=>get('v.renderer.metrics.particles?.caveCount>2&&v.renderer.metrics.particles.drawCalls===1&&v.renderer.metrics.particles'),'actual batched cave particles receiving the same light');
+
  await shot('01-shadow-on');const before=(await state()).metrics.caveShadow;
  await evaluate('document.querySelector("[data-effect=caveShadows]").click()');await until(()=>get('!v.camera.caveShadows&&!v.renderer.metrics.caveShadow.active'),'cave shadow off');await shot('02-shadow-off');
  await evaluate('document.querySelector("[data-effect=caveShadows]").click()');await until(()=>get('v.camera.caveShadows&&v.renderer.metrics.caveShadow.active'),'cave shadow on');await wait(750);await shot('03-shadow-restored');const restored=(await state()).metrics.caveShadow;
@@ -47,6 +49,6 @@ try{
  for(let i=0;i<5;i++)await call('Input.dispatchMouseEvent',{type:'mouseWheel',x:640,y:390,deltaX:0,deltaY:-240});await until(()=>get('v.distance===300&&Math.abs(v.visualZoom-580/300)<.03'),'actual close cave zoom');await shot('04a-close-shadow-on');
  await evaluate('document.querySelector("[data-effect=caveShadows]").click()');await until(()=>get('!v.camera.caveShadows&&!v.renderer.metrics.caveShadow.active'),'close cave shadow off');await shot('04b-close-shadow-off');await evaluate('document.querySelector("[data-effect=caveShadows]").click()');await until(()=>get('v.camera.caveShadows&&v.renderer.metrics.caveShadow.active'),'close cave shadow restored');
  await evaluate('document.querySelector("[data-effect=lights]").click()');await until(()=>get('!v.camera.localLights&&!v.renderer.metrics.caveShadow.active'),'disable all local lights');await shot('05-local-lights-off');
- await evaluate('document.querySelector("[data-effect=lights]").click()');await until(()=>get('v.camera.localLights&&v.renderer.metrics.caveShadow.active'),'restore local lights');assert.deepEqual(errors,[]);console.log('VOLUME_CAVE_LIGHT_FIXTURE_PASS',JSON.stringify({before,restored,turn:turn.metrics.caveShadow,depth:turn.depth,errors}));
+ await evaluate('document.querySelector("[data-effect=lights]").click()');await until(()=>get('v.camera.localLights&&v.renderer.metrics.caveShadow.active'),'restore local lights');assert.deepEqual(errors,[]);console.log('VOLUME_CAVE_LIGHT_FIXTURE_PASS',JSON.stringify({before,restored,turn:turn.metrics.caveShadow,depth:turn.depth,particles,errors}));
 
 }finally{socket?.close();browser.kill();server.close();await wait(200);await rm(profile,{recursive:true,force:true}).catch(()=>{});}
