@@ -32,11 +32,12 @@ const raw=JSON.parse(await readFile(process.argv[4],'utf8'));
  const ready=await until(()=>get('v.session&&s.snapshot&&v.renderer.metrics.chunks>=30&&v.camera?.starDirection&&v.renderer.metrics.starShadow.active'),'actual published shadow scene',400);await wait(800);
  const metrics=()=>get('({position:v.actor.position,solarClock:s.snapshot.solarClock,star:v.camera.starDirection,shadow:v.renderer.metrics.starShadow,meshes:v.renderer.metrics.chunks,camera:{pitch:v.camera.pitch,yaw:v.camera.yaw}})');
  console.log('SHADOW_BASELINE',JSON.stringify(await metrics()));await shot('01-normal');
+ if(process.env.QA_NORMAL_ONLY!=='1'){
  await get('(()=>{const layer=s.children.list.find(o=>o.name==="volume-world-shadows");if(layer)layer.setVisible(false);return true;})()');await wait(300);await shot('02-no-contact');
  await get('(()=>{const layer=s.children.list.find(o=>o.name==="volume-world-shadows");if(layer)layer.setVisible(true);const original=v.renderer.render;window.__qaOriginalRender=original;v.renderer.render=function(...args){args[9]=null;return original.apply(this,args);};return true;})()');await wait(900);console.log('SHADOW_NO_CASTERS',JSON.stringify(await metrics()));await shot('03-no-building-casters');
  await get('(()=>{const original=window.__qaOriginalRender;v.renderer.render=function(...args){args[0]={...args[0],starShadows:false};return original.apply(this,args);};return true;})()');await wait(600);console.log('SHADOW_NO_STAR',JSON.stringify(await metrics()));await shot('04-no-star');
  await evaluate('document.querySelector("#game canvas:not(#exostratum-volume-terrain)").style.visibility="hidden"');await wait(300);await shot('05-terrain-only');
  await evaluate('document.querySelector("#game canvas:not(#exostratum-volume-terrain)").style.visibility="visible"');
  await get('(()=>{const original=window.__qaOriginalRender;v.renderer.render=function(...args){args[0]={...args[0],starShadows:false,fog:false};args[2]=[];args[4]=null;return original.apply(this,args);};return true;})()');await wait(600);await shot('06-unlit-fog-off');
- assert.equal(errors.length,0);
+ }assert.equal(errors.length,0);
 }finally{socket?.close();browser.kill();server.close();await wait(200);await rm(profile,{recursive:true,force:true}).catch(()=>{});}

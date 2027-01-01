@@ -1,3 +1,5 @@
+import {prismSporeLobes} from './volume-prism-spore.js';
+import {volumeEcologyRecovery,volumeEcologyCalmSeconds} from './volume-ecology-recovery.js';
 import {expireVolumeDisturbances,nearbyVolumeDisturbance,recordVolumeDisturbance} from './volume-disturbance.js';
 import {restoreHabitatRecovery,scheduleHabitatRecovery,advanceHabitatRecovery,habitatGenerationId,canonicalHabitatId} from './volume-habitat-recovery.js';
 import {chooseVolumeRaidDistrict,normalizeVolumeRaidDistrict} from './volume-industrial-district.js';
@@ -309,7 +311,7 @@ function stepShots(match,dt){
    const terrain=s.surface?null:raycastVolume(w,a,dir,distance+4),wall=terrain?terrain.distance/Math.max(1,distance):Infinity;
    let hit=null,fraction=Math.min(1,wall);
    if(s.source==='enemy'){
-    for(const p of match.players.values())if(p.connected){const t=segmentHit(a,b,raised(p.volumeActor.position,15),s.kind==='spore'?14:10);if(t!==null&&t<fraction){fraction=t;hit=p;}}
+    for(const p of match.players.values())if(p.connected){const t=segmentHit(a,b,raised(p.volumeActor.position,15),(s.kind==='spore'||s.kind==='prism-spore')?14:10);if(t!==null&&t<fraction){fraction=t;hit=p;}}
    }else{
     for(const e of c.enemies.values()){
      if(s.surface&&e.cave&&volumeDepth(w,e.actor.position)>35)continue;
@@ -334,7 +336,8 @@ export function volumeHaulIndustrialActive(match){
 export function projectVolumeEcology(match){
  const c=match.volumeCombat,info=c?.ecology;if(!info||!match.hasCore)return null;
  const exposure=Math.max(0,Math.min(100,Math.floor(c.raidClock/Math.max(1,info.interval)*100))),state=match.phase==='wave'?'raid':info.attracting?'rising':exposure>0?'falling':'quiet';
- return {state,exposure,activity:Math.round(info.activity*10)/10,noise:Math.round(info.noise*10)/10};
+ const haulActive=volumeHaulIndustrialActive(match),industryActivity=Math.max(0,info.activity-(haulActive?1.15:0));
+ return {state,exposure,activity:Math.round(info.activity*10)/10,industryActivity:Math.round(industryActivity*10)/10,noise:Math.round(info.noise*10)/10,haulActive,calmSeconds:state==='falling'?volumeEcologyCalmSeconds(c.raidClock,info.interval):null};
 }
 export function startVolumeRaid(match,manual=false){
  const c=match.volumeCombat;if(match.time<c.raidRetryAt||match.phase==='wave'||c.pendingRaids.size||[...c.enemies.values()].some(e=>e.raid)||!match.hasCore)return false;
@@ -405,10 +408,11 @@ export function stepVolumeCombat(match,dt,destroy){
  const attracting=threat.activity>=.6||c.noise>=8;c.ecology={interval:threat.interval,activity:threat.activity,noise:c.noise,attracting};
  if(match.hasCore&&match.phase!=='wave'&&!c.pendingRaids.size&&!([...c.enemies.values()].some(e=>e.raid))){
   // Exposure grows only while equipment actually works or a loud surface
-  // disturbance lasts. A quiet base slowly cools; arrived animals remain.
+  // disturbance lasts. Short alarm recedes quickly to a modest residual
+  // level, then more slowly. Arrived animals and habitats remain unchanged.
   // The honest observation countdown is scaled by current exposure rate.
   const rate=attracting?clamp((threat.activity+Math.min(c.noise,15)*.12)/1.5,.4,2):0;
-  c.raidClock=attracting?Math.min(210000,c.raidClock+dt*rate):Math.max(0,c.raidClock-dt*.3);
+  c.raidClock=attracting?Math.min(210000,c.raidClock+dt*rate):volumeEcologyRecovery(c.raidClock,threat.interval,dt);
   match.nextWaveAt=match.time+(attracting?Math.max(0,(threat.interval-c.raidClock)/rate):210000);
   if(attracting&&c.raidClock>=threat.interval&&match.time>=c.raidRetryAt){if(!startVolumeRaid(match))c.raidRetryAt=match.time+1000;}
  }
@@ -444,7 +448,7 @@ export function stepVolumeCombat(match,dt,destroy){
     e.lastAttackAt=match.time;e.phase='recover';
     const victim=e.targetId?match.players.get(e.targetId):null,unit=e.targetUnit?match.unitsById.get(e.targetUnit):null;
     const point=victim?.volumeActor.position??(unit?volumeUnitCenter(w,unit):e.aimPoint),dist=point?(unit?volumeDistanceToFootprint(origin,unit,w.radius):distance(origin,point)):Infinity;
-    if(e.attackType==='spore'){shot(match,raised(origin,18),e.aim,'enemy',{damage:profile.sporeDamage??12,speed:210,range:340,kind:'spore'});e.attackAt=match.time+(profile.sporeRecover??1500);}
+    if(e.attackType==='spore'){const prism=e.cave&&e.kind==='prism';for(const direction of prism?prismSporeLobes(origin,e.aim):[e.aim])shot(match,raised(origin,18),direction,'enemy',{damage:prism?7:(profile.sporeDamage??12),speed:prism?175:210,range:prism?profile.range:340,kind:prism?'prism-spore':'spore'});e.attackAt=match.time+(profile.sporeRecover??1500);if(prism)e.exposedUntil=match.time+1350;}
     else if(e.attackType==='charge'){e.phase='charge';e.chargeUntil=match.time+(profile.chargeTime??300);e.chargeHits=new Set();}
     else{
      const reach=e.cave?profile.pulseRadius??65:profile.reach+16,amount=e.cave?profile.pulseDamage??15:profile.damage;

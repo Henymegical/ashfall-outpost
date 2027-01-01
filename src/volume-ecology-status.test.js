@@ -6,3 +6,10 @@ test('ecological readout reflects real projected pressure, warns above threshold
  assert.equal(volumeEcologyReadout({state:'raid',exposure:100}),null);
  assert.equal(volumeEcologyReadout(null),null);
 });
+test('power-panel guidance explains actual causes and approximate quiet recovery, not a promise of safety',async()=>{
+ const {volumeEcologyDetails}=await import('./volume-ecology-status.js');
+ assert.match(volumeEcologyDetails({state:'falling',calmSeconds:143}),/2:23/);
+ assert.match(volumeEcologyDetails({state:'rising',haulActive:true,activity:1.2,noise:9}),/шахтная линия/);
+ assert.match(volumeEcologyDetails({state:'quiet'}),/Местная фауна/);
+ assert.equal(volumeEcologyDetails({state:'raid'}),'');
+});

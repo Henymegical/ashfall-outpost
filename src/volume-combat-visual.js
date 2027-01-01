@@ -11,6 +11,7 @@ import {projectPlanetPoint,planetTangentBasis} from '../shared/simulation/planet
 import {vsub,vadd,vscale,vnorm,vlength,vdot,volumeDepth,sampleVolumeDensity} from '../shared/simulation/planet-volume.js';
 import {lineClearVolume} from '../shared/simulation/volume-combat.js';
 import {CAVE_CREATURES} from '../shared/simulation/cave-creatures.js';
+import {prismSporeTell} from '../shared/simulation/volume-prism-spore.js';
 import {previewCaveLockedCharge,caveLockedChargeTravel} from '../shared/simulation/volume-cave-charge.js';
 import {surfaceProfile} from '../shared/simulation/surface-ecology.js';
 import {renderSurfaceCreature} from './surface-ecology-visual.js';
@@ -58,6 +59,15 @@ export function attachVolumeCombatVisual(scene,state){
   if(e.phase!=='windup'||clock>=e.windupUntil)return;
   const amount=clamp((clock-e.windupStart)/Math.max(1,e.windupUntil-e.windupStart)),frame=planetTangentBasis(position,e.aim),profile=e.cave?CAVE_CREATURES[e.kind]:surfaceProfile(e.kind);
   if(e.cave&&e.kind==='crusher'&&e.attackType==='charge'&&drawCrusherTell(view,e,amount,profile))return;
+  if(e.cave&&e.kind==='prism'&&e.attackType==='spore'){
+   const revision=state.worldEditRevision??0,old=view.prismTell;
+   if(!old||old.windup!==e.windupStart||old.revision!==revision)view.prismTell={windup:e.windupStart,revision,lobes:prismSporeTell(world,e.position,e.aim),drawn:0};
+   const tell=view.prismTell;tell.drawn=0;
+   for(const lobe of tell.lobes){if(lobe.distance<12)continue;const count=Math.ceil(lobe.distance/24);
+    for(let i=0;i<count;i++){const a=vadd(lobe.origin,vscale(lobe.direction,lobe.distance*i/count)),b=vadd(lobe.origin,vscale(lobe.direction,lobe.distance*(i+.58)/count));if(!state.renderer.isSectionVisible(a,state.camera)||!state.renderer.isSectionVisible(b,state.camera))continue;const p=project(a),q=project(b);if(!p||!q)continue;fx.lineStyle(3,0x9972c7,.23+.24*amount).lineBetween(p.x,p.y,q.x,q.y);fx.lineStyle(1.5,0xd3c2ff,.55+.35*amount).lineBetween(p.x,p.y,q.x,q.y);tell.drawn++;}
+   }
+   return;
+  }
   const reach=e.attackType==='pulse'?(profile.pulseRadius??profile.reach+16):e.attackType==='charge'?(e.cave&&e.kind==='crusher'?caveLockedChargeTravel(profile):Math.min(110,profile.range??100)):e.attackType==='spore'?Math.min(160,profile.range??100):profile.reach+8;
   const full=e.attackType==='pulse'||e.kind==='bloom',half=full?Math.PI:profile.arc?Math.acos(profile.arc):.42,count=full?22:9;
   for(let i=0;i<count;i++){
@@ -112,10 +122,10 @@ export function attachVolumeCombatVisual(scene,state){
   }
   state.combatMetrics={caveDepthActors:[...enemyViews.values()].filter(v=>v.visible&&v.volumeLast?.cave&&v.volumeDepthGraphicsInput).length,caveLight:state.caveExposure?.metrics,loaded:enemyViews.size,surfaceVisible,farVisible,farFog,transitioning,surfaceDepthActors,poseUploads,poseUploadBytes,poseUploadMs,livePoseTextures:[...enemyViews.values()].filter(v=>v.uploadFaunaPose&&v.visible).length,drawn:[...enemyViews.values()].filter(v=>v.visible).length};
   for(const [id,p] of Object.entries(shots)){
-   const m=projectileMotion.get(id),head=m?sampleVolumeProjectile(m,performance.now()):p.position,tail=vsub(head,vscale(p.direction,p.kind==='spore'?7:14));
+   const m=projectileMotion.get(id),head=m?sampleVolumeProjectile(m,performance.now()):p.position,tail=vsub(head,vscale(p.direction,(p.kind==='spore'||p.kind==='prism-spore')?7:14));
    const a=project(tail),b=project(head);if(!a||!b||vlength(vsub(p.position,actor.position))>800||!state.renderer.isSectionVisible(head,state.camera))continue;
    applyVolumeGraphicsFog(fx,actorDepth>35?0:volumeFogAt(state,head));
-   if(p.kind==='spore'){fx.lineStyle(5,0x71a879,.25).lineBetween(a.x,a.y,b.x,b.y);fx.fillStyle(0x9fe0a2,.16).fillCircle(b.x,b.y,8);fx.fillStyle(0x83c68a,.9).fillCircle(b.x,b.y,3.8);fx.fillStyle(0xe4f6b9,1).fillRect(b.x-1,b.y-1,2.4,2.4);}
+   if(p.kind==='spore'||p.kind==='prism-spore'){const prism=p.kind==='prism-spore';fx.lineStyle(5,prism?0x9972c7:0x71a879,.25).lineBetween(a.x,a.y,b.x,b.y);fx.fillStyle(prism?0xc1a6f1:0x9fe0a2,.16).fillCircle(b.x,b.y,8);fx.fillStyle(prism?0xbca3e8:0x83c68a,.9).fillCircle(b.x,b.y,3.8);fx.fillStyle(prism?0xe8dfff:0xe4f6b9,1).fillRect(b.x-1,b.y-1,2.4,2.4);}
    else{fx.lineStyle(3,0xf2bc73,.3).lineBetween(a.x,a.y,b.x,b.y);fx.lineStyle(1.5,0xffe6ba,.95).lineBetween(a.x,a.y,b.x,b.y);}
   }
  };
