@@ -39,6 +39,14 @@ export function createUndergroundHead(world,base,direction){
  const feet=feetSupports(world,base);if(!feet)return {ok:false,reason:'no-stable-foundation'};
  return {ok:true,base:[...base],origin,axis,feet,firstContact:[...hit.point],material:hit.material,side:vnorm(cross(axis,up)),rise:vnorm(cross(vnorm(cross(axis,up)),axis)),lane:0,buffer:{},witness:{},elapsed:0,collisionActive:false,enabled:true,process:null,reason:null,cutDistance:0};
 }
+// The exact placement gate is shared by the authoritative command and its
+// client preview. The server still repeats it with its own live actor/terrain.
+export function undergroundHeadPlacement(world,actor,{lower,hasHead=false,stock=0,unlocked=false}={},direction){
+ if(!lower)return {ok:false,reason:'haul-unavailable'};
+ if(hasHead||!stock||!unlocked)return {ok:false,reason:'head-unavailable'};
+ if(!actor?.grounded||vlength(vsub(vadd(actor.position,vscale(vnorm(actor.position),15)),lower))>48)return {ok:false,reason:'out-of-range'};
+ return createUndergroundHead(world,actor.position,direction);
+}
 // Save geometry is explicit and finite; a depleted vein or missing support
 // must not discard the head or move its base during reload.
 export function restoreUndergroundHead(world,raw){

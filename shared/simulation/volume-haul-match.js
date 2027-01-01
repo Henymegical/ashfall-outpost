@@ -1,5 +1,5 @@
 import {addVolumeAutoWitness} from './volume-auto-witness.js';
-import {createUndergroundHead,restoreUndergroundHead,undergroundHeadOverlaps} from './volume-underground-head.js';
+import {undergroundHeadPlacement,restoreUndergroundHead,undergroundHeadOverlaps} from './volume-underground-head.js';
 import {advanceHeadHaulCycle} from './volume-head-haul-cycle.js';
 import {recordVolumeCatalogue} from './volume-catalogue.js';
 import {recordVolumeEvidence,volumeFeederUnlocked} from './volume-programme.js';
@@ -91,9 +91,7 @@ export function commandVolumeHaul(match,player,command){
   h.trace={...trace,owner:player.id};h.relocating=true;return answer(null);
  }
  if(command.action==='install-head'){
-  if(h.head||!player.stock.drill||match.research.volume.haulMaterialDelivered<8)return answer('head-unavailable');
-  if(!actor.grounded||!near(p,route.lower,48))return answer('out-of-range');
-  const head=createUndergroundHead(world,feet,command.direction);if(!head.ok)return answer(head.reason);h.head=head;player.stock.drill--;return answer(null);
+  const head=undergroundHeadPlacement(world,actor,{lower:route.lower,hasHead:!!h.head,stock:player.stock.drill,unlocked:match.research.volume.haulMaterialDelivered>=8},command.direction);if(!head.ok)return answer(head.reason);h.head=head;player.stock.drill--;return answer(null);
  }
  if(['head-toggle','head-take','head-remove'].includes(command.action)){
   const head=h.head;if(!head||!near(feet,head.base,40))return answer('out-of-range');

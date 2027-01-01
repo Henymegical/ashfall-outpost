@@ -29,9 +29,9 @@ export function attachVolumeSession(scene,state){
  const restartButton=document.getElementById('restart'),resultPanel=document.getElementById('game-result');
  const panel=document.getElementById('coop-panel'),status=document.getElementById('coop-status'),invite=document.getElementById('coop-invite'),inviteRow=document.getElementById('coop-invite-row');
  panel.hidden=solo;panel.querySelector('.mode-link').href='/?world=volume&seed='+scene.seed;
- const setStatus=value=>{connected=value==='connected';status.textContent=value==='connected'?(local?'Локальная сессия · планета':'Кооператив · планета'):value==='reconnecting'?'Переподключение…':value==='closed'?'Соединение закрыто':'Подключение…';if(!connected){pending=[];accumulator=0;restartPending=false;}restartButton.disabled=!solo&&(!connected||restartPending);};
+ const setStatus=value=>{connected=value==='connected';status.textContent=value==='connected'?(local?'Локальная сессия · планета':'Кооператив · планета'):value==='reconnecting'?'Переподключение…':value==='closed'?'Соединение закрыто':'Подключение…';if(!connected){pending=[];accumulator=0;restartPending=false;state.headPending=null;}restartButton.disabled=!solo&&(!connected||restartPending);};
  const feedback=message=>{if(scene.inBag)document.getElementById('modal-feedback').textContent=message;else scene.message(message);};
- state.dispatch=(type,fields={},label)=>{if(state.menuOpen||scene.phase==='lost'||scene.phase==='won')return;if(!connected||!session){feedback('Подключение к миру…');return;}const id=++action;commands.set(id,{type,label});session.send({type,id,...fields});};
+ state.dispatch=(type,fields={},label)=>{if(state.menuOpen||scene.phase==='lost'||scene.phase==='won')return;if(!connected||!session){feedback('Подключение к миру…');return;}const id=++action;commands.set(id,{type,label,action:fields.action});session.send({type,id,...fields});return id;};
  state.setMenuPause=value=>{if(solo){pending=[];accumulator=0;session?.setPaused?.(value);if(value)scene.saveProgressAsync?.();}else if(value&&connected&&session){session.send({type:'volume-mine-cancel',id:++action});}};
  function acceptEpoch(next){
   if(!Number.isSafeInteger(next)||next<epoch)return false;
@@ -39,7 +39,7 @@ export function attachVolumeSession(scene,state){
    // A room restart reuses the seed and player IDs, but never the old
    // geometry, art instances, pending movement or excavation ledger.
    const dirty=[...world.revisions.keys()];world.edits.clear();world.nodeVersions.clear();world.editSequence=0;world.mined.clear();world.filled.clear();world.editChunks.clear();world.chunks.clear();world.revisions.clear();world.baseNodes.clear();invalidateVolumeSurfaceCache(world);state.resetNatureGeometry?.();state.worldEditRevision=(state.worldEditRevision??0)+1;state.anchors.clear();state.renderer.excavated(dirty);
-   initialized=false;pending=[];accumulator=0;commands.clear();restartPending=false;state.jumpPending=false;state.mining=null;state.serverMining=0;state.serverMiningDirection=null;state.serverMiningImpact=null;state.miningImpactSeen=null;state.particleLastImpact=null;state.aim=null;state.hoverUnit=null;state.levelHeld=false;state.levelMode=false;state.shotAt=-Infinity;state.nextShotAt=0;state.programmeAt=-Infinity;state.programmeAnnounced=new Set();
+   initialized=false;pending=[];accumulator=0;commands.clear();restartPending=false;state.jumpPending=false;state.mining=null;state.serverMining=0;state.serverMiningDirection=null;state.serverMiningImpact=null;state.miningImpactSeen=null;state.particleLastImpact=null;state.aim=null;state.hoverUnit=null;state.levelHeld=false;state.levelMode=false;state.headPlacement=false;state.headPending=null;state.headPreview=null;state.shotAt=-Infinity;state.nextShotAt=0;state.programmeAt=-Infinity;state.programmeAnnounced=new Set();
    if(scene.inBag)scene.toggleBag(false);state.closePauseMenu?.();scene.select(false);
    const oldUnits=new Set(scene.units);for(const p of oldUnits){p.view?.destroy();p.marker?.destroy();p.portMarker?.destroy();p.cargoView?.destroy();}removeVolumeUnitProps(scene.props,oldUnits);scene.units=[];state.unitSet=new Set();invalidatePropIndex(scene.props);state.natureDirty=true;
    for(const view of peerViews.values())view.destroy();peerViews.clear();state.resetCombat?.();state.resetCaveNavigation?.();
@@ -48,7 +48,7 @@ export function attachVolumeSession(scene,state){
  }
  const handlers={
   onStatus:setStatus,
-  onResult:r=>{const c=commands.get(r.id);commands.delete(r.id);if(!c)return;if(c.type==='restart'&&r.error){restartPending=false;restartButton.disabled=false;}if(r.error)feedback(ERRORS[r.error]??'Действие недоступно');else if(c.type==='build'){if(scene.building!=='belt')scene.select(false);}
+  onResult:r=>{const c=commands.get(r.id);commands.delete(r.id);if(!c)return;if(c.type==='volume-haul'&&c.action==='install-head'&&state.headPending===r.id){state.headPending=null;if(!r.error){state.headPlacement=false;state.headPreview=null;feedback('Головка закреплена на четырёх опорах');}}if(c.type==='restart'&&r.error){restartPending=false;restartButton.disabled=false;}if(r.error)feedback(ERRORS[r.error]??'Действие недоступно');else if(c.type==='build'){if(scene.building!=='belt')scene.select(false);}
    else if(c.label)feedback(c.label(r.moved??true));else if(r.moved)feedback('Перемещено: '+r.moved);},
   onVolumeReset:r=>{if(r.seed!==world.seed){feedback('Номер мира не совпадает. Открой ссылку приглашения целиком.');return;}acceptEpoch(r.epoch);},
   onVolumeChunk:r=>{if(epoch!==-1&&r.epoch!==epoch)return;const nodes=[],dirty=applyVolumeEdits(world,r.edits,nodes);if(dirty.length){state.worldEditRevision=(state.worldEditRevision??0)+1;state.renderer.excavated(dirty);state.invalidateNatureGeometry?.(dirty,nodes);state.anchors.invalidate(dirty);}},

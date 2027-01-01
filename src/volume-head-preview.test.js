@@ -1,0 +1,10 @@
+import test from 'node:test';import assert from 'node:assert/strict';
+import {createPlanetVolume,starterGeologyBodies,vadd,vscale,vnorm,vsub} from '../shared/simulation/planet-volume.js';
+import {createVolumePlayer,stepVolumePlayer} from '../shared/simulation/planet-volume-player.js';
+import {undergroundHeadPlacement} from '../shared/simulation/volume-underground-head.js';
+import {volumeHeadPreview,headPreviewMessage} from './volume-head-preview.js';
+test('mount preview uses same physical gate as the server and never edits terrain',()=>{
+ const world=createPlanetVolume(7),body=starterGeologyBodies(world).find(p=>p.material==='hematite'),actor=createVolumePlayer(world,{position:body.air});for(let i=0;i<100&&!actor.grounded;i++)stepVolumePlayer(world,actor,{x:0,y:0,yaw:0},50);const up=vnorm(actor.position),origin=vadd(actor.position,vscale(up,16)),direction=vnorm(vsub(body.contact,origin)),lower=vadd(actor.position,vscale(up,15)),haul={mode:'upper',points:[body.air,lower]},research={haulMaterialDelivered:8},hit={point:body.contact,direction,fromPointer:true,reachable:true};
+ const preview=volumeHeadPreview(world,actor,haul,1,research,hit);assert.ok(preview.ok);assert.equal(preview.head.feet.length,4);assert.equal(preview.head.material,'hematite');assert.deepEqual(preview.head,undergroundHeadPlacement(world,actor,{lower,stock:1,unlocked:true},direction));assert.match(headPreviewMessage(preview),/4 опоры/);assert.equal(world.edits.size,0);
+ assert.equal(volumeHeadPreview(world,actor,haul,1,research,{...hit,reachable:false}).reason,'no-target');assert.equal(volumeHeadPreview(world,actor,haul,0,research,hit).reason,'head-unavailable');assert.equal(volumeHeadPreview(world,{...actor,grounded:false},haul,1,research,hit).reason,'out-of-range');assert.equal(volumeHeadPreview(world,actor,{...haul,mode:'trace'},1,research,hit).reason,'haul-unavailable');assert.equal(volumeHeadPreview(world,actor,haul,1,research,{...hit,direction:up}).reason,'mount-on-sidewall');assert.equal(world.edits.size,0);
+});

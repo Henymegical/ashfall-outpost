@@ -34,7 +34,7 @@ await new Promise(r=>server.listen(0,'127.0.0.1',r));const base='http://127.0.0.
 const reserve=createServer();await new Promise(r=>reserve.listen(0,'127.0.0.1',r));const debugPort=reserve.address().port;await new Promise(r=>reserve.close(r));
 const browser=spawn(chrome,['--headless=new',...(process.env.VOLUME_GPU_QA==='1'&&process.platform==='win32'?['--enable-gpu','--use-angle=d3d11']:[]),'--remote-debugging-port='+debugPort,'--remote-debugging-address=127.0.0.1','--no-first-run','--disable-extensions','--disable-background-networking','--user-data-dir='+profile,'--window-size=1280,800','about:blank'],{stdio:'ignore',windowsHide:true});
 const wait=ms=>new Promise(r=>setTimeout(r,ms));let socket;
-try{
+qa: try{
  let port;for(let i=0;i<200;i++){try{const r=await fetch('http://127.0.0.1:'+debugPort+'/json/version');if(r.ok){port=debugPort;break;}}catch{}await wait(250);}
  assert.ok(port);if(process.env.VOLUME_GPU_QA==='1')await volumeBrowserGpu(port);const pages=await(await fetch('http://127.0.0.1:'+port+'/json/list')).json();socket=new WebSocket(pages.find(x=>x.type==='page').webSocketDebuggerUrl);
  await new Promise((r,j)=>{socket.addEventListener('open',r,{once:true});socket.addEventListener('error',j,{once:true});});let id=0;const pending=new Map(),errors=[];
@@ -124,6 +124,11 @@ try{
   const initial=await state(),oldBag=await bag(),oldStock=await get('s.stock.drill'),oldCrate=await get("s.units.find(p=>p.kind==='crate'&&p.x===3200&&p.y===2976).hematite");assert.ok(initial.depth>180&&initial.core>0);await shot('head-01-actual-landing');
   await until(()=>evaluate("!document.querySelector('[data-haul-action=install-head]').hidden"),'head available only after actual raw delivery');
   await evaluate("document.querySelector('[data-haul-action=install-head]').click()");await until(()=>get('v.headPlacement===true'),'head placement tool');
+  if(process.env.VOLUME_HEAD_PREVIEW_QA==='1'){
+   let invalid=null;for(const at of [{x:640,y:650},{x:900,y:540},{x:400,y:550},{x:640,y:300},{x:1100,y:500}]){await pointer(at);await wait(300);const p=await get('v.headPreview&&!v.headPreview.ok&&v.headPreview');if(p){invalid={at,reason:p.reason};break;}}
+   assert.ok(invalid,'invalid mount visible');await shot('head-02-invalid');await pointer(invalid.at,'mousePressed',{button:'left',clickCount:1});await pointer(invalid.at,'mouseReleased',{button:'left',clickCount:1});await wait(200);assert.equal(await get('v.headPlacement'),true);assert.equal(await get('s.stock.drill'),oldStock);assert.equal(await get('!!s.snapshot.volumeHaul.head'),false);console.log('HEAD_PREVIEW_INVALID',JSON.stringify(invalid));
+  }
+
   let picked=null;for(let turn=0;turn<4&&!picked;turn++){
    const pose=await state(),f=planetTangentBasis(pose.position),candidates=[];
    for(let a=0;a<Math.PI*2;a+=Math.PI/24)for(let slope=-.6;slope<=.55;slope+=.15){const dir=vnorm(vadd(vadd(vscale(f.forward,Math.cos(a)),vscale(f.right,Math.sin(a))),vscale(f.up,slope))),h=createUndergroundHead(world,pose.position,dir);if(h.ok&&h.material==='hematite')candidates.push(h.firstContact);}
@@ -131,8 +136,8 @@ try{
     if(picked)break;}
    if(!picked){await tap('Q');await until(()=>get('v.orbit.yaw===v.orbit.target'),'rotate actual head sidewall',300);}
   }
-  assert.ok(picked,'actual reachable hematite sidewall visible to real cursor');console.log('HEAD_CURSOR',JSON.stringify(picked));await shot('head-02-aim');await pointer(picked.at,'mousePressed',{button:'left',clickCount:1});await pointer(picked.at,'mouseReleased',{button:'left',clickCount:1});
-  const head=await until(()=>get('s.snapshot.volumeHaul?.head'),'real independent authoritative head placement',400);assert.equal(await get('s.stock.drill'),oldStock-1);assert.equal(head.material,'hematite');assert.ok(vlength(vsub(head.base,initial.position))<10);console.log('HEAD_PLACED',JSON.stringify({base:head.base,axis:head.axis,feet:head.feet}));await shot('head-03-mounted');
+  assert.ok(picked,'actual reachable hematite sidewall visible to real cursor');console.log('HEAD_CURSOR',JSON.stringify(picked));if(process.env.VOLUME_HEAD_PREVIEW_QA==='1'){await pointer(picked.at);const preview=await until(()=>get('v.headPreview?.ok&&v.headPreview'),'valid physical four-support preview',100);assert.equal(preview.head.feet.length,4);assert.equal(preview.head.material,'hematite');console.log('HEAD_PREVIEW_VALID',JSON.stringify({feet:preview.head.feet,material:preview.head.material}));}await shot('head-02-aim');await pointer(picked.at,'mousePressed',{button:'left',clickCount:1});await pointer(picked.at,'mouseReleased',{button:'left',clickCount:1});
+  const head=await until(()=>get('s.snapshot.volumeHaul?.head'),'real independent authoritative head placement',400);assert.equal(await get('s.stock.drill'),oldStock-1);assert.equal(head.material,'hematite');assert.ok(vlength(vsub(head.base,initial.position))<10);console.log('HEAD_PLACED',JSON.stringify({base:head.base,axis:head.axis,feet:head.feet}));await shot('head-03-mounted');if(process.env.VOLUME_HEAD_PREVIEW_QA==='1'){await until(()=>get('!v.headPlacement&&!v.headPending'),'acknowledged installation closes preview');assert.deepEqual(errors,[]);console.log('VOLUME_HEAD_PREVIEW_PASS',JSON.stringify({stock:await get('s.stock.drill'),feet:head.feet,errors}));break qa;}
   if(await get("'collisionActive' in s.snapshot.volumeHaul.head")){
    const f=planetTangentBasis(head.base),choices=[f.right,vscale(f.right,-1),f.forward,vscale(f.forward,-1)];let goal=null;for(const d of choices){const p=vadd(head.base,vscale(d,32));if(volumeCanOccupy(world,p)){goal=p;break;}}
    if(goal){await walk(goal,8,180);await until(()=>get('s.snapshot.volumeHaul.head.collisionActive'),'actual head chassis becomes solid after stepping clear',300);assert.ok(vlength(vsub((await state()).position,head.base))>24);await shot('head-03b-solid-chassis');console.log('HEAD_CLEAR_COLLISION');}
