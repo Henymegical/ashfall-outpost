@@ -11,6 +11,7 @@ import {projectPlanetPoint,planetTangentBasis} from '../shared/simulation/planet
 import {vsub,vadd,vscale,vnorm,vlength,vdot,volumeDepth,sampleVolumeDensity} from '../shared/simulation/planet-volume.js';
 import {lineClearVolume} from '../shared/simulation/volume-combat.js';
 import {CAVE_CREATURES} from '../shared/simulation/cave-creatures.js';
+import {previewCaveLockedCharge,caveLockedChargeTravel} from '../shared/simulation/volume-cave-charge.js';
 import {surfaceProfile} from '../shared/simulation/surface-ecology.js';
 import {renderSurfaceCreature} from './surface-ecology-visual.js';
 import {placeActor} from './primitives.js';
@@ -39,10 +40,25 @@ export function attachVolumeCombatVisual(scene,state){
   const visible=volumeCameraActorVisible(world,c,position);
   view.volumeCameraUI={time,yaw:c.yaw,pitch:c.pitch,eye:[...c.eye],position:[...position],visible};return visible;
  }
- function drawTell(e,position,clock){
+ // The crusher's broad mineral body commits to one movement. Draw the same
+ // bounded physical path as authority, not a short cone while the creature
+ // runs farther. Cache one prediction per windup/terrain revision; draw in
+ // the existing warning layer, with the same cave visibility/rock checks.
+ function drawCrusherTell(view,e,amount,profile){
+  const revision=state.worldEditRevision??0,old=view.chargeTell;
+  if(!old||old.windup!==e.windupStart||old.revision!==revision||vlength(vsub(old.origin,e.position))>4){view.chargeTell={windup:e.windupStart,revision,origin:[...e.position],preview:previewCaveLockedCharge(world,e.position,e.aim,profile)};}
+  const preview=view.chargeTell.preview;view.chargeTell.drawn=0;if(!preview?.points?.length||preview.points.length<2)return false;
+  const points=preview.points,edges=points.map((p,i)=>{const a=points[Math.max(0,i-1)],b=points[Math.min(points.length-1,i+1)],d=vsub(b,a),frame=planetTangentBasis(p,vlength(d)>.1?d:e.aim);return [vadd(p,vscale(frame.right,preview.radius)),vadd(p,vscale(frame.right,-preview.radius))];});
+  const line=(a,b,soft=false)=>{const valid=p=>{const lifted=vadd(p,vscale(vnorm(p),5));return sampleVolumeDensity(world,lifted)<0&&state.renderer.isSectionVisible(lifted,state.camera);};if(!valid(a)||!valid(b)||!valid(vscale(vadd(a,b),.5)))return;const p=project(a),q=project(b);if(!p||!q)return;fx.lineStyle(soft?2:4,0xd66d54,.18+.18*amount).lineBetween(p.x,p.y,q.x,q.y);fx.lineStyle(soft?1:1.75,0xffcb90,(soft?.25:.62)+.30*amount).lineBetween(p.x,p.y,q.x,q.y);view.chargeTell.drawn++;};
+  for(let i=1;i<points.length;i++){for(let side=0;side<2;side++)line(edges[i-1][side],edges[i][side]);if(i%2===1)line(points[i-1],points[i],true);}
+  line(edges[0][0],edges[0][1]);line(edges.at(-1)[0],edges.at(-1)[1]);
+  return true;
+ }
+ function drawTell(view,e,position,clock){
   if(e.phase!=='windup'||clock>=e.windupUntil)return;
   const amount=clamp((clock-e.windupStart)/Math.max(1,e.windupUntil-e.windupStart)),frame=planetTangentBasis(position,e.aim),profile=e.cave?CAVE_CREATURES[e.kind]:surfaceProfile(e.kind);
-  const reach=e.attackType==='pulse'?(profile.pulseRadius??profile.reach+16):e.attackType==='charge'?Math.min(110,profile.range??100):e.attackType==='spore'?Math.min(160,profile.range??100):profile.reach+8;
+  if(e.cave&&e.kind==='crusher'&&e.attackType==='charge'&&drawCrusherTell(view,e,amount,profile))return;
+  const reach=e.attackType==='pulse'?(profile.pulseRadius??profile.reach+16):e.attackType==='charge'?(e.cave&&e.kind==='crusher'?caveLockedChargeTravel(profile):Math.min(110,profile.range??100)):e.attackType==='spore'?Math.min(160,profile.range??100):profile.reach+8;
   const full=e.attackType==='pulse'||e.kind==='bloom',half=full?Math.PI:profile.arc?Math.acos(profile.arc):.42,count=full?22:9;
   for(let i=0;i<count;i++){
    const a=-half+2*half*i/count,b=-half+2*half*(i+.58)/count;
@@ -85,10 +101,12 @@ export function attachVolumeCombatVisual(scene,state){
     bindVolumeSurfaceDepthGraphics(v,state,position,q,vnorm(position),CAVE_CREATURES[e.kind]?.radius??10);
    }else if(v.volumeDepthGraphicsInput)v.volumeDepthGraphicsInput=null;
    if(v.visible&&!e.cave){surfaceVisible++;farVisible=Math.max(farVisible,distance);farFog=Math.max(farFog,fog);}if(v.visible&&v.volumeVisibilityAlpha>.015&&v.volumeVisibilityAlpha<.985)transitioning++;
-   if(!retired&&v.volumeVisibilityAlpha>.4)drawTell(e,position,clock);
+   if(!retired&&v.volumeVisibilityAlpha>.4)drawTell(v,e,position,clock);
    const pointer=scene.input.activePointer,targeted=e.cave&&scene.pointerInGame&&pointer&&Math.hypot(pointer.x-q.x,pointer.y-(q.y-12*q.scale))<23*q.scale;
-   if(!retired&&v.volumeVisibilityAlpha>.4&&(e.health<e.maxHp||targeted||e.cave&&e.phase==='windup')&&(e.cave||cameraShowsActor(v,position,time))){const width=e.maxHp>10?44:23,y=q.y-31*q.scale;fx.fillStyle(0x30222b,.95).fillRect(q.x-width/2,y,width,4);fx.fillStyle(e.phase==='windup'?0xf0af6d:e.cave?(CAVE_CREATURES[e.kind]?.passive?0xaac7a3:0xd4b38e):0xd9a479,1).fillRect(q.x-width/2,y,width*e.health/e.maxHp,4);
+   const weak=e.cave&&e.kind==='crusher'&&e.phase==='recover'&&clock<e.exposedUntil;v.chargeWeak=false;
+   if(!retired&&v.volumeVisibilityAlpha>.4&&(e.health<e.maxHp||targeted||weak||e.cave&&e.phase==='windup')&&(e.cave||cameraShowsActor(v,position,time))){const width=e.maxHp>10?44:23,y=q.y-31*q.scale;fx.fillStyle(0x30222b,.95).fillRect(q.x-width/2,y,width,4);fx.fillStyle(e.phase==='windup'?0xf0af6d:e.cave?(CAVE_CREATURES[e.kind]?.passive?0xaac7a3:0xd4b38e):0xd9a479,1).fillRect(q.x-width/2,y,width*e.health/e.maxHp,4);
     if(e.cave&&e.phase==='windup'){fx.fillStyle(0xffbf79,.9).fillRect(q.x-width/2,y-3,width*Math.max(.04,charge),2);}
+    if(weak){const profile=CAVE_CREATURES.crusher,remaining=clamp((e.exposedUntil-clock)/(profile.wallExpose??profile.expose));fx.fillStyle(0x25363b,.95).fillRect(q.x-width/2,y-5,width,3);fx.fillStyle(0xa6e0c8,.95).fillRect(q.x-width/2,y-5,Math.max(1,width*remaining),3);fx.lineStyle(1.4,0xc0f1d7,1);fx.beginPath();fx.moveTo(q.x,y-13);fx.lineTo(q.x+4,y-9);fx.lineTo(q.x,y-5);fx.lineTo(q.x-4,y-9);fx.closePath();fx.stroke();v.chargeWeak=true;}
     if(targeted){const x=q.x,y0=q.y-15*q.scale,r=Math.max(8,12*q.scale),k=Math.max(3,r*.4);fx.lineStyle(1.5,0xf4d9aa,.9);for(const sx of [-1,1])for(const sy of [-1,1]){fx.lineBetween(x+sx*r,y0+sy*r,x+sx*(r-k),y0+sy*r);fx.lineBetween(x+sx*r,y0+sy*r,x+sx*r,y0+sy*(r-k));}}
    }
   }

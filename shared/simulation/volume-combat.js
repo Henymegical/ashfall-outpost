@@ -15,6 +15,7 @@ import {volumeUnitCenter,volumeDistanceToFootprint,canonicalVolumeCell,VOLUME_GR
 import {localPlanetCells,chartRadial,stablePlanetHash} from './planet-sphere.js';
 import {surfaceProfile,surfaceLoot,baseThreat,volumeIndustrialPressure} from './surface-ecology.js';
 import {CAVE_CREATURES,caveCreatureMembrane,caveCreatureReward,caveCreatureShotDamage} from './cave-creatures.js';
+import {caveLockedChargeRadius,caveLockedChargeStep,caveLockedChargeRecovery} from './volume-cave-charge.js';
 import {gearDamage} from './expedition-gear.js';
 import {CORE_HEALTH} from './world.js';
 import {totalCargo} from './inventory.js';
@@ -454,16 +455,22 @@ export function stepVolumeCombat(match,dt,destroy){
    }continue;
   }
   if(e.phase==='charge'){
-   const old=[...e.actor.position],goal=vadd(old,vscale(e.aim,200));steer(match,e,goal,dt,profile.chargeSpeed??280);
-   for(const p of match.players.values())if((profile.chargeDamage??15)>0&&p.connected&&!e.chargeHits.has(p.id)&&segmentHit(old,e.actor.position,p.volumeActor.position,(profile.radius??12)+10)!==null){e.chargeHits.add(p.id);harmPlayer(match,p,profile.chargeDamage??15);}
-   if(match.time>=e.chargeUntil||!e.moving){if(e.kind==='burrower'){e.phase='windup';e.attackType='pulse';e.windupStart=match.time;e.windupUntil=match.time+680;e.targetId=null;e.targetUnit=null;e.moving=false;}else{e.phase='recover';e.attackAt=match.time+(profile.recover??1000);e.exposedUntil=e.attackAt;}}continue;
+   const locked=e.cave&&e.kind==='crusher',old=[...e.actor.position];let wall=false;
+   if(locked){const step=caveLockedChargeStep(w,e.actor,e.aim,Math.max(0,Math.min(dt,e.chargeUntil-(match.time-dt))),profile);wall=step.blocked;e.moving=step.travel>.3;if(e.moving){e.direction=step.direction;e.walkPhase+=step.travel*.12;}}
+   else{const goal=vadd(old,vscale(e.aim,200));steer(match,e,goal,dt,profile.chargeSpeed??280);}
+   for(const p of match.players.values())if((profile.chargeDamage??15)>0&&p.connected&&!e.chargeHits.has(p.id)&&(!locked||vlength(vsub(e.actor.position,old))>.01)){
+    const fraction=segmentHit(old,e.actor.position,p.volumeActor.position,locked?caveLockedChargeRadius(profile):(profile.radius??12)+10);if(fraction===null)continue;
+    if(locked){const contact=vadd(old,vscale(vsub(e.actor.position,old),fraction));if(!lineClearVolume(w,raised(contact,12),raised(p.volumeActor.position,12)))continue;}
+    e.chargeHits.add(p.id);harmPlayer(match,p,profile.chargeDamage??15);
+   }
+   if(match.time>=e.chargeUntil||wall||!e.moving){if(e.kind==='burrower'){e.phase='windup';e.attackType='pulse';e.windupStart=match.time;e.windupUntil=match.time+680;e.targetId=null;e.targetUnit=null;e.moving=false;}else{e.phase='recover';if(locked){const r=caveLockedChargeRecovery(profile,wall);e.attackAt=match.time+r.recovery;e.exposedUntil=match.time+r.exposure;e.moving=false;}else{e.attackAt=match.time+(profile.recover??1000);e.exposedUntil=e.attackAt;}}}continue;
   }
   if(e.phase==='recover'&&match.time<e.attackAt){e.moving=false;continue;}else if(e.phase==='recover')e.phase='idle';
   if(e.phase==='investigate'&&!target?.investigate)e.phase='idle';
   if(target){
    if(target.investigate){e.phase='investigate';if(distance(origin,target.position)>34)steer(match,e,target.position,dt,(e.cave?profile.chase??40:profile.speed)*.7);else{e.direction=tangentDirection(e.actor,target.position);e.moving=false;}continue;}
    const dist=target.unit?volumeDistanceToFootprint(origin,target.unit,w.radius):distance(origin,target.position),aim=vnorm(vsub(raised(target.position,12),raised(origin,12)));
-   const ranged=e.cave&&profile.sporeWindup&&(!profile.pulseRadius||dist>profile.pulseRadius),charger=e.cave&&profile.chargeWindup&&dist<(profile.range??130),pulse=e.cave&&profile.pulseRadius&&dist<profile.pulseRadius+22||!e.cave&&e.kind==='bloom';
+   const ranged=e.cave&&profile.sporeWindup&&(!profile.pulseRadius||dist>profile.pulseRadius),crusherClose=e.cave&&e.kind==='crusher'&&dist<(profile.pulseRadius??0)+6,charger=e.cave&&profile.chargeWindup&&dist<(profile.range??130)&&!crusherClose,pulse=e.cave&&profile.pulseRadius&&dist<profile.pulseRadius+22||!e.cave&&e.kind==='bloom';
    const reach=e.cave?(ranged?(profile.range??290):charger?profile.range:pulse?profile.pulseRadius+22:30):profile.reach+10;
    if(dist<reach&&match.time>=e.attackAt&&lineClearVolume(w,raised(origin,12),raised(target.position,12))){
     e.phase='windup';e.windupStart=match.time;e.attackType=ranged?'spore':charger?'charge':pulse?'pulse':'melee';e.windupUntil=match.time+(ranged?profile.sporeWindup:charger?profile.chargeWindup:pulse?(profile.pulseWindup??profile.windup??680):profile.windup??500);

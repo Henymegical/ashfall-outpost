@@ -7,7 +7,7 @@ import {join,resolve,extname,sep} from 'node:path';
 import {spawn} from 'node:child_process';
 import assert from 'node:assert/strict';
 import {projectPlanetPoint,planetTangentBasis} from '../shared/simulation/planet-camera.js';
-import {createUndergroundHead} from '../shared/simulation/volume-underground-head.js';
+import {createUndergroundHead,undergroundHeadOverlaps} from '../shared/simulation/volume-underground-head.js';
 import {volumeCanOccupy} from '../shared/simulation/planet-volume-player.js';
 import {createPlanetVolume,naturalMouth,starterGeologyBodies,planetSurfaceRadius,vdot,vsub,vnorm,vlength,vadd,vscale} from '../shared/simulation/planet-volume.js';
 import {physicalVolumeGridGround as volumeGridGround} from '../shared/simulation/volume-grid.js';
@@ -142,7 +142,7 @@ qa: try{
   const head=await until(()=>get('s.snapshot.volumeHaul?.head'),'real independent authoritative head placement',400);assert.equal(await get('s.stock.drill'),oldStock-1);assert.equal(head.material,'hematite');assert.ok(vlength(vsub(head.base,initial.position))<10);console.log('HEAD_PLACED',JSON.stringify({base:head.base,axis:head.axis,feet:head.feet}));await shot('head-03-mounted');if(process.env.VOLUME_HEAD_PREVIEW_QA==='1'){await until(()=>get('!v.headPlacement&&!v.headPending'),'acknowledged installation closes preview');assert.deepEqual(errors,[]);console.log('VOLUME_HEAD_PREVIEW_PASS',JSON.stringify({stock:await get('s.stock.drill'),feet:head.feet,errors}));break qa;}
   if(await get("'collisionActive' in s.snapshot.volumeHaul.head")){
    const f=planetTangentBasis(head.base),choices=[f.right,vscale(f.right,-1),f.forward,vscale(f.forward,-1)];let goal=null;for(const d of choices){const p=vadd(head.base,vscale(d,32));if(volumeCanOccupy(world,p)){goal=p;break;}}
-   if(goal){await walk(goal,8,180);await until(()=>get('s.snapshot.volumeHaul.head.collisionActive'),'actual head chassis becomes solid after stepping clear',300);assert.ok(vlength(vsub((await state()).position,head.base))>24);await shot('head-03b-solid-chassis');console.log('HEAD_CLEAR_COLLISION');}
+   if(goal){await walk(goal,8,180);await until(()=>get('s.snapshot.volumeHaul.head.collisionActive'),'actual head chassis becomes solid after stepping clear',300);const feet=await get('s.snapshot.volumeActors.local.position');assert.ok(!undergroundHeadOverlaps(head,feet),'authoritative actor is outside the actual chassis');assert.ok(await get('v.world.collideActor(s.snapshot.volumeHaul.head.base)'),'actual chassis centre is solid after activation');await shot('head-03b-solid-chassis');console.log('HEAD_CLEAR_COLLISION',JSON.stringify({feet,base:head.base,distance:vlength(vsub(feet,head.base))}));}
   }
 
   const cut=await until(()=>get("s.snapshot.volumeHaul?.head?.impact&&v.world.edits.size>"+initial.edits+"&&s.snapshot.volumeHaul.head"),'actual newly excavated voxels by fixed head',800);assert.deepEqual(cut.base,head.base);assert.deepEqual(await bag(),oldBag);console.log('HEAD_CUT',JSON.stringify({impact:cut.impact,buffer:cut.buffer,cutDistance:cut.cutDistance}));await shot('head-04-cut');
