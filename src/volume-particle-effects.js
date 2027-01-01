@@ -1,6 +1,7 @@
+import {mergeVolumeDeparturePlume} from './volume-departure-plume.js';
 import {missionDepartureVisual} from '../shared/simulation/volume-mission-yard.js';
 import {volumeFurnaceRate} from '../shared/simulation/volume-thermal.js';
-import {createVolumeParticlePool,createParticleEmissionBudget,particleRandom,PARTICLE_KIND,PARTICLE_SOURCE} from './volume-particle-pool.js';
+import {createVolumeParticlePool,createParticleEmissionBudget,particleRandom,PARTICLE_KIND,PARTICLE_SOURCE,VOLUME_PARTICLE_LIMIT,VOLUME_PARTICLE_STRIDE} from './volume-particle-pool.js';
 import {surfaceBiomeAt,caveBiomeAt} from '../shared/simulation/volume-biome.js';
 import {planetTangentBasis} from '../shared/simulation/planet-camera.js';
 import {vadd,vsub,vnorm,vscale,vlength,planetSurfaceRadius,volumeDepth,sampleVolumeDensity,manualVolumeDigPlan,VOLUME_DIG_REACH} from '../shared/simulation/planet-volume.js';
@@ -53,6 +54,7 @@ export function volumeMiningParticleFace(world,hit){
 }
 export function attachVolumeParticles(scene,state){
  const pool=createVolumeParticlePool(),world=state.world,r=particleRandom(world.seed^0x5bc268df),ambient=createParticleEmissionBudget(24,12),organic=createParticleEmissionBudget(24,12),machines=createParticleEmissionBudget(76,18),actions=createParticleEmissionBudget(56,24),departure=createParticleEmissionBudget(56,30);
+ const plumeBuffer=new Float32Array(VOLUME_PARTICLE_LIMIT*VOLUME_PARTICLE_STRIDE),plumeIds=new Uint8Array(VOLUME_PARTICLE_LIMIT);
  const totalKinds={},sourceCounts={};
  const note=(kind,source)=>{counts[kind]=(counts[kind]??0)+1;totalKinds[kind]=(totalKinds[kind]??0)+1;sourceCounts[source]=(sourceCounts[source]??0)+1;};
  let departureClock=0,departureUnit=null,departureSeen=null,ambientClock=0,machineClock=0,miningClock=0,floraClock=0,faunaClock=0,unitCursor=0,floraCursor=0,caveCursor=0,faunaCursor=0,candidates=[],flora=[],caveFlora=[],fauna=[],footTravel=0,footSide=1,lastFoot=[...state.actor.position],listAt=-Infinity,wasEnabled=false,counts={},faceCursor=0,faceCache=null;
@@ -148,7 +150,8 @@ export function attachVolumeParticles(scene,state){
   }
   const headImpact=scene.snapshot?.volumeHaul?.head?.impact;
   if(headImpact&&headImpact.at!==state.headImpactSeen){state.headImpactSeen=headImpact.at;if(vlength(vsub(headImpact.point,state.actor.position))<420){const frame=planetTangentBasis(headImpact.normal??vnorm(headImpact.point)),points=headImpact.samplePoints?.length?headImpact.samplePoints:[headImpact.point],n=actions.take(Math.min(14,4+points.length*2));for(let i=0;i<n;i++){const index=i%points.length,point=vadd(points[index],vscale(frame.up,4)),dust=i%3===0;spawn(point,frame,{kind:dust?K.dust:K.chip,color:miningParticleColor(headImpact.sampleMaterials?.[index]??headImpact.material,dust),size:dust?between(6,10):between(3.2,6),life:between(.5,1.0),opacity:dust?.55:.9,speed:18,up:between(8,28),gravity:-20,gravityAxis:vnorm(point),priority:3,source:'head-impact',cave:true});}}}
-  const batch=pool.pack(state.actor.position,1100);state.particleMetrics={...pool.metrics,drawn:batch.count,caveCount:batch.caveCount,surfaceCount:batch.surfaceCount,enabled:true,emitterCount:candidates.length,floraEmitters:flora.length,caveFloraEmitters:caveFlora.length,miningFacePoints:faceCache?.points.length??0,emitted:counts,totalKinds:{...totalKinds},sources:{...sourceCounts},updateMs:performance.now()-started};return batch;
+  let batch=pool.pack(state.actor.position,1100);if(departureUnit&&volumeParticleEmitterActive(departureUnit)){const visual=missionDepartureVisual(departureUnit),ground=pointAt(departureUnit,0,0,6),craft=pointAt(departureUnit,0,0,16+visual.lift);if(ground&&craft)batch=mergeVolumeDeparturePlume(batch,{ground,craft,frame:planetTangentBasis(ground),elapsed:departureUnit.elapsed,active:visual.active},plumeBuffer,plumeIds);}
+  state.particleMetrics={...pool.metrics,drawn:batch.count,departurePlume:batch.plumeCount??0,caveCount:batch.caveCount,surfaceCount:batch.surfaceCount,enabled:true,emitterCount:candidates.length,floraEmitters:flora.length,caveFloraEmitters:caveFlora.length,miningFacePoints:faceCache?.points.length??0,emitted:counts,totalKinds:{...totalKinds},sources:{...sourceCounts},updateMs:performance.now()-started};return batch;
  };
  scene.events.once('shutdown',()=>pool.clear());
 }
