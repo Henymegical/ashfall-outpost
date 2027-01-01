@@ -1,3 +1,4 @@
+import {volumeFurnaceRate} from '../shared/simulation/volume-thermal.js';
 import {beltTrackPoint} from './belt-track-geometry.js';
 import {volumePropStyle} from './volume-prop-style.js';
 import {DOCK_CHARGE_MS} from '../shared/simulation/surface-transport.js';
@@ -1098,7 +1099,7 @@ function drawMechanism(g,prop,angle){
     faceLamp(g,-4,h*.39+2,8,15,4,on);
     if(on && prop.pulse>0) line(g,C.lamp,2,point(-7,0,34),point(7,0,34));
   }else if(kind==='furnace'){
-    const hot=on && Boolean(smeltingJob(prop));
+    const hot=on && Boolean(smeltingJob(prop))&&volumeFurnaceRate(prop)>0;
     for(let i=0;i<3;i++) panel(g,-10,25,20,10+i*5,2,hot?(i===t%3?0xffdf8b:0xef7848):0x754443,false);
     faceLamp(g,-20,24.3,4,23,4,on);
     if(hot&&!prop.view?.scene) smoke(g,point(10,-10,60),t);

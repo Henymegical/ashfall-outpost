@@ -1,3 +1,4 @@
+import {volumeFurnaceTemperature,volumeFurnaceRate,volumeFurnaceClearance} from '../shared/simulation/volume-thermal.js';
 import {volumeProgrammeStages} from '../shared/simulation/volume-programme.js';
 import {VOLUME_POWER_RADIUS,volumePowerInRange,volumePowerPlan,volumeBatteryEnergy,volumeBatteryChargeFraction,volumeBatteryMode,VOLUME_BATTERY_ENERGY_KJ,VOLUME_BATTERY_CHARGE_KW,VOLUME_BATTERY_EFFICIENCY,VOLUME_RESERVE_CAPACITY_KW} from '../shared/simulation/volume-power.js';
 import {DOCK_BUFFER,DOCK_CHARGE_MS,dockKey,activeDockCarrier} from '../shared/simulation/surface-transport.js';
@@ -99,6 +100,7 @@ export function buildingStatus(p,{coreHealth,scanner,health=100,rocketModules,sa
       {const plan=smeltingPlan(p),job=plan.running;detail=smeltingDescription(job);
       if(p.volumeGrid&&(p.stone||p.sulfur))detail+=' · Отвод породы '+((p.stone??0)+(p.sulfur??0));
       if(connected){title=job?job.name:plan.blocked?'Выход заполнен':p.volumeGrid&&(p.stone||p.sulfur)?'Отвод породы':'Ожидает сырьё';}
+      if(p.volumeGrid){const rate=volumeFurnaceRate(p),air=volumeFurnaceClearance(units,p);detail+=' · Корпус '+Math.round(volumeFurnaceTemperature(p))+'°C · теплоотвод '+Math.round(air.relative*100)+'%'+(rate<1?' · темп '+Math.round(rate*100)+'%':'')+(air.relative<.8?' · Освободи вентиляцию':'');if(connected&&job&&rate<1)title=rate<=0?'Пауза охлаждения':'Ограничение теплоотводом';}
       progress=clamp((p.elapsed??0)/(job?.ms??3000));progressLabel='Цикл переработки';}
       break;
     case 'synth':

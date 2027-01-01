@@ -1,3 +1,4 @@
+import {volumeFurnaceRate} from '../shared/simulation/volume-thermal.js';
 import {createVolumeParticlePool,createParticleEmissionBudget,particleRandom,PARTICLE_KIND,PARTICLE_SOURCE} from './volume-particle-pool.js';
 import {surfaceBiomeAt,caveBiomeAt} from '../shared/simulation/volume-biome.js';
 import {planetTangentBasis} from '../shared/simulation/planet-camera.js';
@@ -25,7 +26,7 @@ export const VOLUME_AMBIENT_PARTICLES=Object.freeze({
 export function volumeParticleEmitterActive(p){
  if(!p||p.hp===0||!p.powered||p.enabled===false)return false;
  if(p.kind==='drill')return Boolean(p.process)&&totalCargo(p)===0;
- if(p.kind==='furnace')return Boolean(smeltingJob(p));
+ if(p.kind==='furnace')return Boolean(smeltingJob(p))&&volumeFurnaceRate(p)>0;
  return p.kind==='machine';
 }
 export const miningParticleColor=(material,dust=false)=>rgb(MATERIALS[material]?.color??0x8c827c).map(v=>dust?.10+v*.85:.09+v*1.12);

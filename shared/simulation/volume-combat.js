@@ -1,3 +1,4 @@
+import {volumeFurnaceRate} from './volume-thermal.js';
 import {chooseVolumeForageSite} from './volume-foraging.js';
 import {retireVolumeMovement} from './volume-input.js';
 import {recordVolumeEvidence,createVolumeSurvey} from './volume-programme.js';
@@ -186,7 +187,7 @@ function steer(match,e,target,dt,speed){
 }
 // A native colony only reacts to industrial activity inside its territory.
 // This set is built once, not once per creature per conveyor in a large base.
-export const volumeIndustrialActivity=p=>Boolean(p.powered&&(p.kind==='machine'||p.kind==='drill'&&p.process&&p.elapsed>0&&totalCargo(p)===0||p.kind==='furnace'&&smeltingJob(p)));
+export const volumeIndustrialActivity=p=>Boolean(p.powered&&(p.kind==='machine'||p.kind==='drill'&&p.process&&p.elapsed>0&&totalCargo(p)===0||p.kind==='furnace'&&smeltingJob(p)&&volumeFurnaceRate(p)>0));
 export function volumeActivitySites(match){return [...match.unitsById].filter(([,p])=>p.hp>0&&volumeIndustrialActivity(p)).map(([id,unit])=>({id,unit,position:match.volumeUnitCenters?.get(unit)?.point??volumeUnitCenter(match.volumeWorld,unit)}));}
 function selectTarget(match,e,range,sites=[]){
  const w=match.volumeWorld,origin=e.actor.position,profile=e.cave?CAVE_CREATURES[e.kind]:surfaceProfile(e.kind),shallow=e.cave&&volumeDepth(w,e.home)<220;

@@ -1,3 +1,4 @@
+import {volumeFurnaceRate} from './volume-thermal.js';
 import {takeVolumeAutoWitness,addVolumeAutoWitness} from './volume-auto-witness.js';
 import {recordVolumeEvidence,volumeFeederUnlocked,volumeBatteryUnlocked} from './volume-programme.js';
 import {supplyVolumePower,advanceVolumeEnergy} from './volume-power.js';
@@ -169,7 +170,7 @@ export function tick(units,dt,oreCells=[],baseState=null,enemies=baseState?.enem
       if(!job){p.process='';p.elapsed=0;}
       else{
         if(p.process!==job.id){p.process=job.id;p.elapsed=0;}
-        p.elapsed+=dt;
+        p.elapsed+=dt*(p.volumeGrid?volumeFurnaceRate(p):1);
         if(p.elapsed>=job.ms){
           let auto=true;for(const [key,n] of Object.entries(job.input)){const tagged=takeVolumeAutoWitness(p,key,n);if(tagged!==n)auto=false;p[key]-=n;}
           p[job.output]++;if(job.output==='iron'&&auto&&p.volumeGrid&&!baseState?.powerOverride){addVolumeAutoWitness(p,'iron',1);recordVolumeEvidence(research?.volume,'autoIronProduced');}recordResearch(research,job.output);if(p.volumeGrid&&!baseState?.powerOverride){recordVolumeEvidence(research?.volume,'smelted');if(job.output==='iron'){recordVolumeEvidence(research?.volume,'ironProduced');p.volumeIronWitness=Math.min(p.iron,(p.volumeIronWitness??0)+1);}}p.elapsed-=job.ms;p.pulse=6;

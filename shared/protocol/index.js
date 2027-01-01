@@ -6,7 +6,7 @@ import { slots } from '../simulation/factory.js';
 import { resourceKeys,conveyorResources } from '../simulation/inventory.js';
 
 // Physical mine cable now also carries an authoritative portable extraction head and automatic load commands.
-export const PROTOCOL_VERSION = 45;
+export const PROTOCOL_VERSION = 46;
 export const ROOM_NAME = 'outpost';
 export const COMMAND_MESSAGE = 'command';
 export const RESULT_MESSAGE = 'command-result';
@@ -117,7 +117,7 @@ export const playerFields = [
 ];
 export const unitFields = [
   'kind', 'volumeGrid', 'x', 'y', 'w', 'h', 'dir', 'portLane', 'inDir', 'powered', 'enabled', 'elapsed',
-  'hp', 'maxHp', 'flashUntil', 'aimAngle', 'filter', 'process','freightLevel','freightDepth','freightCount','routeTo', ...resourceKeys,
+  'hp', 'maxHp', 'thermalD', 'flashUntil', 'aimAngle', 'filter', 'process','freightLevel','freightDepth','freightCount','routeTo', ...resourceKeys,
 ];
 export const enemyFields = ['x', 'y', 'dx', 'dy', 'moving', 'health', 'attackAt', 'flashUntil', 'kind', 'raid', 'maxHealth', 'windupStart', 'windupUntil', 'lastAttackAt', 'aimX', 'aimY'];
 export const roundFields = ['x', 'y', 'endX', 'endY', 'time', 'duration', 'source', 'ownerId', 'commandId'];

@@ -144,3 +144,7 @@ test('planetary generator shows reserved power and an explicit capacity fault, n
 test('planet battery shows actual energy in kWh and rate; new recipe requires cells and leaves legacy recipe intact',()=>{
  const p={...unit('battery',3136,3040),volumeGrid:true,powered:true,elapsed:7200,process:'discharging:42.00'},s=buildingStatus(p,{units:[p],online:true});assert.match(s.progressLabel,/2,00 \/ 4,00 кВт·ч/);assert.match(s.title,/42 кВт/);assert.equal(s.progress,.5);const v=recipeState('battery',1,{iron:4,copper:2,cell:2},{},true);assert.ok(v.canCraft);assert.equal(recipeState('battery',1,{iron:4,copper:2,cell:2}).canCraft,false);
 });
+
+test('hot planetary furnace shows casing temperature, thermal rejection and reduced throughput',()=>{
+ const p={...unit('furnace',3136,3040),volumeGrid:true,powered:true,ore:8,thermalD:623},block={...unit('machine',3072,3040),volumeGrid:true},s=buildingStatus(p,{units:[p,block],online:true});assert.match(s.detail,/Корпус 62°C/);assert.match(s.detail,/теплоотвод 84%/);assert.match(s.detail,/темп 59%/);assert.equal(s.title,'Ограничение теплоотводом');
+});

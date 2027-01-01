@@ -270,7 +270,7 @@ export function buildingMechanismModel(kind,w,h,bodyDir=2,state={}){
   m.box(-5,-5,10,10,40,5,[0x9e8d86,0x685760,0x433742]);lens(-w*.40,-h*.11+.8,21,w*.12,4);
  }else if(kind==='furnace'){
   for(let i=0;i<3;i++)m.panels(-10,25.9,20,10+i*5,2,active?(i===Math.floor(phase)%3?0xffdf8b:0xef7848):0x754443);
-  lens(-20,25.2,23,4,4);
+  lens(-20,25.2,23,4,4,state.heatAlert?0xe27562:amber);
  }else if(kind==='feeder'){
   lens(0,12.6,9,7,3,on&&active?0x9fe5c2:amber);
   const t=active?Math.max(0,Math.min(1,phase)):0;
