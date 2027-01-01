@@ -4,7 +4,7 @@
 // while ambient air can never evict a gameplay-relevant visual.
 export const VOLUME_PARTICLE_LIMIT=768;
 export const PARTICLE_KIND=Object.freeze({dust:0,spore:1,spark:2,smoke:3,chip:4,ember:5,ion:6});
-export const PARTICLE_SOURCE=Object.freeze({air:1,drill:2,furnace:3,generator:4,lamp:5,core:6,'surface-flora':7,'cave-flora':8,footstep:9,fauna:10,mining:11,'mining-impact':12,departure:13});
+export const PARTICLE_SOURCE=Object.freeze({air:1,drill:2,furnace:3,generator:4,lamp:5,core:6,'surface-flora':7,'cave-flora':8,footstep:9,fauna:10,mining:11,'mining-impact':12,departure:13,'head-impact':14});
 const STRIDE=12;
 export const VOLUME_PARTICLE_STRIDE=STRIDE;
 const clamp=(x,a,b)=>Math.max(a,Math.min(b,x));

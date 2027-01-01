@@ -96,7 +96,7 @@ export function attachVolumeSession(scene,state){
    state.programmeAt=s.time;state.programmeAnnounced??=new Set();
    const finished=volumeProgrammeStages(s.research.volume,next,{powerOverride:s.powerOverride}).filter(stage=>stage.done&&!state.programmeAnnounced.has(stage.name));
    for(const stage of finished)state.programmeAnnounced.add(stage.name);
-   if(!first&&finished.length)feedback('Полевые испытания: '+finished.map(stage=>stage.name).join(' · ')+' — подтверждены');
+   if(!first&&finished.length){const launched=finished.some(stage=>stage.name==='Первый научный запуск');feedback(launched?'Первая научная экспедиция отправлена! Игра продолжается.':'Полевые испытания: '+finished.map(stage=>stage.name).join(' · ')+' — подтверждены');}
   }
   const power=document.getElementById('power'),budget=volumePowerSummary(next);const energyLabel=(budget.energy/3600).toFixed(2).replace('.',',')+' кВт·ч';power.textContent=s.powerOverride?'● Тест-питание  '+budget.powered+'/'+budget.eligible:(s.online?'● '+Math.round(budget.used)+'/'+budget.capacity+' кВт':'○ Нет питания')+(budget.storageCount?' · '+energyLabel:'');power.title=s.powerOverride?'Тестовый режим без ограничения мощности, накопители не заряжаются':(s.online?'Зарезервировано '+Math.round(budget.used)+' из '+budget.capacity+' кВт · включено '+budget.powered+'/'+budget.eligible:'Нужен активный источник и ядро')+(budget.storageCount?' · генерация '+budget.grid+' кВт · резерв '+budget.reserve+' кВт, '+energyLabel+' · заряд '+Math.round(budget.charge)+' кВт · отдача '+Math.round(budget.discharge)+' кВт':'');
   const ids=new Set(Object.keys(s.volumeActors));

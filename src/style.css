@@ -553,3 +553,5 @@ body.volume-world{overflow:hidden}body.volume-world #game{position:relative;over
    bar and non-interactive, including touch layouts. */
 #game-version{position:fixed;left:8px;bottom:calc(8px + env(safe-area-inset-bottom,0px));z-index:2;pointer-events:none;padding:3px 6px;border:1px solid #53656a;background:#151e27d9;color:#a8b8b8;font:11px/1.2 Consolas,monospace;white-space:nowrap;letter-spacing:.02em}
 @media (max-width:950px){body.volume-world #dock{bottom:calc(23px + env(safe-area-inset-bottom,0px))}#game-version{left:6px;bottom:calc(3px + env(safe-area-inset-bottom,0px));font-size:10px;padding:2px 4px}}
+
+.journal-mission-complete{border-color:#7bb79e;border-left-color:#b6ecc6;background:linear-gradient(120deg,#28453f,#253840)}.journal-mission-complete>span,.journal-mission-complete strong{color:#c3efc8}

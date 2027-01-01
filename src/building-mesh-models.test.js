@@ -79,3 +79,21 @@ test('civil expedition yard reserves one reusable rigid body and five bounded st
 test('planetary maintenance station has finite solid casing and actual supply and activity indicators',async()=>{const {volumeBuildingMeshEligible,buildingMechanismModel}=await import('./building-mesh-models.js');const body=buildingMeshModel('repairbay',64,64),empty=buildingMechanismModel('repairbay',64,64,2,{powered:true,charge:0}),working=buildingMechanismModel('repairbay',64,64,2,{powered:true,charge:2,active:true});assert.ok(volumeBuildingMeshEligible('repairbay',64,64)&&body.vertices.length>1500&&body.shadow.length>0&&body.lines.length>0);assert.notDeepEqual(empty.vertices,working.vertices);assert.ok(Object.values(working).every(a=>a.every(Number.isFinite)));});
 
 test('civil departure art lifts only the assembled silhouette and leaves bounded static gantry markers after departure',async()=>{const {buildingMechanismModel}=await import('./building-mesh-models.js');const ready=buildingMechanismModel('missionyard',128,128,2,{stage:4,visible:true,mode:'qualified',powered:true}),rising=buildingMechanismModel('missionyard',128,128,2,{stage:4,visible:true,mode:'departing',powered:true,lift:160}),empty=buildingMechanismModel('missionyard',128,128,2,{stage:4,visible:false,mode:'departed',powered:true});assert.equal(ready.vertices.length,rising.vertices.length);assert.ok(Math.max(...rising.vertices.filter((_,i)=>i%7===2))>Math.max(...ready.vertices.filter((_,i)=>i%7===2))+150);assert.ok(empty.vertices.length<ready.vertices.length);assert.ok(Object.values(rising).every(a=>a.every(Number.isFinite)));});
+
+test('civil departure has bounded finer draw heights; the yard markers remain stationary',async()=>{
+ const {buildingMechanismModel}=await import('./building-mesh-models.js');
+ const {missionDepartureVisual}=await import('../shared/simulation/volume-mission-yard.js');
+ let previous=-1;const steps=new Set();
+ for(let elapsed=2000;elapsed<=9000;elapsed+=25){
+  const v=missionDepartureVisual({missionStage:4,process:'departing',elapsed});
+  assert.ok(v.lift>=previous&&v.lift>=0&&v.lift<=320&&Math.abs(v.lift-v.smoothLift)<=4.0001);
+  previous=v.lift;steps.add(v.lift);
+ }
+ assert.equal(steps.size,41);assert.equal(previous,320);
+ const view={stage:4,visible:true,mode:'departing',powered:true};
+ const base=buildingMechanismModel('missionyard',128,128,2,view);
+ const raised=buildingMechanismModel('missionyard',128,128,2,{...view,lift:40});
+ assert.equal(base.vertices.length,raised.vertices.length);
+ assert.ok(Math.max(...raised.vertices.filter((_,i)=>i%7===2))>Math.max(...base.vertices.filter((_,i)=>i%7===2))+39);
+ assert.deepEqual(base.vertices.slice(-42),raised.vertices.slice(-42));
+});

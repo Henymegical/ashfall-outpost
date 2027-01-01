@@ -57,4 +57,4 @@ export function advanceMissionUnit(unit,dt,powered,readiness={ok:powered}){
  }else result=advanceVolumeMissionStage(state,unit,dt,powered);
  writeMissionState(unit,state);return result;
 }
-export function missionDepartureVisual(unit){const state=missionStateOf(unit),t=state.mode==='departing'?Math.max(0,Math.min(1,(state.elapsed-VOLUME_MISSION_COUNTDOWN_MS)/(VOLUME_MISSION_DEPARTURE_MS-VOLUME_MISSION_COUNTDOWN_MS))):0;return {visible:state.mode!=='departed',lift:Math.round(t*t*20)*16,active:state.mode==='departing'&&state.elapsed>=VOLUME_MISSION_COUNTDOWN_MS};}
+export function missionDepartureVisual(unit){const state=missionStateOf(unit),t=state.mode==='departing'?Math.max(0,Math.min(1,(state.elapsed-VOLUME_MISSION_COUNTDOWN_MS)/(VOLUME_MISSION_DEPARTURE_MS-VOLUME_MISSION_COUNTDOWN_MS))):0;return {visible:state.mode!=='departed',lift:Math.round(t*t*40)*8,smoothLift:t*t*320,active:state.mode==='departing'&&state.elapsed>=VOLUME_MISSION_COUNTDOWN_MS};}

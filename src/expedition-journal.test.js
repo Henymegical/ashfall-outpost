@@ -15,3 +15,9 @@ test('spherical journal displays only actual valid material records with canonic
  const scene={volumeMode:true,snapshot:{research:{volume:{catalogue:{ore:{manual:2,drilled:1,minDepth:1,maxDepth:20,firstBiome:'garden',deepBiome:'garden'},evil:{manual:2,firstBiome:'garden',deepBiome:'garden'}}}}},units:[]};
  const j=journalState(scene);assert.equal(j.catalogue.length,1);assert.equal(j.catalogue[0].name,'Реголит');assert.equal(j.catalogue[0].firstBiome,'Споровые сады');assert.equal(j.catalogue[0].manual,2);
 });
+
+test('departure remains a completed historic milestone when live equipment disappears; optional gear is not a launch gate',()=>{
+ const scene={volumeMode:true,snapshot:{research:{volume:{firstDeparture:1}}},units:[],gear:{suit:0,cutter:0}};
+ const j=journalState(scene);assert.equal(j.finished,true);assert.equal(j.missionMode,'departed');assert.equal(j.missionStage,4);assert.equal(j.missionTitle,'Экспедиция отправлена');assert.ok(j.missionDetail.includes('сохранён'));assert.ok(j.goals.some(g=>g.title==='Первый научный запуск'&&g.done));
+ const unfinished=journalState({...scene,snapshot:{research:{volume:{firstDeparture:0}}},units:[{kind:'missionyard',missionStage:4,process:'qualified',hp:100,powered:true}]});assert.equal(unfinished.finished,false);assert.equal(unfinished.missionTitle,'Готовность подтверждена');assert.ok(unfinished.missionDetail.includes('требует твоей команды'));
+});

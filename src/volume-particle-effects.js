@@ -45,10 +45,10 @@ export function volumeMiningParticleFace(world,hit){
  return out;
 }
 export function attachVolumeParticles(scene,state){
- const pool=createVolumeParticlePool(),world=state.world,r=particleRandom(world.seed^0x5bc268df),ambient=createParticleEmissionBudget(24,12),organic=createParticleEmissionBudget(24,12),machines=createParticleEmissionBudget(76,18),actions=createParticleEmissionBudget(56,24);
+ const pool=createVolumeParticlePool(),world=state.world,r=particleRandom(world.seed^0x5bc268df),ambient=createParticleEmissionBudget(24,12),organic=createParticleEmissionBudget(24,12),machines=createParticleEmissionBudget(76,18),actions=createParticleEmissionBudget(56,24),departure=createParticleEmissionBudget(56,30);
  const totalKinds={},sourceCounts={};
  const note=(kind,source)=>{counts[kind]=(counts[kind]??0)+1;totalKinds[kind]=(totalKinds[kind]??0)+1;sourceCounts[source]=(sourceCounts[source]??0)+1;};
- let ambientClock=0,machineClock=0,miningClock=0,floraClock=0,faunaClock=0,unitCursor=0,floraCursor=0,caveCursor=0,faunaCursor=0,candidates=[],flora=[],caveFlora=[],fauna=[],footTravel=0,footSide=1,lastFoot=[...state.actor.position],listAt=-Infinity,wasEnabled=false,counts={},faceCursor=0,faceCache=null;
+ let departureClock=0,departureUnit=null,departureSeen=null,ambientClock=0,machineClock=0,miningClock=0,floraClock=0,faunaClock=0,unitCursor=0,floraCursor=0,caveCursor=0,faunaCursor=0,candidates=[],flora=[],caveFlora=[],fauna=[],footTravel=0,footSide=1,lastFoot=[...state.actor.position],listAt=-Infinity,wasEnabled=false,counts={},faceCursor=0,faceCache=null;
  const between=(a,b)=>a+(b-a)*r(),randomOffset=(frame,x,y,z)=>vadd(vadd(vscale(frame.right,x),vscale(frame.forward,y)),vscale(frame.up,z));
  const spawn=(position,frame,{kind,color,size,life,opacity,speed,up,gravity=0,priority=0,spread=1,source='machine',gravityAxis=frame.up,cave=false,velocity=null})=>{
   const direction=velocity??randomOffset(frame,between(-speed,speed)*spread,between(-speed,speed)*spread,up??between(-speed*.16,speed*.3));
@@ -70,9 +70,7 @@ export function attachVolumeParticles(scene,state){
  function emitUnit(p){
   let point,frame;
   const at=(x,y,z)=>{point=pointAt(p,x,y,z);if(point)frame=planetTangentBasis(point);return point;};
-  if(p.kind==='missionyard'&&at(0,0,6)){
-   const n=1+machines.take(3);for(let i=0;i<n;i++){const angle=r()*Math.PI*2,dir=randomOffset(frame,Math.cos(angle),Math.sin(angle),0),edge=vadd(point,vscale(dir,between(15,35)));spawn(edge,frame,{kind:i%3===0?K.dust:K.smoke,color:[.79,.65,.49],size:between(13,23),life:between(.9,2.1),opacity:.48,speed:0,velocity:vadd(vscale(dir,between(22,39)),vscale(frame.up,between(5,15))),gravity:1,priority:2,source:'departure'});}
-  }else if(p.kind==='drill'&&at(0,0,5)){
+  if(p.kind==='drill'&&at(0,0,5)){
    const color=miningParticleColor(p.process);
    // Chips fan out from the physical auger toward the exposed base, rather
    // than being almost entirely hidden behind the drill's opaque sprite.
@@ -87,19 +85,33 @@ export function attachVolumeParticles(scene,state){
    spawn(point,frame,{kind:K.smoke,color:[.49,.55,.57],size:between(7,11),life:between(.9,1.85),opacity:.48,speed:2.5,up:between(10,18),gravity:1.6,priority:1,source:'generator'});
   }
  }
+ // A brief, stylized luminous survey departure. Cosmetic only; a
+ // separate bounded bucket prevents a busy factory starving this one event.
+ function emitDeparture(p){
+  const visual=missionDepartureVisual(p);if(!visual.active)return;
+  const ground=pointAt(p,0,0,6),craft=pointAt(p,0,0,12+visual.smoothLift);if(!ground||!craft)return;
+  const frame=planetTangentBasis(ground),n=departure.take(departureSeen===p.id?6:20);departureSeen=p.id;
+  for(let i=0;i<n;i++){
+   const angle=r()*Math.PI*2,dir=randomOffset(frame,Math.cos(angle),Math.sin(angle),0),warm=i%3!==0,trail=i%4!==0;
+   if(trail){const point=vadd(craft,vscale(dir,between(1,10)));spawn(point,frame,{kind:warm?K.ember:K.ion,color:warm?[1.5,.87,.36]:[.90,1.22,1.4],size:between(6,12),life:between(.5,1.3),opacity:.95,speed:0,velocity:vadd(vscale(frame.up,-between(27,65)),vscale(dir,between(13,28))),gravity:-4,priority:3,source:'departure'});}
+   else{const point=vadd(ground,vscale(dir,between(15,35)));spawn(point,frame,{kind:K.smoke,color:[.79,.65,.51],size:between(18,30),life:between(1.7,3.0),opacity:.66,speed:0,velocity:vadd(vscale(dir,between(24,49)),vscale(frame.up,between(4,17))),gravity:1,priority:2,source:'departure'});}
+  }
+ }
  state.updateVolumeParticles=(time,delta)=>{
   const started=performance.now(),dt=clamp(delta/1000,0,.1),enabled=graphicsSettings.enabled('particles');counts={};
   if(!enabled){if(wasEnabled)pool.clear();wasEnabled=false;state.miningImpactSeen=state.serverMiningImpact?.at??state.miningImpactSeen;state.headImpactSeen=scene.snapshot?.volumeHaul?.head?.impact?.at??state.headImpactSeen;faceCache=null;state.particleMetrics={...pool.metrics,drawn:0,enabled:false,updateMs:performance.now()-started};return null;}
   if(!wasEnabled){ambientClock=.18;machineClock=.16;floraClock=.7;miningClock=0;faunaClock=0;footTravel=0;lastFoot=[...state.actor.position];wasEnabled=true;}
-  pool.advance(dt);ambient.advance(dt);organic.advance(dt);machines.advance(dt);actions.advance(dt);ambientClock+=dt;machineClock+=dt;floraClock+=dt;miningClock+=dt;faunaClock+=dt;
+  pool.advance(dt);ambient.advance(dt);organic.advance(dt);machines.advance(dt);actions.advance(dt);departure.advance(dt);departureClock+=dt;ambientClock+=dt;machineClock+=dt;floraClock+=dt;miningClock+=dt;faunaClock+=dt;
   if(ambientClock>.10){ambientClock%=.10;const n=ambient.take(3);for(let i=0;i<n;i++)ambientMote();}
   if(time-listAt>500){listAt=time;const pos=state.actor.position;
    const near=(a,b)=>vlength(vsub(a.volumeLastPoint??a.point??a.position,pos))-vlength(vsub(b.volumeLastPoint??b.point??b.position,pos));
-   candidates=scene.units.filter(p=>volumeParticleEmitterActive(p)&&p.volumeLastPoint&&vlength(vsub(p.volumeLastPoint,pos))<780).sort(near).slice(0,48);
+   departureUnit=scene.units.find(p=>p.kind==='missionyard'&&volumeParticleEmitterActive(p)&&p.volumeLastPoint&&vlength(vsub(p.volumeLastPoint,pos))<880)??null;
+   candidates=scene.units.filter(p=>p.kind!=='missionyard'&&volumeParticleEmitterActive(p)&&p.volumeLastPoint&&vlength(vsub(p.volumeLastPoint,pos))<780).sort(near).slice(0,48);
    flora=[...state.natureViews].filter(p=>p.kind==='tree'&&p.volumeLastPoint&&p.hp!==0&&vlength(vsub(p.volumeLastPoint,pos))<430).sort(near).slice(0,18);
    caveFlora=(state.caveBillboards??[]).filter(p=>(p.type==='fungi'||p.type==='fan'||p.type==='mat')&&p.opacity>.35&&vlength(vsub(p.point,pos))<240).sort(near).slice(0,15);
    fauna=Object.values(scene.snapshot?.volumeEnemies??{}).filter(e=>e.moving&&e.position&&vlength(vsub(e.position,pos))<360).sort(near).slice(0,12);
    unitCursor%=Math.max(1,candidates.length);floraCursor%=Math.max(1,flora.length);caveCursor%=Math.max(1,caveFlora.length);faunaCursor%=Math.max(1,fauna.length);}
+  if(departureClock>.07){departureClock%=.07;if(departureUnit&&volumeParticleEmitterActive(departureUnit))emitDeparture(departureUnit);else departureSeen=null;}
   if(machineClock>.12){machineClock%=.12;let budget=machines.take(Math.min(10,candidates.length));
    for(let i=0;i<budget;i++){const p=candidates[unitCursor++%candidates.length];if(volumeParticleEmitterActive(p))emitUnit(p);}
   }
