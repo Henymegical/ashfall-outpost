@@ -15,6 +15,8 @@ export const MATERIALS=Object.freeze({
  hematite:{name:'Гематит',short:'Гематит',color:0xb66e63,source:'Железооксидные линзы и глубокие жилы; редкие дальние обнажения',description:'Оксид железа; металлическое железо требует переработки.'},
  cuprite:{name:'Куприт',short:'Куприт',color:0xb97856,source:'Медные жилы пещеры и дальние выветренные термальные районы',description:'Оксид меди; сырьё для медной металлургии.'},
  cassiterite:{name:'Касситерит',short:'Касситерит',color:0xa99d65,source:'Глубокая оловянная минерализация',description:'Оксид олова; исходное сырьё для олова.'},
+ ice:{name:'Водяной лёд',short:'Лёд',color:0x9ecbd9,source:'Мерзлотная линза дальнего холодного района',description:'Замёрзшая вода H₂O в конечной линзе. Перевозится как твёрдое сырьё.'},
+ water:{name:'Техническая вода',short:'Вода',color:0x648eae,source:'Плавление водяного льда в герметичном контуре',description:'Непитьевая вода в герметичной теплоизолированной таре; основа будущих контуров охлаждения.'},
  sulfur:{name:'Сера',short:'Сера',color:0xd9c873,source:'Глубокие термальные пласты',description:'Самородная сера, химическое сырьё.'},
  iron:{name:'Железо',short:'Железо',color:0xa9b8c2,source:'Электропечь',description:'Обработанный металл для механических деталей.'},
  copper:{name:'Медь',short:'Медь',color:0xdfa082,source:'Электропечь',description:'Металл для проводников и электротехники.'},
@@ -40,24 +42,29 @@ export const SMELTING=Object.freeze([
  {id:'tin',name:'Переработка касситерита',input:{cassiterite:2,resonite:1},output:'tin',ms:6200},
  {id:'silicon',name:'Переработка кварца',input:{crystal:2,resonite:1},output:'silicon',ms:6800},
 ]);
+export const VOLUME_SMELTING=Object.freeze([...SMELTING,{id:'melt-water',name:'Плавление льда',input:{ice:1},output:'water',ms:3600,rejectKW:5}]);
+export const smeltingRecipes=p=>p?.volumeGrid?VOLUME_SMELTING:SMELTING;
+export const VOLUME_SMELTING_INPUTS=Object.freeze([...new Set(VOLUME_SMELTING.flatMap(r=>Object.keys(r.input)))]);
+export const VOLUME_SMELTING_OUTPUTS=Object.freeze([...new Set(VOLUME_SMELTING.map(r=>r.output))]);
+export const VOLUME_SMELTING_MATERIALS=Object.freeze([...new Set([...VOLUME_SMELTING_INPUTS,...VOLUME_SMELTING_OUTPUTS])]);
 export const smeltingInputs=[...new Set(SMELTING.flatMap(r=>Object.keys(r.input)))];
 export const smeltingOutputs=[...new Set(SMELTING.map(r=>r.output))];
 export const smeltingMaterials=[...new Set([...smeltingInputs,...smeltingOutputs])];
 // The basic spherical furnace has a small reject chute: solid basalt and
 // non-reactive sulfur pass through unchanged instead of clogging a real line.
 export const VOLUME_FURNACE_BYPASS=Object.freeze(['stone','sulfur']);
-export const VOLUME_DRILL_MATERIALS=Object.freeze(['ore','stone','crystal','hematite','cuprite','resonite','cassiterite','sulfur']);
+export const VOLUME_DRILL_MATERIALS=Object.freeze(['ore','stone','crystal','hematite','cuprite','resonite','cassiterite','sulfur','ice']);
 export const smeltingReady=(p,recipe)=>Boolean(recipe)&&Object.entries(recipe.input).every(([k,n])=>(p[k]??0)>=n)&&(p[recipe.output]??0)<8;
 export function smeltingJob(p){
- const running=SMELTING.find(r=>r.id===p.process);
- return smeltingReady(p,running)?running:SMELTING.find(r=>smeltingReady(p,r))??null;
+ const recipes=smeltingRecipes(p),running=recipes.find(r=>r.id===p.process);
+ return smeltingReady(p,running)?running:recipes.find(r=>smeltingReady(p,r))??null;
 }
-const inputWords={ore:'реголита',hematite:'гематита',cuprite:'куприта',cassiterite:'касситерита',crystal:'кварца',resonite:'графита'};
-const outputWords={metal:'стеклокерамика',iron:'железо',copper:'медь',tin:'олово',silicon:'кремний'};
+const inputWords={ore:'реголита',hematite:'гематита',cuprite:'куприта',cassiterite:'касситерита',crystal:'кварца',resonite:'графита',ice:'льда'};
+const outputWords={metal:'стеклокерамика',iron:'железо',copper:'медь',tin:'олово',silicon:'кремний',water:'партия тех. воды'};
 export function smeltingDescription(recipe){return recipe?Object.entries(recipe.input).map(([k,n])=>n+' '+inputWords[k]).join(' + ')+' → 1 '+outputWords[recipe.output]+' · '+(recipe.ms/1000).toLocaleString('ru-RU')+' с':'Загрузите сырьё по одному из рецептов ниже';}
 export function smeltingPlan(p){
  const running=smeltingJob(p);
- const rows=SMELTING.map(recipe=>{
+ const rows=smeltingRecipes(p).map(recipe=>{
   const missing=Object.entries(recipe.input).filter(([k,n])=>(p[k]??0)<n).map(([k,n])=>({key:k,count:n-(p[k]??0)}));
   const full=(p[recipe.output]??0)>=8;
   const state=missing.length?'missing':full?'full':running?.id===recipe.id?'active':'ready';
@@ -99,9 +106,9 @@ export function assemblyDescription(recipe){
 // Presentation categories for the geological inventory. They do not change
 // keys, capacity, recipe validation, or the user's saved material balances.
 export const MATERIAL_GROUPS=Object.freeze([
- {id:'raw',name:'Геологическое сырьё',keys:['ore','stone','crystal','hematite','cuprite','cassiterite','resonite','sulfur']},
+ {id:'raw',name:'Геологическое сырьё',keys:['ore','stone','crystal','hematite','cuprite','cassiterite','resonite','sulfur','ice']},
  {id:'bio',name:'Биологическое сырьё',keys:['fiber','membrane']},
- {id:'processed',name:'Переработанные материалы',keys:['metal','iron','copper','tin','silicon','alloy','matrix']},
+ {id:'processed',name:'Переработанные материалы',keys:['metal','iron','copper','tin','silicon','alloy','matrix','water']},
  {id:'parts',name:'Промышленные компоненты',keys:['wire','contact','mechanism','circuit','cell']},
  {id:'supplies',name:'Расходные материалы',keys:['medgel']},
 ]);

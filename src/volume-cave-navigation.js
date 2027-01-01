@@ -1,3 +1,4 @@
+import {volumeTestRequested,volumeTrailKey} from './volume-test-access.js';
 import {lineClearVolume} from '../shared/simulation/volume-combat.js';
 import {vlength,vsub,vnorm,vscale,vadd,vdot,volumeDepth} from '../shared/simulation/planet-volume.js';
 const distance=(a,b)=>vlength(vsub(a,b));
@@ -28,7 +29,7 @@ export function attachVolumeCaveNavigation(scene,state){
  const panel=document.createElement('section');panel.id='volume-cave-map';panel.className='panel';panel.hidden=true;panel.setAttribute('aria-label','Карта исследованного прохода');
  const button=document.createElement('button');button.type='button';button.textContent='Карта недр · M';button.className='volume-cave-map-toggle';button.setAttribute('aria-expanded','true');
  const map=document.createElement('canvas');map.width=174;map.height=138;const ctx=map.getContext('2d');const description=document.createElement('div');description.className='volume-cave-map-caption';panel.append(button,map,description);document.body.append(panel);
- let open=true,lastDraw=-Infinity,lastSave=-Infinity,trail={surface:null,points:[],known:false},aperture=null,points=[];const key='ashfall.cave-trail.v1.'+state.world.seed,solo=!new URLSearchParams(location.search).has('coop');
+ let open=true,lastDraw=-Infinity,lastSave=-Infinity,trail={surface:null,points:[],known:false},aperture=null,points=[];const key=volumeTrailKey(state.world.seed,volumeTestRequested(location.search)),solo=!new URLSearchParams(location.search).has('coop');
  if(solo)try{const raw=JSON.parse(localStorage.getItem(key));if(raw&&Array.isArray(raw.points)&&raw.points.length<=CAVE_TRAIL_LIMIT&&raw.points.every(p=>Array.isArray(p)&&p.length===3&&p.every(Number.isFinite)))trail=raw;}catch{}
  const saveTrail=()=>{if(solo&&!state.restarting&&state.session&&scene.snapshot?.worldMode==='volume')try{localStorage.setItem(key,JSON.stringify(trail));}catch{}};window.addEventListener('pagehide',saveTrail);
  state.resetCaveNavigation=(discard=false)=>{trail={surface:null,points:[],known:false};aperture=null;points=[];lastDraw=-Infinity;lastSave=-Infinity;state.caveMapMetrics=null;panel.hidden=true;if(discard&&solo)try{localStorage.removeItem(key);}catch{};};

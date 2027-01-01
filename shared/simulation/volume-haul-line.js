@@ -6,7 +6,7 @@ import {sampleVolumeDensity,volumeDepth,planetSurfaceRadius,volumeChunkKey,vadd,
 export const VOLUME_HAUL_RADIUS=6;
 export const VOLUME_HAUL_CAPACITY=8;
 export const VOLUME_HAUL_SPEED=38;
-export const VOLUME_HAUL_RAW=Object.freeze(['ore','stone','hematite','resonite','cuprite','crystal','cassiterite','sulfur']);
+export const VOLUME_HAUL_RAW=Object.freeze(['ore','stone','hematite','resonite','cuprite','crystal','cassiterite','sulfur','ice']);
 const valid=p=>Array.isArray(p)&&p.length===3&&p.every(Number.isFinite);
 const cross=(a,b)=>[a[1]*b[2]-a[2]*b[1],a[2]*b[0]-a[0]*b[2],a[0]*b[1]-a[1]*b[0]];
 const clamp=(v,a,b)=>Math.max(a,Math.min(b,v));

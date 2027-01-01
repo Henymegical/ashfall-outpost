@@ -32,7 +32,7 @@ export function restoreVolumeThermal(world,p){if(!p.volumeGrid||p.kind!=='furnac
 // exponential integration of C*dT/dt=Q-k*(T-Tambient), over a small tick.
 export function advanceVolumeThermal(world,units,dt){if(!world||!Number.isFinite(dt)||dt<=0)return;const plan=thermalOccupancy(units);
  for(const p of plan.furnaces){let ambient=plan.ambient.get(p);if(ambient===undefined){ambient=ambientAt(world,p);plan.ambient.set(p,ambient);}let r=plan.clearances.get(p);if(!r){r=clearance(plan.cells,p);plan.clearances.set(p,r);}
-  const prev=Number.isFinite(p.thermalD)?clamp(p.thermalD/10,ambient,180):ambient,rate=rateAt(prev),heat=p.powered&&p.enabled&&smeltingJob(p)?FURNACE_REJECT_KW*rate:0,eq=ambient+heat/r.coefficient;
+  const prev=Number.isFinite(p.thermalD)?clamp(p.thermalD/10,ambient,180):ambient,rate=rateAt(prev),job=p.powered&&p.enabled?smeltingJob(p):null,heat=job?(job.rejectKW??FURNACE_REJECT_KW)*rate:0,eq=ambient+heat/r.coefficient;
   p.thermalD=clamp((eq+(prev-eq)*Math.exp(-r.coefficient*dt/1000/FURNACE_HEAT_CAPACITY))*10,ambient*10,1800);
  }
 }

@@ -6,7 +6,7 @@ import {dockKey,dockRange,dockMaterials,configureDockRoute,DOCK_STAGE} from '../
 import {surfaceRawMaterials} from '../shared/simulation/surface-geology.js';
 import {freightUpgradeRecipe,freightReach} from '../shared/simulation/freight.js';
 import {MAX_CAVE_SECTOR} from '../shared/simulation/cave-sector.js';
-import {MATERIALS,MATERIAL_GROUPS,SMELTING,smeltingPlan,ASSEMBLY,setAssemblyProcess} from '../shared/simulation/materials.js';
+import {MATERIALS,MATERIAL_GROUPS,smeltingRecipes,smeltingPlan,ASSEMBLY,setAssemblyProcess} from '../shared/simulation/materials.js';
 import {journalState} from './expedition-journal.js';
 import {researchRequirements} from '../shared/simulation/ground-research.js';
 import {GEAR_UPGRADES,gearRecipe,createGear,MAX_GEAR_LEVEL} from '../shared/simulation/expedition-gear.js';
@@ -88,6 +88,10 @@ function resourceIcon(key){
     ctx.strokeStyle='#493646';ctx.lineWidth=5;ctx.beginPath();ctx.moveTo(6,19);ctx.lineTo(15,4);ctx.moveTo(10,20);ctx.lineTo(20,8);ctx.stroke();
     ctx.strokeStyle='#b78475';ctx.lineWidth=2;ctx.stroke();
     for(let i=0;i<3;i++){ctx.fillStyle='#dfb08c';ctx.fillRect(6+i*3,11+i*2,9,2)}
+  }else if(key==='ice'){
+    rock(2,17,14,9,'#a8cdd9','#53798e');rock(11,14,10,7,'#c4e0e7','#668da2');ctx.fillStyle='#e3f0ef';ctx.fillRect(6,10,5,1);ctx.fillRect(15,9,3,1);
+  }else if(key==='water'){
+    ctx.fillStyle='#2c3546';ctx.fillRect(5,5,14,16);ctx.fillRect(8,2,8,4);ctx.fillStyle='#7d9eae';ctx.fillRect(6,6,12,14);ctx.fillStyle='#517a94';ctx.fillRect(8,9,8,9);ctx.fillStyle='#b9dbe5';ctx.fillRect(9,10,2,6);ctx.fillStyle='#d3b797';ctx.fillRect(8,3,8,2);ctx.fillStyle='#425669';ctx.fillRect(6,18,12,2);
   }else if(key==='crystal'){
     poly('#3f4b51',[[3,19],[7,4],[12,8],[17,2],[22,18],[13,22]]);
     poly('#a7c7c1',[[4,18],[7,5],[11,9],[10,19]]);
@@ -259,7 +263,7 @@ export function setupUI(scene,{bag=soloBag,dispatch}={}){
     el('craft').disabled=!state.canCraft||!available(recipeKind);
     setText(el('craft'),available(recipeKind)?'Изготовить ×'+state.count:'Пока недоступно');
     const missing=state.missing.filter(x=>x.missing).map(x=>resources[x.key]+' −'+x.missing);
-    setText(el('craft-hint'),!available(recipeKind)?'Откроется после автоматической доставки 8 ед. сырья, в том числе 2 гематита':missing.length?'Не хватает: '+missing.join(' · '):'Доступно партий: '+state.max);
+    setText(el('craft-hint'),!available(recipeKind)?lockReason(recipeKind):missing.length?'Не хватает: '+missing.join(' · '):'Доступно партий: '+state.max);
     el('craft-hint').classList.toggle('missing',missing.length>0);
   }
   for(const button of el('recipe-filters').querySelectorAll('button'))button.onclick=()=>{
@@ -270,6 +274,7 @@ export function setupUI(scene,{bag=soloBag,dispatch}={}){
   function refreshJournal(){
     const data=journalState(scene),key=JSON.stringify(data);if(lastJournalKey===key)return;lastJournalKey=key;
     el('journal-summary').innerHTML=data.volume?'<div class="journal-brief"><span>НЕДРА</span><strong>Глубина '+data.depth+(data.depth>=400?'+':'')+' м</strong><small>Возвраты с добычей '+data.returned+'</small></div><div class="journal-brief"><span>ПОЛЕВАЯ ПРОГРАММА</span><strong>'+data.stagesDone+'/'+data.stageCount+' испытаний</strong><small>Реальные операции, не таймер</small></div><div class="journal-brief"><span>ДАЛЬНЯЯ ЦЕЛЬ</span><strong>Стабильный аванпост</strong><small>Ракета — поздний этап · костюм '+data.gear.suit+'/1 · резак '+data.gear.cutter+'/1</small></div>':'<div class="journal-brief"><span>КАРТА ЭКСПЕДИЦИИ</span><strong>Глубина '+data.depth+'/'+MAX_CAVE_SECTOR+'</strong><small>Находки камер '+data.roomClaims+'</small></div><div class="journal-brief"><span>ПОВЕРХНОСТЬ</span><strong>'+data.finds+'/'+data.sites+' находок</strong><small>Большая карта • M</small></div><div class="journal-brief"><span>СНАРЯЖЕНИЕ</span><strong>Костюм '+data.gear.suit+'/'+MAX_GEAR_LEVEL+'</strong><small>Резак '+data.gear.cutter+'/'+MAX_GEAR_LEVEL+'</small></div>';
+    if(data.volume){const lead=document.createElement('div');lead.className='journal-brief journal-water-lead';lead.innerHTML='<span>ЭКСПЕДИЦИЯ // ВОДА</span><strong>Мерзлотный район</strong><small>Светло-голубые обнажения на холодной поверхности. Подтверди состав добычей.</small><button type="button" class="primary" '+(data.waterLead?'':'disabled')+'> '+(data.waterLead?'Показать ориентир':'После первой шахты')+'</button>';el('journal-summary').append(lead);lead.querySelector('button').onclick=()=>{scene.toggleBag(false);scene.volumePlanet?.toggleWaterLead(true);};}
     const geology=el('journal-geology');geology.hidden=!data.volume;
     if(data.volume){
       setText(el('journal-geology-title'),'Геологический журнал · '+data.catalogue.length+'/'+VOLUME_DRILL_MATERIALS.length+' пород');
@@ -338,7 +343,7 @@ export function setupUI(scene,{bag=soloBag,dispatch}={}){
       +'<span class="eyebrow">СОСТОЯНИЕ</span><span id="machine-power-state" class="status-badge"></span></div><strong id="machine-state"></strong><small id="machine-info"></small>'
       +'<div class="meter-block" id="machine-cycle"><div class="meter-label"><span id="machine-progress-label"></span><span id="machine-progress-value"></span></div><div class="progress-track"><div id="machine-progress"></div></div></div>'
       +'<div class="meter-block"><div class="meter-label"><span>Прочность</span><span id="machine-health-value"></span></div><div class="progress-track health-progress"><div id="machine-health"></div></div></div></div>'
-      +(p.kind==='furnace'?'<section class="smelting-plan"><span class="eyebrow">РЕЦЕПТЫ ПЕЧИ</span>'+SMELTING.map(r=>'<div class="smelting-row" data-smelting="'+r.id+'"><span></span><small></small></div>').join('')+'</section>':'')
+      +(p.kind==='furnace'?'<section class="smelting-plan"><span class="eyebrow">РЕЦЕПТЫ ПЕЧИ</span>'+smeltingRecipes(p).map(r=>'<div class="smelting-row" data-smelting="'+r.id+'"><span></span><small></small></div>').join('')+'</section>':'')
       +(p.kind==='relay'?'<section id="research-checklist" class="research-checklist" hidden><header><span class="eyebrow">'+(scene.volumeMode?'ПОЛЕВЫЕ ИСПЫТАНИЯ · АВАНПОСТ':'НАЗЕМНАЯ ПРОГРАММА · ИСПЫТАНИЯ')+'</span><strong id="research-tally"></strong></header><div id="research-list"></div></section>':'')+'</div>'
       +'<div class="machine-actions"><span class="eyebrow">УПРАВЛЕНИЕ</span><button id="machine-power"></button>'
       +(outputs.includes(p.kind)?'<button id="machine-output"></button>':'')

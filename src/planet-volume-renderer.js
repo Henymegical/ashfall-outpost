@@ -132,6 +132,18 @@ void main(){
  base=mix(base,vColor,(.025+.17*underground)*speckle);
  base+=underground*strata*vec3(.035,.025,.019);
  if(uMode<.5)base=caveMineralTint(base,vColor,vWorld,underground,detail.r,strata,speckle);
+ // Real exposed ice cells are non-emissive, pale compact glacial slabs with
+ // restrained frozen fractures. No decal or mineral glow survives a cut.
+ if(uMode<.5&&caveMat(vColor,vec3(.619608,.796078,.850980))){
+  vec3 icePoint=floor(vWorld/2.4)*2.4;
+  float wobble=sin(dot(icePoint,vec3(.071,-.046,.029)))*.26+sin(dot(icePoint,vec3(.018,.032,.069)))*.19;
+  float frost=h(floor(vWorld/12.));
+  float fissure=smoothstep(.90,.97,fract(dot(icePoint,vec3(.026,.041,-.028))+detail.r*.62+wobble))*smoothstep(.2,.62,frost);
+  float fineIce=smoothstep(.86,.98,fract(dot(icePoint,vec3(.057,-.021,.038))+wobble*.64))*smoothstep(.44,.8,detail.r);
+  vec3 ice=mix(vec3(.31,.41,.47),vec3(.54,.65,.69),smoothstep(.28,.77,detail.r)*(.72+.28*frost));
+  ice=mix(ice,vec3(.19,.31,.40),fissure*.57);ice=mix(ice,vec3(.63,.75,.80),fineIce*.44);
+  base=mix(base,ice,.84);grain*=.42;
+ }
  float lantern=underground>.01?exp(-distance(vWorld,uPlayer)/mix(275.,405.,uWalkSection)):0.0;
  vec3 color=base*shade*radialLight*mix(1.0,.58+.42*lantern,underground)+grain;
  // Exposed entrance strata follow the *actual* tunnel direction and normal,

@@ -236,9 +236,33 @@ function starterBodyMaterial(world,p){
  }
  return basaltHost?'stone':null;
 }
+// A finite shallow mass of water ice in a second, cold geological district.
+// Seed-only selection before mining; choose a walkable shelf away from the
+// protected entrances and the landing geology. The lens follows the local
+// upper rock shelf but all awarded cells still belong to the same XYZ ledger.
+const waterDistrictCache=new Map();
+export function volumeIceDistrict(world){
+ if(world.iceDistrict)return world.iceDistrict;const cached=waterDistrictCache.get(world.seed);if(cached){world.iceDistrict=cached;return cached;}
+ const start=random(world.seed^0x5c21,1,7,3)*Math.PI*2,candidates=[],mouths=world.entrances??generateVolumeEntrances(world);
+ for(const distance of [960,1080,1200,1320])for(let i=0;i<16;i++){
+  const angle=start+i*Math.PI/8,arc=distance/world.radius,n=[Math.cos(angle)*Math.sin(arc),Math.sin(angle)*Math.sin(arc),Math.cos(arc)],a=vnorm([-Math.sin(angle),Math.cos(angle),0]),b=vnorm(cross(n,a)),surface=vscale(n,planetSurfaceRadius(world,n));
+  const nearest=mouths.reduce((d,m)=>Math.min(d,vlength(vsub(m.surface,surface))),Infinity);if(nearest<280)continue;
+  let relief=0;for(const axis of [a,b])for(const sign of [-1,1]){const q=vnorm(vadd(n,vscale(axis,sign*104/world.radius)));relief=Math.max(relief,Math.abs(planetSurfaceRadius(world,q)-vlength(surface)));}
+  // Prefer broad cold shelves with manageable approaches, and only then
+  // shorter distance. No geometry, temperature or ore needs to be spawned.
+  const score=relief*2+distance*.013+i*.025;candidates.push({score,radial:n,axes:[a,b],distance,relief,center:surface,radii:[112,84,38],depth:15});
+ }
+ candidates.sort((a,b)=>a.score-b.score);const best=candidates[0]??(()=>{const arc=1200/world.radius,n=[Math.sin(arc),0,Math.cos(arc)],a=[0,1,0];return {radial:n,axes:[a,vnorm(cross(n,a))],distance:1200,relief:0,center:vscale(n,planetSurfaceRadius(world,n)),radii:[112,84,38],depth:15};})();
+ const result=Object.freeze({...best,minDot:Math.cos(160/world.radius),radial:Object.freeze(best.radial),center:Object.freeze(best.center),axes:Object.freeze(best.axes.map(Object.freeze)),radii:Object.freeze(best.radii)});waterDistrictCache.set(world.seed,result);if(waterDistrictCache.size>32)waterDistrictCache.delete(waterDistrictCache.keys().next().value);world.iceDistrict=result;return result;
+}
+function iceDistrictAt(world,p,depth){if(depth< -8||depth>61)return false;const b=volumeIceDistrict(world),length=vlength(p);if(!length||vdot(p,b.radial)/length<b.minDot)return false;
+ const x=vdot(p,b.axes[0])*world.radius/(length*b.radii[0]),y=vdot(p,b.axes[1])*world.radius/(length*b.radii[1]),z=(depth-b.depth)/b.radii[2],q=x*x+y*y+z*z;
+ const rough=noise(world.seed^0x6423,...p,34);return q<.42||q<.88&&rough>.17+q*.17||q<1.12&&q<1+(rough-.5)*.24&&rough>.4;
+}
 export function volumeGeology(world,p){
  const depth=volumeDepth(world,p),a=noise(world.seed^0x2aae,...p,105),b=noise(world.seed^0x93f1,...p,57);
  const north=p[2]/Math.max(1,vlength(p)),starter=north>Math.cos(680/world.radius);
+ if(!starter&&iceDistrictAt(world,p,depth))return world.filled?.has(volumeCellKey(p))?'stone':'ice';
  if(depth<45){const m=a>.72?'hematite':a<.25?'cuprite':b>.79?'crystal':'ore';return starter&&(m==='hematite'||m==='cuprite')?'stone':m;}
  if(north>.90&&depth>70&&depth<360){const body=starterBodyMaterial(world,p);if(body)return body;}
  if(starter&&depth<185){if(a<.29)return 'resonite';return 'stone';}

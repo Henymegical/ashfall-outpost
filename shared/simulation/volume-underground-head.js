@@ -7,7 +7,7 @@ import {planetTangentBasis} from './planet-camera.js';
 // rock along its mounted axis; it never teleports or follows a deep seam.
 export const HEAD_CAPACITY=16,HEAD_REACH=156,HEAD_RADIUS=22,HEAD_CYCLE=3500;
 const supported=(world,p)=>sampleVolumeDensity(world,p)>1;
-const minerals=new Set(['hematite','resonite','cuprite','cassiterite','ore','stone','crystal','sulfur']);
+const minerals=new Set(['hematite','resonite','cuprite','cassiterite','ore','stone','crystal','sulfur','ice']);
 const amount=n=>Number.isSafeInteger(n)&&n>0?n:0;
 const cross=(a,b)=>[a[1]*b[2]-a[2]*b[1],a[2]*b[0]-a[0]*b[2],a[0]*b[1]-a[1]*b[0]];
 const count=b=>Object.values(b??{}).reduce((a,b)=>a+amount(b),0);

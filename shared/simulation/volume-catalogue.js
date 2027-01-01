@@ -5,7 +5,7 @@ const biomes={...VOLUME_SURFACE_BIOMES,...VOLUME_CAVE_BIOMES};
 const bounded=(n,max)=>Math.max(0,Math.min(max,Number.isFinite(n)?Math.floor(n):0));
 const validBiome=k=>typeof k==='string'&&Object.hasOwn(biomes,k);
 const depthLimit=3072;
-// Exactly eight material slots and bounded fields; no unbounded coordinate
+// Only explicitly known natural material slots and bounded fields; no unbounded coordinate
 // history or client-provided research tags in the shared room snapshot.
 export function createVolumeCatalogue(raw={}){
  const out={};

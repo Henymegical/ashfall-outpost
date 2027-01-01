@@ -27,7 +27,7 @@ export function volumeOreGeometry(world,p){
   const i=Math.floor(r()*count),j=(i+1)%count,a=top[i],b=top[j],ap=vadd(vscale(a,.84),vscale(peak,.16)),bp=vadd(vscale(b,.84),vscale(peak,.16));push(vadd(a,vscale(vnorm(a),.12)),vadd(b,vscale(vnorm(b),.12)),vadd(bp,vscale(vnorm(bp),.12)),palette.edge,true);push(vadd(a,vscale(vnorm(a),.12)),vadd(bp,vscale(vnorm(bp),.12)),vadd(ap,vscale(vnorm(ap),.12)),palette.edge,true);
  }
  const shift=(r()-.5)*3*scale,shift2=(r()-.5)*3*scale,cx=axes[0]*shift+side[0]*shift2,cy=axes[1]*shift+side[1]*shift2;
- const mainMajor=(9+r()*2)*scale*size,mainMinor=(4.8+r()*2.2)*scale*size,mainHeight=(material==='ore'?2.2:3.1)+r()*1.7;
+ const mainMajor=(material==='ice'?11+r()*2:9+r()*2)*scale*size,mainMinor=(material==='ice'?5.8+r()*2:4.8+r()*2.2)*scale*size,mainHeight=(material==='ice'?2.0:material==='ore'?2.2:3.1)+r()*1.7;
  rock(cx,cy,mainMajor,mainMinor,mainHeight*scale*size,heading,true);
  const count=remaining<.15?1:2+Math.floor(r()*2);
  for(let i=0;i<count;i++){const sign=i%2?1:-1,d=(7.8+r()*2.2)*scale,along=(r()-.5)*8*scale,x=cx+side[0]*sign*d+axes[0]*along,y=cy+side[1]*sign*d+axes[1]*along,cap=extent*.5-3*scale;if(Math.abs(x)>cap||Math.abs(y)>cap)continue;rock(x,y,(2.3+r()*1.4)*scale*size,(1.6+r()*1.1)*scale*size,(1.0+r()*1.8)*scale*size,heading+(r()-.5)*.8,false);}

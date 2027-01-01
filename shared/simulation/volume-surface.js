@@ -1,7 +1,7 @@
 import {VOLUME_SURFACE_BIOMES,surfaceBiomeAt} from './volume-biome.js';
 import {localPlanetCells,chartRadial,stablePlanetHash} from './planet-sphere.js';
 import {VOLUME_GRID_SIZE,VOLUME_GRID_CELL,VOLUME_GRID_SPAWN,canonicalVolumeCell,volumeUnitCenter,physicalVolumeGridGround,gridFaceAt,volumeGridToRadial} from './volume-grid.js';
-import {planetSurfaceRadius,volumeGeology,volumeClimate,volumeDepth,vscale,vsub,vlength,vnorm,volumeChunkKey,sampleVolumeDensity} from './planet-volume.js';
+import {planetSurfaceRadius,volumeGeology,volumeClimate,volumeDepth,vscale,vsub,vlength,vnorm,volumeChunkKey,sampleVolumeDensity,volumeIceDistrict,vdot} from './planet-volume.js';
 
 export const VOLUME_PROP_RADIUS=1050,VOLUME_PROP_CELL=96;
 const kinds={tree:{hp:2,w:32,h:32},rock:{hp:3,w:32,h:32},crystal:{hp:3,w:32,h:32}};
@@ -28,22 +28,27 @@ function surfaceCell(world,a){
 function surfaceEntries(world,a,cell){
  if(cell.entries!==null)return cell.entries;const {point,n}=cell,entries=cell.entries=[];
  if(world.entrances.some(m=>vlength(vsub(point,m.surface))<115)||vlength(vsub(point,[0,0,world.radius]))<250)return entries;
- const seed=h(world.seed,a.face,a.i,a.j),biome=surfaceBiomeAt(world,n),starter=vlength(vsub(point,[0,0,world.radius]))<500,density=VOLUME_SURFACE_BIOMES[biome].density;
+ const nearIce=vdot(n,volumeIceDistrict(world).radial)>Math.cos(230/world.radius),seed=h(world.seed,a.face,a.i,a.j),biome=surfaceBiomeAt(world,n),starter=vlength(vsub(point,[0,0,world.radius]))<500,density=VOLUME_SURFACE_BIOMES[biome].density;
  const baseCount=seed%10<4?0:seed%10<9?1:2,extra=(seed>>>8)%100/100,count=starter?baseCount:density<1&&extra>density?0:baseCount+(density>1&&extra<density-1&&baseCount<2?1:0);
  for(let k=0;k<count;k++){
   const rand=h(world.seed^Math.imul(k+1,0x2a88f),a.face,a.i,a.j),innerX=(a.i*3+(rand%3)+.5)*VOLUME_GRID_CELL,innerY=(a.j*3+((rand>>>5)%3)+.5)*VOLUME_GRID_CELL,cell=canonicalVolumeCell(chartRadial(a.face,innerX,innerY,VOLUME_GRID_SIZE));
+  if(nearIce){const nAt=volumeGridToRadial(cell.x+16,cell.y+16),surfaceAt=nAt?vscale(nAt,planetSurfaceRadius(world,nAt)-2):null;if(surfaceAt&&volumeGeology(world,surfaceAt)==='ice')continue;}
   const kind=biome==='garden'?(rand%5<4?'tree':'rock'):biome==='crystal'?(rand%4<3?'crystal':'rock'):biome==='salts'?(rand%5<2?'crystal':rand%2?'tree':'rock'):(rand%5<3?'rock':rand%2?'tree':'crystal');
   const p={kind,x:cell.x,y:cell.y,...kinds[kind],volumeGrid:true,volumeNatural:true,biome},ground=volumeUnitCenter(world,p);if(!ground)continue;
   const sample=volumeSurfaceSupportPoint(world,p,ground);entries.push({key:id(p),p,sample,chunk:volumeChunkKey(sample),revision:-1,solid:false});
  }
- if(seed%8===0){const cell=canonicalVolumeCell(n),center=physicalVolumeGridGround(world,cell.x+16,cell.y+16);if(center){const material=volumeGeology(world,vscale(vnorm(center),vlength(center)-18));if(material!=='ore'&&material!=='stone'){const p={kind:'deposit',x:cell.x,y:cell.y,w:32,h:32,volumeGrid:true,volumeNatural:true,material,reserve:48,biome};entries.push({key:id(p),p});}}}
+ // A few low glacial slabs are rooted in actual exposed ice, not generic
+ // ore stamps. They add no resource reserve; the density ledger still pays
+ // mining, and a slab disappears when its real support is no longer ice.
+ if(nearIce&&seed%3!==0){const cell=canonicalVolumeCell(n),at=vscale(n,planetSurfaceRadius(world,n)-2);if(volumeGeology(world,at)==='ice'){const p={kind:'deposit',x:cell.x,y:cell.y,w:32,h:32,volumeGrid:true,volumeNatural:true,material:'ice',reserve:48,biome};const sample=volumeSurfaceSupportPoint(world,p);if(sample)entries.push({key:id(p),p,sample,chunk:volumeChunkKey(sample),revision:-1,solid:false});}}
+ if(seed%8===0){const cell=canonicalVolumeCell(n),center=physicalVolumeGridGround(world,cell.x+16,cell.y+16);if(center){const material=volumeGeology(world,vscale(vnorm(center),vlength(center)-18));if(material!=='ore'&&material!=='stone'&&material!=='ice'){const p={kind:'deposit',x:cell.x,y:cell.y,w:32,h:32,volumeGrid:true,volumeNatural:true,material,reserve:48,biome};entries.push({key:id(p),p});}}}
  return entries;
 }
 export function volumeSurfaceProps(world,position,overrides=new Map(),radius=VOLUME_PROP_RADIUS){
  const radial=vnorm(position),cells=localPlanetCells(radial,{cell:VOLUME_PROP_CELL,span:radius*1.65,size:VOLUME_GRID_SIZE}),found=new Map();
  for(const a of cells){const cell=surfaceCell(world,a);if(vlength(vsub(cell.point,position))>radius+60)continue;
   for(const entry of surfaceEntries(world,a,cell)){const {p,key}=entry;
-   if(p.kind==='deposit'){found.set(key,{...p});continue;}
+   if(p.kind==='deposit'){if(p.material==='ice'){const revision=world.revisions.get(entry.chunk)??0;if(entry.revision!==revision){const g=physicalVolumeGridGround(world,p.x+16,p.y+16,{accurate:true}),sample=g?vscale(vnorm(g),vlength(g)-3):null;entry.solid=Boolean(sample&&sampleVolumeDensity(world,sample)>0&&volumeGeology(world,sample)==='ice');entry.revision=revision;}if(!entry.solid)continue;}found.set(key,{...p});continue;}
    if(found.has(key))continue;const hp=overrides.get(key);if(hp===0)continue;
    const revision=world.revisions.get(entry.chunk)??0;
    if(entry.revision!==revision){entry.solid=sampleVolumeDensity(world,entry.sample)>=0;entry.revision=revision;}

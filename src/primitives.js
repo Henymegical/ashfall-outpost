@@ -563,6 +563,8 @@ export function beltCargoKey(p){return Object.keys(materialColors).find(k=>p[k]>
 export function paintBeltCargoArt(g,cargo,a){
   const c=materialColors[cargo];if(c===undefined)return;
   if(cargo==='wire'){ellipse(g,a.x,a.y-1,8,5,0x302932,true);ellipse(g,a.x,a.y-2,6,3,c,true);ellipse(g,a.x,a.y-2,2.4,1.5,0x483e43,false);}
+  else if(cargo==='water'){g.fillStyle(0x302932).fillRect(a.x-4,a.y-7,8,9);g.fillStyle(0x7d9eae).fillRect(a.x-3,a.y-6,6,7);g.fillStyle(c).fillRect(a.x-2,a.y-3,4,4);g.fillStyle(0xe4d2a4).fillRect(a.x-2,a.y-7,4,1);g.fillStyle(0xc5deea).fillRect(a.x-2,a.y-3,1,3);}
+  else if(cargo==='ice'){poly(g,0x354854,[xy(a.x-5,a.y),xy(a.x-3,a.y-5),xy(a.x+2,a.y-6),xy(a.x+5,a.y-2),xy(a.x+2,a.y+2)]);poly(g,c,[xy(a.x-3,a.y-4),xy(a.x+2,a.y-5),xy(a.x+4,a.y-2),xy(a.x-2,a.y+1)]);g.fillStyle(0xdfeced).fillRect(a.x-2,a.y-4,2,1);}
   else if(cargo==='cell'){g.fillStyle(0x302932).fillRect(a.x-3,a.y-6,6,8);g.fillStyle(c).fillRect(a.x-2,a.y-5,4,5);g.fillStyle(0xe4d2a4).fillRect(a.x-1,a.y-6,2,1);}
   else if(['circuit','contact','mechanism'].includes(cargo)){poly(g,0x302932,[xy(a.x-5,a.y-1),xy(a.x+1,a.y-5),xy(a.x+5,a.y-2),xy(a.x-1,a.y+3)]);poly(g,c,[xy(a.x-4,a.y-1),xy(a.x+1,a.y-4),xy(a.x+4,a.y-2),xy(a.x-1,a.y+1)]);g.fillStyle(0xe0c598).fillRect(a.x-1,a.y-2,2,1);}
   else {poly(g,0x302932,[xy(a.x-4,a.y),xy(a.x-2,a.y-4),xy(a.x+3,a.y-3),xy(a.x+5,a.y),xy(a.x+1,a.y+2)]);

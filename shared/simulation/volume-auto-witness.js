@@ -1,6 +1,6 @@
 // Provenance follows fungible physical material through automatic machinery.
 // A manual withdrawal consumes the same bounded tags and cannot recreate them.
-export const VOLUME_AUTO_WITNESS_KEYS=Object.freeze(['ore','stone','hematite','resonite','cuprite','crystal','cassiterite','sulfur','iron']);
+export const VOLUME_AUTO_WITNESS_KEYS=Object.freeze(['ore','stone','hematite','resonite','cuprite','crystal','cassiterite','sulfur','ice','iron']);
 const amount=n=>Number.isSafeInteger(n)&&n>0?n:0;
 export function normalizeVolumeAutoWitness(unit,raw=unit?.volumeAutoWitness){
  const result={};for(const key of VOLUME_AUTO_WITNESS_KEYS){const n=Math.min(amount(raw?.[key]),amount(unit?.[key]));if(n)result[key]=n;}return result;
