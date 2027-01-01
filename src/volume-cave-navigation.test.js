@@ -42,3 +42,20 @@ test('return route shows local strata only, preserves genuine full length and ma
 test('invalid persisted cave entrance fails closed without discarding valid physical breadcrumbs',()=>{
  const raw={surface:[0,0,null],known:true,points:[[0,0,2900],[10,0,2900]]};const result=restoreCaveTrail(raw);assert.equal(result.known,false);assert.equal(result.surface,null);assert.deepEqual(result.points,raw.points);assert.equal(restoreCaveTrail({points:[[NaN,0,0]]}).points.length,0);const legit=restoreCaveTrail({...raw,surface:[0,0,3072]});assert.ok(legit.known);assert.deepEqual(legit.surface,[0,0,3072]);
 });
+
+test('next return waypoint follows the recorded order, not a tempting nearby older floor',async()=>{
+ const {caveTrailReturnStep}=await import('./volume-cave-navigation.js');const position=[0,0,2900],trail={known:true,points:[[3,0,2900],[0,38,2898],[23,0,2910],[5,0,2900]]};let inspected=[];
+ const step=caveTrailReturnStep(trail,position,(a,b)=>{inspected.push(b);return true;});assert.deepEqual(step.point,[23,0,2910]);assert.equal(step.kind,'up');assert.equal(step.status,'visible');assert.equal(step.known,true);assert.equal(inspected.length,1);
+ const obstructed=caveTrailReturnStep(trail,position,()=>false);assert.equal(obstructed.status,'check');assert.deepEqual(obstructed.point,step.point,'do not skip a blocked waypoint for a closer but unrelated corridor');
+ const unknown=caveTrailReturnStep({...trail,known:false},position,()=>true);assert.equal(unknown.known,false);
+ assert.equal(caveTrailReturnStep({known:true,points:[[0,0,3000],[1,0,2900]]},position,()=>true),null,'different stratum is not a local walk target');assert.equal(caveTrailReturnStep({points:[[NaN,0,2900]]},position),null);
+});
+
+test('real cave floor backfill invalidates a previously clear body link without losing the notebook',async()=>{
+ const {createPlanetVolume,naturalMouth,vadd,vsub,vscale,vnorm,backfillVolumeCave}=await import('../shared/simulation/planet-volume.js');const {raycastVolume}=await import('../shared/simulation/planet-volume-mesh.js');const {caveTrailCanPrune,caveTrailVisibleLink,caveTrailReturnStep}=await import('./volume-cave-navigation.js');
+ const world=createPlanetVolume(7),m=naturalMouth(world),a=m.tunnel[2],d=vsub(m.tunnel[3],a),p=vadd(a,vscale(d,.2)),q=vadd(p,vscale(vnorm(d),14));
+ const floor=x=>{const hit=raycastVolume(world,x,vscale(vnorm(x),-1),100);assert.ok(hit);return vadd(hit.point,vscale(vnorm(hit.point),1.2));};const from=floor(p),to=floor(q),trail={known:true,points:[to]};
+ assert.ok(caveTrailCanPrune(world,from,to));assert.equal(caveTrailReturnStep(trail,from,(a,b)=>caveTrailCanPrune(world,a,b)).status,'visible');
+ const fill=backfillVolumeCave(world,vadd(from,vscale(vsub(to,from),.5)),24,999);assert.ok(fill.changed>0);assert.ok(caveTrailVisibleLink(world,from,to),'a visual ray may still pass over the raised floor');assert.equal(caveTrailCanPrune(world,from,to),false,'body does not fit the old straight segment');
+ const step=caveTrailReturnStep(trail,from,(a,b)=>caveTrailCanPrune(world,a,b));assert.equal(step.status,'check');assert.deepEqual(step.point,to);assert.deepEqual(trail.points,[to],'historical waypoint remains available');
+});

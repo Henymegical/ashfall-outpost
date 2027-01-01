@@ -1,6 +1,7 @@
 import {industrialCaveHint} from './volume-industrial-guide.js';
 import {volumeTestRequested,volumeTrailKey} from './volume-test-access.js';
 import {lineClearVolume} from '../shared/simulation/volume-combat.js';
+import {volumeCanOccupy} from '../shared/simulation/planet-volume-player.js';
 import {vlength,vsub,vnorm,vscale,vadd,vdot,volumeDepth} from '../shared/simulation/planet-volume.js';
 const distance=(a,b)=>vlength(vsub(a,b));
 export const CAVE_TRAIL_STEP=24,CAVE_TRAIL_LIMIT=512;
@@ -42,6 +43,33 @@ export function caveTrailNavigation(trail,position,{depthBand=36,range=530}={}){
  const entrance=trail.known&&validPoint(trail.surface)&&local(trail.surface)?trail.surface:null;
  return {segments,crossings,entrance};
 }
+// A return target is the preceding *walked* breadcrumb, never the nearest
+// point in 3D space. A neighbouring corridor/floor may be closer but sealed.
+// Mark an uncertain segment rather than promise that a historical path is
+// still traversable. No route finding or world-space arrows are involved.
+export function caveTrailReturnStep(trail,position,canSee=()=>false,{minimum=12,maximum=60,depthBand=36}={}){
+ if(!validPoint(position)||!Array.isArray(trail?.points)||!trail.points.length)return null;
+ const radial=vlength(position);let point=null;
+ for(let i=trail.points.length-1;i>=0;i--){const candidate=trail.points[i];if(!validPoint(candidate))return null;if(distance(candidate,position)>=minimum){point=candidate;break;}}
+ if(!point)return null;const length=distance(point,position),rise=vlength(point)-radial;
+ if(length>maximum||Math.abs(rise)>depthBand)return null;
+ return {point,distance:length,rise,kind:rise>6?'up':rise< -6?'down':'level',status:canSee(position,point)?'visible':'check',known:Boolean(trail.known)};
+}
+const raised=(p,h)=>vadd(p,vscale(vnorm(p),h));
+export function caveTrailVisibleLink(world,a,b){
+ // A short, bounded check at two body heights. Even a clear visual line is
+ // not a promise of footing or safety; the map only highlights a waypoint.
+ return lineClearVolume(world,raised(a,9),raised(b,9))&&lineClearVolume(world,raised(a,22),raised(b,22));
+}
+export function caveTrailCanPrune(world,a,b){
+ // Pruning a loop discards history, so use the actual body collision rule,
+ // not just a ray through a crack. Also used for the single nearby map
+ // waypoint; callers bound the distance, never scan the whole trail.
+ if(!caveTrailVisibleLink(world,a,b))return false;
+ const delta=vsub(b,a),steps=Math.max(1,Math.ceil(vlength(delta)/5));
+ for(let i=0;i<=steps;i++){const p=vadd(a,vscale(delta,i/steps));if(!volumeCanOccupy(world,raised(p,.7)))return false;}
+ return true;
+}
 export function restoreCaveTrail(raw){
  if(!raw||!Array.isArray(raw.points)||raw.points.length>CAVE_TRAIL_LIMIT||!raw.points.every(validPoint))return {surface:null,points:[],known:false};
  const surface=validPoint(raw.surface)?[...raw.surface]:null;return {surface,points:raw.points.map(p=>[...p]),known:Boolean(raw.known&&surface)};
@@ -71,7 +99,7 @@ export function attachVolumeCaveNavigation(scene,state){
  button.addEventListener('click',toggle);scene.input.keyboard.on('keydown-M',e=>{if(!e.repeat&&!scene.inBag&&!state.menuOpen)toggle();});
  state.drawCaveNavigation=time=>{
   if(!state.session||scene.snapshot?.worldMode!=='volume'||!scene.snapshot?.volumeActors?.[state.session.playerId])return;
-  const actor=state.actor,position=actor.position,depth=volumeDepth(state.world,position);trail=recordCaveTrail(trail,position,depth,(a,b)=>lineClearVolume(state.world,vadd(a,vscale(vnorm(a),14)),vadd(b,vscale(vnorm(b),14))));panel.hidden=depth<22||(state.cutaway??0)<.30||scene.inBag||state.menuOpen;
+  const actor=state.actor,position=actor.position,depth=volumeDepth(state.world,position);trail=recordCaveTrail(trail,position,depth,(a,b)=>caveTrailCanPrune(state.world,a,b));panel.hidden=depth<22||(state.cutaway??0)<.30||scene.inBag||state.menuOpen;
   if(solo&&time-lastSave>2000){lastSave=time;saveTrail();}
   // The return route belongs to the notebook only; never paint arrows over natural rock.
   if(panel.hidden||!open||time-lastDraw<125||!ctx)return;lastDraw=time;
@@ -86,17 +114,25 @@ export function attachVolumeCaveNavigation(scene,state){
   }
   const route=caveTrailNavigation(trail,position);let routeCrossings=0;const crossingKinds=new Set();ctx.lineWidth=1.5;ctx.strokeStyle='#e6b781';ctx.setLineDash([3,3]);ctx.beginPath();let lastRoutePoint=null;for(const [a,b] of route.segments){const [x,y]=xy(a),[u,v]=xy(b);if(!lastRoutePoint||distance(a,lastRoutePoint)>.01)ctx.moveTo(x,y);ctx.lineTo(u,v);lastRoutePoint=b;}ctx.stroke();ctx.setLineDash([]);
   for(const crossing of route.crossings){const [x,y]=xy(crossing.point);if(x<6||x>map.width-6||y<6||y>map.height-6)continue;routeCrossings++;crossingKinds.add(crossing.kind);const dir=crossing.kind==='up'?-1:1;ctx.fillStyle='#141b24';ctx.fillRect(x-5,y-5,10,10);ctx.strokeStyle='#e6b781';ctx.beginPath();ctx.moveTo(x-3,y-2*dir);ctx.lineTo(x,y+3*dir);ctx.lineTo(x+3,y-2*dir);ctx.stroke();}
+  const returnStep=caveTrailReturnStep(trail,position,(a,b)=>caveTrailCanPrune(state.world,a,b));
+  if(returnStep){const [x,y]=xy(returnStep.point);if(x>=5&&x<=map.width-5&&y>=5&&y<=map.height-5){
+   ctx.strokeStyle=returnStep.status==='visible'?'#f5cb91':'#df8a79';ctx.lineWidth=1.5;
+   if(returnStep.status==='visible'){ctx.beginPath();ctx.moveTo(cx,cy);ctx.lineTo(x,y);ctx.stroke();}
+   ctx.strokeRect(Math.round(x)-5,Math.round(y)-5,10,10);
+   if(returnStep.status==='check'){ctx.beginPath();ctx.moveTo(x-3,y-3);ctx.lineTo(x+3,y+3);ctx.moveTo(x+3,y-3);ctx.lineTo(x-3,y+3);ctx.stroke();}
+  }}
   if(route.entrance){const [x,y]=xy(route.entrance);if(x>=5&&x<=map.width-5&&y>=5&&y<=map.height-5){ctx.fillStyle='#eac098';ctx.fillRect(x-3,y-3,6,6);ctx.strokeStyle='#362721';ctx.strokeRect(x-3,y-3,6,6);}}
   const guide=industrialGuide?industrialCaveHint(state.world,position,scene.snapshot?.research?.volume,points):null;
   if(guide?.point){const [x,y]=xy(guide.point);if(x>=5&&x<=map.width-5&&y>=5&&y<=map.height-5){ctx.strokeStyle='#a5d6c6';ctx.lineWidth=1.5;ctx.beginPath();ctx.moveTo(x,y-5);ctx.lineTo(x+5,y);ctx.lineTo(x,y+5);ctx.lineTo(x-5,y);ctx.closePath();ctx.stroke();}}
   // White actor marker rotates with its actual world facing.
   const facing=actor.facingWorld??actor.frame.forward,fx=vdot(facing,right),fy=-vdot(facing,up),a=Math.atan2(fy,fx);ctx.fillStyle='#e7eae1';ctx.beginPath();ctx.moveTo(cx+Math.cos(a)*7,cy+Math.sin(a)*7);ctx.lineTo(cx+Math.cos(a+2.35)*5,cy+Math.sin(a+2.35)*5);ctx.lineTo(cx+Math.cos(a-2.35)*5,cy+Math.sin(a-2.35)*5);ctx.closePath();ctx.fill();
   description.textContent=trail.known&&trail.surface?'Обратный путь · '+Math.round(routeLength(trail,position))+' м':'Обратный путь ещё не записан';
+  if(returnStep){description.textContent+='\n'+(returnStep.known?'След. отметка':'Старая отметка')+' · '+Math.round(returnStep.distance)+' м'+(returnStep.kind==='up'?' ↑':returnStep.kind==='down'?' ↓':'');if(returnStep.status==='check')description.textContent+='\n! Проверь изгиб или преграду';}
   if(routeCrossings)description.textContent+='\nПереход · '+[crossingKinds.has('up')?'↑ выше':null,crossingKinds.has('down')?'↓ ниже':null].filter(Boolean).join(' · ');
   if(haul?.nearLine){description.textContent+='\nКабель · '+(haul.trace?'прокладка':('верх '+Math.round(haul.along)+' м · низ '+Math.round(haul.remaining)+' м'));if(haul.headReason==='vein-exhausted-or-out-of-reach'||haul.headReason==='foundation-protected')description.textContent+=' · грань исчерпана';}
   else if(cableMarkers)description.textContent+='\nГолубая метка · шахтная линия';
-  if(guide)description.textContent+='\n'+guide.label;description.style.whiteSpace=guide||haul?.nearLine||cableMarkers||routeCrossings?'pre-line':'';
-  state.caveMapMetrics={guide:guide?.material??null,guideVisible:!!guide?.point,points:points.length,trail:trail.points.length,known:trail.known,length:routeLength(trail,position),routeSegments:route.segments.length,routeCrossings,depth,haul:haul?{segments:haul.segments.length,markers:cableMarkers,nearLine:haul.nearLine,along:Math.round(haul.along),remaining:Math.round(haul.remaining)}:null};
+  if(guide)description.textContent+='\n'+guide.label;description.style.whiteSpace=guide||haul?.nearLine||cableMarkers||routeCrossings||returnStep?'pre-line':'';
+  state.caveMapMetrics={guide:guide?.material??null,guideVisible:!!guide?.point,points:points.length,trail:trail.points.length,known:trail.known,length:routeLength(trail,position),routeSegments:route.segments.length,routeCrossings,returnStep:returnStep?{distance:Math.round(returnStep.distance),rise:Math.round(returnStep.rise),kind:returnStep.kind,status:returnStep.status,known:returnStep.known}:null,depth,haul:haul?{segments:haul.segments.length,markers:cableMarkers,nearLine:haul.nearLine,along:Math.round(haul.along),remaining:Math.round(haul.remaining)}:null};
  };
  scene.events.once('shutdown',()=>{saveTrail();window.removeEventListener('pagehide',saveTrail);panel.remove();});
 }
