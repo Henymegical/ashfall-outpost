@@ -87,6 +87,16 @@ export function createVolumeSurfaceDepthProjector(camera,point,normal){
  const need0=1.8-1.5*vdot(radial,n),den0=vn+blend*(x0*rn+y0*un),base=z-1.6,min=camera.near+.01;
  return (x,y)=>{const signed=x*rn-y*un,den=den0+blend*signed,need=need0-signed,bias=den<-.15&&need>0?Math.min(14,need/-den):0;return Math.max(min,base-bias);};
 }
+// The authoritative capsule's feet may be slightly embedded, and linear
+// interpolation on a curved uneven surface can cut through a shallow hill.
+// Find the nearby air/rock boundary just for the cosmetic actor anchor. Never
+// move the server actor or tunnel a visual through a remote foreground ridge.
+export function volumeFaunaVisualSupport(world,point,maxLift=18){const up=vnorm(point),target=-2.2,at=h=>sampleVolumeDensity(world,vadd(point,vscale(up,h)));if(at(0)<=target)return point;let hi=4;while(hi<maxLift&&at(hi)>target)hi=Math.min(maxLift,hi*2);if(at(hi)>target)return point;let lo=0;for(let i=0;i<7;i++){const m=(lo+hi)/2;if(at(m)>target)lo=m;else hi=m;}return vadd(point,vscale(up,hi));}
+// An animal is a body of nonzero radius, not an infinitely thin tree card.
+// A small physical thickness in camera depth keeps its own support surface
+// from shearing the low torso into scanlines. The separate hillside depth
+// still wins beyond its bounded contact footprint.
+export function createVolumeFaunaDepthProjector(camera,point,normal,radius){const base=createVolumeSurfaceDepthProjector(camera,point,normal),padding=Math.max(2,Math.min(7,(radius??8)*.55));return (x,y)=>Math.max(camera.near+.01,base(x,y)-padding);}
 export function volumeSurfaceSpriteDepth(camera,point,normal,x,y){return createVolumeSurfaceDepthProjector(camera,point,normal)(x,y);}
 export function encodeVolumeSpriteDepth(camera,z,fog){
  // 8 bits of haze and a normalized depth fraction, independently decoded

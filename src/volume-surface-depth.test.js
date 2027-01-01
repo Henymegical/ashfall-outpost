@@ -46,3 +46,7 @@ test('camera-facing procedural fauna interaction respects actual raised terrain 
  assert.equal(volumeCameraActorVisible(w,camera,point),false);
  assert.equal(volumeCameraActorVisible(w,opposite,point),true);
 });
+
+test('moving fauna cosmetic support recovers shallow embedded feet without changing authoritative coordinate or defeating distant ridge',async()=>{
+ const {volumeFaunaVisualSupport,createVolumeFaunaDepthProjector}=await import('./volume-surface-depth.js');const {sampleVolumeDensity}=await import('../shared/simulation/planet-volume.js');const world=createPlanetVolume(7),point=[436.6011493109116,103.13888889837314,3083.0345516365437],copy=[...point],lifted=volumeFaunaVisualSupport(world,point);assert.deepEqual(point,copy);assert.ok(sampleVolumeDensity(world,lifted)<=-2.1);assert.ok(vlength(vsub(lifted,point))<=18);const far=vadd(point,vscale(vnorm(point),40));assert.deepEqual(volumeFaunaVisualSupport(world,far),far);const c=makePlanetCamera([0,0,3072],planetTangentBasis([0,0,3072]),{yaw:Math.PI/4,pitch:.7,distance:580,perspective:.16}),normal=volumeSurfaceSupportNormal(world,lifted),q=projectPlanetPoint(c,lifted),depth=createVolumeFaunaDepthProjector(c,lifted,normal,11);for(const x of [-25,0,25])for(const y of [-30,-10,4])assert.ok(q.z-depth(x,y)<24);
+});
