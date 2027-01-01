@@ -32,7 +32,7 @@ export function projectMatch(match,{includeUnits=true}={}) {
     worldMode:'volume',volumeSeed:match.volumeWorld.seed,volumeRevision:match.volumeRevision??0,volumeActors:match.volumeWorld?Object.fromEntries([...match.players].map(([id,p])=>[id,JSON.stringify(projectVolumeActor(p))])):{},
     volumeEnemies:match.volumeCombat?Object.fromEntries([...match.volumeCombat.enemies].map(([id,e])=>[id,JSON.stringify(projectVolumeEnemy(e))])):{},volumeShots:match.volumeCombat?Object.fromEntries([...match.volumeCombat.shots].map(([id,p])=>[id,JSON.stringify(projectVolumeShot(p))])):{},
     epoch: match.epoch,
-    time: match.time,
+    time: match.time,solarClock:Math.floor(match.solarClock/100)*100,
     phase: match.phase,
     wave: match.wave,
     nextWaveAt: match.nextWaveAt,

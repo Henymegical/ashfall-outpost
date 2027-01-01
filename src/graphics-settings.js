@@ -1,5 +1,5 @@
 const KEY='ashfall-render-effects-v1';
-export const GRAPHICS_DEFAULTS=Object.freeze({lights:true,particles:true,bloom:false,grade:false,grain:false,vignette:true,cameraLock:false});
+export const GRAPHICS_DEFAULTS=Object.freeze({lights:true,starShadows:true,particles:true,bloom:false,grade:false,grain:false,vignette:true,cameraLock:false});
 export const SHADER_OPTIONS=Object.freeze(['bloom','grade','grain']);
 export function createGraphicsSettings(storage){
  const state={...GRAPHICS_DEFAULTS},listeners=new Set();let revision=0;

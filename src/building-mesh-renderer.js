@@ -1,3 +1,4 @@
+import {starTintHex} from './volume-star-visual.js';
 import {fillBeltSlatVertices,BELT_SLAT_VERTEX_FLOATS} from './belt-track-geometry.js';
 import {sampledActorCoverage} from './surface-occlusion.js';
 import {buildingMeshModel,buildingMechanismModel,buildingMeshEligible,volumeBuildingMeshEligible} from './building-mesh-models.js';
@@ -188,7 +189,7 @@ export function setVolumeBeltWarp(view,warp){
   const f=src.scaleX/PIXEL_SIZE,frame=src.frame,cm=camera.matrix,x=src.x-camera.scrollX,y=src.y-camera.scrollY;
   const corners=[[-m.ox,-m.oy,frame.u0,frame.v0],[-m.ox,m.height-m.oy,frame.u0,frame.v1],[m.width-m.ox,m.height-m.oy,frame.u1,frame.v1],[m.width-m.ox,-m.oy,frame.u1,frame.v0]].map(([u,v,tx,ty])=>{const [a,b]=warpVolumeBeltPoint(matrix,u*PIXEL_SIZE*f,v*PIXEL_SIZE*f);return [cm.getX(x+a,y+b),cm.getY(x+a,y+b),tx,ty];});
   const pipe=renderer.pipelines.set(src.pipeline,src);let unit=pipe.setGameObject(src);if(pipe.shouldFlush(6)){pipe.flush();unit=pipe.setGameObject(src);}
-  const tint=(((Math.min(1,src.alpha*(camera.alpha??1))*255|0)<<24)|0xffffff)>>>0;
+  const tint=(((Math.min(1,src.alpha*(camera.alpha??1))*255|0)<<24)|(src.volumeStarTint?starTintHex(src.volumeStarTint):0xffffff))>>>0;
   for(const i of [0,1,2,0,2,3]){const [a,b,u,v]=corners[i];pipe.batchVert(a,b,u,v,unit,src.volumeFog!==undefined?3+src.volumeFog:0,tint);}camera.addToRenderList?.(src);
  };
 }

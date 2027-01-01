@@ -4,7 +4,7 @@ import { slots } from '../simulation/factory.js';
 import { resourceKeys,conveyorResources } from '../simulation/inventory.js';
 
 // Exostratum 0.1.0: the wire format contains only the spherical world.
-export const PROTOCOL_VERSION = 62;
+export const PROTOCOL_VERSION = 63;
 export const ROOM_NAME = 'outpost';
 export const COMMAND_MESSAGE = 'command';
 export const RESULT_MESSAGE = 'command-result';
@@ -62,7 +62,7 @@ export const unitFields = [
   'hp', 'maxHp', 'thermalD', 'flashUntil', 'aimAngle', 'filter', 'process','missionStage', ...resourceKeys,
 ];
 export const naturalFields = ['hp', 'flashUntil'];
-export const matchFields = ['epoch', 'time', 'phase', 'wave', 'nextWaveAt', 'coreHealth', 'online', 'powerOverride', 'hasCore', 'threatLevel'];
+export const matchFields = ['epoch', 'time', 'solarClock', 'phase', 'wave', 'nextWaveAt', 'coreHealth', 'online', 'powerOverride', 'hasCore', 'threatLevel'];
 
 const selectFields = (source, fields) => Object.fromEntries(fields.map(field => [field, source[field]]));
 const selectEntities = (source, fields) => Object.fromEntries(

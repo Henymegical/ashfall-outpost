@@ -1,3 +1,4 @@
+import {starTintHex} from './volume-star-visual.js';
 import {createVolumeOreDepthPacket} from './volume-ore-depth.js';
 import {planetScreenRay,projectPlanetPoint} from '../shared/simulation/planet-camera.js';
 import {raycastVolume} from '../shared/simulation/planet-volume-mesh.js';
@@ -114,7 +115,7 @@ export function bindVolumeSurfaceDepthSprite(view,state,point,normal,projection,
   const input=src.volumeSurfaceDepthInput,c=state.camera;
   if(!state.surfaceDepthReady||!input||!c||src.alpha<=0||src.pipeline?.name!=='ExostratumVolumeDistanceFog')return original.call(src,renderer,src,camera,parentMatrix);
   const texture=src.frame,originX=src.displayOriginX,originY=src.displayOriginY,width=texture.cutWidth,height=texture.cutHeight,alpha=Math.max(0,Math.min(1,src.alpha*(camera.alpha??1)));
-  const tint=(((alpha*255|0)<<24)|0xffffff)>>>0,m=camera.matrix,r=src.rotation??0,cos=Math.cos(r),sin=Math.sin(r),scale=Math.max(.001,input.projection.scale),ox=src.x-camera.scrollX*(src.scrollFactorX??1),oy=src.y-camera.scrollY*(src.scrollFactorY??1);
+  const tint=(((alpha*255|0)<<24)|(src.volumeStarTint?starTintHex(src.volumeStarTint):0xffffff))>>>0,m=camera.matrix,r=src.rotation??0,cos=Math.cos(r),sin=Math.sin(r),scale=Math.max(.001,input.projection.scale),ox=src.x-camera.scrollX*(src.scrollFactorX??1),oy=src.y-camera.scrollY*(src.scrollFactorY??1);
   const depth=input.bodyRadius>0?createVolumeFaunaDepthProjector(c,input.point,input.normal,input.bodyRadius):createVolumeSurfaceDepthProjector(c,input.point,input.normal);
   const at=(u,v)=>{const dx=(u*width-originX)*src.scaleX,dy=(v*height-originY)*src.scaleY,x=dx*cos-dy*sin,y=dx*sin+dy*cos,z=depth(x/scale,y/scale);return {x:m.getX(ox+x,oy+y),y:m.getY(ox+x,oy+y),u:texture.u0+(texture.u1-texture.u0)*u,v:texture.v0+(texture.v1-texture.v0)*v,flag:encodeVolumeSpriteDepth(c,z,src.volumeFog??0)};};
   // Live animal poses have a small irregular opaque extent and a nonlinear

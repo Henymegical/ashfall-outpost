@@ -1,4 +1,7 @@
-import {volumeFogGLSL,VOLUME_FOG_GLSL_COLOR} from './volume-distance-fog.js';
+import {starShadowGLSL} from './volume-star-shadow-map.js';
+import {volumeStarGLSL} from './volume-star-visual.js';
+import {VOLUME_STAR_INITIAL} from '../shared/simulation/volume-star-light.js';
+import {volumeFogGLSL} from './volume-distance-fog.js';
 const vertex=`
 attribute vec3 aPosition;attribute vec3 aColor;attribute float aOpacity;
 uniform vec3 uEye,uView,uRight,uUp;
@@ -11,12 +14,14 @@ void main(){
 }`;
 const fragment=`
 precision highp float;varying vec3 vWorld,vColor;varying float vOpacity;
-uniform vec3 uPlayer,uFieldRadial,uFieldRight,uFieldForward;uniform float uCut,uFog,uTime,uFieldActive,uFieldRadius,uFieldSpan,uWater;
+uniform vec3 uStar,uAir,uPlayer,uFieldRadial,uFieldRight,uFieldForward;uniform float uCut,uFog,uTime,uFieldActive,uFieldRadius,uFieldSpan,uWater;
 uniform sampler2D uField;
 ${volumeFogGLSL()}
+${volumeStarGLSL()}
+${starShadowGLSL()}
 void main(){
  if(vOpacity<.004)discard;
- vec3 c=vColor;
+ vec3 radial=normalize(vWorld);vec3 c=vColor*starObjectTint(radial,uStar,uCut);c*=mix(1.,.76+.24*starShadowVisibility(vWorld,radial),starDay(radial,uStar)*(1.-smoothstep(.05,.35,uCut)));
  if(uWater>.5){
    vec3 p=floor(vWorld/2.5)*2.5;
    float t=uTime*.16;
@@ -27,21 +32,22 @@ void main(){
  if(uFieldActive>.5){vec3 n=normalize(vWorld);float f=dot(n,uFieldRadial);
  if(f>.01){vec2 uv=vec2(dot(n,uFieldRight),dot(n,uFieldForward))*uFieldRadius/(f*uFieldSpan)+.5;
  if(uv.x>0.&&uv.x<1.&&uv.y>0.&&uv.y<1.)c+=texture2D(uField,uv).rgb*.8;}}
- c=mix(c,${VOLUME_FOG_GLSL_COLOR},worldAtmosphere(uPlayer,vWorld,uCut,uTime)*uFog);
+ c=mix(c,uAir,worldAtmosphere(uPlayer,vWorld,uCut,uTime)*uFog);
  gl_FragColor=vec4(floor(clamp(c,0.,1.)*96.)/96.,vOpacity);
 }`;
 function compile(gl,type,source){const sh=gl.createShader(type);gl.shaderSource(sh,source);gl.compileShader(sh);if(!gl.getShaderParameter(sh,gl.COMPILE_STATUS))throw Error(gl.getShaderInfoLog(sh));return sh;}
 export function createVolumeOreRenderer(gl){
  const program=gl.createProgram(),vs=compile(gl,gl.VERTEX_SHADER,vertex),fs=compile(gl,gl.FRAGMENT_SHADER,fragment);gl.attachShader(program,vs);gl.attachShader(program,fs);gl.linkProgram(program);gl.deleteShader(vs);gl.deleteShader(fs);if(!gl.getProgramParameter(program,gl.LINK_STATUS))throw Error(gl.getProgramInfoLog(program));
- const a=['Position','Color','Opacity'].map(k=>gl.getAttribLocation(program,'a'+k)),u=Object.fromEntries(['Eye','View','Right','Up','Size','Scale','Near','Far','Distance','Perspective','Player','Cut','Fog','Time','Field','FieldActive','FieldRadius','FieldSpan','FieldRadial','FieldRight','FieldForward','Water'].map(k=>[k,gl.getUniformLocation(program,'u'+k)]));
+ const a=['Position','Color','Opacity'].map(k=>gl.getAttribLocation(program,'a'+k)),u=Object.fromEntries(['Eye','View','Right','Up','Size','Scale','Near','Far','Distance','Perspective','Player','Cut','Fog','Time','Star','Air','Field','FieldActive','FieldRadius','FieldSpan','FieldRadial','FieldRight','FieldForward','Water','StarShadow','ShadowCenter','ShadowRight','ShadowUp','ShadowStar','ShadowActive'].map(k=>[k,gl.getUniformLocation(program,'u'+k)]));
  const buffer=gl.createBuffer();let data=new Float32Array(512*256*7),metrics={cells:0,triangles:0,drawCalls:0,bytes:0};
  return {
-  render(camera,position,ores=[],field=null,fieldTexture=null,depthWrite=true,water=false){
+  render(camera,position,ores=[],field=null,fieldTexture=null,depthWrite=true,water=false,shadow=null){
    let count=0,cells=0;
    for(const ore of ores){if(ore.opacity<.004)continue;const v=ore.vertices;for(let i=0;i<v.length;i+=6){if(count*7+7>data.length){const grown=new Float32Array(data.length*2);grown.set(data);data=grown;}const k=count++*7;data[k]=v[i];data[k+1]=v[i+1];data[k+2]=v[i+2];data[k+3]=v[i+3];data[k+4]=v[i+4];data[k+5]=v[i+5];data[k+6]=ore.opacity;}cells++;}
    metrics={cells,triangles:count/3,drawCalls:0,bytes:count*28};if(!count)return;
    gl.useProgram(program);gl.uniform3fv(u.Eye,camera.eye);gl.uniform3fv(u.View,camera.view);gl.uniform3fv(u.Right,camera.right);gl.uniform3fv(u.Up,camera.up);gl.uniform2f(u.Size,camera.width,camera.height);gl.uniform1f(u.Scale,camera.scale);gl.uniform1f(u.Near,camera.near);gl.uniform1f(u.Far,camera.far);gl.uniform1f(u.Distance,camera.distance);gl.uniform1f(u.Perspective,camera.perspective??1);
-   gl.uniform3fv(u.Player,position);gl.uniform1f(u.Cut,camera.cutaway??0);gl.uniform1f(u.Fog,camera.fog===false?0:1);gl.uniform1f(u.Time,camera.atmosphereTime??0);
+   gl.uniform3fv(u.Player,position);gl.uniform1f(u.Cut,camera.cutaway??0);gl.uniform1f(u.Fog,camera.fog===false?0:1);gl.uniform1f(u.Time,camera.atmosphereTime??0);gl.uniform3fv(u.Star,camera.starDirection??VOLUME_STAR_INITIAL);gl.uniform3fv(u.Air,camera.starAir??[.223,.271,.314]);
+   gl.uniform1i(u.StarShadow,4);gl.uniform1f(u.ShadowActive,shadow?.frame?1:0);if(shadow?.frame){const f=shadow.frame;gl.activeTexture(gl.TEXTURE4);gl.bindTexture(gl.TEXTURE_2D,shadow.texture);gl.activeTexture(gl.TEXTURE0);gl.uniform3fv(u.ShadowCenter,f.center);gl.uniform3fv(u.ShadowRight,f.right);gl.uniform3fv(u.ShadowUp,f.up);gl.uniform3fv(u.ShadowStar,f.star);}
    gl.uniform1f(u.Water,water?1:0);gl.uniform1i(u.Field,3);gl.uniform1f(u.FieldActive,field?.count&&fieldTexture?1:0);
    if(field?.count&&fieldTexture){const f=field.frame;gl.activeTexture(gl.TEXTURE3);gl.bindTexture(gl.TEXTURE_2D,fieldTexture);gl.uniform1f(u.FieldRadius,f.radius);gl.uniform1f(u.FieldSpan,f.span);gl.uniform3fv(u.FieldRadial,f.radial);gl.uniform3fv(u.FieldRight,f.right);gl.uniform3fv(u.FieldForward,f.forward);gl.activeTexture(gl.TEXTURE0);}
    gl.enable(gl.DEPTH_TEST);gl.depthFunc(gl.LEQUAL);gl.depthMask(depthWrite);gl.disable(gl.CULL_FACE);gl.enable(gl.BLEND);gl.blendFunc(gl.SRC_ALPHA,gl.ONE_MINUS_SRC_ALPHA);

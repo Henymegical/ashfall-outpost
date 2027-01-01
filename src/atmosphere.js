@@ -1,3 +1,4 @@
+import {starTintHex} from './volume-star-visual.js';
 import {graphicsSettings} from './graphics-settings.js';
 import {randomSource} from './world.js';
 // A single reusable radial texture per color, no per-frame re-painting.
@@ -71,7 +72,7 @@ export function worldMistView(view){
     const pipe=renderer.pipelines.set(src.pipeline,src);let unit=pipe.setGameObject(src);
     for(const [quad,weight] of sheets(src)){
       const points=screen(src,camera,quad);if(!points)continue;
-      const tint=(((Math.min(1,src.alpha*weight*(camera.alpha??1))*255|0)<<24)|0xffffff)>>>0;
+      const tint=(((Math.min(1,src.alpha*weight*(camera.alpha??1))*255|0)<<24)|(src.volumeStarTint?starTintHex(src.volumeStarTint):0xffffff))>>>0;
       if(pipe.shouldFlush(6)){pipe.flush();unit=pipe.setGameObject(src);}
       for(const face of vertices)for(const i of face){const p=points[i];pipe.batchVert(p.x,p.y,p.u,p.v,unit,src.mistDepthFlag?.(p)??0,tint);}
     }

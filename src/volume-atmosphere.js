@@ -1,3 +1,4 @@
+import {volumeStarTint} from './volume-star-visual.js';
 import {volumeFogAt} from './volume-distance-fog.js';
 import {encodeVolumeSpriteDepth} from './volume-surface-depth.js';
 import {fogBankTexture,worldMistView} from './atmosphere.js';
@@ -93,7 +94,7 @@ export function attachVolumeAtmosphere(scene,state,attachFogPipeline=null){
     // Two soft ellipsoid layers at different physical heights: rotation
     // and motion create actual parallax, never a camera-attached ground slab.
     const phase=time*(.00036+b.seed*.00016)+b.seed*13+layer*2.63,opacity=(b.cave?.37:.57)*transition*fade*rangeFade*(layer?(b.cave?.55:.68):1)*(.78+.22*Math.sin(phase*.83+b.seed*6))*(b.cave?1:1-.65*volumeFogAt(state,center));
-    v.mistQuad=ellipsoid.quad;v.setVisible(true).setPosition(q.x,q.y).setAlpha(opacity).setDepth(volumeRenderDepth(camera,q));visibleBanks.push({center,radius:b.width*.7,opacity});
+    v.volumeStarTint=b.cave?null:volumeStarTint(center,camera.starDirection,camera.cutaway);v.mistQuad=ellipsoid.quad;v.setVisible(true).setPosition(q.x,q.y).setAlpha(opacity).setDepth(volumeRenderDepth(camera,q));visibleBanks.push({center,radius:b.width*.7,opacity});
    }
   }
   state.mistMetrics={banks:pool.size,visible:[...pool.values()].reduce((n,p)=>n+p.views.filter(v=>v.visible).length,0),surfaceVisible:[...pool.values()].filter(p=>!p.bank.cave).reduce((n,p)=>n+p.views.filter(v=>v.visible).length,0),depthTested:[...pool.values()].filter(p=>!p.bank.cave).reduce((n,p)=>n+p.views.filter(v=>v.visible&&v.mistDepthFlag).length,0),continuous:depth<85};

@@ -1,3 +1,4 @@
+import {solarClock} from './volume-star-light.js';
 import {applyVolumeIndustryHold} from './volume-industry-hold.js';
 import {stepRiftHydrology} from './volume-rift-facility.js';
 import {advanceVolumeThermal} from './volume-thermal.js';
@@ -107,7 +108,7 @@ export function applyCommand(match,player,command){
  }
 }
 export function stepMatch(match,dt=STEP_MS){
- if(finished(match))return;match.time+=dt;
+ if(finished(match))return;match.time+=dt;match.solarClock=solarClock(match.solarClock+dt);
  if(match.riftHydrology)stepRiftHydrology(match.riftHydrology,dt);
  for(const p of match.players.values())stepVolumeMatchActor(match,p,dt);
  reconcileVolumeSurface(match);

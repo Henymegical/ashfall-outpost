@@ -1,3 +1,4 @@
+import {multiplyStarColor} from './volume-star-visual.js';
 import {vlength,vsub} from '../shared/simulation/planet-volume.js';
 import {volumeSurfaceFade} from './volume-nature-stream.js';
 // One optical profile for the planet's terrain, rigid models, natural art,
@@ -16,7 +17,7 @@ export function volumeAtmosphereAmount(origin,point,cut=0,enabled=true,time=0){
  return volumeFogAmount(vlength(vsub(point,origin)),cut,enabled);
 }
 export const volumeFogAt=(state,point)=>volumeAtmosphereAmount(state.actor.position,point,state.camera.cutaway??0,state.camera.fog!==false,state.camera.atmosphereTime??0);
-export function volumeFogColor(color,fog){if(!(fog>0))return color;const a=1-fog,r=Math.round((color>>16&255)*a+channels[0]*fog),g=Math.round((color>>8&255)*a+channels[1]*fog),b=Math.round((color&255)*a+channels[2]*fog);return (r<<16)|(g<<8)|b;}
+export function volumeFogColor(color,fog,air=null){if(!(fog>0))return color;const c=air?air.map(v=>v*255):channels;const a=1-fog,r=Math.round((color>>16&255)*a+c[0]*fog),g=Math.round((color>>8&255)*a+c[1]*fog),b=Math.round((color&255)*a+c[2]*fog);return (r<<16)|(g<<8)|b;}
 export const volumeFogGLSL=()=>`
 float worldFog(float distance, float cutaway){return (1.-exp(-pow(max(0.,(distance-${VOLUME_FOG_START}.0)/${VOLUME_FOG_LENGTH}.0),${VOLUME_FOG_EXPONENT})))*(1.-smoothstep(.08,.94,cutaway));}
 float worldAtmosphere(vec3 origin,vec3 point,float cutaway,float time){
@@ -28,6 +29,6 @@ float worldAtmosphere(vec3 origin,vec3 point,float cutaway,float time){
 export function applyVolumeGraphicsFog(view,amount){
  if(!view)return;view.volumeFog=amount;if(view.volumeFogBound)return;view.volumeFogBound=true;
  const fill=view.fillStyle,line=view.lineStyle;
- if(fill)view.fillStyle=function(color=0xffffff,alpha=1){return fill.call(this,volumeFogColor(color,this.volumeFog),alpha);};
- if(line)view.lineStyle=function(width=1,color=0xffffff,alpha=1){return line.call(this,width,volumeFogColor(color,this.volumeFog),alpha);};
+ if(fill)view.fillStyle=function(color=0xffffff,alpha=1){return fill.call(this,volumeFogColor(multiplyStarColor(color,this.volumeStarTint),this.volumeFog,this.volumeStarAir),alpha);};
+ if(line)view.lineStyle=function(width=1,color=0xffffff,alpha=1){return line.call(this,width,volumeFogColor(multiplyStarColor(color,this.volumeStarTint),this.volumeFog,this.volumeStarAir),alpha);};
 }

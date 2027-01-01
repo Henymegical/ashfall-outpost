@@ -40,7 +40,7 @@ export class RoomState extends Schema {
 }
 
 defineTypes(RoomState, {
-  version: 'uint16', epoch: 'number', time: 'number', phase: 'string', wave: 'uint16', nextWaveAt: 'number', raidFocus:'string',research:'string',
+  version: 'uint16', epoch: 'number', time: 'number', solarClock:'number', phase: 'string', wave: 'uint16', nextWaveAt: 'number', raidFocus:'string',research:'string',
   worldMode:'string',volumeSeed:'uint32',volumeRevision:'number',volumeRift:'string',volumeEcology:'string',volumeHaulRoute:'string',volumeHaul:'string',volumeActors:{map:'string'},volumeEnemies:{map:'string'},volumeShots:{map:'string'},
   coreHealth: 'uint8', online: 'boolean', powerOverride: 'boolean', hasCore: 'boolean',threatLevel:'uint8', players: { map: PlayerState },
   units: { map: UnitState },

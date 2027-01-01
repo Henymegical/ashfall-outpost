@@ -1,3 +1,4 @@
+import {volumeStarTint,starTintHex} from './volume-star-visual.js';
 import {createVolumeFaunaPoseView} from './volume-fauna-pose.js';
 import {applyVolumeImageFog} from './volume-fog-pipeline.js';
 import {bindVolumeSurfaceDepthGraphics} from './volume-depth-graphics.js';
@@ -70,7 +71,7 @@ export function attachVolumeCombatVisual(scene,state){
    // A negative target means fade; it must not also hard-hide the sprite.
    // Only the actual viewport bounds may reject it immediately.
    if(!q||v.volumeVisibilityAlpha<.015||q.x< -160||q.y< -160||q.x>state.camera.width+160||q.y>state.camera.height+160){v.setVisible(false);continue;}
-   v.setVisible(true).setAlpha(v.volumeVisibilityAlpha);const fog=e.cave?0:volumeFogAt(state,position);if(v.uploadFaunaPose)applyVolumeImageFog(v,fog);else applyVolumeGraphicsFog(v,fog);applyVolumeGraphicsFog(fx,fog);const direction=screenDirection(position,e.direction),aim=screenDirection(position,e.aim),charge=e.phase==='windup'?clamp((clock-e.windupStart)/Math.max(1,e.windupUntil-e.windupStart)):0,impact=clamp((e.flashUntil-clock)/180);
+   v.setVisible(true).setAlpha(v.volumeVisibilityAlpha);const fog=e.cave?0:volumeFogAt(state,position);v.volumeStarTint=e.cave?[1,1,1]:volumeStarTint(position,state.camera.starDirection,state.camera.cutaway,state.starExposure?.sample(v,position,12)??1);v.volumeStarAir=state.camera.starAir;if(v.uploadFaunaPose){v.setTint(starTintHex(v.volumeStarTint));applyVolumeImageFog(v,fog);}else applyVolumeGraphicsFog(v,fog);applyVolumeGraphicsFog(fx,fog);const direction=screenDirection(position,e.direction),aim=screenDirection(position,e.aim),charge=e.phase==='windup'?clamp((clock-e.windupStart)/Math.max(1,e.windupUntil-e.windupStart)):0,impact=clamp((e.flashUntil-clock)/180);
    if(e.cave){
     placeActor(v,{x:q.x,y:q.y},null,impact>0,{species:e.kind,time,direction,moving:e.moving,gait:e.moving?1:0,walkPhase:v.volumeWalkPhase,attack:charge,brace:charge,dash:e.phase==='charge'?1:0,forage:e.phase==='forage',impact,exposed:clock<e.exposedUntil?1:0,fury:e.health<e.maxHp/2});
    }else renderSurfaceCreature(v,{x:q.x,y:q.y},{...e,walkPhase:v.volumeWalkPhase,dx:direction.x,dy:direction.y,aimX:aim.x,aimY:aim.y,screenHeading:e.phase==='windup'?aim:direction},time,clock);

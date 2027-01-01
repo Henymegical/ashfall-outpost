@@ -1,7 +1,9 @@
+import {VOLUME_STAR_INITIAL} from '../shared/simulation/volume-star-light.js';
 import {planetSurfaceRadius,vadd,vscale,vsub,vnorm,vdot,vlength} from '../shared/simulation/planet-volume.js';
 import {planetTangentBasis} from '../shared/simulation/planet-camera.js';
-// Same fixed WORLD light direction used by the physical terrain shader.
-export const VOLUME_SUN=vnorm([-.3,-.5,.9]);
+// Initial stellar direction for legacy geometric tests; the live map uses
+// the shared clock, and contact shapes do not depend on direction.
+export const VOLUME_SUN=VOLUME_STAR_INITIAL;
 const clamp=(v,l,h)=>Math.max(l,Math.min(h,v));
 export function volumeShadowGeometry(world,ground,width,height,objectHeight,light=VOLUME_SUN){
  const up=vnorm(ground),elevation=vdot(up,light),tangent=vsub(light,vscale(up,elevation)),away=vlength(tangent)>.001?vscale(vnorm(tangent),-1):planetTangentBasis(up).forward;
