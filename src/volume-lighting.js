@@ -4,7 +4,7 @@ import {applyVolumeImageFog} from './volume-fog-pipeline.js';
 import {volumeFogAt} from './volume-distance-fog.js';
 import {relayBeaconIntensity} from './relay-visual.js';
 import {bodyQuarterTurn,volumeChartAxes} from './volume-chart-art.js';
-import {projectVolumeModelVertex,volumeModelPoint} from './volume-building-projection.js';
+import {projectVolumeModelVertex,volumeModelPoint,resolveVolumeDirectProjection} from './volume-building-projection.js';
 import {equipmentLightSpecs,equipmentLightState,lightIntensity,emitterFacing} from './lighting-profiles.js';
 import {lightPool} from './atmosphere.js';
 import {graphicsSettings} from './graphics-settings.js';
@@ -38,7 +38,7 @@ function emitterWorld(w,p,s,ground){
 function volumeEmitterFacing(p,s,camera){
  if(!s.frontFace)return 1;
  const a=p.volumeArtAxes,projection=p.volumeLastPoint&&projectPlanetPoint(camera,p.volumeLastPoint);
- if(!(p.view?.volumeRigidPose?.physical??p.view?.gpuMesh?.physical)||!a||!projection)return emitterFacing(s,p.viewYaw??cameraSettings.yaw);
+ if(!(resolveVolumeDirectProjection(p.view?.volumeRigidPose)??p.view?.gpuMesh?.physical)||!a||!projection)return emitterFacing(s,p.viewYaw??cameraSettings.yaw);
  const t=bodyQuarterTurn(p.dir)*Math.PI/180,n=vnorm(vadd(vscale(a.chartX,-Math.sin(t)),vscale(a.chartY,Math.cos(t)))),ray=planetScreenRay(camera,projection.x,projection.y),u=clamp((-vdot(n,ray.direction)-.057)/.28,0,1);return u*u*(3-2*u);
 }
 export function attachVolumeLighting(scene,state,anchor){
@@ -72,8 +72,8 @@ export function attachVolumeLighting(scene,state,anchor){
    }
   };
   if(surface>.005){
-   for(const p of scene.units){if(!p.view?.scene||!p.powered||p.enabled===false)continue;const ground=anchor(p);if(!ground||vlength(vsub(ground,position))>2400)continue;const status=equipmentLightState(p);
-    for(const s of equipmentLightSpecs(p.kind)){
+   for(const p of scene.units){if(!p.view?.scene||!p.powered||p.enabled===false)continue;const specs=equipmentLightSpecs(p.kind);if(!specs.length)continue;const ground=anchor(p);if(!ground||vlength(vsub(ground,position))>2400)continue;const status=equipmentLightState(p);
+    for(const s of specs){
      if(p.kind==='relay'&&s.id==='mast'&&p.view.gpuMesh)continue;
      const intensity=lightIntensity(s,status,time,p.x*.016+p.y*.011);if(intensity>.001)add(p,s,ground,intensity,objectKey(p)+':'+s.id);
     }
@@ -114,7 +114,7 @@ export function attachVolumeLighting(scene,state,anchor){
    if(!r){const source=lightPool(scene,0,0,s.width,s.height,s.color,0,0,'source').setName('volume-emitter-glow'),scatter=lightPool(scene,0,0,s.width,s.height,s.color,0,0,'field').setName('volume-fog-scatter');applyVolumeImageFog(source,0);applyVolumeImageFog(scatter,0);source.volumeEmitterId=id;scatter.volumeEmitterId=id;r={source,scatter,born:time};pool.set(id,r);}
    const offset=emitterOffset(p,s),yaw=(p.viewYaw??cameraSettings.yaw)*Math.PI/180,pitch=(p.volumeArtPitch??v.gpuMesh?.pitch??cameraSettings.pitch)*Math.PI/180,roll=v.rotation??0,factor=p.volumeScale?v.scaleX/p.volumeScale.x:q.scale;
    const lx=offset.x*Math.cos(yaw)-offset.y*Math.sin(yaw),ly=(offset.x*Math.sin(yaw)+offset.y*Math.cos(yaw))*Math.sin(pitch)-(s.z??0)*Math.cos(pitch)/Math.SQRT1_2;
-   const physical=v.volumeRigidPose?.physical??v.gpuMesh?.physical,xy=physical?projectVolumeModelVertex(physical,volumeEmitterVertex(p,s)):null;
+   const physical=resolveVolumeDirectProjection(v.volumeRigidPose)??v.gpuMesh?.physical,xy=physical?projectVolumeModelVertex(physical,volumeEmitterVertex(p,s)):null;
    const sx=v.x+(xy?xy[0]:(lx*Math.cos(roll)-ly*Math.sin(roll)))*factor,sy=v.y+(xy?xy[1]:(lx*Math.sin(roll)+ly*Math.cos(roll)))*factor,fade=Math.min(1,Math.max(0,(time-r.born)/130));
    r.source.setVisible(true).setPosition(sx,sy).setDisplaySize(s.width*factor,s.height*factor).setDepth(v.depth+.22).setAlpha(alpha*fade);
    if(v.gpuMesh){bindVolumeSurfaceDepthSprite(r.source,state,point,vnorm(point),q);}

@@ -290,7 +290,7 @@ export function attachVolumePlanet(scene,saved){
  function positionProp(p,dt=16,time=scene.time.now){
   const v=p.view;if(!v?.scene)return;
   const directBelt=p.kind==='belt'&&v.gpuMesh&&state.directBeltFrame&&state.beltBatch?.enabled&&state.camera.cutaway<.35;
-  v.volumeDirectRigid=false;v.volumeRigidPose=null;const approx=p.volumeApprox??=volumeUnitCenter(world,p);
+  const priorRigidPose=v.volumeRigidPose;v.volumeDirectRigid=false;v.volumeRigidPose=null;const approx=p.volumeApprox??=volumeUnitCenter(world,p);
   const horizon=approx?vdot(vnorm(approx),vsub(state.camera.eye,approx)):-Infinity;
   const surfaceAlpha=volumeExteriorFade(state.cutaway),distance=approx?vlength(vsub(approx,actor.position)):Infinity,limit=(state.natureRadius??2450)+180;
   if(!approx||surfaceAlpha<.005||distance>limit||horizon< -20){v.setVisible(false);p.marker?.setVisible(false);p.portMarker?.setVisible(false);p.crystalLight?.setVisible(false);p.cargoView?.setVisible(false);return;}
@@ -298,18 +298,23 @@ export function attachVolumePlanet(scene,saved){
   const point=p.volumeRetireAnchor??worldPose?.point??anchor(p),proj=projectPlanetPoint(state.camera,point),pointDistance=vlength(vsub(point,actor.position));p.volumeLastPoint=point;
   const margin=290*(proj?.scale??1)+30;
   const visible=surfaceAlpha>=.005&&p.volumeGrid&&p.kind!=='cave'&&p.hp!==0&&Boolean(proj)&&proj.x>=-margin&&proj.y>=-margin&&proj.x<=state.camera.width+margin&&proj.y<=state.camera.height+margin&&pointDistance<(state.natureRadius??1850)+180;
-  v.setVisible(visible);if(!visible){p.marker?.setVisible(false);p.portMarker?.setVisible(false);p.crystalLight?.setVisible(false);p.cargoView?.setVisible(false);return;}
+  if(v.visible!==visible)v.setVisible(visible);if(!visible){p.marker?.setVisible(false);p.portMarker?.setVisible(false);p.crystalLight?.setVisible(false);p.cargoView?.setVisible(false);return;}
   // Respect the original hybrid art rule: rigid large structures use the
   // existing real GPU model; smaller machines use their directional pixel art;
   // flora and rocks retain coherent natural billboards.
   const oldYaw=p.viewYaw;let rigidPrepared,rigidFrame,rigidMotion;
   if(directBelt){const axes=worldPose?.axes??artAxes(p,point);if(worldPose)state.beltPoseCache.worldHits++;else {state.beltPoseCache.worldMisses++;rememberVolumeBeltWorldPose(p,revision,point,axes);}v.volumeDirectBelt=updateVolumeDirectBeltPose(v.volumeDirectBelt,state.camera,point,axes,p.dir,p.inDir??p.dir,!!p.powered);if(v.rotation!==0)v.setRotation(0);if(v.volumeBeltWarp||!v.volumeBeltRenderBound)setVolumeBeltWarp(v,null);p.chartArtYaw=cameraSettings.yaw;p.viewYaw=cameraSettings.yaw+bodyQuarterTurn(p.dir);p.volumeArtPitch=state.camera.pitch*180/Math.PI;}
-  else if(v.gpuMesh){v.volumeDirectBelt=null;const frame=artFrame(p,point);
+  else if(v.gpuMesh){v.volumeDirectBelt=null;
    if(p.kind!=='belt'&&state.rigidBatch?.enabled&&state.surfaceDepthReady&&state.camera.cutaway<.35){
-    rigidMotion=mechanismState(p,time);rigidPrepared=state.rigidBatch.prepare(p,rigidMotion);
-    if(rigidPrepared){rigidFrame=frame;v.volumeRigidPose={point,axes:p.volumeArtAxes,dir:p.dir??2,pitch:frame.pitch,physical:frame.physical,model:rigidPrepared.model,mechanismVertices:rigidPrepared.mechanismVertices,zOffset:0};v.setRotation(0);setVolumeBeltWarp(v,null);p.chartArtYaw=frame.yaw;p.viewYaw=frame.bodyYaw;p.volumeArtPitch=frame.pitch;}
+    const axes=artAxes(p,point);rigidMotion=mechanismState(p,time);rigidPrepared=state.rigidBatch.prepare(p,rigidMotion);
+    if(rigidPrepared){
+     // Exact CPU projection is only required by a local hit/occlusion test,
+     // an emissive lens or an actual fading FBO. The GPU uses world axes.
+     const pose=priorRigidPose??{};pose.camera=state.camera;pose.point=point;pose.axes=axes;pose.dir=p.dir??2;pose.heightScale=Math.SQRT2;pose.physical=null;pose.projected=null;pose.model=rigidPrepared.model;pose.mechanismVertices=rigidPrepared.mechanismVertices;pose.zOffset=0;v.volumeRigidPose=pose;
+     if(v.rotation!==0)v.setRotation(0);if(v.volumeBeltWarp||!v.volumeBeltRenderBound)setVolumeBeltWarp(v,null);p.chartArtYaw=cameraSettings.yaw;p.viewYaw=cameraSettings.yaw+bodyQuarterTurn(p.dir);p.volumeArtPitch=state.camera.pitch*180/Math.PI;
+    }
    }
-   if(!rigidPrepared||state.rigidBatch.reference)updatePropMesh(p,v,frame,time,rigidMotion);
+   if(!rigidPrepared||state.rigidBatch.reference){rigidFrame=artFrame(p,point);updatePropMesh(p,v,rigidFrame,time,rigidMotion);}
   }
   else if(p.viewYaw!==propArtAngle(p,true)&&p.kind!=='deposit'){withYaw(propArtAngle(p,true),()=>createProp(scene,p,false,v));}
   p.crystalLight?.setVisible(false);
@@ -317,14 +322,19 @@ export function attachVolumePlanet(scene,saved){
   const sx=p.volumeScale.x*factor,sy=p.volumeScale.y*factor,viewDepth=volumeRenderDepth(state.camera,proj,p.kind==='deposit'?-6000:p.kind==='belt'?-1:0);
   if(v.x!==proj.x||v.y!==proj.y)v.setPosition(proj.x,proj.y);if(v.scaleX!==sx||v.scaleY!==sy)v.setScale(sx,sy);if(v.depth!==viewDepth)v.setDepth(viewDepth);
   const horizonAlpha=volumeHorizonFade(horizon),born=p.volumeNatural&&p.volumeBorn!==undefined?volumeNatureOpacity(performance.now()-p.volumeBorn,distance,state.natureRange):volumeDistanceFade(distance,limit-540,limit-20);
-  p.volumeOpacity=volumePropOpacity(p,scene.player,proj,factor,state.avatarProjection,dt);
-  v.setAlpha(born*p.volumeOpacity*horizonAlpha*surfaceAlpha);p.volumeFog=volumeFogAmount(pointDistance,state.camera.cutaway??0,state.camera.fog!==false);const gpuShadow=(directBelt||rigidPrepared)&&state.phaserStarShadow?.frame&&v.alpha>=.998,sunExposure=gpuShadow?1:state.starExposure.sample(p,point,Math.min(35,(p.artHeight??24)*.45)),tint=volumeStarTint(point,state.camera.starDirection,state.camera.cutaway,sunExposure,state.surfaceLightField);v.volumeStarTint=tint;v.volumeStarAir=state.camera.starAir;if(v.type==='Graphics')applyVolumeGraphicsFog(v,p.volumeFog);else {const rgb=starTintHex(tint);if(v.volumeStarHex!==rgb){v.volumeStarHex=rgb;v.setTint(rgb);}applyVolumeImageFog(v,p.volumeFog);}
+  p.volumeOpacity=p.kind==='belt'?1:volumePropOpacity(p,scene.player,proj,factor,state.avatarProjection,dt);
+  const alpha=born*p.volumeOpacity*horizonAlpha*surfaceAlpha;if(v.alpha!==alpha)v.setAlpha(alpha);p.volumeFog=volumeFogAmount(pointDistance,state.camera.cutaway??0,state.camera.fog!==false);const gpuShadow=(directBelt||rigidPrepared)&&state.phaserStarShadow?.frame&&v.alpha>=.998,sunExposure=gpuShadow?1:state.starExposure.sample(p,point,Math.min(35,(p.artHeight??24)*.45));
   if(directBelt){v.volumeDirectBelt.model=state.beltBatch.add(p,point,v.volumeDirectBelt.axes,v.alpha,p.volumeFog,sunExposure);}
   if(rigidPrepared){
    v.volumeDirectRigid=state.rigidBatch.add(rigidPrepared,point,p.volumeArtAxes,v.alpha,p.volumeFog,sunExposure);
-   if(!v.volumeDirectRigid&&!state.rigidBatch.reference)updatePropMesh(p,v,rigidFrame,time,rigidMotion);
+   if(!v.volumeDirectRigid&&!state.rigidBatch.reference)updatePropMesh(p,v,rigidFrame??=artFrame(p,point),time,rigidMotion);
   }
-  if(v.gpuMesh?.lit&&!v.volumeDirectRigid){v.volumeStarTint=[1,1,1];v.setTint(0xffffff);}
+  // When the real instanced pass owns the visible model, do not also sample
+  // the CPU light field/tint and rebind a Phaser image which will not draw.
+  // Every actual fallback (including fading buildings, small belts and missing
+  // depth pass) retains the original authorial tint and fog path.
+  const directVisual=state.surfaceDepthReady&&((directBelt&&v.volumeDirectBelt?.model)||v.volumeDirectRigid);v.volumeFog=p.volumeFog;v.volumeStarAir=state.camera.starAir;
+  if(!directVisual){const tint=volumeStarTint(point,state.camera.starDirection,state.camera.cutaway,sunExposure,state.surfaceLightField);v.volumeStarTint=tint;if(v.type==='Graphics')applyVolumeGraphicsFog(v,p.volumeFog);else {const rgb=starTintHex(tint);if(v.volumeStarHex!==rgb){v.volumeStarHex=rgb;v.setTint(rgb);}applyVolumeImageFog(v,p.volumeFog);}if(v.gpuMesh?.lit&&!v.volumeDirectRigid){v.volumeStarTint=[1,1,1];v.setTint(0xffffff);}}
   if(p.kind==='tree'||p.kind==='rock'||p.kind==='crystal'){
    if(p.volumeDepthNormalRevision!==(p.volumeGroundRevision??0)||!p.volumeDepthNormal){p.volumeDepthNormalRevision=p.volumeGroundRevision??0;p.volumeDepthNormal=volumeSurfaceSupportNormal(world,point);}
    bindVolumeSurfaceDepthSprite(v,state,point,p.volumeDepthNormal,proj);

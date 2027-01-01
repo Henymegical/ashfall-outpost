@@ -40,7 +40,8 @@ export function equipmentLightState(p){
   default:return 'working';
  }
 }
-export function equipmentLightSpecs(kind){return PROFILES[kind]??[];}
+const NO_LIGHT_SPECS=Object.freeze([]);
+export function equipmentLightSpecs(kind){return PROFILES[kind]??NO_LIGHT_SPECS;}
 // Painted panels sit on the +Y face. Use the same snapped view as their
 // sprite, so a hidden indicator never illuminates through the back of a box.
 export function emitterFacing(spec,yaw){

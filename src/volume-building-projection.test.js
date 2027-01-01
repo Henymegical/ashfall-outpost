@@ -72,3 +72,8 @@ test('a direct belt uses its rendered 0.30-unit lift and physical support axis f
  const miss={...ray,origin:ray.origin.map((x,i)=>x+axes.chartX[i]*100)};
  assert.equal(volumeModelRayDistance(point,axes,[model.vertices],miss,1),null);
 });
+
+
+test('lazy rigid projection preserves exact height exaggeration and is shared by interactions and lights',()=>{
+ const point=[0,0,3072],axes={chartX:[1,0,0],chartY:[0,1,0],up:[0,0,1]},camera={eye:[0,-400,3472],view:[0,Math.SQRT1_2,-Math.SQRT1_2],right:[1,0,0],up:[0,Math.SQRT1_2,Math.SQRT1_2],near:3,far:4300,distance:580,perspective:.16,scale:768,width:1280,height:800};const pose={camera,point,axes,heightScale:Math.SQRT2,physical:null};const expected=volumeBuildingProjection(camera,point,axes,Math.SQRT2);assert.deepEqual(resolveVolumeDirectProjection(pose),expected);assert.equal(resolveVolumeDirectProjection(pose),pose.physical);assert.notDeepEqual(expected,volumeBuildingProjection(camera,point,axes,1));
+});

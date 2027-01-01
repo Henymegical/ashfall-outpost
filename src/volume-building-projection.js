@@ -23,7 +23,7 @@ export function updateVolumeDirectBeltPose(pose,camera,point,axes,dir,inDir,anim
 }
 export function resolveVolumeDirectProjection(pose){
  if(!pose)return null;
- if(!pose.physical&&pose.camera&&pose.point&&pose.axes)pose.physical=volumeBuildingProjection(pose.camera,pose.point,pose.axes,1);
+ if(!pose.physical&&pose.camera&&pose.point&&pose.axes)pose.physical=volumeBuildingProjection(pose.camera,pose.point,pose.axes,pose.heightScale??1);
  return pose.physical??null;
 }
 export function volumeModelPoint(point,axes,vertex,heightScale=Math.SQRT2){return vadd(point,vadd(vadd(vscale(axes.chartX,vertex[0]),vscale(axes.chartY,vertex[1])),vscale(axes.up,vertex[2]*heightScale)));}
