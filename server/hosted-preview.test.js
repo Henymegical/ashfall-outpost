@@ -30,6 +30,7 @@ test('protected hosted preview blocks static and matchmaking without login; two 
  assert.equal((await post(roomPath,JSON.stringify(options),{'Content-Type':'application/json'})).status,401);
  const login=await post('/login',new URLSearchParams({key:'fixture-access-key',next:'/?world=volume&coop=online'}));assert.equal(login.status,303);assert.equal(login.headers.get('location'),'/?world=volume&coop=online');
  const cookie=login.headers.get('set-cookie').split(';')[0];assert.ok(cookie);
+ const recoveryDenied=await fetch(origin+'/reconnect-auth');assert.equal(recoveryDenied.status,401);const recovery=await fetch(origin+'/reconnect-auth',{headers:{Cookie:cookie}});assert.equal(recovery.status,200);assert.ok((await recovery.text()).includes('Доступ восстановлен'));
  const page=await fetch(origin+'/',{headers:{Cookie:cookie}});assert.equal(page.status,200);assert.ok((await page.text()).includes('exostratum-build-commit\" content=\"'+commit+'\"'));const status=()=>fetch(origin+'/preview-status',{headers:{Cookie:cookie}}).then(r=>r.json());assert.deepEqual(await status(),{rooms:0,connected:0,protocol:PROTOCOL_VERSION,commit});
  assert.equal((await post(roomPath,JSON.stringify(options),{Cookie:cookie,Origin:'https://other.test','Content-Type':'application/json'})).status,403);
  const a=await new Client(origin,{headers:{Cookie:cookie,Origin:origin}}).create(ROOM_NAME,options);

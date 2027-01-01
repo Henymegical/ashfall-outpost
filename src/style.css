@@ -573,3 +573,7 @@ body.volume-world{overflow:hidden}body.volume-world #game{position:relative;over
 .volume-orbit-observing #dock,.volume-orbit-observing #render-controls,.volume-orbit-observing #volume-touch-controls{visibility:hidden}
 
 .volume-cave-note-controls{display:grid;grid-template-columns:minmax(0,1fr) 24px 24px;gap:3px}.volume-cave-note-controls[hidden]{display:none}.volume-cave-note-controls select,.volume-cave-note-controls button{min-width:0;font:inherit;padding:3px 4px;color:#c5d5d5;border:1px solid #48636a;background:#24343e}.volume-cave-note-controls select{width:100%;text-overflow:ellipsis}.volume-cave-note-controls button:disabled{opacity:.42}
+
+/* A session popover is normally closed in deep caves so the notebook and
+   invitation never compete. Opening it explicitly puts controls on top. */
+#coop-panel{z-index:28}#coop-panel[hidden]{display:none!important}#coop-panel-toggle[data-session-status=reauth-required],#coop-panel-toggle[data-session-status=closed]{border-color:#e4a178;color:#ffd0a4}#coop-reauth,#coop-rejoin{font-size:12px;text-align:center}#coop-reauth[hidden],#coop-rejoin[hidden],.coop-entry[hidden]{display:none!important}

@@ -41,9 +41,30 @@ export function attachVolumeSession(scene,state){
  const restartButton=document.getElementById('restart'),resultPanel=document.getElementById('game-result');
  const panel=document.getElementById('coop-panel'),status=document.getElementById('coop-status'),invite=document.getElementById('coop-invite'),inviteRow=document.getElementById('coop-invite-row');
  panel.hidden=solo;if(testAccess){const badge=document.createElement('span');badge.className='panel';badge.id='volume-test-badge';badge.textContent='ИСПЫТАНИЯ · КОПИЯ';badge.title='Тестовые модули разблокированы; обычное сохранение не изменяется';document.querySelector('#right').prepend(badge);scene.events.once('shutdown',()=>badge.remove());}panel.querySelector('.mode-link').href='/?seed='+scene.seed;
- const setStatus=value=>{connected=value==='connected';status.textContent=value==='connected'?(local?'Локальная сессия · планета':'Кооператив · планета'):value==='reconnecting'?'Переподключение…':value==='closed'?'Соединение закрыто':'Подключение…';if(!connected){pending=[];accumulator=0;restartPending=false;state.headPending=null;}restartButton.disabled=!solo&&(!connected||restartPending);};
+ let sessionStatus='connecting',panelToggle=null,reauthLink=null,rejoinLink=null,coopCave=false,inviteReady=false;
+ const setCoopPanel=open=>{panel.hidden=solo||!open;panelToggle?.setAttribute('aria-expanded',String(!panel.hidden));};
+ if(!solo){
+  const entry=document.querySelector('.coop-entry'),wasHidden=entry.hidden;entry.hidden=true;
+  panelToggle=document.createElement('button');panelToggle.id='coop-panel-toggle';panelToggle.type='button';panelToggle.textContent='Кооп';panelToggle.setAttribute('aria-controls','coop-panel');entry.after(panelToggle);
+  reauthLink=document.createElement('a');reauthLink.id='coop-reauth';reauthLink.className='mode-link';reauthLink.textContent='Войти заново в другой вкладке';reauthLink.href='/login?next=%2Freconnect-auth';reauthLink.target='_blank';reauthLink.rel='noopener noreferrer';reauthLink.hidden=true;panel.append(reauthLink);
+  rejoinLink=document.createElement('a');rejoinLink.id='coop-rejoin';rejoinLink.className='mode-link';rejoinLink.textContent='Новая посадка в комнату';rejoinLink.hidden=true;panel.append(rejoinLink);
+  panelToggle.onclick=()=>{setCoopPanel(panel.hidden);panelToggle.blur();};setCoopPanel(true);
+  const outside=e=>{if(sessionStatus==='connected'&&!panel.hidden&&!panel.contains(e.target)&&e.target!==panelToggle)setCoopPanel(false);};document.addEventListener('pointerdown',outside);
+  const panelTimer=scene.time.addEvent({delay:200,loop:true,callback:()=>{const cave=(state.frameDepth??0)>22&&(state.camera?.cutaway??state.cutaway??0)>.3;if(cave&&!coopCave&&sessionStatus==='connected')setCoopPanel(false);coopCave=cave;}});
+  scene.events.once('shutdown',()=>{panelTimer.remove();document.removeEventListener('pointerdown',outside);panelToggle.remove();reauthLink.remove();rejoinLink.remove();entry.hidden=wasHidden;});
+ }
+ const setStatus=value=>{
+  if(ended)return;const previous=sessionStatus;sessionStatus=value;connected=value==='connected';
+  status.textContent=value==='connected'?(local?'Локальная сессия · планета':'Кооператив · планета'):value==='reconnecting'?'Переподключение…':value==='reauth-required'?'Доступ истёк · требуется повторный вход':value==='closed'?'Соединение закрыто · место могло истечь':'Подключение…';
+  if(panelToggle){panelToggle.textContent=value==='connected'?'Кооп':'Кооп !';panelToggle.dataset.sessionStatus=value;reauthLink.hidden=value!=='reauth-required';rejoinLink.hidden=value!=='closed'||!inviteReady;
+   if(previous!==value&&(value==='reauth-required'||value==='closed'))setCoopPanel(true);
+   else if(previous!==value&&value==='connected'&&coopCave)setCoopPanel(false);
+  }
+  if(!connected){pending=[];accumulator=0;restartPending=false;state.headPending=null;if(previous==='connected')commands.clear();}
+  restartButton.disabled=!solo&&(!connected||restartPending);
+ };
  const feedback=message=>{if(scene.inBag)document.getElementById('modal-feedback').textContent=message;else scene.message(message);};
- state.dispatch=(type,fields={},label)=>{if(state.menuOpen||scene.phase==='lost'||scene.phase==='won'||state.orbitalSurvey?.active||state.orbitalSurvey?.amount>0)return;if(!connected||!session){feedback('Подключение к миру…');return;}const id=++action;commands.set(id,{type,label,action:fields.action});session.send({type,id,...fields});return id;};
+ state.dispatch=(type,fields={},label)=>{if(state.menuOpen||scene.phase==='lost'||scene.phase==='won'||state.orbitalSurvey?.active||state.orbitalSurvey?.amount>0)return;if(!connected||!session){feedback(sessionStatus==='reauth-required'?'Сначала восстанови доступ к кооперативу':'Подключение к миру…');return;}const id=++action;commands.set(id,{type,label,action:fields.action});session.send({type,id,...fields});return id;};
  state.setMenuPause=value=>{if(solo){pending=[];accumulator=0;session?.setPaused?.(value);if(value)scene.saveProgressAsync?.();}else if(value&&connected&&session){session.send({type:'volume-mine-cancel',id:++action});}};
  function acceptEpoch(next){
   if(!Number.isSafeInteger(next)||next<epoch)return false;
@@ -196,8 +217,8 @@ export function attachVolumeSession(scene,state){
    }else session=await(await import('./session/colyseus-session.js')).connectColyseus({...handlers,volume:true,seed:scene.seed,roomId:params.get('room'),endpoint:outpostEndpoint(import.meta.env.VITE_OUTPOST_SERVER)});
    if(ended){session.close();return;}
    state.session=session;setStatus('connected');if(latest)applySnapshot(latest);if(state.menuOpen&&solo)session.setPaused?.(true);
-   if(session.roomId){const url=new URL(location.href);url.searchParams.set('seed',scene.seed);url.searchParams.set('room',session.roomId);invite.value=url.href;inviteRow.hidden=false;invite.onclick=()=>invite.select();}
-  }catch(e){status.textContent='Не удалось подключиться: '+e.message;console.warn('Volume session',e);}
+   if(session.roomId){const url=new URL(location.href);url.searchParams.set('seed',scene.seed);url.searchParams.set('room',session.roomId);invite.value=url.href;inviteRow.hidden=false;invite.onclick=()=>invite.select();inviteReady=true;if(rejoinLink){rejoinLink.href=url.href;rejoinLink.hidden=sessionStatus!=='closed';}}
+  }catch(e){setStatus('closed');status.textContent='Не удалось подключиться: '+e.message;console.warn('Volume session',e);}
  })();
  return state;
 }

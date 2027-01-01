@@ -45,6 +45,11 @@ try{
   for(const [i,p] of [first,second].entries()){const player=room.match.players.get(ids[i]);clearVolumeActor(player);player.volumeActor=createVolumePlayer(world,{position:p,health:player.health,travel:player.volumeActor.travel});player.zone='volume';}
   await until(()=>ids.every(id=>volumeDepth(world,JSON.parse(room.state.volumeActors.get(id)).position)>100),'both actual cave actors replicated',400);
   const deep=browser=>browser.evaluate('document.querySelector("#game-status")?.textContent.includes("глубина")&&!document.querySelector("#volume-cave-map")?.hidden');await until(async()=>room.clients.length===2&&await deep(a)&&await deep(b),'both connected browser cave views',400);const connectedAtView=room.clients.length;
+  if(await a.evaluate('!!document.querySelector("#coop-panel-toggle")')){
+   const collapsed=browser=>browser.evaluate('document.querySelector("#coop-panel").hidden&&document.querySelector("#coop-panel-toggle").getAttribute("aria-expanded")==="false"');
+   await until(async()=>await collapsed(a)&&await collapsed(b),'cave notebook remains unobstructed in both browsers',200);
+   await a.evaluate('document.querySelector("#coop-panel-toggle").click()');assert.equal(await a.evaluate('document.querySelector("#coop-panel").hidden'),false);await a.evaluate('document.querySelector("#coop-panel-toggle").click()');assert.ok(await collapsed(a));console.log('HOSTED_CAVE_PANEL_PASS');
+  }
   await wait(1000);await a.shot('desktop-cave-peer');await b.shot('mobile-cave-peer');
   assert.equal(connectedAtView,2);assert.deepEqual(a.errors,[]);assert.deepEqual(b.errors,[]);console.log('HOSTED_CAVE_PEERS_PASS',JSON.stringify({depths:ids.map(id=>volumeDepth(world,room.match.players.get(id).volumeActor.position)),connectedAtView,clientsAfterCapture:room.clients.length,errors:[a.errors,b.errors]}));
  }

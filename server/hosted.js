@@ -7,7 +7,7 @@ import {Encoder} from '@colyseus/schema';
 import {WebSocketTransport} from '@colyseus/ws-transport';
 import {OutpostRoom} from './outpost-room.js';
 import {ROOM_NAME,PROTOCOL_VERSION} from '../shared/protocol/index.js';
-import {createPreviewAuth,localReturnPath,loginPage} from './hosted-auth.js';
+import {createPreviewAuth,localReturnPath,loginPage,previewReconnectPage} from './hosted-auth.js';
 
 const limitAttempts=({windowMs=5*60*1000,max=8,clock=()=>Date.now()}={})=>{
  let attempts=new Map();return ip=>{const time=clock();if(attempts.size>5000)attempts=new Map([...attempts].filter(([,v])=>v.expires>time));if(attempts.size>6000)return false;let e=attempts.get(ip);if(!e||e.expires<=time){e={count:0,expires:time+windowMs};attempts.set(ip,e);}return ++e.count<=max;};
@@ -46,6 +46,7 @@ export function createHostedPreview({accessKey,secret,secure=true,dist=resolve('
   // No room IDs, player IDs, game state or credentials are returned.
   app.get('/preview-status',(_req,res)=>res.json({rooms:hostedRooms.size,connected:[...hostedRooms].reduce((n,r)=>n+r.clients.length,0),protocol:PROTOCOL_VERSION,...(deployedCommit?{commit:deployedCommit}:{})}));
   app.get('/login',(req,res)=>res.status(200).type('html').send(loginPage(String(req.query.next??'/'))));
+  app.get('/reconnect-auth',(_req,res)=>res.status(200).type('html').send(previewReconnectPage()));
   app.post('/login',express.urlencoded({extended:false,limit:'2kb'}),(req,res)=>{
    const next=localReturnPath(req.body?.next);const ip=req.socket.remoteAddress??'unknown';
    if(!rate(ip)||!globalRate('global'))return res.status(429).type('html').send(loginPage(next,'Слишком много попыток. Подожди пять минут.'));
