@@ -22,10 +22,10 @@ class VolumeFinishPipeline extends Phaser.Renderer.WebGL.Pipelines.PostFXPipelin
 export function attachVolumeFinish(scene,grid){
  const manager=scene.game.renderer?.pipelines,camera=scene.cameras.main;
  if(manager&&!registered.has(manager)){manager.addPostPipeline(NAME,VolumeFinishPipeline);registered.add(manager);}
- const labels={lights:'Локальный свет',starShadows:'Звёздные тени',particles:'Частицы',bloom:'Bloom',grade:'Цветокор',grain:'Зерно',vignette:'Виньетка'},buttons=new Map();
+ const labels={lights:'Локальный свет',starShadows:'Звёздные тени',caveShadows:'Тени в пещерах',particles:'Частицы',bloom:'Bloom',grade:'Цветокор',grain:'Зерно',vignette:'Виньетка'},buttons=new Map();
  for(const [key,label] of Object.entries(labels)){
   const b=document.createElement('button');b.type='button';b.textContent=label;b.dataset.effect=key;
-  b.title=({lights:'Свет ламп, кристаллов и грибов привязан к миру',starShadows:'Физические тени рельефа и построек от звезды. Отключение сохраняет день и ночь.',particles:'Пыль, споры, газ, искры, добыча и работа механизмов',bloom:'Мягкое свечение ярких объектов',grade:'Единый цветокор рельефа и спрайтов',grain:'Тонкая пиксельная фактура всего кадра',vignette:'Мягкое затемнение по краям'})[key];
+  b.title=({lights:'Свет ламп, кристаллов и грибов привязан к миру',starShadows:'Физические тени рельефа и построек от звезды. Отключение сохраняет день и ночь.',caveShadows:'Тени реальной породы от светильника костюма в пещерах; рассеянный свет сохраняется.',particles:'Пыль, споры, газ, искры, добыча и работа механизмов',bloom:'Мягкое свечение ярких объектов',grade:'Единый цветокор рельефа и спрайтов',grain:'Тонкая пиксельная фактура всего кадра',vignette:'Мягкое затемнение по краям'})[key];
   if(SHADER_OPTIONS.includes(key)&&!manager)b.disabled=true;
   b.onclick=()=>{graphicsSettings.set(key,!graphicsSettings.enabled(key));b.blur();};grid.append(b);buttons.set(key,b);
  }
