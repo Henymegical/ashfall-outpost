@@ -30,20 +30,23 @@ float starShadowVisibility(vec3 point,vec3 normal){
  return mix(lit/9.,1.,smoothstep(.42,.495,edge));
 }`;
 function compile(gl,type,src){const s=gl.createShader(type);gl.shaderSource(s,src);gl.compileShader(s);if(!gl.getShaderParameter(s,gl.COMPILE_STATUS))throw Error(gl.getShaderInfoLog(s));return s;}
-export function createVolumeStarShadowMap(gl){
+export function bindStarShadowUniforms(gl,u,shadow,unit=4){
+ gl.uniform1i(u.StarShadow,unit);gl.uniform1f(u.ShadowActive,shadow?.frame?1:0);if(!shadow?.frame)return;const f=shadow.frame;gl.activeTexture(gl.TEXTURE0+unit);gl.bindTexture(gl.TEXTURE_2D,shadow.texture);gl.activeTexture(gl.TEXTURE0);gl.uniform3fv(u.ShadowCenter,f.center);gl.uniform3fv(u.ShadowRight,f.right);gl.uniform3fv(u.ShadowUp,f.up);gl.uniform3fv(u.ShadowStar,f.star);
+}
+export function createVolumeStarShadowMap(gl,{preserveTarget=false}={}){
  const program=gl.createProgram(),v=compile(gl,gl.VERTEX_SHADER,vert),f=compile(gl,gl.FRAGMENT_SHADER,frag);gl.attachShader(program,v);gl.attachShader(program,f);gl.linkProgram(program);gl.deleteShader(v);gl.deleteShader(f);if(!gl.getProgramParameter(program,gl.LINK_STATUS))throw Error(gl.getProgramInfoLog(program));
  const a=gl.getAttribLocation(program,'aPosition'),u=Object.fromEntries(['Center','Right','Up','Star'].map(k=>[k,gl.getUniformLocation(program,'u'+k)]));
  const texture=gl.createTexture(),fbo=gl.createFramebuffer(),depth=gl.createRenderbuffer();gl.bindTexture(gl.TEXTURE_2D,texture);gl.texImage2D(gl.TEXTURE_2D,0,gl.RGBA,SIZE,SIZE,0,gl.RGBA,gl.UNSIGNED_BYTE,null);for(const p of [gl.TEXTURE_MIN_FILTER,gl.TEXTURE_MAG_FILTER])gl.texParameteri(gl.TEXTURE_2D,p,gl.NEAREST);for(const p of [gl.TEXTURE_WRAP_S,gl.TEXTURE_WRAP_T])gl.texParameteri(gl.TEXTURE_2D,p,gl.CLAMP_TO_EDGE);
  gl.bindFramebuffer(gl.FRAMEBUFFER,fbo);gl.framebufferTexture2D(gl.FRAMEBUFFER,gl.COLOR_ATTACHMENT0,gl.TEXTURE_2D,texture,0);gl.bindRenderbuffer(gl.RENDERBUFFER,depth);gl.renderbufferStorage(gl.RENDERBUFFER,gl.DEPTH_COMPONENT16,SIZE,SIZE);gl.framebufferRenderbuffer(gl.FRAMEBUFFER,gl.DEPTH_ATTACHMENT,gl.RENDERBUFFER,depth);const supported=gl.checkFramebufferStatus(gl.FRAMEBUFFER)===gl.FRAMEBUFFER_COMPLETE;gl.bindFramebuffer(gl.FRAMEBUFFER,null);gl.bindRenderbuffer(gl.RENDERBUFFER,null);
  const casterBuffer=gl.createBuffer();let casterRevision=-1,casterCount=0;
  let frame=null,key='',last=-Infinity,active=false,metrics={supported,size:SIZE,updates:0,drawCalls:0,triangles:0,submissionMs:0};
- return {texture,get frame(){return active?frame:null;},get metrics(){return {...metrics,active};},update(position,star,meshes,revision,enabled=true,casters=null){
+ return {texture,get frame(){return active?frame:null;},get metrics(){return {...metrics,active};},update(position,star,meshes,revision,enabled=true,casters=null,forcedFrame=null){
   active=supported&&enabled&&vdot(vnorm(position),star)>-.02;if(!active)return;
-  revision=revision+':'+(casters?.revision??0);const now=performance.now(),needs=!frame||vlength(vsub(frame.center,position))>65||vdot(frame.star,star)<.99996||revision!==key;if(!needs||now-last<500&&frame)return;
-  const started=now;frame=starShadowFrame(position,star);key=revision;last=now;gl.bindFramebuffer(gl.FRAMEBUFFER,fbo);gl.viewport(0,0,SIZE,SIZE);gl.clearColor(1,1,0,1);gl.depthMask(true);gl.enable(gl.DEPTH_TEST);gl.depthFunc(gl.LEQUAL);gl.disable(gl.BLEND);gl.disable(gl.CULL_FACE);gl.colorMask(true,true,true,true);gl.clear(gl.COLOR_BUFFER_BIT|gl.DEPTH_BUFFER_BIT);gl.useProgram(program);
+  revision=revision+':'+(casters?.revision??0);const now=performance.now(),needs=!frame||revision!==key||(forcedFrame?frame!==forcedFrame:vlength(vsub(frame.center,position))>65||vdot(frame.star,star)<.99996);if(!needs||now-last<500&&frame)return;
+  const started=now,savedTarget=preserveTarget?gl.getParameter(gl.FRAMEBUFFER_BINDING):null,savedViewport=preserveTarget?gl.getParameter(gl.VIEWPORT):null;frame=forcedFrame??starShadowFrame(position,star);key=revision;last=now;gl.bindFramebuffer(gl.FRAMEBUFFER,fbo);gl.viewport(0,0,SIZE,SIZE);gl.clearColor(1,1,0,1);gl.clearDepth(1);gl.depthMask(true);gl.enable(gl.DEPTH_TEST);gl.depthFunc(gl.LEQUAL);gl.disable(gl.BLEND);gl.disable(gl.CULL_FACE);gl.colorMask(true,true,true,true);gl.clear(gl.COLOR_BUFFER_BIT|gl.DEPTH_BUFFER_BIT);gl.useProgram(program);
   for(const k of ['Center','Right','Up','Star'])gl.uniform3fv(u[k],frame[k.toLowerCase()]);let draws=0,triangles=0;
   for(const m of meshes){if(!m.count||vlength(vsub(m.center??position,position))>1800)continue;gl.bindBuffer(gl.ARRAY_BUFFER,m.buffers[0]);gl.enableVertexAttribArray(a);gl.vertexAttribPointer(a,3,gl.FLOAT,false,0,0);gl.drawArrays(gl.TRIANGLES,0,m.count);draws++;triangles+=m.count/3;}
   if(casters?.positions){if(casterRevision!==casters.revision){casterRevision=casters.revision;casterCount=casters.positions.length/3;gl.bindBuffer(gl.ARRAY_BUFFER,casterBuffer);gl.bufferData(gl.ARRAY_BUFFER,casters.positions,gl.STATIC_DRAW);}if(casterCount){gl.bindBuffer(gl.ARRAY_BUFFER,casterBuffer);gl.enableVertexAttribArray(a);gl.vertexAttribPointer(a,3,gl.FLOAT,false,0,0);gl.drawArrays(gl.TRIANGLES,0,casterCount);draws++;triangles+=casterCount/3;}}
-  gl.disableVertexAttribArray(a);gl.bindFramebuffer(gl.FRAMEBUFFER,null);metrics={...metrics,updates:metrics.updates+1,drawCalls:draws,triangles,submissionMs:performance.now()-started};
+  gl.disableVertexAttribArray(a);gl.bindFramebuffer(gl.FRAMEBUFFER,savedTarget);if(savedViewport)gl.viewport(...savedViewport);metrics={...metrics,updates:metrics.updates+1,drawCalls:draws,triangles,submissionMs:performance.now()-started};
  },destroy(){gl.deleteBuffer(casterBuffer);gl.deleteFramebuffer(fbo);gl.deleteRenderbuffer(depth);gl.deleteTexture(texture);gl.deleteProgram(program);}};
 }

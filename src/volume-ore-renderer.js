@@ -1,4 +1,4 @@
-import {starShadowGLSL} from './volume-star-shadow-map.js';
+import {starShadowGLSL,bindStarShadowUniforms} from './volume-star-shadow-map.js';
 import {volumeStarGLSL} from './volume-star-visual.js';
 import {VOLUME_STAR_INITIAL} from '../shared/simulation/volume-star-light.js';
 import {volumeFogGLSL} from './volume-distance-fog.js';
@@ -47,7 +47,7 @@ export function createVolumeOreRenderer(gl){
    metrics={cells,triangles:count/3,drawCalls:0,bytes:count*28};if(!count)return;
    gl.useProgram(program);gl.uniform3fv(u.Eye,camera.eye);gl.uniform3fv(u.View,camera.view);gl.uniform3fv(u.Right,camera.right);gl.uniform3fv(u.Up,camera.up);gl.uniform2f(u.Size,camera.width,camera.height);gl.uniform1f(u.Scale,camera.scale);gl.uniform1f(u.Near,camera.near);gl.uniform1f(u.Far,camera.far);gl.uniform1f(u.Distance,camera.distance);gl.uniform1f(u.Perspective,camera.perspective??1);
    gl.uniform3fv(u.Player,position);gl.uniform1f(u.Cut,camera.cutaway??0);gl.uniform1f(u.Fog,camera.fog===false?0:1);gl.uniform1f(u.Time,camera.atmosphereTime??0);gl.uniform3fv(u.Star,camera.starDirection??VOLUME_STAR_INITIAL);gl.uniform3fv(u.Air,camera.starAir??[.223,.271,.314]);
-   gl.uniform1i(u.StarShadow,4);gl.uniform1f(u.ShadowActive,shadow?.frame?1:0);if(shadow?.frame){const f=shadow.frame;gl.activeTexture(gl.TEXTURE4);gl.bindTexture(gl.TEXTURE_2D,shadow.texture);gl.activeTexture(gl.TEXTURE0);gl.uniform3fv(u.ShadowCenter,f.center);gl.uniform3fv(u.ShadowRight,f.right);gl.uniform3fv(u.ShadowUp,f.up);gl.uniform3fv(u.ShadowStar,f.star);}
+   bindStarShadowUniforms(gl,u,shadow);
    gl.uniform1f(u.Water,water?1:0);gl.uniform1i(u.Field,3);gl.uniform1f(u.FieldActive,field?.count&&fieldTexture?1:0);
    if(field?.count&&fieldTexture){const f=field.frame;gl.activeTexture(gl.TEXTURE3);gl.bindTexture(gl.TEXTURE_2D,fieldTexture);gl.uniform1f(u.FieldRadius,f.radius);gl.uniform1f(u.FieldSpan,f.span);gl.uniform3fv(u.FieldRadial,f.radial);gl.uniform3fv(u.FieldRight,f.right);gl.uniform3fv(u.FieldForward,f.forward);gl.activeTexture(gl.TEXTURE0);}
    gl.enable(gl.DEPTH_TEST);gl.depthFunc(gl.LEQUAL);gl.depthMask(depthWrite);gl.disable(gl.CULL_FACE);gl.enable(gl.BLEND);gl.blendFunc(gl.SRC_ALPHA,gl.ONE_MINUS_SRC_ALPHA);
