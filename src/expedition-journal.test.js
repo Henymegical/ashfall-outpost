@@ -7,7 +7,7 @@ test('journal is derived from real solo and server progress, not an independent 
 });
 
 test('spherical journal describes actual physical milestones, not obsolete lifts or rocket unlocks',()=>{
- const scene={volumeMode:true,snapshot:{research:{volume:{handMined:8,depth:160,returnedSurveys:1}}},units:[]};const j=journalState(scene);assert.equal(j.volume,true);assert.equal(j.depth,160);assert.equal(j.returned,1);assert.equal(j.goals[0].done,true);assert.equal(j.stageCount,10);assert.equal(j.goals[4].title,'Первая шахта');assert.equal(j.goals[4].done,false);assert.equal(j.goals[5].title,'Грузовая линия');assert.equal(j.goals[5].done,false);assert.ok(!JSON.stringify(j).includes('подъёмник'));
+ const scene={volumeMode:true,snapshot:{research:{volume:{handMined:8,depth:160,returnedSurveys:1}}},units:[]};const j=journalState(scene);assert.equal(j.volume,true);assert.equal(j.depth,160);assert.equal(j.returned,1);assert.equal(j.goals[0].done,true);assert.equal(j.stageCount,11);assert.equal(j.goals[4].title,'Первая шахта');assert.equal(j.goals[4].done,false);assert.equal(j.goals[5].title,'Грузовая линия');assert.equal(j.goals[5].done,false);assert.ok(!JSON.stringify(j).includes('подъёмник'));
  Object.assign(scene.snapshot.research.volume,{deepHematiteReturned:2,deepGraphiteReturned:1,ironProduced:1,ironDelivered:1});assert.equal(journalState(scene).goals[4].done,true);
 });
 

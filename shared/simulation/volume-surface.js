@@ -1,3 +1,4 @@
+import {volumeCopperSurvey} from './volume-copper-survey.js';
 import {VOLUME_SURFACE_BIOMES,surfaceBiomeAt} from './volume-biome.js';
 import {localPlanetCells,chartRadial,stablePlanetHash} from './planet-sphere.js';
 import {VOLUME_GRID_SIZE,VOLUME_GRID_CELL,VOLUME_GRID_SPAWN,canonicalVolumeCell,volumeUnitCenter,physicalVolumeGridGround,gridFaceAt,volumeGridToRadial} from './volume-grid.js';
@@ -41,14 +42,25 @@ function surfaceEntries(world,a,cell){
  // ore stamps. They add no resource reserve; the density ledger still pays
  // mining, and a slab disappears when its real support is no longer ice.
  if(nearIce&&seed%3!==0){const cell=canonicalVolumeCell(n),at=vscale(n,planetSurfaceRadius(world,n)-2);if(volumeGeology(world,at)==='ice'){const p={kind:'deposit',x:cell.x,y:cell.y,w:32,h:32,volumeGrid:true,volumeNatural:true,material:'ice',reserve:48,biome};const sample=volumeSurfaceSupportPoint(world,p);if(sample)entries.push({key:id(p),p,sample,chunk:volumeChunkKey(sample),revision:-1,solid:false});}}
- if(seed%8===0){const cell=canonicalVolumeCell(n),center=physicalVolumeGridGround(world,cell.x+16,cell.y+16);if(center){const material=volumeGeology(world,vscale(vnorm(center),vlength(center)-18));if(material!=='ore'&&material!=='stone'&&material!=='ice'){const p={kind:'deposit',x:cell.x,y:cell.y,w:32,h:32,volumeGrid:true,volumeNatural:true,material,reserve:48,biome};entries.push({key:id(p),p});}}}
+ const copper=volumeCopperSurvey(world),nearCopper=copper&&vdot(n,copper.radial)>Math.cos(230/world.radius);
+ if(nearCopper){
+  // Surveyed exposures are markers anchored in real near-surface ore, never
+  // independent deposits. A bounded two candidates per coarse chart cell.
+  const offset=seed%9;let placed=0;
+  for(let i=0;i<9&&placed<2;i++){const j=(offset+i*5)%9,cell=canonicalVolumeCell(chartRadial(a.face,(a.i*3+(j%3)+.5)*VOLUME_GRID_CELL,(a.j*3+Math.floor(j/3)+.5)*VOLUME_GRID_CELL,VOLUME_GRID_SIZE)),radial=volumeGridToRadial(cell.x+16,cell.y+16),at=radial?vscale(radial,planetSurfaceRadius(world,radial)-3):null;
+   if(!at||volumeGeology(world,at)!=='cuprite'||entries.some(e=>e.p.x===cell.x&&e.p.y===cell.y))continue;
+   const p={kind:'deposit',x:cell.x,y:cell.y,w:32,h:32,volumeGrid:true,volumeNatural:true,material:'cuprite',reserve:48,biome},sample=volumeSurfaceSupportPoint(world,p);if(!sample)continue;
+   entries.push({key:id(p),p,sample,chunk:volumeChunkKey(sample),revision:-1,solid:false,exposed:true});placed++;
+  }
+ }
+ if(seed%8===0){const cell=canonicalVolumeCell(n),center=physicalVolumeGridGround(world,cell.x+16,cell.y+16);if(center){const material=volumeGeology(world,vscale(vnorm(center),vlength(center)-18));if(material!=='ore'&&material!=='stone'&&material!=='ice'&&!entries.some(e=>e.key==='deposit:'+cell.x+','+cell.y)){const p={kind:'deposit',x:cell.x,y:cell.y,w:32,h:32,volumeGrid:true,volumeNatural:true,material,reserve:48,biome};entries.push({key:id(p),p});}}}
  return entries;
 }
 export function volumeSurfaceProps(world,position,overrides=new Map(),radius=VOLUME_PROP_RADIUS){
  const radial=vnorm(position),cells=localPlanetCells(radial,{cell:VOLUME_PROP_CELL,span:radius*1.65,size:VOLUME_GRID_SIZE}),found=new Map();
  for(const a of cells){const cell=surfaceCell(world,a);if(vlength(vsub(cell.point,position))>radius+60)continue;
   for(const entry of surfaceEntries(world,a,cell)){const {p,key}=entry;
-   if(p.kind==='deposit'){if(p.material==='ice'){const revision=world.revisions.get(entry.chunk)??0;if(entry.revision!==revision){const g=physicalVolumeGridGround(world,p.x+16,p.y+16,{accurate:true}),sample=g?vscale(vnorm(g),vlength(g)-3):null;entry.solid=Boolean(sample&&sampleVolumeDensity(world,sample)>0&&volumeGeology(world,sample)==='ice');entry.revision=revision;}if(!entry.solid)continue;}found.set(key,{...p});continue;}
+   if(p.kind==='deposit'){if(p.material==='ice'||entry.exposed){const revision=world.revisions.get(entry.chunk)??0;if(entry.revision!==revision){const g=physicalVolumeGridGround(world,p.x+16,p.y+16,{accurate:true}),sample=g?vscale(vnorm(g),vlength(g)-3):null;entry.solid=Boolean(sample&&sampleVolumeDensity(world,sample)>0&&volumeGeology(world,sample)===p.material);entry.revision=revision;}if(!entry.solid)continue;}found.set(key,{...p});continue;}
    if(found.has(key))continue;const hp=overrides.get(key);if(hp===0)continue;
    const revision=world.revisions.get(entry.chunk)??0;
    if(entry.revision!==revision){entry.solid=sampleVolumeDensity(world,entry.sample)>=0;entry.revision=revision;}

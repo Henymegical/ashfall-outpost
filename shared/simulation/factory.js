@@ -174,7 +174,7 @@ export function tick(units,dt,oreCells=[],baseState=null,enemies=baseState?.enem
         p.elapsed+=dt*(p.volumeGrid?volumeFurnaceRate(p):1);
         if(p.elapsed>=job.ms){
           let auto=true;for(const [key,n] of Object.entries(job.input)){const tagged=takeVolumeAutoWitness(p,key,n);if(tagged!==n)auto=false;p[key]-=n;}
-          p[job.output]++;if(job.output==='iron'&&auto&&p.volumeGrid&&!baseState?.powerOverride){addVolumeAutoWitness(p,'iron',1);recordVolumeEvidence(research?.volume,'autoIronProduced');}recordResearch(research,job.output);if(p.volumeGrid&&!baseState?.powerOverride){recordVolumeEvidence(research?.volume,'smelted');if(job.output==='iron'){recordVolumeEvidence(research?.volume,'ironProduced');p.volumeIronWitness=Math.min(p.iron,(p.volumeIronWitness??0)+1);}else if(job.output==='water'){recordVolumeEvidence(research?.volume,'waterProduced');p.volumeWaterWitness=Math.min(p.water,(p.volumeWaterWitness??0)+1);}}p.elapsed-=job.ms;p.pulse=6;
+          p[job.output]++;if(job.output==='iron'&&auto&&p.volumeGrid&&!baseState?.powerOverride){addVolumeAutoWitness(p,'iron',1);recordVolumeEvidence(research?.volume,'autoIronProduced');}recordResearch(research,job.output);if(p.volumeGrid&&!baseState?.powerOverride){recordVolumeEvidence(research?.volume,'smelted');if(job.output==='iron'){recordVolumeEvidence(research?.volume,'ironProduced');p.volumeIronWitness=Math.min(p.iron,(p.volumeIronWitness??0)+1);}else if(job.output==='water'){recordVolumeEvidence(research?.volume,'waterProduced');p.volumeWaterWitness=Math.min(p.water,(p.volumeWaterWitness??0)+1);}else if(job.output==='copper'){recordVolumeEvidence(research?.volume,'copperProduced');p.volumeCopperWitness=Math.min(p.copper,(p.volumeCopperWitness??0)+1);}}p.elapsed-=job.ms;p.pulse=6;
         }
       }
     }
@@ -209,7 +209,7 @@ export function tick(units,dt,oreCells=[],baseState=null,enemies=baseState?.enem
     if(!dest?.powered) continue;
     const cargo=candidates.find(key=>p[key]>0&&freeCapacity(dest,key)>0&&(dest.kind==='belt'?dest.inDir===network.arrivalDirs.get(p):acceptsDeposit(dest,key)));
     if(cargo) {
-      const witnessed=cargo==='iron'&&p.volumeGrid&&(p.volumeIronWitness??0)>0,waterWitness=cargo==='water'&&p.volumeGrid&&(p.volumeWaterWitness??0)>0,autoTagged=takeVolumeAutoWitness(p,cargo,1);
+      const witnessed=cargo==='iron'&&p.volumeGrid&&(p.volumeIronWitness??0)>0,waterWitness=cargo==='water'&&p.volumeGrid&&(p.volumeWaterWitness??0)>0,copperWitness=cargo==='copper'&&p.volumeGrid&&(p.volumeCopperWitness??0)>0,autoTagged=takeVolumeAutoWitness(p,cargo,1);
       p[cargo]--;dest[cargo]++;if(autoTagged&&!baseState?.powerOverride){if(cargo==='iron'&&dest.kind==='crate'){if(p.kind==='belt'&&!baseState?.powerOverride)recordVolumeEvidence(research?.volume,'autoIronDelivered');}else addVolumeAutoWitness(dest,cargo,autoTagged);}
       if(witnessed){
         p.volumeIronWitness=Math.max(0,Math.min(p.iron,(p.volumeIronWitness??0)-1));
@@ -217,6 +217,7 @@ export function tick(units,dt,oreCells=[],baseState=null,enemies=baseState?.enem
         else if(p.kind==='belt'&&dest.kind==='crate'&&!baseState?.powerOverride)recordVolumeEvidence(research?.volume,'ironDelivered');
       }
       if(waterWitness){p.volumeWaterWitness=Math.max(0,Math.min(p.water,(p.volumeWaterWitness??0)-1));if(dest.kind==='belt')dest.volumeWaterWitness=Math.min(dest.water,(dest.volumeWaterWitness??0)+1);else if(p.kind==='belt'&&dest.kind==='crate'&&!baseState?.powerOverride)recordVolumeEvidence(research?.volume,'waterDelivered');}
+      if(copperWitness){p.volumeCopperWitness=Math.max(0,Math.min(p.copper,(p.volumeCopperWitness??0)-1));if(dest.kind==='belt')dest.volumeCopperWitness=Math.min(dest.copper,(dest.volumeCopperWitness??0)+1);else if(p.kind==='belt'&&dest.kind==='crate'&&!baseState?.powerOverride)recordVolumeEvidence(research?.volume,'copperDelivered');}
       // These outputs cannot be manually deposited back into the producing
       // station; switching assembler recipes must not recycle a witness.
       if(['furnace','synth','fabricator'].includes(p.kind)&&!(p.kind==='furnace'&&VOLUME_FURNACE_BYPASS.includes(cargo))){recordResearch(research,'exported');if(p.volumeGrid&&!baseState?.powerOverride)recordVolumeEvidence(research?.volume,'factoryExported');}

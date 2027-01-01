@@ -88,6 +88,7 @@ export function withdrawResource(p,bag,key,n=Infinity){
     takeVolumeAutoWitness(p,key,moved);p[key]-=moved;bag[key]=(bag[key]??0)+moved;
     if(p.volumeGrid&&key==='iron')p.volumeIronWitness=Math.min(p.iron,p.volumeIronWitness??0);
     if(p.volumeGrid&&key==='water')p.volumeWaterWitness=Math.min(p.water,p.volumeWaterWitness??0);
+    if(p.volumeGrid&&key==='copper')p.volumeCopperWitness=Math.min(p.copper,p.volumeCopperWitness??0);
     if(['belt','feeder'].includes(p.kind)||(p.kind==='furnace'&&(p.volumeGrid?VOLUME_SMELTING_INPUTS:smeltingInputs).includes(key))||(p.kind==='assembler'&&assemblyAccepts(p,key))||(p.kind==='synth'&&(p.crystal<1||p.metal<2)&&key!=='alloy')||(p.kind==='medbay'&&!p.fiber)||(p.kind==='fabricator'&&key!=='matrix'&&(p.resonite<1||p.membrane<2||p.alloy<1)))p.elapsed=0;
   }
   return moved;
