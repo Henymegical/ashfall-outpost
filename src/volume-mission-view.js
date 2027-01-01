@@ -26,6 +26,10 @@ export function advanceVolumeMissionView(view,{focus,unit,point,dt=16,manual=fal
  const target=view.unitId&&view.seen ? .68 : 0;
  const a=1-Math.exp(-frame/(manual?85:target?300:235));
  view.strength+=(target-view.strength)*a;
+ // Qualification/departure advance on authority time even if a software
+ // renderer produces only a handful of frames. Catch the framing up to
+ // the visible animation, while an actual manual override still wins.
+ if(target&&unit?.process==='departing')view.strength=Math.max(view.strength,target*(1-Math.exp(-Math.max(0,Number(unit.elapsed)||0)/420)));
  if(view.strength<.001&&!target){view.strength=0;view.anchor=null;}
  const zoomLimit=Math.max(.35,Math.min(1,.76/Math.max(.01,baseZoom)));
  return {focus:view.anchor?vadd(focus,vscale(vsub(view.anchor,focus),view.strength)):focus,zoom:1-view.strength/.68*(1-zoomLimit)};

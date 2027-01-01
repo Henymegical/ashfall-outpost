@@ -39,3 +39,10 @@ test('observation briefly widens a close camera but never forces an already-wide
  assert.ok(pose.zoom*1.9<.78&&pose.zoom*1.9>.75);
  pose=advanceVolumeMissionView(view,{focus,point,unit,dt:50,baseZoom:.5});assert.equal(pose.zoom,1);
 });
+
+test('late authority frame catches up to the visible cinematic without stealing manual camera control',()=>{
+ const view=createVolumeMissionView(),focus=[0,0,3072],point=[50,150,3068],unit={id:'yard',kind:'missionyard',hp:100,process:'departing',missionStage:4,elapsed:2700};
+ beginVolumeMissionView(view,unit.id);const pose=advanceVolumeMissionView(view,{focus,point,unit,dt:20});assert.ok(view.strength>.6&&pose.zoom<.82);
+ advanceVolumeMissionView(view,{focus,point,unit,dt:20,manual:true});assert.equal(view.unitId,null);
+ for(let i=0;i<100;i++)advanceVolumeMissionView(view,{focus,point,unit,dt:50});assert.equal(view.strength,0);
+});
