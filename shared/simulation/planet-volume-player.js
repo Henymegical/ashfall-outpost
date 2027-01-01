@@ -1,4 +1,4 @@
-import {VOLUME_RADIUS,VOLUME_VOXEL,planetSurfaceRadius,sampleVolumeDensity,volumeTemperature,vdot,vsub,vadd,vscale,vnorm,vlength} from './planet-volume.js';
+import {VOLUME_RADIUS,VOLUME_VOXEL,planetSurfaceRadius,volumeDepth,sampleVolumeDensity,volumeTemperature,vdot,vsub,vadd,vscale,vnorm,vlength} from './planet-volume.js';
 import {planetTangentBasis,carryPlanetHeading} from './planet-camera.js';
 export const VOLUME_PLAYER_RADIUS=9,VOLUME_PLAYER_HEIGHT=30,VOLUME_WALK_SPEED=245;
 const GRAVITY=360,MAX_FALL=330,STEP=12,clamp=(n,a,b)=>Math.max(a,Math.min(b,n));
@@ -32,8 +32,22 @@ export function orientVolumePlayer(player,direction){
  const up=player.frame.up;if(!Array.isArray(direction)||direction.length!==3||!direction.every(Number.isFinite))return player.facingWorld;
  const tangent=vsub(direction,vscale(up,vdot(direction,up)));if(vlength(tangent)>.001)player.facingWorld=vnorm(tangent);return player.facingWorld;
 }
+// A landing pad may later be occupied by the player's own factory. Search
+// the closest walkable surface rather than respawning inside a structure.
+// This also recovers old saves whose recorded surface feet became blocked.
+export function volumeSafeSpawn(world,preferred=[0,0,1]){
+ const center=vnorm(preferred),frame=planetTangentBasis(center),radius=world.radius??VOLUME_RADIUS;
+ const rings=[0,16,32,48,64,96,128,160,224,320,480,640,960,1280,1920,2560,3840];
+ for(const distance of rings){const sectors=distance===0?1:distance<=160?12:24,arc=distance/radius;
+  for(let i=0;i<sectors;i++){const angle=i*Math.PI*2/sectors,radial=distance===0?center:vnorm(vadd(vscale(center,Math.cos(arc)),vscale(vadd(vscale(frame.right,Math.cos(angle)),vscale(frame.forward,Math.sin(angle))),Math.sin(arc))));const surface=planetSurfaceRadius(world,radial);
+   for(const clearance of [4,20,36,52]){const candidate=vscale(radial,surface+clearance);if(!volumeCanOccupy(world,candidate))continue;const ground=groundProbe(world,candidate,clearance+32);if(!ground||volumeDepth(world,ground.position)>24||!volumeCanOccupy(world,ground.position))continue;return ground.position;}
+  }
+ }
+ // Finite deterministic emergency fallback for a genuinely obstructed world.
+ return vscale(center,planetSurfaceRadius(world,center)+3);
+}
 export function createVolumePlayer(world,raw={}){
- const safe=[0,0,planetSurfaceRadius(world,[0,0,1])+3],position=Array.isArray(raw?.position)&&raw.position.length===3&&raw.position.every(Number.isFinite)&&vlength(raw.position)>world.coreRadius+32&&volumeCanOccupy(world,raw.position)?[...raw.position]:safe;
+ const valid=Array.isArray(raw?.position)&&raw.position.length===3&&raw.position.every(Number.isFinite)&&vlength(raw.position)>world.coreRadius+32,position=valid&&volumeCanOccupy(world,raw.position)?[...raw.position]:volumeSafeSpawn(world,valid&&volumeDepth(world,raw.position)<30?raw.position:[0,0,1]);
  let frame=planetTangentBasis(position,Array.isArray(raw.forward)&&raw.forward.length===3&&raw.forward.every(Number.isFinite)?raw.forward:null);
  const contact=groundProbe(world,position,25);
  const actor={position:contact?.position??position,frame,facingWorld:[...frame.forward],grounded:Boolean(contact),vertical:0,health:clamp(Number(raw.health)||100,1,100),heat:volumeTemperature(world,position),travel:Math.max(0,Number(raw.travel)||0)};

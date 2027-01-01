@@ -6,7 +6,7 @@ import { slots } from '../simulation/factory.js';
 import { resourceKeys,conveyorResources } from '../simulation/inventory.js';
 
 // Physical mine cable now also carries an authoritative portable extraction head and automatic load commands.
-export const PROTOCOL_VERSION = 54;
+export const PROTOCOL_VERSION = 55;
 export const ROOM_NAME = 'outpost';
 export const COMMAND_MESSAGE = 'command';
 export const RESULT_MESSAGE = 'command-result';
@@ -66,7 +66,7 @@ export function parseCommand(value) {
       return entityId(unitId)&&freightResources.includes(resource)&&integer(quantity,1,FREIGHT_BATCH)&&zone==='cave'&&integer(epoch,0,Number.MAX_SAFE_INTEGER)&&integer(caveSector,1,MAX_CAVE_SECTOR)&&integer(afterMoveSeq,0,Number.MAX_SAFE_INTEGER)?{type,id,unitId,resource,quantity,zone,epoch,caveSector,afterMoveSeq}:null;
     }
     case 'freight-upgrade': return entityId(unitId)?{type,id,unitId}:null;
-    case 'mission-yard':return entityId(unitId)&&['start','cancel'].includes(value.action)?{type,id,unitId,action:value.action}:null;
+    case 'mission-yard':return entityId(unitId)&&['start','cancel','qualify','depart'].includes(value.action)?{type,id,unitId,action:value.action}:null;
     case 'assembly-process': return entityId(unitId)&&(assemblyRecipe(value.process)||assemblyRecipe(value.process,{volumeGrid:true}))?{type,id,unitId,process:value.process}:null;
     case 'dock-route': return entityId(unitId)&&(targetId===''||entityId(targetId))?{type,id,unitId,targetId}:null;
     case 'dock-recover': return entityId(targetId)?{type,id,targetId}:null;

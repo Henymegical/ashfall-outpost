@@ -1,3 +1,4 @@
+import {missionDepartureVisual} from '../shared/simulation/volume-mission-yard.js';
 import {volumeFurnaceRate} from '../shared/simulation/volume-thermal.js';
 import {beltTrackPoint} from './belt-track-geometry.js';
 import {volumePropStyle} from './volume-prop-style.js';
@@ -1070,7 +1071,7 @@ function drawMechanism(g,prop,angle){
     faceLamp(g,-15,23.7,7,10,5,on,active?0xe0b57c:0x91b3a5,0xffe6b5);
   }else if(kind==='missionyard'){
     const stage=Math.max(0,Math.min(4,Math.floor(prop.missionStage??0))),height=[0,17,46,65,108][stage];
-    if(stage){box(g,-14,-13,28,26,16,height,[0xcac5b2,0x86959c,0x596873]);if(stage>=3)panel(g,-8,13.2,16,67,8,0x517584);}
+    const launch=missionDepartureVisual(prop);if(stage&&launch.visible){box(g,-14,-13,28,26,16+launch.lift,height,[0xcac5b2,0x86959c,0x596873]);if(stage>=3)panel(g,-8,13.2,16,67+launch.lift,8,0x517584);}
     for(let i=0;i<4;i++)faceLamp(g,-w*.29+4+i*4,h*.31+11.4,19,3,3,on&&i<stage,0x96bfad,0xd4e7c9);
   }else if(kind==='assembler'){
     const active=on&&prop.elapsed>0,phase=active?Math.sin(t*.38):0,head=point(-4,1,44+phase*6);

@@ -1,3 +1,4 @@
+import {missionDepartureVisual} from '../shared/simulation/volume-mission-yard.js';
 import {volumeFurnaceRate} from '../shared/simulation/volume-thermal.js';
 import {createVolumeParticlePool,createParticleEmissionBudget,particleRandom,PARTICLE_KIND,PARTICLE_SOURCE} from './volume-particle-pool.js';
 import {surfaceBiomeAt,caveBiomeAt} from '../shared/simulation/volume-biome.js';
@@ -24,7 +25,9 @@ export const VOLUME_AMBIENT_PARTICLES=Object.freeze({
  deep:{kind:K.ion,color:[.67,.50,.96],size:[1.3,3.5],speed:4,life:[4,8],opacity:.47},
 });
 export function volumeParticleEmitterActive(p){
- if(!p||p.hp===0||!p.powered||p.enabled===false)return false;
+ if(!p||p.hp===0)return false;
+ if(p.kind==='missionyard')return missionDepartureVisual(p).active;
+ if(!p.powered||p.enabled===false)return false;
  if(p.kind==='drill')return Boolean(p.process)&&totalCargo(p)===0;
  if(p.kind==='furnace')return Boolean(smeltingJob(p))&&volumeFurnaceRate(p)>0;
  return p.kind==='machine';
@@ -67,7 +70,9 @@ export function attachVolumeParticles(scene,state){
  function emitUnit(p){
   let point,frame;
   const at=(x,y,z)=>{point=pointAt(p,x,y,z);if(point)frame=planetTangentBasis(point);return point;};
-  if(p.kind==='drill'&&at(0,0,5)){
+  if(p.kind==='missionyard'&&at(0,0,6)){
+   const n=1+machines.take(3);for(let i=0;i<n;i++){const angle=r()*Math.PI*2,dir=randomOffset(frame,Math.cos(angle),Math.sin(angle),0),edge=vadd(point,vscale(dir,between(15,35)));spawn(edge,frame,{kind:i%3===0?K.dust:K.smoke,color:[.79,.65,.49],size:between(13,23),life:between(.9,2.1),opacity:.48,speed:0,velocity:vadd(vscale(dir,between(22,39)),vscale(frame.up,between(5,15))),gravity:1,priority:2,source:'departure'});}
+  }else if(p.kind==='drill'&&at(0,0,5)){
    const color=miningParticleColor(p.process);
    // Chips fan out from the physical auger toward the exposed base, rather
    // than being almost entirely hidden behind the drill's opaque sprite.

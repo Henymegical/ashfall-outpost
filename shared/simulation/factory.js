@@ -1,4 +1,4 @@
-import {volumeMissionYardUnlocked,advanceMissionUnit,VOLUME_MISSION_STAGES} from './volume-mission-yard.js';
+import {volumeMissionYardUnlocked,advanceMissionUnit,VOLUME_MISSION_STAGES,volumeMissionReadiness} from './volume-mission-yard.js';
 import {VOLUME_SMELTING_WITNESSES,markVolumeSmeltingWitness,takeVolumeSmeltingWitness} from './volume-smelting-witness.js';
 import {VOLUME_ASSEMBLY_EVIDENCE,takeVolumeAssemblyWitness,addVolumeAssemblyWitness} from './volume-assembly-witness.js';
 import {volumeFurnaceRate} from './volume-thermal.js';
@@ -175,6 +175,7 @@ export function take(p, bag) {
 export function tick(units,dt,oreCells=[],baseState=null,enemies=baseState?.enemies??[],research=baseState?.research) {
   const network=topology(units);applyHeadings(network);
   for(const p of units) {
+    if(p.kind==='missionyard'&&p.volumeGrid&&baseState?.volumeWorld&&p.hp>0){const result=advanceMissionUnit(p,dt,p.powered&&!baseState.powerOverride&&volumeMissionYardUnlocked(research?.volume),volumeMissionReadiness(baseState,p));if(result?.departed)recordVolumeEvidence(research?.volume,'firstDeparture');}
     if(!p.powered) continue;
     if(p.kind==='drill'&&p.volumeGrid&&baseState?.volumeWorld){advanceVolumeDrill(p,dt,baseState);}
     else if(p.kind==='drill'){
@@ -211,7 +212,6 @@ export function tick(units,dt,oreCells=[],baseState=null,enemies=baseState?.enem
         }
       }
     }
-    if(p.kind==='missionyard'&&p.volumeGrid&&baseState?.volumeWorld&&!baseState.powerOverride&&volumeMissionYardUnlocked(research?.volume))advanceMissionUnit(p,dt,true);
     if(p.kind==='synth'&&synthesisReady(p)){p.elapsed+=dt;if(p.elapsed>=SYNTH_TIME){p.metal-=2;p.crystal--;p.alloy++;recordResearch(research,'alloy');p.elapsed-=SYNTH_TIME;p.pulse=6;}}
     if(p.kind==='fabricator'&&p.resonite>=1&&p.membrane>=2&&p.alloy>=1&&p.matrix<BUFFER_CAPACITY){p.elapsed+=dt;if(p.elapsed>=8000){p.resonite--;p.membrane-=2;p.alloy--;p.matrix++;recordResearch(research,'matrix');p.elapsed-=8000;p.pulse=6;}}
     if(p.kind==='medbay'&&p.fiber>0)p.elapsed=Math.min(MED_READY,p.elapsed+dt);

@@ -1,3 +1,4 @@
+import {missionDepartureVisual} from '../shared/simulation/volume-mission-yard.js';
 import {attachVolumeWaterNavigation} from './volume-water-navigation.js';
 import {volumeFurnaceClearance,volumeFurnaceRate,volumeCoolerPreview} from '../shared/simulation/volume-thermal.js';
 import {volumeHeadPreview,headPreviewMessage,drawVolumeHeadPreview} from './volume-head-preview.js';
@@ -226,7 +227,7 @@ export function attachVolumePlanet(scene,saved){
   else if(p.kind==='cooler'){result.mode=ghost?'off':p.process;result.charge=ghost?0:Math.min(4,p.water??0);}
   else if(p.kind==='repairbay'){result.active=powered&&(p.elapsed??0)>0;result.charge=Math.min(3,Math.floor(((p.ore??0)*3+(p.stone??0))/3));}
   else if(p.kind==='medbay'){result.charge=powered?Math.min(3,Math.floor((p.elapsed??0)/1500)):0;}
-  else if(p.kind==='missionyard'){result.stage=ghost?0:p.missionStage??0;result.mode=ghost?'idle':p.process;result.active=powered&&p.process==='working';}
+  else if(p.kind==='missionyard'){const launch=missionDepartureVisual(p);result.stage=ghost?0:p.missionStage??0;result.mode=ghost?'idle':p.process;result.active=powered&&['working','qualifying','departing'].includes(p.process);result.visible=ghost||launch.visible;result.lift=ghost?0:launch.lift;}
   else if(p.kind==='assembler'){result.active=powered&&(p.elapsed??0)>0;result.phase=result.active?Math.round((.5+.5*Math.sin(time/140))*8)/8:0;result.process=p.process||'wire';}
   else if(p.kind==='battery'){result.charge=ghost?0:Math.ceil(volumeBatteryChargeFraction(p)*3);result.mode=ghost?'off':volumeBatteryMode(p).mode;}
   else if(p.kind==='feeder'){result.active=powered&&totalCargo(p)>0;result.phase=result.active?Math.round(Math.min(1,p.elapsed/900)*8)/8:0;}

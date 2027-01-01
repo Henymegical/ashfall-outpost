@@ -1,4 +1,4 @@
-import {VOLUME_MISSION_STAGES,missionStateOf,volumeMissionStageStatus} from '../shared/simulation/volume-mission-yard.js';
+import {VOLUME_MISSION_STAGES,VOLUME_MISSION_QUALIFICATION_MS,VOLUME_MISSION_DEPARTURE_MS,missionStateOf,volumeMissionStageStatus,volumeMissionReadiness} from '../shared/simulation/volume-mission-yard.js';
 import {volumeFurnaceTemperature,volumeFurnaceRate,volumeFurnaceCooling,volumeCoolerStatus,VOLUME_COOLANT_CAPACITY} from '../shared/simulation/volume-thermal.js';
 import {volumeProgrammeStages} from '../shared/simulation/volume-programme.js';
 import {VOLUME_POWER_RADIUS,volumePowerInRange,volumePowerPlan,volumeBatteryEnergy,volumeBatteryChargeFraction,volumeBatteryMode,VOLUME_BATTERY_ENERGY_KJ,VOLUME_BATTERY_CHARGE_KW,VOLUME_BATTERY_EFFICIENCY,VOLUME_RESERVE_CAPACITY_KW} from '../shared/simulation/volume-power.js';
@@ -58,7 +58,7 @@ export function recipeState(kind,quantity,bag={},stock={},volume=false){
     })};
 }
 const clamp=v=>Math.max(0,Math.min(1,Number(v)||0));
-export function buildingStatus(p,{coreHealth,scanner,health=100,rocketModules,sampleStage,units=[],online,powerOverride,surfaceTransport=null,volumeProgramme=null,volumeHaul=null}={}){
+export function buildingStatus(p,{coreHealth,scanner,health=100,rocketModules,sampleStage,units=[],online,powerOverride,phase,surfaceTransport=null,volumeProgramme=null,volumeHaul=null}={}){
   const connected=Boolean(p.powered),switched=Boolean(p.enabled);
   const local=p.kind==='machine'||p.kind==='lamp',plan=p.volumeGrid&&!powerOverride&&units.includes(p)?volumePowerPlan(units):null,allocation=plan?.assignments.get(p);
   const overloaded=allocation?.state==='capacity',batteryState=p.volumeGrid&&p.kind==='battery'?volumeBatteryMode(p):null;
@@ -126,8 +126,9 @@ export function buildingStatus(p,{coreHealth,scanner,health=100,rocketModules,sa
       progress=p.freightCount>0?clamp((p.elapsed??0)/freightDuration(p.freightDepth)):0;progressLabel='Подъём груза';break;
     case 'missionyard': {
       const yard=missionStateOf(p),status=volumeMissionStageStatus(yard,p,connected&&!powerOverride),n=VOLUME_MISSION_STAGES.length;
-      title=status.assembled?'Сборка завершена':yard.mode==='working'?(connected&&!powerOverride?'Сборка: '+status.recipe.name:'Сборка приостановлена'):status.ready?'Готово: '+status.recipe.name:!connected?'Нет питания':'Ожидает партии материалов';
-      detail='36 кВт · готово '+yard.stage+'/'+n+(status.recipe?' · '+status.recipe.name:' · ожидает отдельной проверки экспедиции');progress=status.recipe?clamp(yard.elapsed/status.recipe.work):1;progressLabel='Текущий этап';break;
+      const readiness=volumeMissionReadiness({programme:volumeProgramme,units,phase,coreHealth,powerOverride},p);
+      title=yard.mode==='departed'?'Экспедиция отправлена':yard.mode==='departing'?'Отправление':yard.mode==='qualified'?'Площадка прошла проверку':yard.mode==='qualifying'?(readiness.ok?'Проверка готовности':'Проверка ждёт устойчивую базу'):status.assembled?'Сборка завершена':yard.mode==='working'?(connected&&!powerOverride?'Сборка: '+status.recipe.name:'Сборка приостановлена'):status.ready?'Готово: '+status.recipe.name:!connected?'Нет питания':'Ожидает партии материалов';
+      detail='36 кВт · готово '+yard.stage+'/'+n+(status.recipe?' · '+status.recipe.name:' · гражданская экспедиция');progress=status.recipe?clamp(yard.elapsed/status.recipe.work):yard.mode==='qualifying'?clamp(yard.elapsed/VOLUME_MISSION_QUALIFICATION_MS):yard.mode==='departing'?clamp(yard.elapsed/VOLUME_MISSION_DEPARTURE_MS):1;progressLabel=yard.mode==='qualifying'?'Проверка готовности':yard.mode==='departing'?'Отправление':'Текущий этап';break;
     }
     case 'assembler': {
       const state=assemblyState(p),recipe=state.recipe;

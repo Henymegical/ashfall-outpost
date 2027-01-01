@@ -341,12 +341,13 @@ export function buildingMechanismModel(kind,w,h,bodyDir=2,state={}){
   const charge=Math.max(0,Math.min(3,Number(state.charge)||0));for(let i=0;i<3;i++)m.panels(-16+i*4,24.5,3,14+i*.6,5,i<charge&&on?0xa9d9b2:0x435b61);
   lens(8,24.6,10,6,3,on&&charge===3?0xa9d9b2:amber);
  }else if(kind==='missionyard'){
-  const stage=Math.max(0,Math.min(4,Math.floor(Number(state.stage)||0))),active=on&&state.mode==='working';
+  const stage=Math.max(0,Math.min(4,Math.floor(Number(state.stage)||0))),active=on&&['working','qualifying','departing'].includes(state.mode);const visible=state.visible!==false&&state.mode!=='departed';const lift=Math.max(0,Math.min(320,Number(state.lift)||0));
   // Deliberately stylized civic survey-vehicle art, not a real vehicle plan.
-  if(stage>=1){m.cylinder(0,0,16,19,17,0x8c9797,0x647780,12);m.box(-17,-15,34,30,17,9,[0x9b8272,0x665762,0x474856]);}
-  if(stage>=2){m.cylinder(0,0,32,17,29,0xe3d5bc,0xa6b3b0,12);m.cylinder(0,0,38,17.4,4,0xb78a63,0xa07054,12);for(const x of [-12,9])m.panels(x,15.8,4,44,12,0x758588);m.panels(-3,17.1,6,47,5,0xd2a77e);}
-  if(stage>=3){m.cylinder(0,0,61,17,19,0xc0c8ba,0x91a3a4,12);m.cylinder(0,0,61,17.4,3,0x657481,0x52636c,12);m.panels(-9,16.9,18,67,8,0x3f6573);m.panels(-7,17.4,14,70,2,0x99c3cb);}
-  if(stage>=4){m.cylinder(0,0,80,17,8,0xd8d1c3,0xb5b5a7,12);m.cylinder(0,0,88,17,17,0xe2d6c1,0xc3b9a2,12,12);m.cylinder(0,0,105,12,13,0xe8dbc4,0xc6b8a5,12,5);m.cylinder(0,0,118,5,6,0xe5ccab,0xb6a28d,12,2);}
+  if(visible&&stage>=1){m.cylinder(0,0,16,19,17,0x8c9797,0x647780,12);m.box(-17,-15,34,30,17,9,[0x9b8272,0x665762,0x474856]);}
+  if(visible&&stage>=2){m.cylinder(0,0,32,17,29,0xe3d5bc,0xa6b3b0,12);m.cylinder(0,0,38,17.4,4,0xb78a63,0xa07054,12);for(const x of [-12,9])m.panels(x,15.8,4,44,12,0x758588);m.panels(-3,17.1,6,47,5,0xd2a77e);}
+  if(visible&&stage>=3){m.cylinder(0,0,61,17,19,0xc0c8ba,0x91a3a4,12);m.cylinder(0,0,61,17.4,3,0x657481,0x52636c,12);m.panels(-9,16.9,18,67,8,0x3f6573);m.panels(-7,17.4,14,70,2,0x99c3cb);}
+  if(visible&&stage>=4){m.cylinder(0,0,80,17,8,0xd8d1c3,0xb5b5a7,12);m.cylinder(0,0,88,17,17,0xe2d6c1,0xc3b9a2,12,12);m.cylinder(0,0,105,12,13,0xe8dbc4,0xc6b8a5,12,5);m.cylinder(0,0,118,5,6,0xe5ccab,0xb6a28d,12,2);}
+  if(lift)for(const data of [m.vertices,m.lines])for(let i=2;i<data.length;i+=7)data[i]+=lift;
   for(let i=0;i<4;i++)lens(-w*.29+4+i*4,h*.31+11.3,19,3,3,i<stage?0x9fe0bb:active&&i===stage?0xf0b375:0x43575f);
  }else if(kind==='assembler'){
   const t=active?Math.max(0,Math.min(1,phase)):0,y=-8+t*12,z=45-(active?4*Math.sin(t*Math.PI):0);
