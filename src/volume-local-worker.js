@@ -6,7 +6,7 @@ self.onmessage=({data})=>{
  try{
   if(data.kind==='init'){
    session?.close();
-   session=connectLocal({volume:true,seed:data.seed,raw:data.raw,
+   session=connectLocal({volume:true,seed:data.seed,raw:data.raw,volumeTestAccess:data.volumeTestAccess===true,
     onSnapshot:s=>{lastTime=s.time;send('snapshot',s);const changed=s.volumeRevision!==lastRevision;lastRevision=s.volumeRevision;save(changed);},
     onResult:r=>{send('result',r);save(true);},onVolumeReset:r=>send('reset',r),onVolumeChunk:r=>send('chunk',r)});
    send('ready',{playerId:session.playerId,roomId:null});save(true);

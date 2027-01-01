@@ -50,7 +50,7 @@ const distance = (a, b) => Math.hypot(a.x - b.x, a.y - b.y);
 const finished = match => match.phase === 'won' || match.phase === 'lost';
 
 export function createMatch(epoch=0,seed=null,options={}){
-  return withTerrain(createTerrain(seed,options.volume?{extended:false,remote:false}:{}),()=>{const match=initialize(epoch);return options.volume?initializeVolumeMatch(match,options.raw):match;});
+  return withTerrain(createTerrain(seed,options.volume?{extended:false,remote:false}:{}),()=>{const match=initialize(epoch);return options.volume?initializeVolumeMatch(match,options.raw,{testAccess:options.volumeTestAccess===true}):match;});
 }
 function initialize(epoch){
   const props = createProps();
@@ -146,7 +146,7 @@ export function removePlayer(match, id) {
 }
 
 function restartMatch(match) {
-  const next = createMatch(match.epoch + 1,match.terrain.seed,{volume:!!match.volumeWorld});
+  const next = createMatch(match.epoch + 1,match.terrain.seed,{volume:!!match.volumeWorld,volumeTestAccess:match.volumeTestAccess===true});
   for (const [id, player] of match.players) setConnected(addPlayer(next, id), player.connected);
   Object.assign(match, next);
 }

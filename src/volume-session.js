@@ -1,3 +1,4 @@
+import {volumeTestRequested,volumeSaveKey,volumeTestURL,seedVolumeTestCopy} from './volume-test-access.js';
 import {volumeFogAt,applyVolumeGraphicsFog} from './volume-distance-fog.js';
 import {createVolumeSaveLifecycle} from './volume-save-lifecycle.js';
 import {createVolumeUnitMatcher,removeVolumeUnitProps} from './volume-unit-matcher.js';
@@ -24,11 +25,11 @@ import {createGear} from '../shared/simulation/expedition-gear.js';
 const ERRORS={'haul-retarget-unavailable':'Сначала подтверди автоматическую доставку 8 единиц, включая 2 гематита','haul-retarget-busy':'Сними пустую головку и дождись пустой капсулы наверху','head-unavailable':'Сначала доставь 8 единиц сырья; нужен свободный бур','mount-on-sidewall':'Головка устанавливается на боковую стену','no-reachable-mineral-face':'Нужна доступная породная грань','no-stable-foundation':'Нужен устойчивый пол под опорами','invalid-head-placement':'Установи головку на нижней площадке','haul-unavailable':'Сначала заверши первую шахту; доступна одна линия','haul-busy':'Капсула занята или ты не у площадки','haul-owner':'Кабель прокладывает другой участник','haul-station-missing':'Восстанови верхнюю лебёдку на прежней площадке','shaft-head-distance':'Нужна лебёдка рядом с оголовком ствола, не над отверстием','haul-blocked':'Кабель упёрся в породу. Смотай или измени маршрут','invalid-landing':'Закрепи кабель на глубине от 70 до 650 м','line-too-long':'Длина кабеля ограничена','rock-in-cable-path':'Кабель упёрся в породу','wrong-zone':'Действие здесь недоступно','no-target':'Нет цели','out-of-range':'Подойди ближе','too-far':'Слишком далеко','uneven-ground':'Нужна ровная площадка','materials':'Не хватает материалов','no-power':'Нужно настоящее питание ядра','research-incomplete':'Сначала подтверди соответствующее полевое испытание','gear-complete':'Этот полевой модуль уже установлен','occupied':'Место занято','no-stock':'Нет в рюкзаке','core-heat':'Слишком горячо','unavailable':'Система ещё недоступна','already-level':'Площадка уже ровная','protected-mouth':'Природный вход нельзя срезать','player-blocking':'Отойди от площадки','cooldown':'Инструмент восстанавливается','soil-needed':'Для засыпки нужен камень','sample-height':'Выбери новую опорную высоту','height-range':'Слишком большой перепад высоты'};
 export const volumeSessionRequested=(search=location.search)=>new URLSearchParams(search).get('world')==='volume';
 export function attachVolumeSession(scene,state){
- const params=new URLSearchParams(location.search),solo=!params.has('coop'),local=solo||params.get('coop')==='local',world=state.world,actor=state.actor,peerViews=new Map(),commands=new Map();
+ const params=new URLSearchParams(location.search),solo=!params.has('coop'),local=solo||params.get('coop')==='local',testAccess=volumeTestRequested(location.search),world=state.world,actor=state.actor,peerViews=new Map(),commands=new Map();
  let sequence=0,action=0,initialized=false,epoch=-1,accumulator=0,pending=[],offset=[0,0,0],ended=false,connected=false,restartPending=false,session=null,latest=null,motion=createVolumeMotion(actor.position);
  const restartButton=document.getElementById('restart'),resultPanel=document.getElementById('game-result');
  const panel=document.getElementById('coop-panel'),status=document.getElementById('coop-status'),invite=document.getElementById('coop-invite'),inviteRow=document.getElementById('coop-invite-row');
- panel.hidden=solo;panel.querySelector('.mode-link').href='/?world=volume&seed='+scene.seed;
+ panel.hidden=solo;if(testAccess){const badge=document.createElement('span');badge.className='panel';badge.id='volume-test-badge';badge.textContent='ИСПЫТАНИЯ · КОПИЯ';badge.title='Тестовые модули разблокированы; обычное сохранение не изменяется';document.querySelector('#right').prepend(badge);scene.events.once('shutdown',()=>badge.remove());}panel.querySelector('.mode-link').href='/?world=volume&seed='+scene.seed;
  const setStatus=value=>{connected=value==='connected';status.textContent=value==='connected'?(local?'Локальная сессия · планета':'Кооператив · планета'):value==='reconnecting'?'Переподключение…':value==='closed'?'Соединение закрыто':'Подключение…';if(!connected){pending=[];accumulator=0;restartPending=false;state.headPending=null;}restartButton.disabled=!solo&&(!connected||restartPending);};
  const feedback=message=>{if(scene.inBag)document.getElementById('modal-feedback').textContent=message;else scene.message(message);};
  state.dispatch=(type,fields={},label)=>{if(state.menuOpen||scene.phase==='lost'||scene.phase==='won')return;if(!connected||!session){feedback('Подключение к миру…');return;}const id=++action;commands.set(id,{type,label,action:fields.action});session.send({type,id,...fields});return id;};
@@ -130,12 +131,14 @@ export function attachVolumeSession(scene,state){
   const p=scene.openUnit??scene.targetUnit();if(!p?.id)return feedback('Наведи курсор на постройку');
   if(key==='R')state.dispatch('rotate',{unitId:p.id,body:true});else if(key==='Z')state.dispatch('rotate',{unitId:p.id});else if(key==='X')state.dispatch('demolish',{unitId:p.id});else if(key==='C')state.dispatch('transfer',{unitId:p.id,resource:'all',direction:'withdraw',quantity:null});else if(key==='V')state.dispatch('transfer',{unitId:p.id,resource:'ore',direction:'deposit',quantity:1});
  };
- const saveKey='ashfall.volume.v2.'+scene.seed;
+ const saveKey=volumeSaveKey(scene.seed,testAccess);
+ state.volumeTestAccess=testAccess;
  let raw=null;if(solo)try{const data=JSON.parse(localStorage.getItem(saveKey));if(data?.version===2&&data.seed===scene.seed)raw=data;}catch{}
  const persistence=createVolumeSaveLifecycle(()=>localStorage,saveKey,()=>session);
  const save=()=>{if(!solo)return;try{persistence.save();}catch{scene.message('Не удалось записать сохранение');}};
  scene.saveProgress=save;
  scene.saveProgressAsync=async()=>{if(!solo)return false;try{return await persistence.saveAsync();}catch{return false;}};
+ state.switchVolumeTest=async()=>{if(!solo)return false;const url=volumeTestURL(location.href,!testAccess);if(!url||!await scene.saveProgressAsync())return false;try{if(!testAccess)seedVolumeTestCopy(localStorage,scene.seed);}catch{return false;}location.href=url;return true;};
  if(solo){scene.time.addEvent({delay:5000,loop:true,callback:save});window.addEventListener('pagehide',save);}
  restartButton.onclick=()=>{
   if(scene.phase!=='lost'&&scene.phase!=='won'||restartPending||state.restarting)return;
@@ -149,8 +152,8 @@ export function attachVolumeSession(scene,state){
  (async()=>{
   try{
    if(local){
-    try{session=await(await import('./volume-local-session.js')).connectVolumeLocalWorker({...handlers,seed:scene.seed,raw});}
-    catch(e){console.warn('Local worker fallback',e);session=(await import('../coop-build/src/coop/local-session.js')).connectLocal({...handlers,volume:true,seed:scene.seed,raw});}
+    try{session=await(await import('./volume-local-session.js')).connectVolumeLocalWorker({...handlers,seed:scene.seed,raw,volumeTestAccess:testAccess});}
+    catch(e){console.warn('Local worker fallback',e);session=(await import('../coop-build/src/coop/local-session.js')).connectLocal({...handlers,volume:true,seed:scene.seed,raw,volumeTestAccess:testAccess});}
    }else session=await(await import('../coop-build/src/coop/colyseus-session.js')).connectColyseus({...handlers,volume:true,seed:scene.seed,roomId:params.get('room'),endpoint:outpostEndpoint(import.meta.env.VITE_OUTPOST_SERVER)});
    if(ended){session.close();return;}
    state.session=session;setStatus('connected');if(latest)applySnapshot(latest);if(state.menuOpen&&solo)session.setPaused?.(true);

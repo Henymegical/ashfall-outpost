@@ -7,8 +7,8 @@ import { projectMatch } from '../../../shared/protocol/match-state.js';
 import { addPlayer, applyCommand, createMatch, STEP_MS, stepMatch } from '../../../shared/simulation/match.js';
 import {processQueuedActions} from '../../../shared/simulation/queued-actions.js';
 
-export function connectLocal({ onSnapshot, onResult, seed=null,spawnCave=false,volume=false,raw,onVolumeReset,onVolumeChunk }) {
-  const match = createMatch(0,seed,{volume,raw});
+export function connectLocal({ onSnapshot, onResult, seed=null,spawnCave=false,volume=false,raw,volumeTestAccess=false,onVolumeReset,onVolumeChunk }) {
+  const match = createMatch(0,seed,{volume,raw,volumeTestAccess:volumeTestAccess===true});
   const playerId = 'local';
   const player=addPlayer(match, playerId);
   if(spawnCave&&!volume){Object.assign(player,match.terrain.entry);enterCave(match,player);}

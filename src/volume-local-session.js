@@ -1,4 +1,4 @@
-export async function connectVolumeLocalWorker({seed,raw,onSnapshot,onResult,onVolumeReset,onVolumeChunk}){
+export async function connectVolumeLocalWorker({seed,raw,volumeTestAccess=false,onSnapshot,onResult,onVolumeReset,onVolumeChunk}){
  if(typeof Worker==='undefined')throw Error('Worker unavailable');
  const worker=new Worker(new URL('./volume-local-worker.js',import.meta.url),{type:'module'});
  let closed=false,cache=raw??null,latest=null,resolveReady,rejectReady,saveSerial=0;const pendingSaves=new Map();
@@ -16,7 +16,7 @@ export async function connectVolumeLocalWorker({seed,raw,onSnapshot,onResult,onV
   else if(kind==='error'){console.warn('Volume simulation worker',value);rejectReady(Error(value));}
  };
  worker.onerror=e=>rejectReady(Error(e.message||'Volume simulation worker error'));
- worker.postMessage({kind:'init',seed,raw});
+ worker.postMessage({kind:'init',seed,raw,volumeTestAccess:volumeTestAccess===true});
  let result;try{result=await ready;}catch(e){worker.terminate();clearTimeout(timeout);throw e;}
  return {...result,worker:true,send(payload){if(!closed)worker.postMessage({kind:'command',payload});},
   setPaused(value){if(!closed)worker.postMessage({kind:'pause',value:Boolean(value)});},

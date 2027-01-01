@@ -1,3 +1,4 @@
+import {volumeHaulUnlocked} from '../shared/simulation/volume-haul-match.js';
 import {VOLUME_FIELD_GEAR,volumeFieldGearState} from '../shared/simulation/volume-field-gear.js';
 import {volumeProgrammeStages} from '../shared/simulation/volume-programme.js';
 import {VOLUME_DRILL_MATERIALS} from '../shared/simulation/materials.js';
@@ -110,7 +111,10 @@ function resourceIcon(key){
 export function setupUI(scene,{bag=soloBag,dispatch}={}){
   scene.stock ??= createStock();
   scene.selected=slots.includes('drill')?'drill':slots[0];
-  const available=k=>!scene.volumeMode||volumeBuildAvailable(k,(scene.snapshot?.research??scene.research)?.volume),present=k=>!scene.volumeMode||volumeBuildAvailable(k)||k==='feeder',recipeKinds=slots.filter(k=>recipes[k]&&present(k));
+  const programme=()=> (scene.snapshot?.research??scene.research)?.volume;
+  const available=k=>!scene.volumeMode||(k==='freight'?volumeHaulUnlocked(programme()):volumeBuildAvailable(k,programme())),present=k=>!scene.volumeMode||volumeBuildAvailable(k)||k==='feeder'||k==='freight',hasRecipe=k=>Boolean(recipes[k]&&!(scene.volumeMode&&k==='freight')),recipeKinds=slots.filter(k=>hasRecipe(k)&&present(k));
+  const lockReason=k=>k==='freight'?'Первая шахта: гематит, графит, выпуск и доставка железа':k==='feeder'?'Подземная автоматизация: 8 ед. сырья, в том числе 2 гематита':'Будущий этап';
+  const description=k=>scene.volumeMode&&k==='freight'?'Одна физическая шахтная лебёдка. После монтажа проложи кабель до нижней площадки.':buildingProfile(k).description;
   let tab='bag',recipeKind=recipeKinds.includes('belt')?'belt':recipeKinds[0],batch=1,transferAmount=1;
   let filter='all',category='all',returnFocus=null;
   const icons=Object.fromEntries(slots.map(k=>[k,equipmentIcon(scene,unit(k,0,0))]));
@@ -147,7 +151,7 @@ export function setupUI(scene,{bag=soloBag,dispatch}={}){
   for(const button of resourcePanel.querySelectorAll('[data-resource-filter]'))button.onclick=()=>{resourceFilter=button.dataset.resourceFilter;refreshResources();};
   el('slots').replaceChildren();el('cards').replaceChildren();
   for(const id of ['slots','cards'])el(id).classList.toggle('many-buildings',slots.filter(present).length>8);
-  if(scene.volumeMode){el('build-kit').open=!matchMedia('(pointer:coarse)').matches;el('build-kit').querySelector('summary span').textContent='1–9';}
+  if(scene.volumeMode){el('build-kit').open=!matchMedia('(pointer:coarse)').matches;el('build-kit').querySelector('summary span').textContent='1–9/0';}
   const vital=(key,label,max)=>'<span class="vital vital-'+key+'"><span>'+label+'</span><strong data-vital="'+key+'">—</strong><i class="hud-meter"><b data-hud-meter="'+key+'"></b></i></span>';
   el('stats').innerHTML=vital('health','ЗДОРОВЬЕ',100)+vital('coreHealth','ЯДРО',150)
     +['ore','metal','crystal','fiber','stone','alloy','medgel'].map(k=>'<span class="vital vital-'+k+' hud-resource" '+(k==='medgel'?'hidden title="K — использовать биогель"':'title="'+resources[k]+'"')+'>'+image(resourceIcons[k])+'<strong data-vital="'+k+'">0</strong></span>').join('')+'<div id="hud-cargo-summary" hidden></div>';
@@ -155,8 +159,8 @@ export function setupUI(scene,{bag=soloBag,dispatch}={}){
     if(!present(kind))continue;
     for(const id of ['slots','cards']){
       const button=document.createElement('button');
-      button.type='button';button.className='slot';button.dataset.item=kind;button.title=items[kind][0]+' — '+(available(kind)?buildingProfile(kind).description:'Пока недоступно · будущий этап');button.disabled=id==='slots'&&!available(kind);button.classList.toggle('deferred',!available(kind));
-      button.innerHTML=(scene.volumeMode&&kind==='feeder'?'<kbd>9</kbd>':i<10?'<kbd>'+((i+1)%10)+'</kbd>':'')+image(icons[kind])+'<small>'+items[kind][0]+'</small><b></b>';
+      button.type='button';button.className='slot';button.dataset.item=kind;button.title=items[kind][0]+' — '+(available(kind)?description(kind):lockReason(kind));button.disabled=id==='slots'&&!available(kind);button.classList.toggle('deferred',!available(kind));
+      button.innerHTML=(scene.volumeMode&&kind==='feeder'?'<kbd>9</kbd>':scene.volumeMode&&kind==='freight'?'<kbd>0</kbd>':i<10?'<kbd>'+((i+1)%10)+'</kbd>':'')+image(icons[kind])+'<small>'+items[kind][0]+'</small><b></b>';
       button.onclick=()=>{
         scene.selected=kind;
         if(id==='slots'){scene.select(kind);button.blur();}
@@ -168,9 +172,9 @@ export function setupUI(scene,{bag=soloBag,dispatch}={}){
   }
 
   function renderStockDetail(){
-    const kind=scene.selected,profile=buildingProfile(kind),s=recipeState(kind,1,bag,scene.stock);
+    const kind=scene.selected,profile=buildingProfile(kind),s=hasRecipe(kind)?recipeState(kind,1,bag,scene.stock):null;
     el('detail').innerHTML='<div class="stock-description">'+image(icons[kind])
-      +'<div><div class="eyebrow">'+profile.category+' · '+profile.size+'</div><h3>'+profile.name+'</h3><p>'+profile.description+'</p>'
+      +'<div><div class="eyebrow">'+profile.category+' · '+profile.size+'</div><h3>'+profile.name+'</h3><p>'+description(kind)+'</p>'
       +'<div class="stock-facts"><span id="detail-stock"></span><span id="detail-craftable" class="muted"></span></div></div></div>'
       +'<div class="detail-actions"><button class="primary" id="place">Установить</button>'
       +(s?'<button id="open-recipe">Открыть рецепт →</button>':'')+'</div>';
@@ -182,7 +186,7 @@ export function setupUI(scene,{bag=soloBag,dispatch}={}){
     const kind=scene.selected,count=scene.stock[kind]??0,max=craftLimit(kind,bag);
     if(!el('place'))return;
     setText(el('detail-stock'),'В рюкзаке: '+count);
-    setText(el('detail-craftable'),recipes[kind]?(max?'Можно изготовить: '+max*recipes[kind].yield:'Не хватает материалов'):'Уникальная постройка');
+    setText(el('detail-craftable'),hasRecipe(kind)?(max?'Можно изготовить: '+max*recipes[kind].yield:'Не хватает материалов'):scene.volumeMode&&kind==='freight'?'Полевой комплект · одна действующая линия':'Уникальная постройка');
     el('place').disabled=count<=0||!available(kind);
     setText(el('place'),!available(kind)?'Пока недоступно':count?'Установить':'Нет в рюкзаке');
   }
@@ -569,7 +573,7 @@ export function setupUI(scene,{bag=soloBag,dispatch}={}){
     const summary=el('hud-cargo-summary');summary.hidden=!cargo.length;
     setText(summary,cargo.slice(0,3).map(k=>MATERIALS[k].short+' '+bag[k]).join(' · ')+(cargo.length>3?' · +'+(cargo.length-3):''));
     for(const button of document.querySelectorAll('.slot')){
-      const k=button.dataset.item,count=scene.stock[k]??0;const unlocked=available(k);button.classList.toggle('deferred',!unlocked);if(button.parentElement?.id==='slots')button.disabled=!unlocked;button.title=items[k][0]+' — '+(unlocked?buildingProfile(k).description:'Откроется после подземной автоматизации');
+      const k=button.dataset.item,count=scene.stock[k]??0;const unlocked=available(k);button.classList.toggle('deferred',!unlocked);if(button.parentElement?.id==='slots')button.disabled=!unlocked;button.title=items[k][0]+' — '+(unlocked?description(k):lockReason(k));
       const selected=k===(scene.inBag&&!scene.openUnit?scene.selected:scene.building);
       button.classList.toggle('selected',selected);button.setAttribute('aria-pressed',String(selected));
       button.classList.toggle('empty',count===0);

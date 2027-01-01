@@ -234,7 +234,7 @@ class Planet extends Phaser.Scene {
     bind('SPACE',()=>{if(this.volumeMode){if(this.volumePlanet)this.volumePlanet.jumpPending=true;return;}if(this.phase==='prepare' && this.hasCore())this.startWave()});
     bind('B',()=>this.select('turret'));
     bind('N',()=>this.select('drill'));
-    ['ONE','TWO','THREE','FOUR','FIVE','SIX','SEVEN','EIGHT','NINE','ZERO'].forEach((key,i)=>bind(key,()=>this.select(this.volumeMode&&i===8?'feeder':slots[i])));
+    ['ONE','TWO','THREE','FOUR','FIVE','SIX','SEVEN','EIGHT','NINE','ZERO'].forEach((key,i)=>bind(key,()=>this.select(this.volumeMode&&i===8?'feeder':this.volumeMode&&i===9?'freight':slots[i])));
     bind('F',()=>this.mine());
     bind('K',()=>this.useFieldMedgel());
     bind('H',()=>{if(this.volumePlanet?.dispatch){this.volumePlanet.dispatch('equip');return;}this.equipped=!this.equipped;this.message(this.equipped?'Карабин экипирован':'Оружие убрано')});

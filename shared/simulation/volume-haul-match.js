@@ -2,14 +2,14 @@ import {addVolumeAutoWitness} from './volume-auto-witness.js';
 import {undergroundHeadPlacement,restoreUndergroundHead,undergroundHeadOverlaps} from './volume-underground-head.js';
 import {advanceHeadHaulCycle} from './volume-head-haul-cycle.js';
 import {recordVolumeCatalogue} from './volume-catalogue.js';
-import {recordVolumeEvidence,volumeFeederUnlocked} from './volume-programme.js';
+import {recordVolumeEvidence,volumeFeederUnlocked,volumeHeadUnlocked} from './volume-programme.js';
 import {beginVolumeHaulTrace,beginVolumeHaulRetarget,appendVolumeHaulTrace,finishVolumeHaulTrace,createVolumeHaulRoute,createVolumeHaulShaftRoute,volumeHaulShaftHead,createVolumeHaulCapsule,callVolumeHaulDown,loadVolumeHaul,unloadVolumeHaulAtLower,sendVolumeHaulUp,advanceVolumeHaul,volumeHaulPosition,VOLUME_HAUL_RAW,VOLUME_HAUL_CAPACITY} from './volume-haul-line.js';
 import {vadd,vnorm,vscale,vsub,vlength,volumeDepth} from './planet-volume.js';
 import {volumeDistanceToFootprint,volumeUnitCenter} from './volume-grid.js';
 
 // A first-mine temporary guided cable is a single shared physical installation,
 // not the old flat world's implicit connection between an entrance and a level.
-export const volumeHaulUnlocked=p=>!!p&&p.deepHematiteReturned>=2&&p.deepGraphiteReturned>=1&&p.ironProduced>=1&&p.ironDelivered>=1;
+export const volumeHaulUnlocked=p=>!!p&&(p.testAccess===true||p.deepHematiteReturned>=2&&p.deepGraphiteReturned>=1&&p.ironProduced>=1&&p.ironDelivered>=1);
 const chest=p=>vadd(p,vscale(vnorm(p),15));
 const cargoCount=b=>VOLUME_HAUL_RAW.reduce((n,k)=>n+(b?.[k]??0),0);
 const near=(p,q,r=45)=>vlength(vsub(p,q))<=r;
@@ -91,7 +91,7 @@ export function commandVolumeHaul(match,player,command){
   h.trace={...trace,owner:player.id};h.relocating=true;return answer(null);
  }
  if(command.action==='install-head'){
-  const head=undergroundHeadPlacement(world,actor,{lower:route.lower,hasHead:!!h.head,stock:player.stock.drill,unlocked:match.research.volume.haulMaterialDelivered>=8},command.direction);if(!head.ok)return answer(head.reason);h.head=head;player.stock.drill--;return answer(null);
+  const head=undergroundHeadPlacement(world,actor,{lower:route.lower,hasHead:!!h.head,stock:player.stock.drill,unlocked:volumeHeadUnlocked(match.research.volume)},command.direction);if(!head.ok)return answer(head.reason);h.head=head;player.stock.drill--;return answer(null);
  }
  if(['head-toggle','head-take','head-remove'].includes(command.action)){
   const head=h.head;if(!head||!near(feet,head.base,40))return answer('out-of-range');

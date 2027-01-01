@@ -1,3 +1,4 @@
+import {volumeHeadUnlocked} from '../shared/simulation/volume-programme.js';
 import {vadd,vnorm,vscale,vsub,vlength,vdot} from '../shared/simulation/planet-volume.js';
 import {undergroundHeadPlacement} from '../shared/simulation/volume-underground-head.js';
 import {planetTangentBasis,projectPlanetPoint} from '../shared/simulation/planet-camera.js';
@@ -17,7 +18,7 @@ export const headPreviewMessage=p=>!p?'Наведи на видимую боко
 export function volumeHeadPreview(world,actor,haul,stock,research,hit){
  if(!hit?.fromPointer||hit.reachable===false)return {ok:false,reason:'no-target',hit:hit?.point};
  const direction=hit.direction??vnorm(vsub(hit.point,vadd(actor.position,vscale(actor.frame.up,16))));
- const result=undergroundHeadPlacement(world,actor,{lower:haul?.mode==='trace'?null:haul?.points?.at(-1),hasHead:!!haul?.head,stock,unlocked:(research?.haulMaterialDelivered??0)>=8},direction);
+ const result=undergroundHeadPlacement(world,actor,{lower:haul?.mode==='trace'?null:haul?.points?.at(-1),hasHead:!!haul?.head,stock,unlocked:volumeHeadUnlocked(research)},direction);
  return result.ok?{ok:true,head:result,direction,hit:result.firstContact}:{...result,hit:hit.point,direction};
 }
 // All marks live at the actual projected supports and cutter axis. No mineral
