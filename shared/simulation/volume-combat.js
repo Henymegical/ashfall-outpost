@@ -22,13 +22,14 @@ export const VOLUME_PLAYER_SHOT_INTERVAL=420,VOLUME_PLAYER_AIM_HOLD=300;
 export const VOLUME_FAUNA_RANGES=Object.freeze({surface:{wake:2820,sleep:3200,minimum:280},cave:{wake:960,sleep:1200,minimum:80}});
 const SURFACE_WAKE=VOLUME_FAUNA_RANGES.surface.wake;
 const FAUNA_SCAN_MS=1250;
+export const VOLUME_RAID_STALL_MS=45000,VOLUME_RAID_RETREAT_MS=20000;
 const ranges=cave=>cave?VOLUME_FAUNA_RANGES.cave:VOLUME_FAUNA_RANGES.surface;
 const clamp=(v,l,h)=>Math.max(l,Math.min(h,v)),distance=(a,b)=>vlength(vsub(a,b));
 const cross=(a,b)=>[a[1]*b[2]-a[2]*b[1],a[2]*b[0]-a[0]*b[2],a[0]*b[1]-a[1]*b[0]];
 const raised=(p,h=14)=>vadd(p,vscale(vnorm(p),h));
 export function initializeVolumeCombat(match,raw={}){
  raw??={};
- match.volumeCombat={enemies:new Map(),sleeping:new Map(),pendingRaids:new Map(),raidRestoreAt:0,raidRetryAt:0,killed:new Set(raw.killed??[]),shots:new Map(),serial:0,raidClock:Math.max(0,Math.min(210000,Number(raw.raidClock)||0)),noise:0,regions:'',nextFaunaScan:0,restorePending:true,sourceCache:new Map(),seen:new Set()};
+ match.volumeCombat={enemies:new Map(),sleeping:new Map(),pendingRaids:new Map(),raidRestoreAt:0,raidRetryAt:0,killed:new Set(raw.killed??[]),shots:new Map(),serial:0,raidClock:Math.max(0,Math.min(210000,Number(raw.raidClock)||0)),raidStallMs:Math.max(0,Math.min(VOLUME_RAID_STALL_MS,Number(raw.raidStallMs)||0)),raidSampleMs:0,raidActivity:null,noise:0,regions:'',nextFaunaScan:0,restorePending:true,sourceCache:new Map(),seen:new Set()};
  // Persist living and cleared habitats in the new physical coordinate format.
  for(const e of Array.isArray(raw.enemies)?raw.enemies:[]){if(!e?.id||match.volumeCombat.killed.has(e.id)||!Array.isArray(e.position)||e.position.length!==3||!e.position.every(Number.isFinite)||!(e.health>0)||e.cave&&!CAVE_CREATURES[e.kind])continue;
   if(e.raid&&!e.cave&&match.phase==='wave')match.volumeCombat.pendingRaids.set(e.id,e);
@@ -53,7 +54,7 @@ function createEnemy(match,id,kind,point,cave=false,raid=false,saved=null){
  const actor=createVolumePlayer(world,{position:point,forward:[1,0,0]}),maxHp=cave?profile.hp:profile.health;
  actor.moveSpeed=cave?profile.chase||profile.patrol||35:profile.speed;
  const e={id,kind,cave,raid,actor,home:[...point],health:maxHp,maxHp,phase:'idle',attackAt:match.time+500,windupUntil:0,windupStart:0,lastAttackAt:0,flashUntil:0,exposedUntil:0,direction:actor.frame.forward,aim:actor.frame.forward,moving:false,walkPhase:0,targetId:null,...saved};
- e.actor=actor;e.health=clamp(saved?.health??maxHp,1,maxHp);e.phase='idle';e.attackAt=match.time+500;e.moving=false;e.walkPhase=Number.isFinite(saved?.walkPhase)?Math.max(0,saved.walkPhase):0;e.direction=Array.isArray(saved?.direction)&&saved.direction.length===3&&saved.direction.every(Number.isFinite)&&vlength(saved.direction)>.1?vnorm(saved.direction):actor.frame.forward;e.aim=e.direction;
+ e.actor=actor;e.health=clamp(saved?.health??maxHp,1,maxHp);e.formerRaid=saved?.formerRaid===true&&!raid;e.retreatMs=e.formerRaid?clamp(Number(saved?.retreatMs)||0,0,VOLUME_RAID_RETREAT_MS):0;e.phase=e.retreatMs?'retreat':'idle';e.attackAt=match.time+500;e.moving=false;e.walkPhase=Number.isFinite(saved?.walkPhase)?Math.max(0,saved.walkPhase):0;e.direction=Array.isArray(saved?.direction)&&saved.direction.length===3&&saved.direction.every(Number.isFinite)&&vlength(saved.direction)>.1?vnorm(saved.direction):actor.frame.forward;e.aim=e.direction;
  return e;
 }
 function spawnAround(match,center,kind,id,angle,reach,cave=false,raid=false){
@@ -121,7 +122,7 @@ export function reconcileVolumeFauna(match){
  const typedAnchors=playerAnchors.flatMap(position=>{const d=volumeDepth(w,position);return [...(d<160?[{position,cave:false,depth:d}]:[]),...(d>-20?[{position,cave:true,depth:d}]:[])];});if(headAnchor)typedAnchors.push({position:headAnchor.position,cave:true,depth:headAnchor.depth});
  const nearby=(a,point,cave,limit)=>a.cave===cave&&distance(a.position,point)<limit&&(!cave||a.depth>20||Math.abs(volumeDepth(w,point)-a.depth)<175);
  for(const [id,e] of c.enemies)if(!e.raid&&!typedAnchors.some(a=>nearby(a,e.actor.position,e.cave,ranges(e.cave).sleep))){
-  c.sleeping.set(id,persistEnemy(e));c.enemies.delete(id);
+  if(!e.formerRaid)c.sleeping.set(id,persistEnemy(e));c.enemies.delete(id);
  }
  const signature=players.map(p=>{const pos=p.volumeActor.position,d=volumeDepth(w,pos);return volumeChunkKey(pos)+':'+(d<10?'surface':d<120?'overlap':'cave');}).sort().join('|')+(headAnchor?'|head:'+volumeChunkKey(headAnchor.position):'');
  const changed=signature!==c.regions;
@@ -162,8 +163,8 @@ export function reconcileVolumeFauna(match){
   }
  }
 }
-function persistEnemy(e,awake=false){return {awake,id:e.id,kind:e.kind,cave:e.cave,raid:e.raid,position:[...e.actor.position],home:e.home,health:e.health,maxHp:e.maxHp,direction:[...e.direction],walkPhase:e.walkPhase};}
-export function serializeVolumeCombat(match){const c=match.volumeCombat;return {killed:[...c.killed],raidClock:c.raidClock,enemies:[...c.sleeping.values(),...c.pendingRaids.values(),...[...c.enemies.values()].map(e=>persistEnemy(e,true))]};}
+function persistEnemy(e,awake=false){return {awake,id:e.id,kind:e.kind,cave:e.cave,raid:e.raid,position:[...e.actor.position],home:e.home,health:e.health,maxHp:e.maxHp,direction:[...e.direction],walkPhase:e.walkPhase,...(e.formerRaid?{formerRaid:true,retreatMs:Math.max(0,e.retreatMs??0)}:{})};}
+export function serializeVolumeCombat(match){const c=match.volumeCombat;return {killed:[...c.killed],raidClock:c.raidClock,raidStallMs:c.raidStallMs,enemies:[...c.sleeping.values(),...c.pendingRaids.values(),...[...c.enemies.values()].map(e=>persistEnemy(e,true))]};}
 function tangentDirection(actor,target){const d=vsub(target,actor.position);return vnorm(vsub(d,vscale(actor.frame.up,vdot(d,actor.frame.up))));}
 function steer(match,e,target,dt,speed){
  const actor=e.actor,desired=tangentDirection(actor,target),old=[...actor.position],side=vnorm(cross(desired,actor.frame.up));
@@ -310,7 +311,7 @@ export function startVolumeRaid(match,manual=false){
  const core=match.units.find(p=>p.kind==='relay');if(!core)return false;
  const p=volumeUnitCenter(match.volumeWorld,core),threat=baseThreat(match.units,c.noise,{volume:true,haulActive:volumeHaulIndustrialActive(match)}),count=Math.min(MAX_RAID,2+Math.floor(threat.pressure/2.5)+Math.min(1,Math.floor((match.research?.volume?.defendedWaves??0)/2))),heading=(match.volumeWorld.seed+match.wave*9.21)%(Math.PI*2);
  let spawned=0;for(let i=0;i<count;i++){const kind=['raider','skitter','shellback','glider'][Math.floor((i+match.wave)%4)];if(spawnAround(match,p,kind,'raid:'+(match.wave+1)+':'+i,heading+i*.55,420+i*22,false,true))spawned++;}
- if(!spawned){c.raidRetryAt=match.time+1000;return false;}match.wave++;match.phase='wave';c.raidClock=0;return true;
+ if(!spawned){c.raidRetryAt=match.time+1000;return false;}match.wave++;match.phase='wave';c.raidClock=0;c.raidStallMs=0;c.raidSampleMs=0;c.raidActivity=null;return true;
 }
 // Cave scavengers use the same physical floor and swept collision as the
 // explorer. Feeding sites are real exposed rock, not invented items or ores.
@@ -347,6 +348,21 @@ function stepCaveScavenger(match,e,profile,dt,players){
   if(e.scavengeStall>=1000){e.lastScavengeSite=target;e.scavengeSite=null;e.scavengeStall=0;e.scavengeScanAt=match.time+1250;}
  }else if(distance(origin,e.home)>30)steer(match,e,e.home,dt,profile.speed*.65*cadence);else e.moving=false;
 }
+// A stalled animal group retreats after a long, genuinely inactive encounter.
+// Sample once per second; any meaningful movement or integrity change resets
+// the clock. Living animals remain in the world and give no automatic loot.
+export function updateVolumeRaidStall(match,dt){
+ const c=match.volumeCombat;if(match.phase!=='wave'||c.pendingRaids.size)return false;
+ c.raidSampleMs+=Math.max(0,dt);if(c.raidSampleMs<1000)return false;const elapsed=c.raidSampleMs;c.raidSampleMs=0;
+ const raiders=[...c.enemies.values()].filter(e=>e.raid);if(!raiders.length)return false;
+ const signature=[match.coreHealth,match.units.length,match.units.reduce((n,u)=>n+u.hp,0),...raiders.map(e=>e.id+':'+e.health),...[...match.players.values()].filter(p=>p.connected).map(p=>p.id+':'+p.health)].join('|');
+ const previous=c.raidActivity,changed=previous&&(previous.signature!==signature||raiders.some(e=>!previous.positions.has(e.id)||distance(e.actor.position,previous.positions.get(e.id))>=24));
+ if(!previous||changed)c.raidActivity={signature,positions:new Map(raiders.map(e=>[e.id,[...e.actor.position]]))};
+ if(changed)c.raidStallMs=0;else if(previous)c.raidStallMs=Math.min(VOLUME_RAID_STALL_MS,c.raidStallMs+elapsed);
+ if(c.raidStallMs<VOLUME_RAID_STALL_MS)return false;
+ for(const e of raiders){e.raid=false;e.formerRaid=true;e.retreatMs=VOLUME_RAID_RETREAT_MS;e.phase='retreat';e.targetId=null;e.targetUnit=null;e.moving=false;}
+ c.raidStallMs=0;c.raidActivity=null;return true;
+}
 export function stepVolumeCombat(match,dt,destroy){
  const c=match.volumeCombat,w=match.volumeWorld;if(match.phase==='lost')return;
  reconcileVolumeFauna(match);c.noise=Math.max(0,c.noise-dt*.000075);const threat=baseThreat(match.units,c.noise,{volume:true,haulActive:volumeHaulIndustrialActive(match)}),sites=volumeActivitySites(match),playerPositions=[...match.players.values()].filter(p=>p.connected&&p.volumeActor).map(p=>p.volumeActor.position);match.threatLevel=threat.level;
@@ -362,6 +378,7 @@ export function stepVolumeCombat(match,dt,destroy){
  for(const e of [...c.enemies.values()]){
   if(match.phase==='lost')return;
   const profile=e.cave?CAVE_CREATURES[e.kind]:surfaceProfile(e.kind),origin=e.actor.position;
+  if(e.formerRaid&&e.retreatMs>0){e.retreatMs=Math.max(0,e.retreatMs-dt);e.phase='retreat';if(distance(origin,e.home)>28)steer(match,e,e.home,dt,profile.speed*.8);else e.moving=false;if(!e.retreatMs)e.phase='idle';continue;}
   if(e.cave&&profile.passive){stepCaveScavenger(match,e,profile,dt,playerPositions);continue;}
   if(profile.passive){
    const nearby=[...match.players.values()].filter(p=>p.connected&&distance(origin,p.volumeActor.position)<85).sort((a,b)=>distance(origin,a.volumeActor.position)-distance(origin,b.volumeActor.position))[0];
@@ -425,6 +442,7 @@ export function stepVolumeCombat(match,dt,destroy){
   if(enemy){p.volumeShotAt=match.time+550;shot(match,origin,vsub(raised(enemy.actor.position,9),origin),'turret',{ownerId:unitId,range:310,speed:780});}
  }
  stepShots(match,dt);
+ updateVolumeRaidStall(match,dt);
  if(match.phase==='wave'&&!c.pendingRaids.size&&![...c.enemies.values()].some(e=>e.raid)){match.phase='prepare';if(!match.powerOverride&&match.coreHealth>0)recordVolumeEvidence(match.research?.volume,'defendedWaves');}
 }
 // Realtime visual coordinates need sub-pixel precision, not 17-digit

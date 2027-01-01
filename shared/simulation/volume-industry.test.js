@@ -67,3 +67,39 @@ test('actual storage transfer across a spherical chart seam does not measure atl
  assert.equal(transferCargo(m,a,{unitId:'seam-belt',direction:'withdraw',resource:'ore',quantity:1}).moved,1);
  assert.equal(belt.ore,0);
 });
+
+test('workshop unlock expands a real drill only within its foundation, stays finite and caches idle geological searches',async()=>{
+ const {advanceVolumeDrill}=await import('./volume-industry.js');
+ const world=createPlanetVolume(7),p={...unit('drill',4000,3552),volumeGrid:true,powered:true,filter:'resonite'},base=volumeUnitCenter(world,p,{accurate:true});
+ const m={volumeWorld:world,volumeUpdates:new Set(),volumeRevision:0,research:{volume:{ironDelivered:0,copperDelivered:0}}};
+ let drained=0;const clear=()=>{drained+=totalCargo(p);for(const k of ['ore','stone','crystal','hematite','cuprite','resonite','cassiterite','sulfur','ice'])p[k]=0;};
+ const cut=()=>{const before=world.edits.size;const ok=advanceVolumeDrill(p,4000,m);if(ok){assert.ok(world.edits.size>=before);assert.ok(totalCargo(p)<=8);assert.ok(vlength(vsub(volumeUnitCenter(world,p,{accurate:true}),base))<.05);clear();}return ok;};
+ for(let i=0;i<30&&volumeDrillTarget(world,p);i++)cut();
+ assert.equal(volumeDrillTarget(world,p),null);const central=drained;
+ assert.ok(!advanceVolumeDrill(p,4000,m));m.research.volume.ironDelivered=1;m.research.volume.copperDelivered=4;
+ const next=volumeDrillTarget(world,p,{expanded:true});assert.ok(next);assert.equal(volumeDrillTarget(world,p,{expanded:true}),next,'unchanged idle search is cached');
+ for(let i=0;i<150&&volumeDrillTarget(world,p,{expanded:true});i++)cut();
+ assert.ok(drained>central,'real side cuts supply additional finite material');assert.equal(world.mined.size,drained);
+ assert.equal(volumeDrillTarget(world,p,{expanded:true}),null);const edits=world.edits.size;assert.ok(!advanceVolumeDrill(p,4000,m));assert.equal(world.edits.size,edits);
+ const restored=createPlanetVolume(7,serializePlanetVolume(world));assert.equal(volumeDrillTarget(restored,p,{expanded:true}),null);assert.ok(vlength(vsub(volumeUnitCenter(restored,p,{accurate:true}),base))<.05);
+});
+
+test('expanded drill foundations stay stationary on legal terrain across varied planet seeds',async()=>{
+ const {volumePlacementLevel}=await import('./volume-grid.js'),{advanceVolumeDrill}=await import('./volume-industry.js'),{MATERIALS}=await import('./materials.js');
+ let count=0,cuts=0;
+ for(const seed of [0,1,7,17,42,151,1000,1234567]){
+  const world=createPlanetVolume(seed);
+  for(const dx of [-128,-64,64,128])for(const dy of [-128,64,128]){
+   const p={...unit('drill',3072+dx,3072+dy),volumeGrid:true,powered:true,filter:'auto'};
+   if(!volumePlacementLevel(world,p))continue;
+   const base=volumeUnitCenter(world,p,{accurate:true}),m={volumeWorld:world,volumeUpdates:new Set(),volumeRevision:0,research:{volume:{ironDelivered:1,copperDelivered:4}}};
+   for(let i=0;i<150&&volumeDrillTarget(world,p,{expanded:true});i++){
+    if(!advanceVolumeDrill(p,4000,m))break;
+    assert.ok(vlength(vsub(volumeUnitCenter(world,p,{accurate:true}),base))<.25,'support remains visually fixed through real excavation');
+    for(const k of Object.keys(MATERIALS))p[k]=0;cuts++;
+   }
+   count++;
+  }
+ }
+ assert.ok(count>=20&&cuts>=500);
+});

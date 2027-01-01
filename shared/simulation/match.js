@@ -372,7 +372,7 @@ function apply(match,player,command){
     if(!error)clearMovement(player);
     return {error};
   }
-  if(command.type==='medgel-use')return useMedgel(player,match.time);
+  if(command.type==='medgel-use'){const result=useMedgel(player,match.time);if(!result.error&&match.volumeWorld)reconcileVolumeHealth(match,player);return result;}
   if (player.zone === 'cave') {
     switch(command.type) {
       case 'cave-cable-place': {const c=caveOf(match,player);return placeCaveCable(freightStation(match.units),c.layout,c.industry,c.veins,player);}
@@ -410,7 +410,7 @@ function apply(match,player,command){
     case 'dock-recover': return recoverSurfaceCargo(match.surfaceTransport,player,command.targetId);
     case 'field-collect': return collectFieldFind(match.surfaceFinds,player,command.targetId);
     case 'medgel-pack': {const station=match.unitsById.get(command.unitId);return packMedgel(station,player,match.volumeWorld&&station?storageDistance(match,player,station):null);}
-    case 'heal': {const station=match.unitsById.get(command.unitId);return healAtStation(station,player,match.volumeWorld&&station?storageDistance(match,player,station):null);}
+    case 'heal': {const station=match.unitsById.get(command.unitId);const result=healAtStation(station,player,match.volumeWorld&&station?storageDistance(match,player,station):null);if(!result.error&&match.volumeWorld)reconcileVolumeHealth(match,player);return result;}
     case 'rocket-module': {
       if(!canUpgradeScanner(player,match.units))return {error:'out-of-range'};
       const result=assembleRocketModule(match.rocketModules,match.expedition,player.bag,match.research?{research:match.research,units:match.units}:null);if(!result.error)match.rocketModules+=result.moved;return result;

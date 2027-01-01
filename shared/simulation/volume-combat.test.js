@@ -200,3 +200,24 @@ test('a real cave native walks toward local cutter noise without a nearby explor
  assert.ok(selected&&goal,'native has an actual reachable nearby cave point');p.volumeActor=createVolumePlayer(w);p.health=100;selected.phase='idle';selected.attackAt=0;const start=vlength(vsub(selected.actor.position,goal));m.unitsById.set('cave-noise-station',{powered:true});m.volumeHaul={stationId:'cave-noise-station',head:{enabled:true,base:goal,process:'hematite',reason:null,impact:{at:m.time}},capsule:{blocked:false}};
  for(let i=0;i<20;i++){m.time+=50;stepVolumeCombat(m,50,()=>{});assert.ok(volumeCanOccupy(w,selected.actor.position));}assert.equal(selected.phase,'investigate');assert.ok(vlength(vsub(selected.actor.position,goal))<start-5);
 });
+
+test('only an inactive raid can disengage; real integrity or movement progress restarts its clock, living animals remain',async()=>{
+ const {updateVolumeRaidStall,VOLUME_RAID_STALL_MS,VOLUME_RAID_RETREAT_MS}=await import('./volume-combat.js');
+ const {serializeVolumeMatch}=await import('./volume-match.js');
+ const m=createMatch(0,7,{volume:true}),a=addPlayer(m,'local');assert.ok(startVolumeRaid(m,true));
+ const raiders=[...m.volumeCombat.enemies.values()].filter(e=>e.raid);assert.ok(raiders.length);
+ const original=JSON.stringify(a.bag);assert.equal(updateVolumeRaidStall(m,1000),false);
+ for(let i=0;i<30;i++)assert.equal(updateVolumeRaidStall(m,1000),false);
+ m.coreHealth-=1;assert.equal(updateVolumeRaidStall(m,1000),false);assert.equal(m.volumeCombat.raidStallMs,0);
+ for(let i=0;i<30;i++)assert.equal(updateVolumeRaidStall(m,1000),false);
+ raiders[0].actor.position=vadd(raiders[0].actor.position,vscale(raiders[0].actor.frame.right,30));
+ assert.equal(updateVolumeRaidStall(m,1000),false);assert.equal(m.volumeCombat.raidStallMs,0);
+ for(let i=0;i<40;i++)assert.equal(updateVolumeRaidStall(m,1000),false);
+ const save=serializeVolumeMatch(m),copy=createMatch(0,7,{volume:true,raw:save});assert.equal(copy.volumeCombat.raidStallMs,40000);
+ // Continue the same isolated stationary encounter, not a live playthrough.
+ for(let i=0;i<4;i++)assert.equal(updateVolumeRaidStall(m,1000),false);
+ assert.equal(updateVolumeRaidStall(m,1000),true);
+ assert.equal(m.volumeCombat.raidStallMs,0);assert.equal(JSON.stringify(a.bag),original);
+ for(const e of raiders){assert.ok(m.volumeCombat.enemies.has(e.id));assert.equal(e.raid,false);assert.equal(e.retreatMs,VOLUME_RAID_RETREAT_MS);assert.equal(e.phase,'retreat');assert.ok(e.health>0);}
+ const retreated=serializeVolumeMatch(m);assert.ok(retreated.combat.enemies.filter(e=>e.formerRaid).every(e=>e.retreatMs===VOLUME_RAID_RETREAT_MS&&!e.raid));
+});

@@ -37,3 +37,14 @@ test('lost spherical match rejects old world commands, restarts same seed with h
  assert.equal(applyCommand(m,a,{type:'volume-move',seq:50,x:1,y:0,yaw:0}).error,'match-ended');
  assert.equal(applyCommand(m,a,{type:'restart',id:1}).error,null);assert.equal(m.epoch,1);assert.equal(m.volumeWorld.seed,7);assert.equal(m.coreHealth,150);assert.equal(m.phase,'prepare');assert.equal(m.wave,0);assert.equal(m.players.size,2);assert.notEqual(m.players.get('a'),a);assert.notEqual(m.players.get('b'),b);assert.notEqual(m.players.get('a').bag.stone,27);assert.equal(m.players.get('a').volumeAck,0);assert.equal(m.volumeWorld.edits.size,0);
 });
+
+test('paid medbay healing and packed medication are saved immediately between authoritative ticks',async()=>{
+ const {unit}=await import('./factory.js');const {reconcileVolumeSurface}=await import('./volume-match.js');
+ const m=createMatch(0,7,{volume:true}),a=addPlayer(m,'local'),w=m.volumeWorld,at=physicalVolumeGridGround(w,3152,3104,{accurate:true});
+ a.volumeActor=createVolumePlayer(w,{position:vadd(at,vscale(vnorm(at),3)),health:20});a.health=20;a.zone='surface';
+ const med={...unit('medbay',3200,3104),volumeGrid:true,id:'paid-medbay-fixture',fiber:1,elapsed:4500,powered:true};m.units.push(med);m.unitsById.set(med.id,med);reconcileVolumeSurface(m,true);med.powered=true;
+ assert.equal(applyCommand(m,a,{type:'heal',unitId:med.id}).moved,40);assert.equal(a.health,60);assert.equal(a.volumeActor.health,60);assert.equal(med.fiber,0);
+ const save=serializeVolumeMatch(m),copy=createMatch(0,7,{volume:true,raw:save}),b=addPlayer(copy,'local');assert.equal(b.health,60);assert.equal(b.volumeActor.health,60);assert.equal(copy.unitsById.get(med.id).fiber,0);
+ b.bag.medgel=1;assert.equal(applyCommand(copy,b,{type:'medgel-use'}).moved,25);assert.equal(b.volumeActor.health,85);assert.equal(b.bag.medgel,0);
+ const saved=serializeVolumeMatch(copy),again=createMatch(0,7,{volume:true,raw:saved}),c=addPlayer(again,'local');assert.equal(c.health,85);assert.equal(c.bag.medgel,0);
+});
