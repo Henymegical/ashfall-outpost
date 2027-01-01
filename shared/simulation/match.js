@@ -405,8 +405,8 @@ function apply(match,player,command){
     case 'dock-route': {const station=match.unitsById.get(command.unitId);if(!station||station.kind!=='dock')return {error:'no-target'};if(storageDistance(match,player,station)>STORAGE_RANGE)return {error:'out-of-range'};return configureDockRoute(match.units,station,command.targetId,match.rocketModules);}
     case 'dock-recover': return recoverSurfaceCargo(match.surfaceTransport,player,command.targetId);
     case 'field-collect': return collectFieldFind(match.surfaceFinds,player,command.targetId);
-    case 'medgel-pack': return packMedgel(match.unitsById.get(command.unitId),player);
-    case 'heal': return healAtStation(match.unitsById.get(command.unitId),player);
+    case 'medgel-pack': {const station=match.unitsById.get(command.unitId);return packMedgel(station,player,match.volumeWorld&&station?storageDistance(match,player,station):null);}
+    case 'heal': {const station=match.unitsById.get(command.unitId);return healAtStation(station,player,match.volumeWorld&&station?storageDistance(match,player,station):null);}
     case 'rocket-module': {
       if(!canUpgradeScanner(player,match.units))return {error:'out-of-range'};
       const result=assembleRocketModule(match.rocketModules,match.expedition,player.bag,match.research?{research:match.research,units:match.units}:null);if(!result.error)match.rocketModules+=result.moved;return result;

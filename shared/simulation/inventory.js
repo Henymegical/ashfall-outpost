@@ -1,3 +1,4 @@
+import {takeVolumeSmeltingWitness} from './volume-smelting-witness.js';
 import {takeVolumeAssemblyWitness} from './volume-assembly-witness.js';
 import {VOLUME_COOLANT_CAPACITY} from './volume-thermal.js';
 import {takeVolumeAutoWitness} from './volume-auto-witness.js';
@@ -40,7 +41,8 @@ export const recipes={
 export const VOLUME_BATTERY_RECIPE=Object.freeze({ingredients:Object.freeze({iron:4,copper:2,cell:2}),yield:1});
 export const VOLUME_COOLER_RECIPE=Object.freeze({ingredients:Object.freeze({iron:3,copper:3,metal:2}),yield:1});
 export const VOLUME_ASSEMBLER_RECIPE=Object.freeze({ingredients:Object.freeze({iron:2,copper:2,metal:2,stone:3}),yield:1});
-export const recipeFor=(kind,volume=false)=>volume&&kind==='assembler'?VOLUME_ASSEMBLER_RECIPE:kind==='cooler'?(volume?VOLUME_COOLER_RECIPE:null):volume&&kind==='battery'?VOLUME_BATTERY_RECIPE:recipes[kind];
+export const VOLUME_MEDBAY_RECIPE=Object.freeze({ingredients:Object.freeze({iron:1,metal:2,fiber:2}),yield:1});
+export const recipeFor=(kind,volume=false)=>volume&&kind==='medbay'?VOLUME_MEDBAY_RECIPE:volume&&kind==='assembler'?VOLUME_ASSEMBLER_RECIPE:kind==='cooler'?(volume?VOLUME_COOLER_RECIPE:null):volume&&kind==='battery'?VOLUME_BATTERY_RECIPE:recipes[kind];
 export function craftLimit(kind,bag,volume=false){
   const recipe=recipeFor(kind,volume);
   if(!recipe)return 0;
@@ -87,10 +89,7 @@ export function withdrawResource(p,bag,key,n=Infinity){
   if(!resourceKeys.includes(key))return 0;
   const moved=Math.min(quantity(n),p[key]??0,key==='medgel'?Math.max(0,FIELD_MEDGEL_LIMIT-(bag.medgel??0)):Infinity);
   if(moved>0){
-    takeVolumeAutoWitness(p,key,moved);takeVolumeAssemblyWitness(p,key,moved);p[key]-=moved;bag[key]=(bag[key]??0)+moved;
-    if(p.volumeGrid&&key==='iron')p.volumeIronWitness=Math.min(p.iron,p.volumeIronWitness??0);
-    if(p.volumeGrid&&key==='water')p.volumeWaterWitness=Math.min(p.water,p.volumeWaterWitness??0);
-    if(p.volumeGrid&&key==='copper')p.volumeCopperWitness=Math.min(p.copper,p.volumeCopperWitness??0);
+    takeVolumeAutoWitness(p,key,moved);takeVolumeAssemblyWitness(p,key,moved);takeVolumeSmeltingWitness(p,key,moved);p[key]-=moved;bag[key]=(bag[key]??0)+moved;
     if(['belt','feeder'].includes(p.kind)||(p.kind==='furnace'&&(p.volumeGrid?VOLUME_SMELTING_INPUTS:smeltingInputs).includes(key))||(p.kind==='assembler'&&assemblyAccepts(p,key))||(p.kind==='synth'&&(p.crystal<1||p.metal<2)&&key!=='alloy')||(p.kind==='medbay'&&!p.fiber)||(p.kind==='fabricator'&&key!=='matrix'&&(p.resonite<1||p.membrane<2||p.alloy<1)))p.elapsed=0;
   }
   return moved;

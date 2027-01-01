@@ -1,7 +1,7 @@
 import {beltTrackPoint} from './belt-track-geometry.js';
 // Rigid low-poly visual bodies. Coordinates are in the same world units as
 // the existing sprite artists; no simulation or placement fields are changed.
-export const MESH_KINDS=Object.freeze(['relay','drill','furnace','machine','turret','dock','belt','crate','lamp','freight','feeder','battery','cooler','assembler']);
+export const MESH_KINDS=Object.freeze(['relay','drill','furnace','machine','turret','dock','belt','crate','lamp','freight','feeder','battery','cooler','assembler','medbay']);
 export const isMeshKind=kind=>MESH_KINDS.includes(kind);
 // Design rule, not a list of arbitrary exceptions: a rigid modeled object
 // must occupy strictly more than four construction-grid cells.
@@ -151,6 +151,17 @@ class Model {
     // Narrow steel intake mouth and safety bands, physically over the feed track.
     for(const y of [-8,5])this.box(10,y,5,3,7,4,[0xb19c79,0x837057,0x574b47]);
     for(let i=0;i<4;i++)this.box(-13+i*2,-6,1,12,7.02,.35,[0x706b6b,0x706b6b,0x706b6b]);
+  }
+  medbay(w,h){
+    // Compact sterile treatment cabinet: glazed recessed display and an
+    // actual cartridge drawer. No unnecessary emitters or opaque FX cards.
+    this.chassis(w,h);this.box(-25,-22,50,44,6,24,[0x738a89,0x4b6065,0x33404e]);
+    this.box(-26,-23,52,46,30,4,[0xb0afa1,0x697b7e,0x4b5964]);
+    this.box(-19,-13,28,23,34,4,[0x36505b,0x293844,0x222b37]);
+    this.box(13,-13,8,25,34,7,[0x8c9996,0x54636e,0x343b4a]);
+    for(const y of [-9,-3,3])this.box(14,y,6,2,41,1,[0xa2b4a8,0x5d6668,0x394751]);
+    this.panels(-18,22.8,18,11,13,0x303744);this.panels(-16,23.5,14,13,9,0x5e7977);this.panels(8,22.8,13,12,12,0x374957);
+    this.panels(13,23.5,3,14,8,0xdcbd89);this.panels(10,24.25,9,17,3,0xdcbd89);
   }
   assembler(w,h){
     // Low open assembly bench: tray, separate copper feed spool and mounted
@@ -302,6 +313,9 @@ export function buildingMechanismModel(kind,w,h,bodyDir=2,state={}){
   lens(0,12.6,9,7,3,on&&active?0x9fe5c2:amber);
   const t=active?Math.max(0,Math.min(1,phase)):0;
   m.box(5-t*12,-4,3.8,8,7.5,2,[on?0x95b6a6:0x647677,0x596d6a,0x3c474d]);
+ }else if(kind==='medbay'){
+  const charge=Math.max(0,Math.min(3,Number(state.charge)||0));for(let i=0;i<3;i++)m.panels(-16+i*4,24.5,3,14+i*.6,5,i<charge&&on?0xa9d9b2:0x435b61);
+  lens(8,24.6,10,6,3,on&&charge===3?0xa9d9b2:amber);
  }else if(kind==='assembler'){
   const t=active?Math.max(0,Math.min(1,phase)):0,y=-8+t*12,z=45-(active?4*Math.sin(t*Math.PI):0);
   m.box(-9,-12,10,6,48,5,[0xa2b4ad,0x71888b,0x495d65]);

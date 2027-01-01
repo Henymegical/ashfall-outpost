@@ -1,3 +1,4 @@
+import {volumeIndustrialGeologyPlan} from './volume-industrial-geology-plan.js';
 // Canonical compact planet for the actual Ashfall migration. All material,
 // empty space, caves and excavation use stable lattice addresses in one
 // XYZ volume. A chart is never an address for underground simulation.
@@ -259,12 +260,24 @@ function iceDistrictAt(world,p,depth){if(depth< -8||depth>61)return false;const 
  const x=vdot(p,b.axes[0])*world.radius/(length*b.radii[0]),y=vdot(p,b.axes[1])*world.radius/(length*b.radii[1]),z=(depth-b.depth)/b.radii[2],q=x*x+y*y+z*z;
  const rough=noise(world.seed^0x6423,...p,34);return q<.42||q<.88&&rough>.17+q*.17||q<1.12&&q<1+(rough-.5)*.24&&rough>.4;
 }
+// The existing deep branch exposes finite old hydrothermal ore inclusions.
+// This changes only material identity in real solid rock; density, mining
+// history and traversal remain exactly the existing spherical world.
+function industrialBodyMaterial(world,p){
+ for(const body of volumeIndustrialGeologyPlan(world)){
+  const delta=vsub(p,body.center);if(vdot(delta,delta)>(body.radii[0]*1.3)**2)continue;
+  const q=body.axes.reduce((a,axis,i)=>a+(vdot(delta,axis)/body.radii[i])**2,0);
+  if(q<.88||q<1.10&&q<1+(noise(world.seed^0x7d31,...p,36)-.5)*.24)return world.filled?.has(volumeCellKey(p))?'stone':body.material;
+ }
+ return null;
+}
 export function volumeGeology(world,p){
  const depth=volumeDepth(world,p),a=noise(world.seed^0x2aae,...p,105),b=noise(world.seed^0x93f1,...p,57);
  const north=p[2]/Math.max(1,vlength(p)),starter=north>Math.cos(680/world.radius);
  if(!starter&&iceDistrictAt(world,p,depth))return world.filled?.has(volumeCellKey(p))?'stone':'ice';
  if(depth<45){const m=a>.72?'hematite':a<.25?'cuprite':b>.79?'crystal':'ore';return starter&&(m==='hematite'||m==='cuprite')?'stone':m;}
  if(north>.90&&depth>70&&depth<360){const body=starterBodyMaterial(world,p);if(body)return body;}
+ if(north>.86&&depth>260&&depth<520){const material=industrialBodyMaterial(world,p);if(material)return material;}
  if(starter&&depth<185){if(a<.29)return 'resonite';return 'stone';}
  if(depth>350&&a>.70)return depth>900?'cassiterite':'hematite';
  if(depth>550&&b<.22)return 'sulfur';

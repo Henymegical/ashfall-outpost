@@ -156,7 +156,7 @@ export function buildingStatus(p,{coreHealth,scanner,health=100,rocketModules,sa
       if(connected)title=p.elapsed>0?'Поле готово / активно':p.crystal>0?'Ожидает угрозу':'Нужен кристалл';
       progress=clamp(p.elapsed/DAMPENER_INTERVAL);progressLabel='Остаток заряда';break;
     case 'medbay':
-      detail='1 волокно → лечение +40 HP или биогель +25 HP · заряд 4,5 с';
+      detail=(p.volumeGrid?'3 кВт · ':'')+'1 волокно → лечение +40 HP или биогель +25 HP · заряд 4,5 с';
       if(connected){title=!p.fiber?'Нужны волокна':p.elapsed>=4500?'Готова к лечению':'Заряд медстанции';}
       progress=clamp(p.elapsed/4500);progressLabel='Заряд';
       break;

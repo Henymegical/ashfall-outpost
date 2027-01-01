@@ -14,5 +14,5 @@ test('true terrain triangle colors identify their geological source at starter-c
  const w=createPlanetVolume(7),m=w.mouth,ids=[...new Set(m.branches.flatMap(b=>b.path).map(v=>v.map(n=>Math.floor(n/256)).join(':')))];
  const found=new Set();
  for(const id of ids){const mesh=meshVolumeChunk(w,id);for(let i=0;i<mesh.materials.length;i++){const material=mesh.materials[i],rgb=Array.from(mesh.colors.subarray(i*9,i*9+3),v=>v/255);assert.equal(identifyCaveMineral(rgb),CAVE_MINERAL_ART[material]?material:null);if(CAVE_MINERAL_ART[material])found.add(material);}}
- assert.ok(found.has('resonite')&&found.has('hematite')&&found.has('cuprite'));
+ assert.ok(found.has('resonite')&&found.has('hematite')&&found.has('cuprite')&&found.has('cassiterite')&&found.has('sulfur'));
 });

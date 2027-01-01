@@ -1,7 +1,8 @@
+import {VOLUME_SMELTING_WITNESSES,markVolumeSmeltingWitness,takeVolumeSmeltingWitness} from './volume-smelting-witness.js';
 import {VOLUME_ASSEMBLY_EVIDENCE,takeVolumeAssemblyWitness,addVolumeAssemblyWitness} from './volume-assembly-witness.js';
 import {volumeFurnaceRate} from './volume-thermal.js';
 import {takeVolumeAutoWitness,addVolumeAutoWitness} from './volume-auto-witness.js';
-import {recordVolumeEvidence,volumeFeederUnlocked,volumeBatteryUnlocked,volumeCoolerUnlocked,volumeAssemblerUnlocked} from './volume-programme.js';
+import {recordVolumeEvidence,volumeFeederUnlocked,volumeBatteryUnlocked,volumeCoolerUnlocked,volumeAssemblerUnlocked,volumeMedbayUnlocked} from './volume-programme.js';
 import {supplyVolumePower,advanceVolumeEnergy} from './volume-power.js';
 import {advanceVolumeDrill} from './volume-industry.js';
 import {volumeGridOutput,volumeFootprintCells,volumeGridNeighbor} from './volume-grid.js';
@@ -43,7 +44,7 @@ export const slots=Object.keys(items);
 // The planet's first factory slice intentionally exposes only the seven basic
 // machines plus the existing relay. Deferred equipment remains serializable.
 export const VOLUME_BASIC_BUILDINGS=Object.freeze(['drill','belt','furnace','crate','machine','turret','relay','lamp']);
-export const volumeBuildAvailable=(kind,programme)=>VOLUME_BASIC_BUILDINGS.includes(kind)||(kind==='feeder'&&volumeFeederUnlocked(programme))||(kind==='battery'&&volumeBatteryUnlocked(programme))||(kind==='cooler'&&volumeCoolerUnlocked(programme))||(kind==='assembler'&&volumeAssemblerUnlocked(programme));
+export const volumeBuildAvailable=(kind,programme)=>VOLUME_BASIC_BUILDINGS.includes(kind)||(kind==='feeder'&&volumeFeederUnlocked(programme))||(kind==='battery'&&volumeBatteryUnlocked(programme))||(kind==='cooler'&&volumeCoolerUnlocked(programme))||(kind==='assembler'&&volumeAssemblerUnlocked(programme))||(kind==='medbay'&&volumeMedbayUnlocked(programme));
 export const directions=[[1,0],[0,1],[-1,0],[0,-1]];
 export const outputs=['drill','belt','furnace','synth','feeder','fabricator','assembler','freight','dock'];
 export const footprints={belt:[1,1],crate:[2,1],drill:[2,2],furnace:[2,2],machine:[2,2],turret:[2,2],relay:[4,4],lamp:[1,1],synth:[2,2],medbay:[2,2],repairbay:[2,2],battery:[2,2],cooler:[2,2],dampener:[2,2],feeder:[1,1],workbench:[2,2],fabricator:[2,2],beacon:[1,1],assembler:[2,2],freight:[2,2],caveprobe:[1,1],dock:[3,2]};
@@ -175,7 +176,7 @@ export function tick(units,dt,oreCells=[],baseState=null,enemies=baseState?.enem
         p.elapsed+=dt*(p.volumeGrid?volumeFurnaceRate(p):1);
         if(p.elapsed>=job.ms){
           let auto=true;for(const [key,n] of Object.entries(job.input)){const tagged=takeVolumeAutoWitness(p,key,n);if(tagged!==n)auto=false;p[key]-=n;}
-          p[job.output]++;if(job.output==='iron'&&auto&&p.volumeGrid&&!baseState?.powerOverride){addVolumeAutoWitness(p,'iron',1);recordVolumeEvidence(research?.volume,'autoIronProduced');}recordResearch(research,job.output);if(p.volumeGrid&&!baseState?.powerOverride){recordVolumeEvidence(research?.volume,'smelted');if(job.output==='iron'){recordVolumeEvidence(research?.volume,'ironProduced');p.volumeIronWitness=Math.min(p.iron,(p.volumeIronWitness??0)+1);}else if(job.output==='water'){recordVolumeEvidence(research?.volume,'waterProduced');p.volumeWaterWitness=Math.min(p.water,(p.volumeWaterWitness??0)+1);}else if(job.output==='copper'){recordVolumeEvidence(research?.volume,'copperProduced');p.volumeCopperWitness=Math.min(p.copper,(p.volumeCopperWitness??0)+1);}}p.elapsed-=job.ms;p.pulse=6;
+          p[job.output]++;if(job.output==='iron'&&auto&&p.volumeGrid&&!baseState?.powerOverride){addVolumeAutoWitness(p,'iron',1);recordVolumeEvidence(research?.volume,'autoIronProduced');}recordResearch(research,job.output);if(p.volumeGrid&&!baseState?.powerOverride){recordVolumeEvidence(research?.volume,'smelted');const witness=VOLUME_SMELTING_WITNESSES[job.output];if(witness){recordVolumeEvidence(research?.volume,witness[1]);markVolumeSmeltingWitness(p,job.output);}}p.elapsed-=job.ms;p.pulse=6;
         }
       }
     }
@@ -210,15 +211,9 @@ export function tick(units,dt,oreCells=[],baseState=null,enemies=baseState?.enem
     if(!dest?.powered) continue;
     const cargo=candidates.find(key=>p[key]>0&&freeCapacity(dest,key)>0&&(dest.kind==='belt'?dest.inDir===network.arrivalDirs.get(p):acceptsDeposit(dest,key)));
     if(cargo) {
-      const witnessed=cargo==='iron'&&p.volumeGrid&&(p.volumeIronWitness??0)>0,waterWitness=cargo==='water'&&p.volumeGrid&&(p.volumeWaterWitness??0)>0,copperWitness=cargo==='copper'&&p.volumeGrid&&(p.volumeCopperWitness??0)>0,autoTagged=takeVolumeAutoWitness(p,cargo,1),assemblyTagged=takeVolumeAssemblyWitness(p,cargo,1);
+      const smeltingTagged=takeVolumeSmeltingWitness(p,cargo,1),autoTagged=takeVolumeAutoWitness(p,cargo,1),assemblyTagged=takeVolumeAssemblyWitness(p,cargo,1);
       p[cargo]--;dest[cargo]++;if(autoTagged&&!baseState?.powerOverride){if(cargo==='iron'&&dest.kind==='crate'){if(p.kind==='belt'&&!baseState?.powerOverride)recordVolumeEvidence(research?.volume,'autoIronDelivered');}else addVolumeAutoWitness(dest,cargo,autoTagged);}
-      if(witnessed){
-        p.volumeIronWitness=Math.max(0,Math.min(p.iron,(p.volumeIronWitness??0)-1));
-        if(dest.kind==='belt')dest.volumeIronWitness=Math.min(dest.iron,(dest.volumeIronWitness??0)+1);
-        else if(p.kind==='belt'&&dest.kind==='crate'&&!baseState?.powerOverride)recordVolumeEvidence(research?.volume,'ironDelivered');
-      }
-      if(waterWitness){p.volumeWaterWitness=Math.max(0,Math.min(p.water,(p.volumeWaterWitness??0)-1));if(dest.kind==='belt')dest.volumeWaterWitness=Math.min(dest.water,(dest.volumeWaterWitness??0)+1);else if(p.kind==='belt'&&dest.kind==='crate'&&!baseState?.powerOverride)recordVolumeEvidence(research?.volume,'waterDelivered');}
-      if(copperWitness){p.volumeCopperWitness=Math.max(0,Math.min(p.copper,(p.volumeCopperWitness??0)-1));if(dest.kind==='belt')dest.volumeCopperWitness=Math.min(dest.copper,(dest.volumeCopperWitness??0)+1);else if(p.kind==='belt'&&dest.kind==='crate'&&!baseState?.powerOverride)recordVolumeEvidence(research?.volume,'copperDelivered');}
+      if(smeltingTagged){if(dest.kind==='belt')markVolumeSmeltingWitness(dest,cargo,smeltingTagged);else if(p.kind==='belt'&&dest.kind==='crate'&&!baseState?.powerOverride)recordVolumeEvidence(research?.volume,VOLUME_SMELTING_WITNESSES[cargo]?.[2],smeltingTagged);}
       if(assemblyTagged&&!baseState?.powerOverride){if(dest.kind==='belt')addVolumeAssemblyWitness(dest,cargo,assemblyTagged);else if(p.kind==='belt'&&dest.kind==='crate')recordVolumeEvidence(research?.volume,VOLUME_ASSEMBLY_EVIDENCE[cargo]?.[1],assemblyTagged);}
       // These outputs cannot be manually deposited back into the producing
       // station; switching assembler recipes must not recycle a witness.

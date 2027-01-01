@@ -1,3 +1,4 @@
+import {industrialCaveHint} from './volume-industrial-guide.js';
 import {volumeTestRequested,volumeTrailKey} from './volume-test-access.js';
 import {lineClearVolume} from '../shared/simulation/volume-combat.js';
 import {vlength,vsub,vnorm,vscale,vadd,vdot,volumeDepth} from '../shared/simulation/planet-volume.js';
@@ -29,9 +30,10 @@ export function attachVolumeCaveNavigation(scene,state){
  const panel=document.createElement('section');panel.id='volume-cave-map';panel.className='panel';panel.hidden=true;panel.setAttribute('aria-label','Карта исследованного прохода');
  const button=document.createElement('button');button.type='button';button.textContent='Карта недр · M';button.className='volume-cave-map-toggle';button.setAttribute('aria-expanded','true');
  const map=document.createElement('canvas');map.width=174;map.height=138;const ctx=map.getContext('2d');const description=document.createElement('div');description.className='volume-cave-map-caption';panel.append(button,map,description);document.body.append(panel);
- let open=true,lastDraw=-Infinity,lastSave=-Infinity,trail={surface:null,points:[],known:false},aperture=null,points=[];const key=volumeTrailKey(state.world.seed,volumeTestRequested(location.search)),solo=!new URLSearchParams(location.search).has('coop');
+ let industrialGuide=false,open=true,lastDraw=-Infinity,lastSave=-Infinity,trail={surface:null,points:[],known:false},aperture=null,points=[];const key=volumeTrailKey(state.world.seed,volumeTestRequested(location.search)),solo=!new URLSearchParams(location.search).has('coop');
  if(solo)try{const raw=JSON.parse(localStorage.getItem(key));if(raw&&Array.isArray(raw.points)&&raw.points.length<=CAVE_TRAIL_LIMIT&&raw.points.every(p=>Array.isArray(p)&&p.length===3&&p.every(Number.isFinite)))trail=raw;}catch{}
  const saveTrail=()=>{if(solo&&!state.restarting&&state.session&&scene.snapshot?.worldMode==='volume')try{localStorage.setItem(key,JSON.stringify(trail));}catch{}};window.addEventListener('pagehide',saveTrail);
+ state.setIndustrialGuide=value=>{industrialGuide=Boolean(value);lastDraw=-Infinity;};
  state.resetCaveNavigation=(discard=false)=>{trail={surface:null,points:[],known:false};aperture=null;points=[];lastDraw=-Infinity;lastSave=-Infinity;state.caveMapMetrics=null;panel.hidden=true;if(discard&&solo)try{localStorage.removeItem(key);}catch{};};
  function toggle(){if(panel.hidden)return;open=!open;map.hidden=!open;description.hidden=!open;button.setAttribute('aria-expanded',String(open));button.blur();}
  button.addEventListener('click',toggle);scene.input.keyboard.on('keydown-M',e=>{if(!e.repeat&&!scene.inBag&&!state.menuOpen)toggle();});
@@ -48,10 +50,13 @@ export function attachVolumeCaveNavigation(scene,state){
   for(const p of points){const [x,y]=xy(p.point);if(x< -size||y< -size||x>map.width+size||y>map.height+size)continue;ctx.fillStyle=p.edge?'#50605e':'#78857a';ctx.fillRect(Math.floor(x-size/2),Math.floor(y-size/2),size,size);}
   ctx.lineWidth=1.5;ctx.strokeStyle='#e6b781';ctx.setLineDash([3,3]);ctx.beginPath();const route=[...trail.points,position];for(let i=0;i<route.length;i++){const [x,y]=xy(route[i]);if(i===0)ctx.moveTo(x,y);else ctx.lineTo(x,y);}ctx.stroke();ctx.setLineDash([]);
   if(trail.known&&trail.surface){const [x,y]=xy(trail.surface);if(x>=5&&x<=map.width-5&&y>=5&&y<=map.height-5){ctx.fillStyle='#eac098';ctx.fillRect(x-3,y-3,6,6);ctx.strokeStyle='#362721';ctx.strokeRect(x-3,y-3,6,6);}}
+  const guide=industrialGuide?industrialCaveHint(state.world,position,scene.snapshot?.research?.volume,points):null;
+  if(guide?.point){const [x,y]=xy(guide.point);if(x>=5&&x<=map.width-5&&y>=5&&y<=map.height-5){ctx.strokeStyle='#a5d6c6';ctx.lineWidth=1.5;ctx.beginPath();ctx.moveTo(x,y-5);ctx.lineTo(x+5,y);ctx.lineTo(x,y+5);ctx.lineTo(x-5,y);ctx.closePath();ctx.stroke();}}
   // White actor marker rotates with its actual world facing.
   const facing=actor.facingWorld??actor.frame.forward,fx=vdot(facing,right),fy=-vdot(facing,up),a=Math.atan2(fy,fx);ctx.fillStyle='#e7eae1';ctx.beginPath();ctx.moveTo(cx+Math.cos(a)*7,cy+Math.sin(a)*7);ctx.lineTo(cx+Math.cos(a+2.35)*5,cy+Math.sin(a+2.35)*5);ctx.lineTo(cx+Math.cos(a-2.35)*5,cy+Math.sin(a-2.35)*5);ctx.closePath();ctx.fill();
   description.textContent=trail.known&&trail.surface?'Обратный путь · '+Math.round(routeLength(trail,position))+' м':'Обратный путь ещё не записан';
-  state.caveMapMetrics={points:points.length,trail:trail.points.length,known:trail.known,length:routeLength(trail,position),depth};
+  if(guide){description.textContent+='\n'+guide.label;description.style.whiteSpace='pre-line';}else description.style.whiteSpace='';
+  state.caveMapMetrics={guide:guide?.material??null,guideVisible:!!guide?.point,points:points.length,trail:trail.points.length,known:trail.known,length:routeLength(trail,position),depth};
  };
  scene.events.once('shutdown',()=>{saveTrail();window.removeEventListener('pagehide',saveTrail);panel.remove();});
 }

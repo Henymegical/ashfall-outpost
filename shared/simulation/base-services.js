@@ -24,9 +24,9 @@ export const ROCKET_STAGES=Object.freeze([
 export const ROCKET_MODULES=ROCKET_STAGES.length;
 export const rocketModuleRecipe=stage=>ROCKET_STAGES[stage]??null;
 export const synthesisReady=p=>p.powered&&p.metal>=2&&p.crystal>=1&&p.alloy<8;
-export function healAtStation(station,player){
+export function healAtStation(station,player,distance=null){
  if(!station||station.kind!=='medbay')return {error:'no-target'};
- if(player.zone&&player.zone!=='surface'||distanceToProp(player,station)>INTERACT_RANGE)return {error:'out-of-range'};
+ if(player.zone&&player.zone!=='surface'||(distance??distanceToProp(player,station))>INTERACT_RANGE)return {error:'out-of-range'};
  if(!station.powered)return {error:'no-power'};
  if(player.health>=100)return {error:'full'};
  if(!station.fiber||station.elapsed<MED_READY)return {error:'not-ready'};
@@ -64,9 +64,9 @@ export const FIELD_MEDGEL_HEAL=25;
 export const FIELD_MEDGEL_COOLDOWN=2500;
 // The same charge can heal at the base (+40) or be packed for a later trip
 // (+25). A kit is a real personal resource, not a free cave heal.
-export function packMedgel(station,player){
+export function packMedgel(station,player,distance=null){
  if(!station||station.kind!=='medbay')return {error:'no-target'};
- if(player.zone&&player.zone!=='surface'||distanceToProp(player,station)>INTERACT_RANGE)return {error:'out-of-range'};
+ if(player.zone&&player.zone!=='surface'||(distance??distanceToProp(player,station))>INTERACT_RANGE)return {error:'out-of-range'};
  if(!station.powered)return {error:'no-power'};
  if(!player.bag)return {error:'unavailable'};
  if((player.bag.medgel??0)>=FIELD_MEDGEL_LIMIT)return {error:'medgel-full'};

@@ -10,7 +10,7 @@ import {createGear,gearRecipe,MAX_GEAR_LEVEL} from '../shared/simulation/expedit
 export function journalState(scene){
  if(scene.volumeMode){
   const progress=(scene.snapshot?.research??scene.research)?.volume??{},units=scene.units??[],stages=volumeProgrammeStages(progress,units,{powerOverride:scene.powerOverride});
-  return {volume:true,waterLead:progress.testAccess===true||(progress.ironDelivered??0)>=1,copperLead:progress.testAccess===true||(progress.ironDelivered??0)>=1,catalogue:volumeCatalogueRows(progress.catalogue),depth:progress.depth??0,returned:progress.returnedSurveys??0,gear:createGear(scene.gear),stagesDone:stages.filter(s=>s.done).length,stageCount:stages.length,finished:false,goals:stages.map(s=>({title:s.name,description:s.requirements.map(researchLine).join(' • '),done:s.done}))};
+  return {volume:true,waterLead:progress.testAccess===true||(progress.ironDelivered??0)>=1,copperLead:progress.testAccess===true||(progress.ironDelivered??0)>=1,deepLead:progress.testAccess===true||(progress.wireDelivered??0)>=4&&(progress.mechanismDelivered??0)>=2,catalogue:volumeCatalogueRows(progress.catalogue),depth:progress.depth??0,returned:progress.returnedSurveys??0,gear:createGear(scene.gear),stagesDone:stages.filter(s=>s.done).length,stageCount:stages.length,finished:false,goals:stages.map(s=>({title:s.name,description:s.requirements.map(researchLine).join(' • '),done:s.done}))};
  }
  const cave=scene.snapshot?.cave,exp=scene.expedition??{},levels=exp.levels??{},remote=cave?.expeditionSummary;
  const finds=cave?.surfaceFinds??scene.surfaceFinds??[];

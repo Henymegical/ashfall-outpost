@@ -8,8 +8,8 @@ export const CAVE_MINERAL_ART=Object.freeze({
  resonite:{body:[.145,.192,.225],edge:[.34,.40,.45],pattern:'laminated',weight:.39},
  hematite:{body:[.365,.174,.155],edge:[.62,.35,.27],pattern:'granular',weight:.30},
  cuprite:{body:[.365,.213,.137],edge:[.68,.41,.22],pattern:'fracture',weight:.32},
- cassiterite:{body:[.29,.255,.17],edge:[.62,.54,.30],pattern:'plates',weight:.29},
- sulfur:{body:[.43,.355,.14],edge:[.70,.60,.29],pattern:'porous',weight:.30},
+ cassiterite:{body:[.30,.275,.245],edge:[.67,.59,.44],pattern:'plates',weight:.38},
+ sulfur:{body:[.48,.43,.14],edge:[.78,.71,.30],pattern:'porous',weight:.39},
  crystal:{body:[.225,.355,.32],edge:[.52,.68,.59],pattern:'seam',weight:.25}
 });
 const ids=Object.keys(CAVE_MINERAL_ART);
