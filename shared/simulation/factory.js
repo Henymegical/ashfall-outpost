@@ -1,4 +1,4 @@
-import {volumeMissionYardUnlocked,advanceMissionUnit} from './volume-mission-yard.js';
+import {volumeMissionYardUnlocked,advanceMissionUnit,VOLUME_MISSION_STAGES} from './volume-mission-yard.js';
 import {VOLUME_SMELTING_WITNESSES,markVolumeSmeltingWitness,takeVolumeSmeltingWitness} from './volume-smelting-witness.js';
 import {VOLUME_ASSEMBLY_EVIDENCE,takeVolumeAssemblyWitness,addVolumeAssemblyWitness} from './volume-assembly-witness.js';
 import {volumeFurnaceRate} from './volume-thermal.js';
@@ -11,7 +11,7 @@ import {DOCK_CHARGE_MS,dockMaterials} from './surface-transport.js';
 import {surfaceRawMaterials,surfaceOreKey} from './surface-geology.js';
 import {advanceFreight,freightResources} from './freight.js';
 import {recordResearch,recordReserveUse} from './ground-research.js';
-import {emptyMaterials,smeltingJob,smeltingOutputs,VOLUME_SMELTING_OUTPUTS,VOLUME_FURNACE_BYPASS,assemblyState,assemblyOutputsFor,volumeFurnaceOutput} from './materials.js';
+import {emptyMaterials,smeltingJob,smeltingOutputs,VOLUME_SMELTING_OUTPUTS,VOLUME_FURNACE_BYPASS,assemblyState,assemblyOutputsFor,volumeFurnaceOutput,volumeSmeltingSelected} from './materials.js';
 import {advanceReserve,advanceDampener,hasPoweredCore,hasGenerator,hasReserve,reserveTime} from './base-energy.js';
 import { CELL, oreAt } from './world.js';
 import {SYNTH_TIME,MED_READY,synthesisReady,advanceRepairStation} from './base-services.js';
@@ -117,6 +117,22 @@ function topology(units){
   networkTopology.set(units,cache);return cache;
 }
 export function feederConnection(p,units){const network=topology(units);return {source:network.sources.get(p),destination:network.destinations.get(p),arrivalDir:network.arrivalDirs.get(p)};}
+// A local demand dispenser reads ONLY the immediately adjoining machine's
+// own buffer. It neither searches other warehouses nor pulls over a belt.
+// Fixed single-material filters keep their existing deterministic behavior.
+export function feederRequest(p,source,destination){
+ if(!p?.volumeGrid||p.filter!=='auto')return conveyorResources.includes(p?.filter)?p.filter:'ore';
+ if(source?.kind!=='crate'||!source.volumeGrid||!source.powered||!destination?.volumeGrid||!destination.powered)return null;
+ const needed=job=>Object.entries(job.input).find(([key,n])=>(destination[key]??0)<n&&(source[key]??0)>0&&freeCapacity(destination,key)>0&&acceptsDeposit(destination,key))?.[0]??null;
+ if(destination.kind==='furnace'){
+  const possible=volumeSmeltingSelected(destination).filter(job=>(destination[job.output]??0)+(job.qty??1)<=8&&Object.entries(job.input).every(([key,n])=>(destination[key]??0)+(source[key]??0)>=n));
+  const job=possible.find(r=>r.id===destination.process)??possible[0];return job?needed(job):null;
+ }
+ if(destination.kind==='assembler'){const {recipe,full}=assemblyState(destination);return recipe&&!full?needed(recipe):null;}
+ if(destination.kind==='missionyard'){const job=VOLUME_MISSION_STAGES[destination.missionStage??0];return job?needed(job):null;}
+ return null;
+}
+
 function applyHeadings(network){for(const [belt,dir] of network.headings)belt.inDir=dir;}
 export function connectBelts(units){applyHeadings(topology(units));}
 export function drillContact(p) {return {x:p.x+p.w/2,y:p.y+p.h/2};}
@@ -202,8 +218,8 @@ export function tick(units,dt,oreCells=[],baseState=null,enemies=baseState?.enem
     if(p.kind==='repairbay')advanceRepairStation(p,units,dt,baseState);
     if(p.kind==='dampener')advanceDampener(p,enemies,dt);
     if(p.kind==='feeder'&&!conveyorResources.some(k=>p[k]>0)){
-      const source=network.sources.get(p),key=conveyorResources.includes(p.filter)?p.filter:'ore';
-      if(source?.kind==='crate'&&source.powered&&source[key]>0){const tagged=takeVolumeAutoWitness(source,key,1);source[key]--;p[key]++;if(tagged&&!baseState?.powerOverride)addVolumeAutoWitness(p,key,tagged);p.elapsed=0;source.pulse=6;}
+      const source=network.sources.get(p),key=feederRequest(p,source,network.destinations.get(p));
+      if(key&&source?.kind==='crate'&&source.powered&&source[key]>0){const tagged=takeVolumeAutoWitness(source,key,1);source[key]--;p[key]++;if(tagged&&!baseState?.powerOverride)addVolumeAutoWitness(p,key,tagged);p.elapsed=0;source.pulse=6;}
     }
     if(['belt','feeder'].includes(p.kind)&&conveyorResources.some(k=>p[k]>0))p.elapsed=Math.min(900,p.elapsed+dt);
   }
@@ -212,6 +228,13 @@ export function tick(units,dt,oreCells=[],baseState=null,enemies=baseState?.enem
     const candidates=p.kind==='fabricator'?['matrix']:p.kind==='synth'?['alloy']:p.kind==='furnace'?(p.volumeGrid?[...VOLUME_SMELTING_OUTPUTS,...VOLUME_FURNACE_BYPASS].filter(k=>volumeFurnaceOutput(p,k)):smeltingOutputs):p.kind==='freight'?(p.volumeGrid?[...freightResources,'ice']:freightResources):p.kind==='dock'?(p.routeTo?[]:dockMaterials):p.kind==='assembler'?assemblyOutputsFor(p).filter(k=>!assemblyState(p).recipe?.input[k]):p.kind==='drill'?(p.volumeGrid?conveyorResources:surfaceRawMaterials):conveyorResources;
     const dest=network.destinations.get(p);
     if(!dest?.powered) continue;
+    // A material already in the one-cell dispenser must not deadlock a mode
+    // change. Reverse one actual transfer into its original local warehouse,
+    // keeping provenance and capacity; never fabricate receiver stock.
+    if(p.volumeGrid&&p.kind==='feeder'&&p.filter==='auto'&&dest.volumeGrid&&['furnace','assembler','missionyard'].includes(dest.kind)){
+      const held=conveyorResources.find(k=>p[k]>0),source=network.sources.get(p);
+      if(held&&(!acceptsDeposit(dest,held)||freeCapacity(dest,held)<=0)&&source?.kind==='crate'&&source.volumeGrid&&source.powered&&freeCapacity(source,held)>0){const tagged=takeVolumeAutoWitness(p,held,1);p[held]--;source[held]++;if(tagged&&!baseState?.powerOverride)addVolumeAutoWitness(source,held,tagged);p.elapsed=0;source.pulse=6;continue;}
+    }
     const cargo=candidates.find(key=>p[key]>0&&freeCapacity(dest,key)>0&&(dest.kind==='belt'?dest.inDir===network.arrivalDirs.get(p):acceptsDeposit(dest,key)));
     if(cargo) {
       const smeltingTagged=takeVolumeSmeltingWitness(p,cargo,1),autoTagged=takeVolumeAutoWitness(p,cargo,1),assemblyTagged=takeVolumeAssemblyWitness(p,cargo,1);

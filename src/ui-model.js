@@ -8,7 +8,7 @@ import {freightReach,freightDuration,freightCargoDescription} from '../shared/si
 import {smeltingPlan,smeltingDescription,assemblyState,assemblyDescription} from '../shared/simulation/materials.js';
 import {RESERVE_CAPACITY,DAMPENER_RANGE,DAMPENER_INTERVAL,hasGenerator,reserveTime} from '../shared/simulation/base-energy.js';
 import {REPAIR_AMOUNT,REPAIR_TIME,REPAIR_RANGE,repairStationTarget,repairStationSupply,ROCKET_MODULES} from '../shared/simulation/base-services.js';
-import {items,footprints,outputs,feederConnection} from '../shared/simulation/factory.js';
+import {items,footprints,outputs,feederConnection,feederRequest} from '../shared/simulation/factory.js';
 import {resources,capacity,craftLimit,machineResources,recipeFor,resourceKeys,STORAGE_CAPACITY,BUFFER_CAPACITY,totalCargo,freeCapacity,acceptsDeposit} from '../shared/simulation/inventory.js';
 import {INTERACT_RANGE} from '../shared/simulation/actions.js';
 import {CORE_HEALTH,distanceToProp} from '../shared/simulation/world.js';
@@ -167,9 +167,9 @@ export function buildingStatus(p,{coreHealth,scanner,health=100,rocketModules,sa
       progress=clamp(p.elapsed/4500);progressLabel='Заряд';
       break;
     case 'feeder':{
-      const {source,destination,arrivalDir}=feederConnection(p,units),key=resourceList.find(k=>p[k]>0)??p.filter;
-      detail='Автозагрузка · фильтр: '+(resources[p.filter]??'Руда')+' · склад со стороны входа';
-      if(connected)title=cargo?(!destination?'Подключите выход конвейером':!destination.powered?'Выход без питания':!(destination.kind==='belt'?(destination.inDir??destination.dir)===arrivalDir:acceptsDeposit(destination,key))||!freeCapacity(destination,key)?'Выход заполнен или не принимает груз':'Выдача материала'):source?.kind!=='crate'?'Нужен склад за дозатором':!source.powered?'Склад без питания':!(source[p.filter]>0)?'Ожидает выбранный материал':'Загрузка из склада';
+      const {source,destination,arrivalDir}=feederConnection(p,units),automatic=p.volumeGrid&&p.filter==='auto',request=feederRequest(p,source,destination),key=resourceList.find(k=>p[k]>0)??request;
+      detail=automatic?'Локальный запрос · только соседняя печь, мастерская или площадка · склад за дозатором':'Автозагрузка · фильтр: '+(resources[p.filter]??'Руда')+' · склад со стороны входа';
+      if(connected)title=cargo?(!destination?'Подключите выход конвейером':!destination.powered?'Выход без питания':!(destination.kind==='belt'?(destination.inDir??destination.dir)===arrivalDir:acceptsDeposit(destination,key))||!freeCapacity(destination,key)?'Выход заполнен или не принимает груз':'Выдача материала'):source?.kind!=='crate'?'Нужен склад за дозатором':!source.powered?'Склад без питания':automatic?(!['furnace','assembler','missionyard'].includes(destination?.kind)?'Нужен соседний получатель':!destination.powered?'Получатель без питания':request?'Запрошено: '+resources[request]:'Буфер готов или ждёт материалы'):!(source[p.filter]>0)?'Ожидает выбранный материал':'Загрузка из склада';
       progress=clamp(p.elapsed/900);progressLabel='Цикл загрузки';break;
     }
     case 'belt':

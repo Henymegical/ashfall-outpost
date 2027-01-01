@@ -46,3 +46,14 @@ test('two filtered sphere feeders preserve true cargo provenance through the iro
  for(let i=0;i<10000&&out.iron<30;i++)tick(units,50,[],state,[],state.research);
  assert.equal(out.iron,30);assert.equal(state.research.volume.autoIronDelivered,30);assert.equal(raw.stone,20);assert.equal(raw.hematite,0);assert.equal(raw.resonite,0);
 });
+
+test('local demand dispenser feeds full batches to the directly adjacent furnace, preserves provenance, returns blocked old filter cargo',async()=>{
+ const {feederRequest}=await import('./factory.js');const U=(...args)=>({...unit(...args),volumeGrid:true}),raw=U('crate',3200,2976,0),feeder=U('feeder',3168,2976,2),furnace=U('furnace',3104,2976,3),belt=U('belt',3104,2944,2),out=U('crate',3040,2944,0),units=[U('relay',2880,3040),U('machine',3072,3040),raw,feeder,furnace,belt,out],state={research:{volume:createVolumeProgramme()},powerOverride:false};supply(units);assert.ok(units.every(p=>p.powered));
+ raw.hematite=51;raw.resonite=30;raw.stone=20;raw.volumeAutoWitness={hematite:51,resonite:30,stone:20};furnace.hematite=8;furnace.volumeAutoWitness={hematite:8};feeder.hematite=1;feeder.volumeAutoWitness={hematite:1};feeder.filter='auto';feeder.elapsed=900;
+ tick(units,50,[],state);assert.equal(feeder.hematite,0);assert.equal(raw.hematite,52);assert.equal(raw.volumeAutoWitness.hematite,52);assert.equal(feederRequest(feeder,raw,furnace),'resonite');assert.equal(feederRequest(feeder,raw,belt),null);
+ for(let i=0;i<10000&&out.iron<30;i++)tick(units,50,[],state);assert.equal(out.iron,30);assert.equal(state.research.volume.autoIronDelivered,30);assert.equal(raw.stone,20);assert.equal(raw.hematite,0);assert.equal(raw.resonite,0);
+ const empty=U('furnace',3104,2976,3);empty.powered=true;raw.hematite=2;assert.equal(feederRequest(feeder,raw,empty),null);raw.resonite=1;assert.equal(feederRequest(feeder,raw,empty),'hematite');
+});
+test('local demand mode accepts only missing batches of the selected workshop or expedition stage, not future stages or unrelated cargo',async()=>{
+ const {feederRequest}=await import('./factory.js');const U=(...args)=>({...unit(...args),volumeGrid:true,powered:true}),raw=U('crate',3200,2976),feeder=U('feeder',3168,2976,2),assembler=U('assembler',3104,2976),yard=U('missionyard',3040,2976);feeder.filter='auto';raw.copper=3;raw.steel=4;raw.structuralFrame=4;raw.scienceKit=1;raw.mechanism=2;assembler.process='wire';assert.equal(feederRequest(feeder,raw,assembler),'copper');assembler.copper=1;assert.equal(feederRequest(feeder,raw,assembler),null);yard.missionStage=0;assert.equal(feederRequest(feeder,raw,yard),'structuralFrame');yard.structuralFrame=4;assert.equal(feederRequest(feeder,raw,yard),'steel');yard.steel=4;assert.equal(feederRequest(feeder,raw,yard),'mechanism');yard.mechanism=2;assert.equal(feederRequest(feeder,raw,yard),null);yard.missionStage=4;assert.equal(feederRequest(feeder,raw,yard),null);
+});
