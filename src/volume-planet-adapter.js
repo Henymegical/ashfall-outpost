@@ -224,6 +224,7 @@ export function attachVolumePlanet(scene,saved){
   else if(p.kind==='machine')result.phase=powered?(p.frame%40)*.32:0;
   else if(p.kind==='furnace'){const rate=volumeFurnaceRate(p);result.active=powered&&Boolean(smeltingJob(p))&&rate>0;result.phase=result.active?p.frame%3:0;result.heatAlert=powered&&rate<.98;}
   else if(p.kind==='cooler'){result.mode=ghost?'off':p.process;result.charge=ghost?0:Math.min(4,p.water??0);}
+  else if(p.kind==='repairbay'){result.active=powered&&(p.elapsed??0)>0;result.charge=Math.min(3,Math.floor(((p.ore??0)*3+(p.stone??0))/3));}
   else if(p.kind==='medbay'){result.charge=powered?Math.min(3,Math.floor((p.elapsed??0)/1500)):0;}
   else if(p.kind==='missionyard'){result.stage=ghost?0:p.missionStage??0;result.mode=ghost?'idle':p.process;result.active=powered&&p.process==='working';}
   else if(p.kind==='assembler'){result.active=powered&&(p.elapsed??0)>0;result.phase=result.active?Math.round((.5+.5*Math.sin(time/140))*8)/8:0;result.process=p.process||'wire';}
@@ -336,7 +337,7 @@ export function attachVolumePlanet(scene,saved){
   if(!cell)return 'Выбери участок на поверхности';
   if(volumeDepth(world,actor.position)>24)return 'Наземная постройка требует поверхности';
   const p=scene.ghost;if(!p)return 'Выбери постройку';const {x,y}=cell,{w,h,kind}=p,placed={...p,x,y,volumeGrid:true};
-  if(kind==='freight'){if(!volumeHaulUnlocked(scene.snapshot?.research?.volume)||scene.units.some(p=>p.kind==='freight'&&p.hp>0))return 'Доступна одна линия после первой шахты';const h=scene.snapshot?.volumeHaul;if(h&&(h.x!==x||h.y!==y))return 'Восстанови лебёдку на прежней площадке';}else if(!volumeBuildAvailable(kind,scene.snapshot?.research?.volume))return kind==='feeder'?'Сначала завершите подземную автоматизацию':kind==='battery'?'Сначала автоматическая доставка 30 ед. железа':kind==='cooler'?'Сначала доставка 4 порций воды на склад':kind==='assembler'?'Сначала первая шахта и 4 порции меди на складе':kind==='medbay'?'Сначала первая партия железа на складе':'Отложено до следующего этапа разработки';
+  if(kind==='freight'){if(!volumeHaulUnlocked(scene.snapshot?.research?.volume)||scene.units.some(p=>p.kind==='freight'&&p.hp>0))return 'Доступна одна линия после первой шахты';const h=scene.snapshot?.volumeHaul;if(h&&(h.x!==x||h.y!==y))return 'Восстанови лебёдку на прежней площадке';}else if(!volumeBuildAvailable(kind,scene.snapshot?.research?.volume))return kind==='feeder'?'Сначала завершите подземную автоматизацию':kind==='battery'?'Сначала автоматическая доставка 30 ед. железа':kind==='cooler'?'Сначала доставка 4 порций воды на склад':kind==='assembler'?'Сначала первая шахта и 4 порции меди на складе':['medbay','repairbay'].includes(kind)?'Сначала первая партия железа на складе':'Отложено до следующего этапа разработки';
   if(kind==='missionyard'&&scene.units.some(p=>p.kind==='missionyard'&&p.hp>0))return 'Доступна одна экспедиционная площадка';
   if(vlength(vsub(volumeUnitCenter(world,placed),actor.position))>160)return 'Слишком далеко';
   const levelKey=[kind,x,y,w,h,state.worldEditRevision??0].join(':');state.placementLevelCache??=new Map();

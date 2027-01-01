@@ -2,6 +2,9 @@ import {technologyOpen} from './expedition.js';
 import {researchReady} from './ground-research.js';
 import {distanceToProp,CORE_HEALTH} from './world.js';
 import {INTERACT_RANGE} from './actions.js';
+import {volumeGridToRadial,volumeDistanceToFootprint} from './volume-grid.js';
+import {planetDistance} from './planet-sphere.js';
+import {VOLUME_RADIUS} from './planet-volume.js';
 import {FIELD_MEDGEL_LIMIT} from './inventory.js';
 export {FIELD_MEDGEL_LIMIT};
 export const SYNTH_TIME=5000;
@@ -44,20 +47,31 @@ export function assembleRocketModule(stage,expedition,bag,qualification=null){
 
 // The field maintenance station spends real conveyor-fed ore; it does not
 // resurrect destroyed structures or grant passive infinite healing.
+const repairDistance=(a,b)=>{if(a.volumeGrid&&b.volumeGrid){const ar=volumeGridToRadial(a.x+a.w/2,a.y+a.h/2),br=volumeGridToRadial(b.x+b.w/2,b.y+b.h/2);return ar&&br?planetDistance(ar,br,VOLUME_RADIUS):Infinity;}if(a.volumeGrid!==b.volumeGrid&&(a.volumeGrid||b.volumeGrid))return Infinity;return Math.hypot(a.x+a.w/2-b.x-b.w/2,a.y+a.h/2-b.y-b.h/2);};
+const repairable=(u,base)=>u.hp>0&&(u.kind==='relay'?base?.coreHealth>0&&base.coreHealth<CORE_HEALTH:u.hp<u.maxHp);
 export function repairStationTarget(station,units,base){
-  const cx=station.x+station.w/2,cy=station.y+station.h/2;
-  const nearby=units.filter(u=>Math.hypot(u.x+u.w/2-cx,u.y+u.h/2-cy)<=REPAIR_RANGE);
-  const core=nearby.find(u=>u.kind==='relay'&&base?.coreHealth>0&&base.coreHealth<CORE_HEALTH);
-  if(core)return core;
-  return nearby.filter(u=>u.kind!=='relay'&&u.hp>0&&u.hp<u.maxHp).sort((a,b)=>a.hp/a.maxHp-b.hp/b.maxHp)[0]??null;
+  const nearby=units.filter(u=>repairDistance(station,u)<=REPAIR_RANGE&&repairable(u,base));
+  return nearby.find(u=>u.kind==='relay')??nearby.sort((a,b)=>a.hp/a.maxHp-b.hp/b.maxHp||repairDistance(station,a)-repairDistance(station,b))[0]??null;
 }
+// Raw mineral aggregate is the game's consumable patching stock. It repairs
+// integrity points only; no real material/engineering recipe is simulated.
+export const repairStationSupply=p=>p?.ore>=1?{key:'ore',amount:1}:p?.volumeGrid&&p.stone>=3?{key:'stone',amount:3}:null;
 export function advanceRepairStation(station,units,dt,base){
-  if(!station.powered||station.ore<1||!base)return false;
-  const target=repairStationTarget(station,units,base);if(!target){station.elapsed=0;return false;}
+  if(!station.powered||station.hp<=0||!base||station.volumeGrid&&base.powerOverride)return false;
+  const supply=repairStationSupply(station),target=repairStationTarget(station,units,base);if(!target){station.elapsed=0;return false;}if(!supply)return false;
   station.elapsed=Math.min(REPAIR_TIME,station.elapsed+dt);if(station.elapsed<REPAIR_TIME)return false;
   if(target.kind==='relay')base.coreHealth=Math.min(CORE_HEALTH,base.coreHealth+REPAIR_AMOUNT);
   else target.hp=Math.min(target.maxHp,target.hp+REPAIR_AMOUNT);
-  station.ore--;station.elapsed=0;station.pulse=6;return true;
+  station[supply.key]-=supply.amount;station.elapsed=0;station.pulse=6;return true;
+}
+// Manual spherical repair chooses a genuinely damaged object within physical
+// footprint reach, even across a chart seam; old flat repair stays unchanged.
+export function repairVolumeNearest(match,player){
+ const actor=player?.volumeActor;if(!actor||player.zone!=='surface'||match.coreHealth<=0)return 'no-target';
+ const near=match.units.filter(p=>p.volumeGrid&&p.hp>0&&volumeDistanceToFootprint(actor.position,p,match.volumeWorld.radius)<=INTERACT_RANGE);
+ const target=near.filter(p=>repairable(p,match)).sort((a,b)=>volumeDistanceToFootprint(actor.position,a,match.volumeWorld.radius)-volumeDistanceToFootprint(actor.position,b,match.volumeWorld.radius))[0];
+ if(!target)return near.length?'full':'no-target';const bag=player.bag,supply=bag.ore>=2?{key:'ore',amount:2}:bag.stone>=6?{key:'stone',amount:6}:null;if(!supply)return 'no-ore';bag[supply.key]-=supply.amount;
+ if(target.kind==='relay')match.coreHealth=Math.min(CORE_HEALTH,match.coreHealth+35);else target.hp=Math.min(target.maxHp,target.hp+35);target.pulse=6;return 'repaired';
 }
 
 export const FIELD_MEDGEL_HEAL=25;

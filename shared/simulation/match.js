@@ -20,7 +20,7 @@ import {surfaceHazardSites,surfaceHazardHit} from './surface-hazards.js';
 import {createGear,upgradeGear,gearDamage,gearMiningTime} from './expedition-gear.js';
 import {claimRoomEvent} from './cave-events.js';
 import {fieldFinds,collectFieldFind} from './frontier-find.js';
-import {healAtStation,assembleRocketModule,packMedgel,useMedgel} from './base-services.js';
+import {healAtStation,assembleRocketModule,packMedgel,useMedgel,repairVolumeNearest} from './base-services.js';
 import {caveOf,sectorOf} from './cave-sector.js';
 import {makeExpedition,makeExploration,claimSample,finishSampleTrip,installSample,sampleSite} from './expedition.js';
 import {createSurfaceEcology,advanceSurfaceEcology,reconcileSurfaceFauna,createRaid,isRaidEnemy,stepSurfaceEnemy,surfaceNoise,surfaceProfile,surfaceLoot} from './surface-ecology.js';
@@ -446,7 +446,7 @@ function apply(match,player,command){
       return {error:null};
     }
     case 'repair': {
-      const result = repairNearest(player, match.units, player.bag, match);
+      const result = match.volumeWorld?repairVolumeNearest(match,player):repairNearest(player, match.units, player.bag, match);
       return { error: result === 'repaired' ? null : result };
     }
     case 'mine': {

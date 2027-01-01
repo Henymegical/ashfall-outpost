@@ -7,7 +7,7 @@ import {surfaceOreName,surfaceRawMaterials} from '../shared/simulation/surface-g
 import {freightReach,freightDuration,freightCargoDescription} from '../shared/simulation/freight.js';
 import {smeltingPlan,smeltingDescription,assemblyState,assemblyDescription} from '../shared/simulation/materials.js';
 import {RESERVE_CAPACITY,DAMPENER_RANGE,DAMPENER_INTERVAL,hasGenerator,reserveTime} from '../shared/simulation/base-energy.js';
-import {REPAIR_AMOUNT,REPAIR_TIME,REPAIR_RANGE,repairStationTarget,ROCKET_MODULES} from '../shared/simulation/base-services.js';
+import {REPAIR_AMOUNT,REPAIR_TIME,REPAIR_RANGE,repairStationTarget,repairStationSupply,ROCKET_MODULES} from '../shared/simulation/base-services.js';
 import {items,footprints,outputs,feederConnection} from '../shared/simulation/factory.js';
 import {resources,capacity,craftLimit,machineResources,recipeFor,resourceKeys,STORAGE_CAPACITY,BUFFER_CAPACITY,totalCargo,freeCapacity,acceptsDeposit} from '../shared/simulation/inventory.js';
 import {INTERACT_RANGE} from '../shared/simulation/actions.js';
@@ -111,8 +111,8 @@ export function buildingStatus(p,{coreHealth,scanner,health=100,rocketModules,sa
       break;
     case 'repairbay': {
       const target=repairStationTarget(p,units,{coreHealth});
-      detail='1 руда → до +'+REPAIR_AMOUNT+' HP · радиус '+REPAIR_RANGE+' · цикл 5 с';
-      if(connected)title=!p.ore?'Загрузите руду':target?'Ремонт: '+items[target.kind]?.[0]:'Все объекты рядом исправны';
+      detail=(p.volumeGrid?'1 реголит или 3 камня':'1 руда')+' → до +'+REPAIR_AMOUNT+' HP · радиус '+REPAIR_RANGE+' · цикл 5 с';
+      if(connected)title=!repairStationSupply(p)?'Загрузите минеральный запас':target?'Ремонт: '+items[target.kind]?.[0]:'Все объекты рядом исправны';
       progress=clamp(p.elapsed/REPAIR_TIME);progressLabel='Цикл ремонта';break;
     }
     case 'fabricator':

@@ -1,7 +1,7 @@
 import {beltTrackPoint} from './belt-track-geometry.js';
 // Rigid low-poly visual bodies. Coordinates are in the same world units as
 // the existing sprite artists; no simulation or placement fields are changed.
-export const MESH_KINDS=Object.freeze(['relay','drill','furnace','machine','turret','dock','belt','crate','lamp','freight','feeder','battery','cooler','assembler','medbay','missionyard']);
+export const MESH_KINDS=Object.freeze(['relay','drill','furnace','machine','turret','dock','belt','crate','lamp','freight','feeder','battery','cooler','assembler','medbay','repairbay','missionyard']);
 export const isMeshKind=kind=>MESH_KINDS.includes(kind);
 // Design rule, not a list of arbitrary exceptions: a rigid modeled object
 // must occupy strictly more than four construction-grid cells.
@@ -162,6 +162,15 @@ class Model {
     for(const y of [-9,-3,3])this.box(14,y,6,2,41,1,[0xa2b4a8,0x5d6668,0x394751]);
     this.panels(-18,22.8,18,11,13,0x303744);this.panels(-16,23.5,14,13,9,0x5e7977);this.panels(8,22.8,13,12,12,0x374957);
     this.panels(13,23.5,3,14,8,0xdcbd89);this.panels(10,24.25,9,17,3,0xdcbd89);
+  }
+  repairbay(w,h){
+    this.chassis(w,h);this.box(-25,-23,50,46,6,16,[0x826b63,0x64504f,0x463b43]);
+    this.box(-24,-22,48,44,22,4,[0xaaa18d,0x6e625d,0x4c494c]);
+    this.box(-21,-19,20,34,26,13,[0x6e7472,0x505c5e,0x33404a]);
+    this.box(1,-17,20,30,26,7,[0x997c69,0x755855,0x4e3e49]);
+    for(const y of [-10,9])this.cylinder(10,y,33,4,8,0x8c817b,0x615c5a,8);
+    for(const z of [8,12,16,20])this.panels(-18,23.2,15,z,2,0x2d303a);
+    for(const x of [3,11,19])this.panels(x,23.3,3,11,12,0xc38d61);
   }
   missionyard(w,h){
     // Broad, weathered civil gantry. The expedition silhouette lives in the
@@ -325,6 +334,9 @@ export function buildingMechanismModel(kind,w,h,bodyDir=2,state={}){
   lens(0,12.6,9,7,3,on&&active?0x9fe5c2:amber);
   const t=active?Math.max(0,Math.min(1,phase)):0;
   m.box(5-t*12,-4,3.8,8,7.5,2,[on?0x95b6a6:0x647677,0x596d6a,0x3c474d]);
+ }else if(kind==='repairbay'){
+  const charge=Math.max(0,Math.min(3,Number(state.charge)||0));for(let i=0;i<3;i++)m.panels(3+8*i,23.5,4,11,11,i<charge?(active?0xbfe0bc:0xb6ac8b):0x554d4b);
+  m.box(-20,-8,17,14,39,2,[active?0x9cad97:0x717e7a,0x586967,0x39464d]);lens(-17,23.6,15,12,4,active?0xa9d9b2:amber);
  }else if(kind==='medbay'){
   const charge=Math.max(0,Math.min(3,Number(state.charge)||0));for(let i=0;i<3;i++)m.panels(-16+i*4,24.5,3,14+i*.6,5,i<charge&&on?0xa9d9b2:0x435b61);
   lens(8,24.6,10,6,3,on&&charge===3?0xa9d9b2:amber);
