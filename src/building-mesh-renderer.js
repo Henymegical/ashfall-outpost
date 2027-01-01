@@ -4,7 +4,7 @@ import {buildingMeshModel,buildingMechanismModel,buildingMeshEligible,volumeBuil
 import {basis,cameraSettings} from './projection.js';
 import {PIXEL_SIZE} from './pixel-brush.js';
 import {CELL} from '../shared/simulation/world.js';
-import {projectVolumeModelVertex,sameVolumeBuildingProjection,warpVolumeBeltPoint,unwarpVolumeBeltPoint} from './volume-building-projection.js';
+import {projectVolumeModelVertex,sameVolumeBuildingProjection,warpVolumeBeltPoint,unwarpVolumeBeltPoint,resolveVolumeDirectProjection} from './volume-building-projection.js';
 
 // Experimental hybrid: render the rigid mesh directly on the game's GPU into
 // a single small texture per type. Phaser composites that texture at the normal
@@ -152,8 +152,8 @@ function projected(m){
 // The same local physical projection used by the direct mesh pass.
 function projectedDirect(direct){
  if(direct.projected)return direct.projected;
- const out=[];if(!direct.model?.vertices||!direct.physical)return out;
- for(const v of [direct.model.vertices,direct.mechanismVertices??[]])for(let i=0;i<v.length;i+=21){const p=[];for(let j=i;j<i+21;j+=7)p.push(projectVolumeModelVertex(direct.physical,[v[j],v[j+1],v[j+2]+(direct.zOffset??.30)]));
+ const out=[],physical=resolveVolumeDirectProjection(direct);if(!direct.model?.vertices||!physical)return out;
+ for(const v of [direct.model.vertices,direct.mechanismVertices??[]])for(let i=0;i<v.length;i+=21){const p=[];for(let j=i;j<i+21;j+=7)p.push(projectVolumeModelVertex(physical,[v[j],v[j+1],v[j+2]+(direct.zOffset??.30)]));
   const xs=p.map(q=>q[0]),ys=p.map(q=>q[1]);out.push({p,l:Math.min(...xs),r:Math.max(...xs),t:Math.min(...ys),b:Math.max(...ys)});}
  return direct.projected=out;
 }

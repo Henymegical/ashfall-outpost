@@ -3,7 +3,7 @@ import {createPlanetVolume,vlength,vsub,vnorm,vdot} from '../shared/simulation/p
 import {physicalVolumeGridGround,volumePlacementLevel} from '../shared/simulation/volume-grid.js';
 import {makePlanetCamera,planetTangentBasis,projectPlanetPoint} from '../shared/simulation/planet-camera.js';
 import {volumeChartAxes,volumeArtGroup} from './volume-chart-art.js';
-import {volumeModelRayDistance,volumeBuildingProjection,projectVolumeModelVertex,volumeModelPoint,volumeBeltWarp,volumeBeltSlopeBand,warpVolumeBeltPoint,unwarpVolumeBeltPoint,sameVolumeBuildingProjection} from './volume-building-projection.js';
+import {volumeModelRayDistance,volumeBuildingProjection,projectVolumeModelVertex,volumeModelPoint,volumeBeltWarp,volumeBeltSlopeBand,warpVolumeBeltPoint,unwarpVolumeBeltPoint,sameVolumeBuildingProjection,updateVolumeDirectBeltPose,resolveVolumeDirectProjection} from './volume-building-projection.js';
 import {beltTrackPoint} from './belt-track-geometry.js';
 const world=createPlanetVolume(7),ground=(x,y)=>physicalVolumeGridGround(world,x,y,{accurate:true}),center=p=>ground(p.x+p.w/2,p.y+p.h/2);
 const camera=(target,yaw,pitch,zoom=1)=>makePlanetCamera(target,planetTangentBasis(target),{yaw,pitch,distance:580,perspective:.16,near:-600,zoom});
@@ -48,4 +48,27 @@ test('rigid click ray uses physical skewed chart axes and returns nearest solid 
  assert.ok(Math.abs(volumeModelRayDistance(at,axes,[tri(0),tri(7)],{origin:[15,25,70],direction:[0,0,-1]})-(40-7*Math.SQRT2))<1e-5);
  assert.equal(volumeModelRayDistance(at,axes,[tri(0)],{origin:[100,100,70],direction:[0,0,-1]}),null);
  assert.equal(volumeModelRayDistance(at,axes,[tri(0)],{origin:[15,25,70],direction:[0,0,1]}),null);
+});
+
+test('direct belt screen projection is deferred, exact on demand, and invalidated on rotation or new support',()=>{
+ const p={kind:'belt',x:2688,y:2720,w:32,h:32},o=center(p),axes=volumeChartAxes(world,p,o,{terrain:true,accurate:true});
+ const c1=camera(o,0,.785),c2=camera(o,1.3,.3);
+ const pose=updateVolumeDirectBeltPose(null,c1,o,axes,0,1,true);
+ assert.equal(pose.physical,null);assert.equal(pose.projected,null);
+ const projected=resolveVolumeDirectProjection(pose);assert.deepEqual(projected,volumeBuildingProjection(c1,o,axes,1));
+ assert.equal(resolveVolumeDirectProjection(pose),projected);
+ pose.projected=[1];pose.model={vertices:[1]};
+ assert.equal(updateVolumeDirectBeltPose(pose,c2,o,axes,2,2,false),pose);
+ assert.equal(pose.physical,null);assert.equal(pose.projected,null);assert.equal(pose.model,null);
+ const rotated=resolveVolumeDirectProjection(pose);assert.deepEqual(rotated,volumeBuildingProjection(c2,o,axes,1));assert.notDeepEqual(rotated,projected);
+});
+test('a direct belt uses its rendered 0.30-unit lift and physical support axis for pointer-ray depth',async()=>{
+ const {buildingMeshModel}=await import('./building-mesh-models.js');
+ const p={kind:'belt',x:2688,y:2720,w:32,h:32},o=center(p),axes=volumeChartAxes(world,p,o,{terrain:true,accurate:true});
+ const model=buildingMeshModel('belt',32,32,{dir:0,inDir:0,animated:true,bodyOnly:true});
+ const point=o.map((x,i)=>x+axes.up[i]*.30),ray={origin:point.map((x,i)=>x+axes.up[i]*40+axes.chartX[i]*9),direction:axes.up.map(x=>-x)};
+ const d=volumeModelRayDistance(point,axes,[model.vertices],ray,1);
+ assert.ok(d!==null&&d>0&&d<=40);
+ const miss={...ray,origin:ray.origin.map((x,i)=>x+axes.chartX[i]*100)};
+ assert.equal(volumeModelRayDistance(point,axes,[model.vertices],miss,1),null);
 });

@@ -14,6 +14,18 @@ export function volumeBuildingProjection(camera,point,axes,heightScale=Math.SQRT
  const depth=vectors.map(v=>vdot(v,camera.view));
  return {x:vectors.map((v,i)=>vdot(v,camera.right)-cx*blend*depth[i]),y:vectors.map((v,i)=>-vdot(v,camera.up)-cy*blend*depth[i]),depth,w:depth.map(v=>v*blend/denom)};
 }
+// The direct belt pass consumes world origin and axes, not a projected
+// texture. Defer the exact local screen projection until a pointer actually
+// reaches the conservative hit bound. Reuse the pose holder per belt.
+export function updateVolumeDirectBeltPose(pose,camera,point,axes,dir,inDir,animated){
+ const p=pose??{};p.camera=camera;p.point=point;p.axes=axes;p.dir=dir;p.inDir=inDir;p.animated=animated;
+ p.model=null;p.physical=null;p.projected=null;return p;
+}
+export function resolveVolumeDirectProjection(pose){
+ if(!pose)return null;
+ if(!pose.physical&&pose.camera&&pose.point&&pose.axes)pose.physical=volumeBuildingProjection(pose.camera,pose.point,pose.axes,1);
+ return pose.physical??null;
+}
 export function volumeModelPoint(point,axes,vertex,heightScale=Math.SQRT2){return vadd(point,vadd(vadd(vscale(axes.chartX,vertex[0]),vscale(axes.chartY,vertex[1])),vscale(axes.up,vertex[2]*heightScale)));}
 export function projectVolumeModelVertex(p,v){if(!p)return null;const w=1+vdot(p.w,v);return [vdot(p.x,v)/w,vdot(p.y,v)/w];}
 export function sameVolumeBuildingProjection(a,b,epsilon=.00035){

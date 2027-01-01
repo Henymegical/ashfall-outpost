@@ -25,6 +25,15 @@ export function projectPlanetPoint(camera,p){
  const d=vsub(p,camera.eye),z=vdot(d,camera.view);if(z<=camera.near||z>camera.far)return null;
  const blend=camera.perspective??1,s=camera.scale/(camera.distance*(1-blend)+z*blend);return {x:camera.width/2+vdot(d,camera.right)*s,y:camera.height/2-vdot(d,camera.up)*s,z,scale:s};
 }
+// A fresh camera object is constructed each render frame. A stationary
+// camera's exact rays are nevertheless identical, even as fog time changes.
+// Compare only optical inputs, with no angular approximation or quantization.
+export function samePlanetRayCamera(a,b){
+ if(a===b)return Boolean(a);if(!a||!b)return false;
+ for(const k of ['width','height','scale','distance','near','far','perspective'])if(a[k]!==b[k])return false;
+ for(const k of ['eye','view','right','up']){if(a[k]?.length!==3||b[k]?.length!==3)return false;for(let i=0;i<3;i++)if(a[k][i]!==b[k][i])return false;}
+ return true;
+}
 export function planetScreenRay(camera,x,y){
  const p=camera.perspective??1,offset=vadd(vscale(camera.right,(x-camera.width/2)/camera.scale),vscale(camera.up,(camera.height/2-y)/camera.scale));
  const origin=vadd(camera.eye,vscale(offset,camera.distance*(1-p))),direction=vnorm(vadd(camera.view,vscale(offset,p)));
