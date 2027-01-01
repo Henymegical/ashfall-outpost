@@ -7,7 +7,7 @@ const smooth=t=>{t=Math.max(0,Math.min(1,t));return t*t*(3-2*t);};
 export function volumeEntranceCutaway(world,position,depth=volumeDepth(world,position)){
  const cut=Math.max(0,Math.min(1,(depth-12)/65));
  if(cut===0||depth>115)return cut;
- const m=world.entrances.find(e=>e.entry&&vlength(vsub(e.surface,position))<225);
+ const m=[...world.entrances,...(world.riftFacility?.entrances??[])].find(e=>e.entry&&vlength(vsub(e.surface,position))<225);
  if(!m)return cut;
  const {forward}=m.entry,roofAt=p=>{
   const up=vnorm(p),limit=Math.max(54,volumeDepth(world,p)+25);

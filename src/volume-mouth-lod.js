@@ -4,7 +4,7 @@ import {raycastVolume} from '../shared/simulation/planet-volume-mesh.js';
 const smooth=t=>{t=Math.max(0,Math.min(1,t));return t*t*(3-2*t);};
 const mix3=(a,b,t)=>a.map((v,i)=>v+(b[i]-v)*t);
 export const MOUTH_RELIEF_RADIUS=225;
-function nearMouth(world,p){let d=Infinity;for(const m of world.entrances)for(const q of [m.surface,m.tunnel[1]]){const x=p[0]-q[0],y=p[1]-q[1],z=p[2]-q[2];d=Math.min(d,x*x+y*y+z*z);}return Math.sqrt(d);}
+function nearMouth(world,p){let d=Infinity;for(const m of [...world.entrances,...(world.riftFacility?.entrances??[])])for(const q of [m.surface,m.tunnel[1]]){const x=p[0]-q[0],y=p[1]-q[1],z=p[2]-q[2];d=Math.min(d,x*x+y*y+z*z);}return Math.sqrt(d);}
 export function physicalMouthRelief(world,radial){
  const n=vnorm(radial),radius=planetSurfaceRadius(world,n),base=vscale(n,radius-8),d=nearMouth(world,vscale(n,radius));
  if(d>=MOUTH_RELIEF_RADIUS)return {p:base,n,inset:0};

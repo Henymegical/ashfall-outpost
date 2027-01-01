@@ -1,3 +1,5 @@
+import {localCampaignSelection} from './volume-campaign-storage.js';
+import {volumeTestRequested} from './volume-test-access.js';
 import {createSurfaceTransport,serializeSurfaceTransport} from '../shared/simulation/surface-transport.js';
 import {createGroundResearch} from '../shared/simulation/ground-research.js';
 import {remoteSavedState} from './remote-surface-state.js';
@@ -14,16 +16,17 @@ const key=seed=>new URLSearchParams(globalThis.location?.search??'').get('world'
 const last='ashfall.lastSeed';
 export function selectWorld(){
   const url=new URL(location.href);
-  let seed=8237,save=null;
+  let seed=8237,save=null,campaignSelection=null;
   try {
     seed=Number(url.searchParams.get('seed')??localStorage.getItem(last)??8237)>>>0;
     localStorage.setItem(last,String(seed));
     const data=JSON.parse(localStorage.getItem(key(seed)));
     if(data?.generator===GENERATOR_VERSION&&data.seed===seed&&url.searchParams.get('world')!=='volume')save=data;
   }catch{ /* Storage can be disabled. Play in memory in that case. */ }
+  if(url.searchParams.get('world')==='volume'&&!url.searchParams.has('coop')){try{campaignSelection=localCampaignSelection(localStorage,seed,{isolated:volumeTestRequested(url.search)});seed=campaignSelection.seed;}catch{}}
   const button=document.getElementById('world');
   button.hidden=false;
-  button.textContent='Мир '+seed;
+  button.textContent=campaignSelection?.active==='rift'?'Разлом · '+campaignSelection.root:'Мир '+seed;
   button.onclick=()=>{
     const choice=window.prompt('Введите номер мира от 0 до 4294967295. Новый номер создаст мир, знакомый откроет сохранение.',String(crypto.getRandomValues(new Uint32Array(1))[0]));
     button.blur();
@@ -32,7 +35,7 @@ export function selectWorld(){
     url.searchParams.set('seed',choice);
     location.assign(url);
   };
-  return {seed,save};
+  return {seed,save,campaignSelection};
 }
 export function serializeWorld(s){
   const resources={};

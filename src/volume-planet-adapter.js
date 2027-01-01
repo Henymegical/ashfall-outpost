@@ -1,3 +1,6 @@
+import {volumeSaveKey,volumeTestRequested} from './volume-test-access.js';
+import {loadLocalCampaignSave} from './volume-campaign-storage.js';
+import {attachVolumeRiftVisual} from './volume-rift-visual.js';
 import {missionDepartureVisual} from '../shared/simulation/volume-mission-yard.js';
 import {attachVolumeWaterNavigation} from './volume-water-navigation.js';
 import {volumeFurnaceClearance,volumeFurnaceRate,volumeCoolerPreview} from '../shared/simulation/volume-thermal.js';
@@ -74,7 +77,11 @@ export function volumeWorldRequested(search=globalThis.location?.search??''){
 // recipes, factory state and authored sprite assets are still the same;
 // only the physical world and projection are replaced in this migration mode.
 export function attachVolumePlanet(scene,saved){
- const world=createPlanetVolume(scene.seed,saved?.volumeWorld??{}),actor=createVolumePlayer(world,saved?.volumePlayer??{}),parent=scene.game.canvas.parentElement;
+ // Read only the opted-in world profile at adapter construction; the
+ // worker remains the authority for actor state and replicated excavation.
+ let profileWorld=saved?.volumeWorld??{};
+ if(!new URLSearchParams(location.search).has('coop'))try{const raw=scene.campaignSelection?loadLocalCampaignSave(localStorage,scene.campaignSelection,volumeTestRequested()):JSON.parse(localStorage.getItem(volumeSaveKey(scene.seed,volumeTestRequested())));if(raw?.version===2&&raw.seed===scene.seed&&raw.volumeWorld?.profile)profileWorld={profile:raw.volumeWorld.profile};}catch{}
+ const world=createPlanetVolume(scene.seed,profileWorld),actor=createVolumePlayer(world,saved?.volumePlayer??{}),parent=scene.game.canvas.parentElement;
  const canvas=document.createElement('canvas');canvas.id='ashfall-volume-terrain';canvas.style.cssText='position:absolute;inset:0;width:100%;height:100%;image-rendering:pixelated;pointer-events:none;z-index:0';
  document.body.classList.add('volume-world');parent.style.position='relative';parent.insertBefore(canvas,scene.game.canvas);scene.game.canvas.style.position='relative';scene.game.canvas.style.zIndex='1';
  const renderer=createVolumeTerrainRenderer(canvas,world),camera=scene.cameras.main;
@@ -101,7 +108,7 @@ export function attachVolumePlanet(scene,saved){
  state.beginMissionView=id=>{if(graphicsSettings.enabled('cameraLock'))return false;state.missionViewControls={distance:state.distance,orbit:state.orbit.target,yaw:state.devCamera.targetYaw,pitch:state.devCamera.targetPitch,health:actor.health};return beginVolumeMissionView(state.missionView,id);};
  state.resetMissionView=()=>{resetVolumeMissionView(state.missionView);state.missionViewControls=null;};
  scene.events.once('shutdown',()=>{if(fogButton)document.body.append(fogButton);dock.remove();});
- const coopLink=document.querySelector('.coop-entry');if(coopLink){coopLink.href='?world=volume&coop=online&seed='+scene.seed;coopLink.textContent='Кооп';}scene.journey={view:null,trackSurface:o=>o,save:()=>null};
+ const coopLink=document.querySelector('.coop-entry');if(coopLink){coopLink.hidden=scene.campaignSelection?.serial!=null;coopLink.href='?world=volume&coop=online&seed='+scene.seed;coopLink.textContent='Кооп';}scene.journey={view:null,trackSurface:o=>o,save:()=>null};
  state.starterDeposits=createVolumeStarterDeposits(world);state.natural=new Map();state.naturalOverrides=new Map();state.natureRegion='';state.natureAnchor=null;state.pendingNature=[];state.natureWorker=null;state.natureToken=0;state.naturePrepareMs=0;state.natureRetiring=new Map();state.natureViews=new Set();state.natureQueueDrained=false;state.natureBusy=false;state.natureDirty=false;state.natureGeometryRevision=0;state.natureInstalledRevision=-1;
  state.rebuildCollision=()=>{state.placementIndex=null;state.levelGuardCache=null;state.placementLevelCache?.clear();const pos=actor.position;world.collideActor=withUndergroundHeadCollision(createVolumeCollisionIndex(world,scene.props.filter(p=>!p.volumeNatural||vlength(vsub(p.volumeApprox??=volumeUnitCenter(world,p),pos))<850)),()=>scene.snapshot?.volumeHaul?.head);};state.rebuildCollision();
  // Collision ends at the physical support change; the obsolete visual
@@ -513,7 +520,7 @@ export function attachVolumePlanet(scene,saved){
   state.directBeltFrame=state.beltBatch?.choose(scene.units)??false;state.frameNow=performance.now();beginVolumeBeltPoseFrame(state.beltPoseCache);state.beltBatch?.begin(time);state.rigidBatch?.begin();for(const p of scene.units)positionProp(p,dt,time);for(const p of state.natureViews){positionProp(p,dt,time);if(p.view?.visible)p.volumeLastVisible=performance.now();else if(performance.now()-(p.volumeLastVisible??0)>2500&&!naturePrepareVisible(p)){p.view?.destroy();p.crystalLight?.destroy();state.natureViews.delete(p);state.pendingNature.push(p);state.natureQueueSortDirty=true;state.natureQueueDrained=false;}}state.drawVolumeShadows?.(time);
   if(state.orbit.yaw===state.orbit.target&&!scene.inBag&&!scene.walking&&delta<21)warmEquipmentArt(scene);
   for(const e of scene.enemies??[]){const point=volumeUnitCenter(world,{x:e.x,y:e.y,w:0,h:0,volumeGrid:true}),q=projectPlanetPoint(state.camera,point);if(e.view?.scene)e.view.setVisible(surface&&Boolean(q)).setPosition(q?.x??0,q?.y??0).setDepth(10000+state.camera.far-(q?.z??0));}
-  state.drawPeers?.(time);state.drawCombat?.(time,dt);state.drawCaveNavigation?.(time);state.drawWaterLead?.(time);state.drawAtmosphere?.(time);state.drawVolumeLights?.(time);renderer.render(state.camera,actor.position,lights,state.caveBillboards??[],state.surfaceLightField??null,[...(state.collectVolumeOre?.()??[]),...(state.collectVolumeHaul?.()??[])],state.updateVolumeParticles?.(time,delta)??null);
+  state.drawPeers?.(time);state.drawCombat?.(time,dt);state.drawCaveNavigation?.(time);state.drawWaterLead?.(time);state.drawAtmosphere?.(time);state.drawVolumeLights?.(time);renderer.render(state.camera,actor.position,lights,state.caveBillboards??[],state.surfaceLightField??null,[...(state.collectVolumeOre?.()??[]),...(state.collectVolumeHaul?.()??[]),...(state.collectRiftHardware?.()??[])],state.updateVolumeParticles?.(time,delta)??null,state.collectRiftWater?.()??[]);
   scene.effects?.setVisible(false);
   if(scene.building||state.levelMode){state.aim=null;state.hoverUnit=null;}
   else if(time-(state.lastAimAt??-Infinity)>60||state.lastAimPointerX!==scene.input.activePointer.x||state.lastAimPointerY!==scene.input.activePointer.y){state.lastAimAt=time;state.lastAimPointerX=scene.input.activePointer.x;state.lastAimPointerY=scene.input.activePointer.y;state.aim=miningTarget();state.hoverUnit=scene.pointerInGame&&state.cutaway<.25?scene.targetUnit(false):null;}
@@ -522,6 +529,6 @@ export function attachVolumePlanet(scene,saved){
  };
  state.serialize=()=>({volumeWorld:serializePlanetVolume(world),volumePlayer:serializeVolumePlayer(actor)});
  updateCamera();renderer.render(state.camera,actor.position);scene.updateStatus();
- createVolumeSurfaceDepthPass(scene,state);state.beltBatch=createVolumeBeltBatch(scene,state);state.rigidBatch=createVolumeRigidBatch(scene,state);attachVolumeOreStream(scene,state);attachVolumeHaulVisual(scene,state);attachVolumeCombatVisual(scene,state);attachVolumeCaveDecor(scene,state);attachVolumeCaveNavigation(scene,state);attachVolumeWaterNavigation(scene,state);attachVolumeAtmosphere(scene,state,applyVolumeImageFog);attachVolumeLighting(scene,state,anchor);attachVolumeShadows(scene,state,anchor);attachVolumeParticles(scene,state);if(volumeSessionRequested())attachVolumeSession(scene,state);
+ createVolumeSurfaceDepthPass(scene,state);state.beltBatch=createVolumeBeltBatch(scene,state);state.rigidBatch=createVolumeRigidBatch(scene,state);attachVolumeOreStream(scene,state);attachVolumeHaulVisual(scene,state);attachVolumeRiftVisual(scene,state);attachVolumeCombatVisual(scene,state);attachVolumeCaveDecor(scene,state);attachVolumeCaveNavigation(scene,state);attachVolumeWaterNavigation(scene,state);attachVolumeAtmosphere(scene,state,applyVolumeImageFog);attachVolumeLighting(scene,state,anchor);attachVolumeShadows(scene,state,anchor);attachVolumeParticles(scene,state);if(volumeSessionRequested())attachVolumeSession(scene,state);
  return state;
 }

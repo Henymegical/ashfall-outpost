@@ -8,6 +8,7 @@ export function createVolumeSaveLifecycle(storage,key,getSession){
   save(){if(retired)return false;const session=getSession();return session?.save?write(session.save()):false;},
   async saveAsync(){if(retired)return false;const session=getSession();if(!session?.save)return false;return write(session.saveAsync?await session.saveAsync():session.save());},
   discard(){if(retired)return false;retired=true;try{storage().removeItem(key);return true;}catch(error){retired=false;throw error;}},
+  retire(){retired=true;},
   get retired(){return retired;},
  };
 }

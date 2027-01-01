@@ -83,8 +83,8 @@ class Planet extends Phaser.Scene {
   create({ returning, position, gridVisible } = {}) {
     this.viewAngle=cameraSettings.yaw;
     this.surfaceRelief=true;
-    const {seed,save}=selectWorld();
-    this.seed=seed;this.volumeMode=volumeWorldRequested();
+    const {seed,save,campaignSelection}=selectWorld();
+    this.seed=seed;this.campaignSelection=campaignSelection;this.volumeMode=volumeWorldRequested();
     useTerrain(createTerrain(seed,this.volumeMode?{extended:false,remote:false}:{}));
     this.props = this.volumeMode?[]:createProps();
     if(!this.volumeMode) this.props.push({ ...caveMouth });registerPropIndex(this.props);

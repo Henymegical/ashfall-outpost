@@ -5,7 +5,7 @@ import {vlength,vsub} from '../shared/simulation/planet-volume.js';
 export function fillVolumeMouthVisual(world,position,origins,directions){
  origins.fill(0);directions.fill(0);
  let first=null,second=null,a=2200,b=2200;
- for(const mouth of world.entrances??[]){
+ for(const mouth of [...(world.entrances??[]),...(world.riftFacility?.entrances??[])]){
   if(!mouth.entry)continue;
   const distance=vlength(vsub(mouth.surface,position));
   if(distance<a){second=first;b=a;first=mouth;a=distance;}

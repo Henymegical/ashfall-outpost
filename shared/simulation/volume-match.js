@@ -1,3 +1,4 @@
+import {createRiftHydrology,serializeRiftHydrology,commandRiftPump,riftWaterAt} from './volume-rift-facility.js';
 import {normalizeVolumeSmeltingWitness} from './volume-smelting-witness.js';
 import {normalizeVolumeAssemblyWitness} from './volume-assembly-witness.js';
 import {restoreMissionUnit} from './volume-mission-yard.js';
@@ -10,8 +11,8 @@ import {recordVolumeCatalogue} from './volume-catalogue.js';
 import {retireVolumeMovement} from './volume-input.js';
 import {restoredVolumeIdentity} from './volume-save-state.js';
 import {upgradeVolumeFieldGear} from './volume-field-gear.js';
-import {initializeVolumeCombat,serializeVolumeCombat,fireVolumePlayer,startVolumeRaid} from './volume-combat.js';
-import {createPlanetVolume,serializePlanetVolume,volumeDepth,volumeTemperature,excavateVolume,manualVolumeDigPlan,vadd,vsub,vscale,vnorm,vlength,VOLUME_DIG_REACH,VOLUME_RADIUS} from './planet-volume.js';
+import {initializeVolumeCombat,serializeVolumeCombat,fireVolumePlayer,startVolumeRaid,lineClearVolume} from './volume-combat.js';
+import {createPlanetVolume,serializePlanetVolume,volumeDepth,volumeTemperature,sampleVolumeDensity,excavateVolume,manualVolumeDigPlan,vadd,vsub,vscale,vnorm,vlength,VOLUME_DIG_REACH,VOLUME_RADIUS} from './planet-volume.js';
 import {createVolumePlayer,stepVolumePlayer,serializeVolumePlayer} from './planet-volume-player.js';
 import {radialToVolumeGrid,canonicalVolumeCell,physicalVolumeGridGround,volumeUnitCenter,volumeFootprintLevel,volumePlacementLevel,validVolumeFootprint,volumeDistanceToFootprint,createVolumeCollisionIndex,createVolumeFootprintIndex,VOLUME_GRID_SPAWN} from './volume-grid.js';
 import {volumeSurfaceProps,startVolumeUnits,createVolumeStarterDeposits} from './volume-surface.js';
@@ -38,6 +39,7 @@ const MAX_WAIT=240,MAX_MOVE_QUEUE=6;
 export function initializeVolumeMatch(match,raw={},{testAccess=false}={}){
  raw??={};match.volumeTestAccess=testAccess===true;match.testKitIssued=match.volumeTestAccess&&raw.testKitIssued===true;match.testBatteryIssued=match.volumeTestAccess&&raw.testBatteryIssued===true;match.testCoolerIssued=match.volumeTestAccess&&raw.testCoolerIssued===true;match.testAssemblerIssued=match.volumeTestAccess&&raw.testAssemblerIssued===true;match.testMedbayIssued=match.volumeTestAccess&&raw.testMedbayIssued===true;
  const world=match.volumeWorld=createPlanetVolume(match.terrain.seed??7,raw.volumeWorld??{});
+ if(world.riftFacility)match.riftHydrology=createRiftHydrology(world.riftFacility,p=>sampleVolumeDensity(world,p),raw.riftHydrology);
  match.volumeNaturalOverrides=new Map(Array.isArray(raw.natural)?raw.natural:[]);
  const restored=Array.isArray(raw.units)?raw.units.filter(p=>slots.includes(p.kind)&&validVolumeFootprint(p)).map(p=>Object.assign(unit(p.kind,p.x,p.y,p.dir,p.portLane),p,{volumeGrid:true,volumeAutoWitness:normalizeVolumeAutoWitness(p),volumeAssemblyWitness:normalizeVolumeAssemblyWitness(p),...normalizeVolumeSmeltingWitness(p)})):null;
  match.units=restored??startVolumeUnits(unit);for(const p of match.units){restoreVolumeThermal(world,p);restoreMissionUnit(p);}for(const p of match.units)if(p.kind==='battery'){p.elapsed=p.volumeBatteryFormat==='kj1'?volumeBatteryEnergy(p):0;p.process='';p.volumeBatteryFormat='kj1';}match.unitsById=new Map(match.units.map(p=>[p.id??propId(p),p]));Object.assign(match,restoredVolumeIdentity(raw,match.unitsById));
@@ -105,6 +107,7 @@ function aimVolume(world,actor,direction,reach=VOLUME_DIG_REACH){
 export function parseVolumeCommand(raw){
  if(!raw||typeof raw!=='object')return null;
  if(raw.type==='volume-haul')return parseVolumeHaulCommand(raw);
+ if(raw.type==='volume-rift-pump')return Number.isSafeInteger(raw.id)&&raw.id>=1&&typeof raw.enabled==='boolean'?{type:raw.type,id:raw.id,enabled:raw.enabled}:null;
  if(raw.type==='volume-move'){
   if(!Number.isSafeInteger(raw.seq)||raw.seq<1||![-1,0,1].includes(raw.x)||![-1,0,1].includes(raw.y)||!Number.isFinite(raw.yaw)||Math.abs(raw.yaw)>Math.PI*10000)return null;
   return {type:raw.type,seq:raw.seq,x:raw.x,y:raw.y,yaw:raw.yaw%(Math.PI*2),jump:raw.jump===true};
@@ -134,6 +137,7 @@ export function volumeCommand(match,player,command){
   if(command.id<=player.volumeLastAction)return {error:'stale-action'};
   player.volumeLastAction=command.id;
   if(command.type==='volume-haul')return commandVolumeHaul(match,player,command);
+  if(command.type==='volume-rift-pump'){const actor=player.volumeActor;return {error:commandRiftPump(match.riftHydrology,actor.position,command.enabled,(a,b)=>lineClearVolume(match.volumeWorld,vadd(a,vscale(actor.frame.up,16)),b))};}
   if(command.type==='volume-fire')return fireVolumePlayer(match,player,command.direction);
   if(command.type==='volume-backfill'){
    if(player.zone!=='volume')return {error:'wrong-zone'};if(match.time<(player.volumeLevelAt??0))return {error:'cooldown'};
@@ -216,7 +220,8 @@ export function stepVolumeMatchActor(match,player,dt){
  const active=input??(match.time-player.volumeMove.received<=MAX_WAIT?{...player.volumeMove,jump:false}:{x:0,y:0,yaw:player.volumeMove.yaw,jump:false});
  const moving=Math.hypot(active.x,active.y)>0;
  if(moving){player.volumeMine=null;player.facingX=active.x;player.facingY=-active.y;}
- const travel=stepVolumePlayer(match.volumeWorld,actor,{...active,preserveFacing:match.time<(player.volumeAimUntil??0)},dt);player.moving=moving&&travel>.1;player.moveAck=player.volumeAck;
+ const water=riftWaterAt(match.riftHydrology,actor.position),waterScale=water?.submerged?Math.max(.15,1-water.depth/22):1;
+ const travel=stepVolumePlayer(match.volumeWorld,actor,{...active,jump:active.jump&&!water?.submerged,speedScale:waterScale,...(match.riftHydrology?{waterDepthAt:point=>riftWaterAt(match.riftHydrology,point)?.depth??0}:{}),preserveFacing:match.time<(player.volumeAimUntil??0)},dt);player.moving=moving&&travel>.1;player.moveAck=player.volumeAck;
  if(actor.health<=0){
   const fresh=createVolumePlayer(match.volumeWorld);Object.assign(actor,fresh);clearVolumeActor(player);player.volumeSurvey=createVolumeSurvey({},actor.position);
  }
@@ -247,7 +252,7 @@ export function stepVolumeMatchActor(match,player,dt){
  }
 }
 export const projectVolumeActor=player=>({...serializeVolumePlayer(player.volumeActor),grounded:player.volumeActor.grounded,vertical:player.volumeActor.vertical,heat:player.volumeActor.heat,jumpCooldown:player.volumeActor.jumpCooldown??0,ack:player.volumeAck,moving:player.moving,connected:player.connected,facing:[player.facingX,player.facingY],mining:player.volumeMine?.elapsed??0,...(player.volumeMine&&!player.volumeMine.targetId?{miningDirection:player.volumeMine.direction}:{}),...(player.volumeMineResult?.impact?{miningImpact:player.volumeMineResult.impact}:{})});
-export const serializeVolumeMatch=match=>({version:2,...(match.volumeTestAccess?{testKitIssued:match.testKitIssued,testBatteryIssued:match.testBatteryIssued,testCoolerIssued:match.testCoolerIssued,testAssemblerIssued:match.testAssemblerIssued,testMedbayIssued:match.testMedbayIssued}:{}),seed:match.volumeWorld.seed,nextId:match.nextId,wave:match.wave,phase:match.phase,volumeWorld:serializePlanetVolume(match.volumeWorld),volumeActors:Object.fromEntries([...match.players].map(([id,p])=>[id,serializeVolumePlayer(p.volumeActor)])),units:[...match.unitsById].map(([id,p])=>({...p,id,deposit:undefined})),natural:[...match.volumeNaturalOverrides],research:match.research,rocketModules:match.rocketModules,coreHealth:match.coreHealth,powerOverride:match.powerOverride,combat:serializeVolumeCombat(match),haul:serializeVolumeHaul(match),players:Object.fromEntries([...match.players].map(([id,p])=>[id,{actor:serializeVolumePlayer(p.volumeActor),bag:p.bag,stock:p.stock,gear:p.gear,savedHp:p.savedHp,equipped:p.equipped,survey:p.volumeSurvey}]))});
+export const serializeVolumeMatch=match=>({version:2,...(match.volumeTestAccess?{testKitIssued:match.testKitIssued,testBatteryIssued:match.testBatteryIssued,testCoolerIssued:match.testCoolerIssued,testAssemblerIssued:match.testAssemblerIssued,testMedbayIssued:match.testMedbayIssued}:{}),seed:match.volumeWorld.seed,nextId:match.nextId,wave:match.wave,phase:match.phase,volumeWorld:serializePlanetVolume(match.volumeWorld),...(match.riftHydrology?{riftHydrology:serializeRiftHydrology(match.riftHydrology)}:{}),volumeActors:Object.fromEntries([...match.players].map(([id,p])=>[id,serializeVolumePlayer(p.volumeActor)])),units:[...match.unitsById].map(([id,p])=>({...p,id,deposit:undefined})),natural:[...match.volumeNaturalOverrides],research:match.research,rocketModules:match.rocketModules,coreHealth:match.coreHealth,powerOverride:match.powerOverride,combat:serializeVolumeCombat(match),haul:serializeVolumeHaul(match),players:Object.fromEntries([...match.players].map(([id,p])=>[id,{actor:serializeVolumePlayer(p.volumeActor),bag:p.bag,stock:p.stock,gear:p.gear,savedHp:p.savedHp,equipped:p.equipped,survey:p.volumeSurvey}]))});
 export function reconcileVolumeHealth(match,player){
  if(!player.volumeActor)return;player.volumeActor.health=player.health;syncVolumeCoordinates(match,player);
 }

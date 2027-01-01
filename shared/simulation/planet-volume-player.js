@@ -54,12 +54,12 @@ export function createVolumePlayer(world,raw={}){
  orientVolumePlayer(actor,raw.facingWorld);return actor;
 }
 export function stepVolumePlayer(world,p,input,ms){
- const dt=clamp(Number(ms)||0,0,50)/1000;if(!dt)return 0;
+ const dt=clamp(Number(ms)||0,0,50)/1000;if(!dt)return 0;const wasGrounded=p.grounded;
  const x=clamp(Number(input?.x)||0,-1,1),y=clamp(Number(input?.y)||0,-1,1),len=Math.hypot(x,y),yaw=Number.isFinite(input?.yaw)?input.yaw:0,old=[...p.position],frame=p.frame;
  const c=Math.cos(yaw),s=Math.sin(yaw),right=vadd(vscale(frame.right,c),vscale(frame.forward,s)),forward=vadd(vscale(frame.forward,c),vscale(frame.right,-s));
  let position=p.position;
  if(len){
-  const maxSpeed=(p.moveSpeed??VOLUME_WALK_SPEED)*(p.heat>120?clamp(1-(p.heat-120)/720,.3,1):1),distance=maxSpeed*dt;
+  const maxSpeed=(p.moveSpeed??VOLUME_WALK_SPEED)*clamp(Number.isFinite(input?.speedScale)?input.speedScale:1,.1,1)*(p.heat>120?clamp(1-(p.heat-120)/720,.3,1):1),distance=maxSpeed*dt;
   const move=vadd(vscale(right,x/len*distance),vscale(forward,y/len*distance));if(!input?.preserveFacing)orientVolumePlayer(p,move);const target=vadd(position,move),attempt=sweep(world,position,target);
   if(!attempt.blocked)position=attempt.position;
   else if(p.grounded){
@@ -99,6 +99,10 @@ export function stepVolumePlayer(world,p,input,ms){
  position=fall.position;p.grounded=fall.blocked&&p.vertical<=0;
  if(p.grounded||fall.blocked&&p.vertical>0)p.vertical=0;
  else if(p.vertical<0){const support=groundProbe(world,position,3);if(support){position=support.position;p.vertical=0;p.grounded=true;}}
+ // A sealed suit can wade, but without a swimming system it cannot
+ // advance deeper into a flooded passage beyond the safe wading depth.
+ // An actor caught by a rising basin can always retreat or move sideways.
+ if(len&&input?.waterDepthAt){const from=input.waterDepthAt(old),to=input.waterDepthAt(position);if(to>9&&to>from+.12){position=old;p.vertical=0;p.grounded=wasGrounded;}}
  const facingFrame=planetTangentBasis(frame.up,p.facingWorld??frame.forward);p.position=position;p.frame=carryPlanetHeading(frame,position);p.facingWorld=carryPlanetHeading(facingFrame,position).forward;p.heat=volumeTemperature(world,position);
  if(p.heat>170)p.health=Math.max(0,p.health-(p.heat-170)*dt*.022);
  const travel=vlength(vsub(position,old));p.travel+=travel;return travel;

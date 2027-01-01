@@ -1,3 +1,10 @@
+import {campaignSaveStorage,loadLocalCampaignSave,commitCampaignTravel,resetCampaignWorld} from './volume-campaign-storage.js';
+import {campaignRiftSeed,CAMPAIGN_CARGO_LIMIT} from '../shared/simulation/volume-campaign.js';
+import {createMatch,addPlayer} from '../shared/simulation/match.js';
+import {serializeVolumeMatch} from '../shared/simulation/volume-match.js';
+import {RIFT_PROFILE} from '../shared/simulation/volume-rift-facility.js';
+import {volumeDistanceToFootprint} from '../shared/simulation/volume-grid.js';
+import {resourceKeys,resources} from '../shared/simulation/inventory.js';
 import {volumeTestRequested,volumeSaveKey,volumeTestURL,seedVolumeTestCopy} from './volume-test-access.js';
 import {volumeFogAt,applyVolumeGraphicsFog} from './volume-distance-fog.js';
 import {createVolumeSaveLifecycle} from './volume-save-lifecycle.js';
@@ -62,7 +69,7 @@ export function attachVolumeSession(scene,state){
   pending=s.phase==='lost'||s.phase==='won'?[]:pending.filter(p=>p.seq>raw.ack);
   Object.assign(actor,{position:[...raw.position],frame:planetTangentBasis(raw.position,raw.forward),health:raw.health,facingWorld:raw.facingWorld&&((scene.time.now-(state.shotAt??-Infinity))>VOLUME_PLAYER_AIM_HOLD||first)?[...raw.facingWorld]:actor.facingWorld,grounded:raw.grounded,vertical:raw.vertical,heat:raw.heat,jumpCooldown:raw.jumpCooldown,travel:raw.travel});
   if(first){state.renderPosition=[...actor.position];state.cutaway=volumeEntranceCutaway(world,actor.position);state.cutProbe=state.cutaway;state.cutProbeAt=-Infinity;state.natureDirty=true;}
-  for(const input of pending)stepVolumePlayer(world,actor,{...input,preserveFacing:scene.time.now-(state.shotAt??-Infinity)<VOLUME_PLAYER_AIM_HOLD},STEP_MS);
+  for(const input of pending)stepVolumePlayer(world,actor,{...(state.riftWaterInput?.(input,actor.position,s.volumeRift)??input),preserveFacing:scene.time.now-(state.shotAt??-Infinity)<VOLUME_PLAYER_AIM_HOLD},STEP_MS);
   const delta=vsub(prior,actor.position);if(first||vlength(delta)>1.5)volumeMotionRebase(motion,actor.position,first);
   scene.snapshot=s;scene.health=raw.health;scene.phase=s.phase;scene.wave=s.wave;scene.online=s.online;scene.powerOverride=s.powerOverride;scene.threatLevel=s.threatLevel;
   if(s.bag)Object.assign(gameState,s.bag,{coreHealth:s.coreHealth});
@@ -110,7 +117,7 @@ export function attachVolumeSession(scene,state){
   accumulator+=dt;let traveled=0;
   while(accumulator>=STEP_MS){accumulator-=STEP_MS;
    const cmd={type:'volume-move',seq:++sequence,x,y,yaw:devCameraMovementYaw(state.devCamera,state.yaw),jump:!!state.jumpPending};state.jumpPending=false;session.send(cmd);pending.push(cmd);
-   if(pending.length>24)pending.shift();volumeMotionTick(motion,actor.position);traveled+=stepVolumePlayer(world,actor,{...cmd,preserveFacing:scene.time.now-(state.shotAt??-Infinity)<VOLUME_PLAYER_AIM_HOLD},STEP_MS);
+   if(pending.length>24)pending.shift();volumeMotionTick(motion,actor.position);traveled+=stepVolumePlayer(world,actor,{...(state.riftWaterInput?.(cmd,actor.position)??cmd),preserveFacing:scene.time.now-(state.shotAt??-Infinity)<VOLUME_PLAYER_AIM_HOLD},STEP_MS);
   }
   const visual=renderVolumeMotion(motion,actor.position,accumulator/STEP_MS,dt,Boolean(x||y));state.renderPosition=visual.position;state.renderGait=visual.gait;state.renderWalkPhase=visual.phase;state.visualSpeed=visual.speed;state.renderMoving=visual.moving;state.motionMetrics??=[];if(x||y){state.motionMetrics.push({dt,travel:visual.travel,gait:visual.gait});if(state.motionMetrics.length>180)state.motionMetrics.shift();}
   return visual.travel;
@@ -131,21 +138,40 @@ export function attachVolumeSession(scene,state){
   const p=scene.openUnit??scene.targetUnit();if(!p?.id)return feedback('Наведи курсор на постройку');
   if(key==='R')state.dispatch('rotate',{unitId:p.id,body:true});else if(key==='Z')state.dispatch('rotate',{unitId:p.id});else if(key==='X')state.dispatch('demolish',{unitId:p.id});else if(key==='C')state.dispatch('transfer',{unitId:p.id,resource:'all',direction:'withdraw',quantity:null});else if(key==='V')state.dispatch('transfer',{unitId:p.id,resource:'ore',direction:'deposit',quantity:1});
  };
+ const selection=scene.campaignSelection??{root:scene.seed,seed:scene.seed,active:'origin',serial:null};
  const saveKey=volumeSaveKey(scene.seed,testAccess);
  state.volumeTestAccess=testAccess;
- let raw=null;if(solo)try{const data=JSON.parse(localStorage.getItem(saveKey));if(data?.version===2&&data.seed===scene.seed)raw=data;}catch{}
- const persistence=createVolumeSaveLifecycle(()=>localStorage,saveKey,()=>session);
+ let raw=null;if(solo)try{const data=loadLocalCampaignSave(localStorage,selection,testAccess);if(data?.version===2&&data.seed===scene.seed)raw=data;}catch{}
+ const persistence=createVolumeSaveLifecycle(()=>campaignSaveStorage(localStorage,selection),saveKey,()=>session);
  const save=()=>{if(!solo)return;try{persistence.save();}catch{scene.message('Не удалось записать сохранение');}};
  scene.saveProgress=save;
  scene.saveProgressAsync=async()=>{if(!solo)return false;try{return await persistence.saveAsync();}catch{return false;}};
- state.switchVolumeTest=async()=>{if(!solo)return false;const url=volumeTestURL(location.href,!testAccess);if(!url||!await scene.saveProgressAsync())return false;try{if(!testAccess)seedVolumeTestCopy(localStorage,scene.seed);}catch{return false;}location.href=url;return true;};
+ state.switchVolumeTest=async()=>{if(!solo||selection.serial!==null)return false;const url=volumeTestURL(location.href,!testAccess);if(!url||!await scene.saveProgressAsync())return false;try{if(!testAccess)seedVolumeTestCopy(localStorage,scene.seed);}catch{return false;}location.href=url;return true;};
+ if(solo&&!testAccess){
+  const travel=document.createElement('section');travel.id='volume-campaign-travel';travel.className='volume-haul-panel';travel.hidden=true;
+  const labels=resourceKeys.filter(k=>k!=='medgel').map(k=>'<option value="'+k+'">'+resources[k]+'</option>').join('');
+  travel.innerHTML='<header>ЭКСПЕДИЦИЯ <span data-campaign-destination></span></header><div data-campaign-text></div><div class="haul-actions"><select aria-label="Груз">'+labels+'</select><input aria-label="Количество груза" type="number" min="0" max="'+CAMPAIGN_CARGO_LIMIT+'" value="0" style="width:48px"><button type="button">Перелёт</button></div>';
+  document.getElementById('game')?.append(travel);const select=travel.querySelector('select'),amount=travel.querySelector('input'),depart=travel.querySelector('button');
+  const from=selection.active,nearDeparture=()=>{const p=actor.position;if(volumeDepth(world,p)>26)return false;const pad=from==='origin'?scene.units.find(u=>u.kind==='missionyard'&&u.process==='departed'&&u.hp>0):scene.units.find(u=>u.kind==='relay'&&u.hp>0);return Boolean(pad&&volumeDistanceToFootprint(p,pad,world.radius)<=105);};
+  const canTravel=()=>selection.serial!==null||Boolean(scene.snapshot?.research?.volume?.firstDeparture===1&&scene.units.some(u=>u.kind==='missionyard'&&u.process==='departed'));
+  let traveling=false;const refresh=()=>{const unlocked=canTravel(),near=nearDeparture();travel.hidden=!unlocked||!near||scene.inBag||state.menuOpen||scene.phase==='lost';if(travel.hidden)return;travel.querySelector('[data-campaign-destination]').textContent=from==='origin'?'→ РАЗЛОМ':'→ БАЗОВЫЙ МИР';travel.querySelector('[data-campaign-text]').textContent='Последующая экспедиция · груз до 8 ед. Остальное остаётся на этой базе.';depart.disabled=traveling;};
+  const timer=scene.time.addEvent({delay:250,loop:true,callback:refresh});scene.events.once('shutdown',()=>{timer.remove();travel.remove();});
+  depart.onclick=async()=>{if(traveling||!canTravel()||!nearDeparture()||!session)return;const n=Number(amount.value),k=select.value;if(!Number.isSafeInteger(n)||n<0||n>CAMPAIGN_CARGO_LIMIT||n>(scene.snapshot?.bag?.[k]??0)){feedback('Проверь груз: максимум 8 единиц из рюкзака');return;}traveling=true;depart.disabled=true;
+   session.setPaused?.(true);
+   try{const save=await (session.saveAsync?.()??session.save());if(!save)throw Error('Сохранение недоступно');let destination=null;if(selection.serial===null){const seed=campaignRiftSeed(selection.root),next=createMatch(0,seed,{volume:true,raw:{volumeWorld:{profile:RIFT_PROFILE}}});addPlayer(next,'local');destination=serializeVolumeMatch(next);}
+    const result=commitCampaignTravel(localStorage,selection,save,destination,n?{[k]:n}:{});if(result.error)throw Error(result.error);
+    persistence.retire();session.close();const url=new URL(location.href);url.searchParams.set('seed',String(selection.root));location.assign(url);
+   }catch(e){feedback('Перелёт не выполнен: '+e.message);traveling=false;depart.disabled=false;session.setPaused?.(false);}
+  };
+ }
+
  if(solo){scene.time.addEvent({delay:5000,loop:true,callback:save});window.addEventListener('pagehide',save);}
  restartButton.onclick=()=>{
   if(scene.phase!=='lost'&&scene.phase!=='won'||restartPending||state.restarting)return;
   if(!solo){if(!connected||!session)return;restartPending=true;restartButton.disabled=true;const id=++action;commands.set(id,{type:'restart'});session.send({type:'restart',id});return;}
   // Retire every writer before deleting this seed. In-flight worker saves
   // and pagehide must not resurrect the defeated save during reload.
-  state.restarting=true;try{persistence.discard();}catch{state.restarting=false;feedback('Не удалось очистить сохранение этого мира');return;}
+  state.restarting=true;try{if(selection.serial!==null){const next=createMatch(0,scene.seed,{volume:true,raw:selection.active==='rift'?{volumeWorld:{profile:RIFT_PROFILE}}:{}});addPlayer(next,'local');if(!resetCampaignWorld(localStorage,selection,serializeVolumeMatch(next)))throw Error('Campaign reset failed');persistence.retire();}else persistence.discard();}catch{state.restarting=false;feedback('Не удалось очистить сохранение этого мира');return;}
   restartButton.disabled=true;window.removeEventListener('pagehide',save);state.resetCaveNavigation?.(true);session?.setPaused?.(true);location.reload();
  };
  scene.events.once('shutdown',()=>{save();ended=true;session?.close();window.removeEventListener('pagehide',save);for(const view of peerViews.values())view.destroy();});

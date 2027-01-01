@@ -6,7 +6,7 @@ import { slots } from '../simulation/factory.js';
 import { resourceKeys,conveyorResources } from '../simulation/inventory.js';
 
 // Physical mine cable now also carries an authoritative portable extraction head and automatic load commands.
-export const PROTOCOL_VERSION = 58;
+export const PROTOCOL_VERSION = 59;
 export const ROOM_NAME = 'outpost';
 export const COMMAND_MESSAGE = 'command';
 export const RESULT_MESSAGE = 'command-result';
@@ -159,6 +159,7 @@ export function readSnapshot(state, playerId) {
   }
   const haul=state.volumeHaul?JSON.parse(state.volumeHaul):null;
   return {
+    volumeRift:state.volumeRift?JSON.parse(state.volumeRift):null,
     volumeHaul:haul?{...haul,points:JSON.parse(state.volumeHaulRoute||'[]')}:null,
     version: state.version,
     worldMode:state.worldMode??'legacy',volumeSeed:state.volumeSeed,volumeRevision:state.volumeRevision,volumeActors:Object.fromEntries(Object.entries(state.volumeActors??{}).map(([id,v])=>[id,typeof v==='string'?JSON.parse(v):v])),volumeEnemies:Object.fromEntries(Object.entries(state.volumeEnemies??{}).map(([id,v])=>[id,typeof v==='string'?JSON.parse(v):v])),volumeShots:Object.fromEntries(Object.entries(state.volumeShots??{}).map(([id,v])=>[id,typeof v==='string'?JSON.parse(v):v])),

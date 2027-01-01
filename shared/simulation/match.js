@@ -1,3 +1,4 @@
+import {stepRiftHydrology} from './volume-rift-facility.js';
 import {advanceVolumeThermal} from './volume-thermal.js';
 import {advanceVolumeHaulMatch} from './volume-haul-match.js';
 import {VOLUME_DRILL_MATERIALS} from './materials.js';
@@ -529,7 +530,7 @@ export function stepMatch(match,dt=STEP_MS){
 }
 function advance(match,dt){
   if (finished(match)) return;
-  match.time += dt;syncRemoteSurface(match);
+  match.time += dt;syncRemoteSurface(match);if(match.riftHydrology)stepRiftHydrology(match.riftHydrology,dt);
   const zones=new Map();
   for (const player of match.players.values()) {
     if(match.volumeWorld){stepVolumeMatchActor(match,player,dt);continue;}

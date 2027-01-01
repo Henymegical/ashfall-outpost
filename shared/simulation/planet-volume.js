@@ -1,3 +1,4 @@
+import {RIFT_PROFILE,createRiftFacility,riftFacilityDensity,riftStructureProtected} from './volume-rift-facility.js';
 import {volumeIndustrialGeologyPlan} from './volume-industrial-geology-plan.js';
 // Canonical compact planet for the actual Ashfall migration. All material,
 // empty space, caves and excavation use stable lattice addresses in one
@@ -130,6 +131,7 @@ function featureList(world,chunk){
 export function baseVolumeDensity(world,p,features=null){
  const r=vlength(p);if(r<world.coreRadius)return 64;
  const shell=planetSurfaceRadius(world,p)-r;if(shell<-90)return -64;
+ const authored=world.riftFacility?riftFacilityDensity(world.riftFacility,p,shell):null;if(authored!==null)return clamp(authored,-64,64);
  let density=shell;
  // Only one named geological entrance is guaranteed. Other cavities become
  // exposed naturally when erosion or the player opens the actual rock.
@@ -288,9 +290,10 @@ export function volumeGeology(world,p){
 }
 export function createPlanetVolume(seed=10000,raw={}){
  const world={seed:Number(seed)>>>0,radius:VOLUME_RADIUS,coreRadius:VOLUME_CORE_RADIUS,edits:new Map(),nodeVersions:new Map(),editSequence:0,mined:new Set(),filled:new Set(),features:new Map(),editChunks:new Map(),baseNodes:new Map(),chunks:new Map(),revisions:new Map()};
+ if(raw.profile===RIFT_PROFILE){world.profile=RIFT_PROFILE;world.riftFacility=createRiftFacility(world.radius,p=>planetSurfaceRadius(world,p));}
  world.entrances=generateVolumeEntrances(world);world.mouth=world.entrances[0];
  const validIndex=p=>p.length===3&&p.every(v=>Number.isSafeInteger(v)&&Math.abs(v)<Math.ceil((world.radius+220)/VOLUME_VOXEL));
- for(const [id,d,version] of Array.isArray(raw.edits)?raw.edits:[]){if(world.edits.size>=MAX_EDIT_NODES)break;const p=vec(String(id));if(validIndex(p)&&Number.isSafeInteger(d)&&d>=-1024&&d<=1024&&vlength(p.map(v=>v*VOLUME_VOXEL))>world.coreRadius+16){world.edits.set(id,d);if(Number.isSafeInteger(version)&&version>0){world.nodeVersions.set(id,version);world.editSequence=Math.max(world.editSequence,version);}}}
+ for(const [id,d,version] of Array.isArray(raw.edits)?raw.edits:[]){if(world.edits.size>=MAX_EDIT_NODES)break;const p=vec(String(id));if(validIndex(p)&&Number.isSafeInteger(d)&&d>=-1024&&d<=1024&&vlength(p.map(v=>v*VOLUME_VOXEL))>world.coreRadius+16&&!(world.riftFacility&&riftStructureProtected(world.riftFacility,p.map(v=>v*VOLUME_VOXEL)))){world.edits.set(id,d);if(Number.isSafeInteger(version)&&version>0){world.nodeVersions.set(id,version);world.editSequence=Math.max(world.editSequence,version);}}}
  for(const id of world.edits.keys())invalidateVolumeNode(world,...vec(id),new Set());
  for(const id of Array.isArray(raw.mined)?raw.mined:[]){if(world.mined.size>=MAX_EDIT_NODES)break;if(typeof id==='string'&&validIndex(vec(id)))world.mined.add(id);}
  for(const id of Array.isArray(raw.filled)?raw.filled:[]){if(world.filled.size>=MAX_EDIT_NODES)break;if(typeof id==='string'&&validIndex(vec(id)))world.filled.add(id);}
@@ -352,7 +355,7 @@ export function canExcavateVolume(world,center,radius=16){
  const lo=center.map(v=>Math.floor((v-radius)/VOLUME_VOXEL)),hi=center.map(v=>Math.ceil((v+radius)/VOLUME_VOXEL));
  for(let z=lo[2];z<=hi[2];z++)for(let y=lo[1];y<=hi[1];y++)for(let x=lo[0];x<=hi[0];x++){
   const p=[x*VOLUME_VOXEL,y*VOLUME_VOXEL,z*VOLUME_VOXEL],d=vlength(vsub(p,center))-radius,id=key(x,y,z);
-  if(d<=0&&vlength(p)>=world.coreRadius+32&&(world.edits.size<MAX_EDIT_NODES||world.edits.has(id))&&densityNode(world,x,y,z)>quantize(d))return true;
+  if(d<=0&&!riftStructureProtected(world.riftFacility,p)&&vlength(p)>=world.coreRadius+32&&(world.edits.size<MAX_EDIT_NODES||world.edits.has(id))&&densityNode(world,x,y,z)>quantize(d))return true;
  }
  return false;
 }
@@ -379,6 +382,7 @@ export function volumeExcavationRewardBound(world,center,radius){
 export function excavateVolume(world,center,radius=26,{player=null,reach=VOLUME_DIG_REACH}={}){
  if(!Array.isArray(center)||center.length!==3||!center.every(Number.isFinite)||!Number.isFinite(radius)||radius<16||radius>42)return {error:'invalid',reward:{},dirty:[]};
  if(player&&vlength(vsub(center,player))>reach)return {error:'out-of-range',reward:{},dirty:[]};
+ if(world.riftFacility&&riftStructureProtected(world.riftFacility,center))return {error:'structural-rock',reward:{},dirty:[]};
  if(vlength(center)-radius<world.coreRadius+32||volumeTemperature(world,center)>VOLUME_MAX_DIG_HEAT)return {error:'core-heat',reward:{},dirty:[]};
  const lo=center.map(v=>Math.floor((v-radius)/VOLUME_VOXEL)-1),hi=center.map(v=>Math.ceil((v+radius)/VOLUME_VOXEL)+1),before=[];
  for(let z=lo[2];z<hi[2];z++)for(let y=lo[1];y<hi[1];y++)for(let x=lo[0];x<hi[0];x++){
@@ -387,7 +391,7 @@ export function excavateVolume(world,center,radius=26,{player=null,reach=VOLUME_
  const dirty=new Set();let changed=0;
  for(let z=lo[2];z<=hi[2];z++)for(let y=lo[1];y<=hi[1];y++)for(let x=lo[0];x<=hi[0];x++){
   const p=[x*VOLUME_VOXEL,y*VOLUME_VOXEL,z*VOLUME_VOXEL],d=vlength(vsub(p,center))-radius;
-  if(d>0||vlength(p)<world.coreRadius+32)continue;
+  if(d>0||vlength(p)<world.coreRadius+32||(world.riftFacility&&riftStructureProtected(world.riftFacility,p)))continue;
   const old=densityNode(world,x,y,z),next=Math.min(old,quantize(d));
   if(next>=old||world.edits.size>=MAX_EDIT_NODES&&!world.edits.has(key(x,y,z)))continue;
   writeVolumeEdit(world,key(x,y,z),next,dirty);changed++;
@@ -401,6 +405,7 @@ export function excavateVolume(world,center,radius=26,{player=null,reach=VOLUME_
 // are retained exactly.
 export function gradeVolumeSurface(world,center,targetRadius,radius=48){
  if(!Array.isArray(center)||center.length!==3||!center.every(Number.isFinite)||!Number.isFinite(targetRadius)||radius<32||radius>64||volumeDepth(world,center)>28||targetRadius<world.radius-140||targetRadius>world.radius+160)return {error:'invalid',reward:{},dirty:[]};
+ if(riftStructureProtected(world.riftFacility,center))return {error:'structural-rock',reward:{},dirty:[]};
  const up=vnorm(center),base=vlength(center),lo=center.map(v=>Math.floor((v-radius-32)/VOLUME_VOXEL)),hi=center.map(v=>Math.ceil((v+radius+32)/VOLUME_VOXEL)),before=[],dirty=new Set();let changed=0;
  const patch=p=>{const r=vlength(p),along=vdot(vsub(p,center),up),off=vsub(vsub(p,center),vscale(up,along)),d=vlength(off);return {r,d};};
  for(let z=lo[2];z<hi[2];z++)for(let y=lo[1];y<hi[1];y++)for(let x=lo[0];x<hi[0];x++){
@@ -409,7 +414,7 @@ export function gradeVolumeSurface(world,center,targetRadius,radius=48){
  }
  for(let z=lo[2];z<=hi[2];z++)for(let y=lo[1];y<=hi[1];y++)for(let x=lo[0];x<=hi[0];x++){
   const p=[x*VOLUME_VOXEL,y*VOLUME_VOXEL,z*VOLUME_VOXEL],{r,d}=patch(p);
-  if(d>radius||r<targetRadius-20||r>base+40||r<world.coreRadius+32)continue;
+  if(d>radius||r<targetRadius-20||r>base+40||r<world.coreRadius+32||riftStructureProtected(world.riftFacility,p))continue;
   const blend=smooth((d-radius*.68)/(radius*.32)),original=planetSurfaceRadius(world,p),plane=targetRadius+Math.max(0,original-targetRadius+12)*blend,old=densityNode(world,x,y,z),next=Math.min(old,quantize(plane-r)),id=key(x,y,z);
   if(next>=old||world.edits.size>=MAX_EDIT_NODES&&!world.edits.has(id))continue;
   writeVolumeEdit(world,id,next,dirty);changed++;
@@ -423,6 +428,7 @@ export function gradeVolumeSurface(world,center,targetRadius,radius=48){
 export function terraformVolumeSurface(world,center,targetRadius,radius=36,stone=0,{canEdit=()=>true,regolith=false}={}){
  const empty=error=>({error,reward:{},dirty:[],changed:0,spent:0,fillBlocked:false});
  if(!Array.isArray(center)||center.length!==3||!center.every(Number.isFinite)||!Number.isFinite(targetRadius)||!Number.isFinite(stone)||radius<24||radius>72||volumeDepth(world,center)>28||targetRadius<world.radius-140||targetRadius>world.radius+160)return empty('invalid');
+ if(riftStructureProtected(world.riftFacility,center))return empty('structural-rock');
  const up=vnorm(center),base=vlength(center);if(Math.abs(targetRadius-base)>60)return empty('height-range');
  const extent=radius+48,lo=center.map(v=>Math.floor((v-extent)/VOLUME_VOXEL)),hi=center.map(v=>Math.ceil((v+extent)/VOLUME_VOXEL)),changes=new Map(),cells=[];
  const patch=p=>{const off=vsub(p,center),along=vdot(off,up);return {r:vlength(p),d:vlength(vsub(off,vscale(up,along)))};};
@@ -435,7 +441,7 @@ export function terraformVolumeSurface(world,center,targetRadius,radius=36,stone
   localGround.set(k,null);return null;
  }
  for(let z=lo[2];z<=hi[2];z++)for(let y=lo[1];y<=hi[1];y++)for(let x=lo[0];x<=hi[0];x++){
-  const p=[x*VOLUME_VOXEL,y*VOLUME_VOXEL,z*VOLUME_VOXEL],{r,d}=patch(p);if(d>=radius||r<base-70||r>base+70||!canEdit(p))continue;const surface=ground(p);if(surface===null||r<surface-22||r>surface+34)continue;
+  const p=[x*VOLUME_VOXEL,y*VOLUME_VOXEL,z*VOLUME_VOXEL],{r,d}=patch(p);if(d>=radius||r<base-70||r>base+70||!canEdit(p)||riftStructureProtected(world.riftFacility,p))continue;const surface=ground(p);if(surface===null||r<surface-22||r>surface+34)continue;
   const t=1-smooth((d-radius*.68)/(radius*.32)),height=surface+clamp(targetRadius-surface,-18,18)*t,old=densityNode(world,x,y,z),desired=quantize(height-r),id=key(x,y,z);
   // Avoid changing deep positive density or disconnected air. Only nodes
   // near the current surface/target crossing need to move.
@@ -475,6 +481,7 @@ export function backfillVolumeCave(world,center,radius,stone=0,{canEdit=()=>true
  const fail=error=>({error,reward:{},dirty:[],changed:0,spent:0});
  if(!Array.isArray(center)||center.length!==3||!center.every(Number.isFinite)||![24,36,48].includes(radius)||volumeDepth(world,center)<30||!Number.isFinite(stone))return fail('invalid');
  if(volumeTemperature(world,center)>VOLUME_MAX_DIG_HEAT||vlength(center)-48<world.coreRadius+32)return fail('core-heat');
+ if(riftStructureProtected(world.riftFacility,center))return fail('structural-rock');
  if(stone<1)return fail('soil-needed');
  const base=vlength(center),up=vnorm(center),extent=radius+32,lo=center.map(v=>Math.floor((v-extent)/VOLUME_VOXEL)),hi=center.map(v=>Math.ceil((v+extent)/VOLUME_VOXEL)),changes=new Map(),groundCache=new Map();
  const patch=p=>{const off=vsub(p,center),along=vdot(off,up);return {r:vlength(p),d:vlength(vsub(off,vscale(up,along)))};};
@@ -483,7 +490,7 @@ export function backfillVolumeCave(world,center,radius,stone=0,{canEdit=()=>true
   groundCache.set(k,null);return null;
  }
  for(let z=lo[2];z<=hi[2];z++)for(let y=lo[1];y<=hi[1];y++)for(let x=lo[0];x<=hi[0];x++){
-  const p=[x*VOLUME_VOXEL,y*VOLUME_VOXEL,z*VOLUME_VOXEL],{r,d}=patch(p);if(d>=radius||r<base-50||r>base+30||!canEdit(p))continue;
+  const p=[x*VOLUME_VOXEL,y*VOLUME_VOXEL,z*VOLUME_VOXEL],{r,d}=patch(p);if(d>=radius||r<base-50||r>base+30||!canEdit(p)||riftStructureProtected(world.riftFacility,p))continue;
   const floor=localFloor(p);if(floor===null||r<floor-12||r>floor+24)continue;
   const height=floor+12*(1-smooth((d-radius*.50)/(radius*.50))),old=densityNode(world,x,y,z),desired=quantize(Math.min(height-r,radius-d,r-(floor-16))),next=Math.max(old,desired),id=key(x,y,z);
   if(next>old&&(world.edits.size+changes.size<MAX_EDIT_NODES||world.edits.has(id)))changes.set(id,{old,next});
@@ -498,7 +505,7 @@ export function backfillVolumeCave(world,center,radius,stone=0,{canEdit=()=>true
  return {error:null,reward:{},dirty:[...dirty],changed:changes.size,spent,filled:filled.length,cut:0};
 }
 const versionedEdit=(world,id)=>world.nodeVersions.has(id)?[id,world.edits.get(id),world.nodeVersions.get(id)]:[id,world.edits.get(id)];
-export function serializePlanetVolume(world){return {version:1,seed:world.seed,radius:world.radius,edits:[...world.edits.keys()].map(id=>versionedEdit(world,id)),mined:[...world.mined],filled:[...world.filled]};}
+export function serializePlanetVolume(world){return {version:1,seed:world.seed,radius:world.radius,...(world.profile?{profile:world.profile}:{}),edits:[...world.edits.keys()].map(id=>versionedEdit(world,id)),mined:[...world.mined],filled:[...world.filled]};}
 
 // The server sends only edited nodes belonging to a peer's actual nearby
 // chunks. Immutable base geology is regenerated locally from the seed.
@@ -506,7 +513,7 @@ export function volumeChunkEdits(world,id){return [...(world.editChunks.get(id)?
 export function applyVolumeEdits(world,entries,changedNodes=null){
  const dirty=new Set();
  for(const [id,d,version] of entries??[]){
-  const p=vec(String(id));if(p.length!==3||!p.every(Number.isSafeInteger)||!Number.isSafeInteger(d)||d< -1024||d>1024||vlength(p.map(v=>v*VOLUME_VOXEL))<world.coreRadius+32||p.some(v=>Math.abs(v)>Math.ceil((world.radius+220)/VOLUME_VOXEL)))continue;
+  const p=vec(String(id));if(p.length!==3||!p.every(Number.isSafeInteger)||!Number.isSafeInteger(d)||d< -1024||d>1024||vlength(p.map(v=>v*VOLUME_VOXEL))<world.coreRadius+32||p.some(v=>Math.abs(v)>Math.ceil((world.radius+220)/VOLUME_VOXEL))||riftStructureProtected(world.riftFacility,p.map(v=>v*VOLUME_VOXEL)))continue;
   const old=world.edits.get(id),last=world.nodeVersions.get(id)??0,sequenced=Number.isSafeInteger(version)&&version>0;
   if(sequenced){if(version<=last)continue;world.nodeVersions.set(id,version);world.editSequence=Math.max(world.editSequence,version);}
   else if(last>0||old!==undefined&&old<=d)continue;
