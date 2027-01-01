@@ -1,6 +1,7 @@
 import {projectRiftHydrology} from '../simulation/volume-rift-facility.js';
 import {projectVolumeHaul} from '../simulation/volume-haul-match.js';
 import {projectVolumeEnemy,projectVolumeShot} from '../simulation/volume-combat.js';
+import {isVolumeIndustryHeld} from '../simulation/volume-industry-hold.js';
 import {projectVolumeActor} from '../simulation/volume-match.js';
 import { PROTOCOL_VERSION } from './index.js';
 import { naturalResources, propId } from '../simulation/world.js';
@@ -10,6 +11,7 @@ import { naturalResources, propId } from '../simulation/world.js';
 export function projectedUnitValue(unit,key){
  switch(key){
   case 'volumeGrid':return Boolean(unit.volumeGrid);
+  case 'industryHeld':return isVolumeIndustryHeld(unit);
   case 'thermalD':return unit.volumeGrid&&['furnace','cooler'].includes(unit.kind)?Math.round(Number.isFinite(unit.thermalD)?unit.thermalD:-320):0;
   case 'elapsed':return unit.volumeGrid&&['battery','furnace'].includes(unit.kind)?Math.floor(unit.elapsed??0):unit.elapsed;
   case 'inDir':return unit.inDir??unit.dir;
@@ -47,7 +49,7 @@ export function projectMatch(match,{includeUnits=true}={}) {
     }])),
     bags: Object.fromEntries([...match.players].map(([id, player]) => [id, { ...player.bag, stock: player.stock }])),
     units: includeUnits?Object.fromEntries([...match.unitsById].map(([id,unit])=>[id,{
-      ...unit,elapsed:projectedUnitValue(unit,'elapsed'),thermalD:projectedUnitValue(unit,'thermalD'),volumeGrid:projectedUnitValue(unit,'volumeGrid'),inDir:projectedUnitValue(unit,'inDir'),
+      ...unit,industryHeld:projectedUnitValue(unit,'industryHeld'),elapsed:projectedUnitValue(unit,'elapsed'),thermalD:projectedUnitValue(unit,'thermalD'),volumeGrid:projectedUnitValue(unit,'volumeGrid'),inDir:projectedUnitValue(unit,'inDir'),
       flashUntil:projectedUnitValue(unit,'flashUntil'),aimAngle:projectedUnitValue(unit,'aimAngle'),filter:projectedUnitValue(unit,'filter'),process:projectedUnitValue(unit,'process'),
     }])):null,
     natural: {...Object.fromEntries([...(match.volumeNaturalOverrides??[])].map(([id,hp])=>[id,{hp,flashUntil:0}])),...Object.fromEntries([...match.natureById].filter(([, prop]) => prop.hp !== (naturalResources[prop.kind]?.hp??prop.hp)).map(([id, prop]) => [id, { hp: prop.hp, flashUntil: prop.flashUntil ?? 0 }]))},

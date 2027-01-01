@@ -11,6 +11,7 @@ import {parseCommand} from '../shared/protocol/index.js';
 import {parseVolumeCommand,serializeVolumeMatch} from '../shared/simulation/volume-match.js';
 import {vlength,vsub,vscale,vadd,vdot,vnorm,volumeDepth,starterGeologyBodies,volumeIceDistrict,planetSurfaceRadius,manualVolumeDigPlan,VOLUME_DIG_REACH,volumeGeology,sampleVolumeDensity,sampleVolumeDensityAfterCut} from '../shared/simulation/planet-volume.js';
 import {physicalVolumeGridGround,radialToVolumeGrid,volumePlacementLevel,volumeFootprintsOverlap} from '../shared/simulation/volume-grid.js';
+import {volumeCopperSurvey} from '../shared/simulation/volume-copper-survey.js';
 import {raycastVolume} from '../shared/simulation/planet-volume-mesh.js';
 import {lineClearVolume} from '../shared/simulation/volume-combat.js';
 const [source,dest,stage='return-surface']=process.argv.slice(2);if(!source||!dest)throw Error('Use actual checkpoint input and separate output path');
@@ -30,15 +31,15 @@ const grid=(x,y)=>physicalVolumeGridGround(world,x,y,{accurate:true});
 function worksiteWalk(tx,ty){
  const size=16,blocked=new Set(),cache=new Map(),key=(x,y)=>x+','+y,goal=[Math.round(tx/size)*size,Math.round(ty/size)*size],offsets=[[1,0],[-1,0],[0,1],[0,-1],[1,1],[1,-1],[-1,1],[-1,-1]];
  const point=(x,y)=>{const k=key(x,y);if(cache.has(k))return cache.get(k);const q=grid(x,y);cache.set(k,q);return q;};
- const occupied=(x,y)=>match.units.some(u=>u.hp>0&&u.kind!=='belt'&&Math.hypot(Math.max(u.x-x,0,x-u.x-u.w),Math.max(u.y-y,0,y-u.y-u.h))<15);
- for(let attempt=0;attempt<7;attempt++){
+ const occupied=(x,y)=>match.props.some(u=>u.hp>0&&!['belt','deposit'].includes(u.kind)&&Math.hypot(Math.max(u.x-x,0,x-u.x-u.w),Math.max(u.y-y,0,y-u.y-u.h))<15);
+ for(let attempt=0;attempt<18;attempt++){
   const here=radialToVolumeGrid(actor.position),start=[Math.round(here.x/size)*size,Math.round(here.y/size)*size],h=(x,y)=>Math.hypot(x-goal[0],y-goal[1]);const open=[{x:start[0],y:start[1],g:0,f:h(...start),path:[]}],best=new Map([[key(...start),0]]);let route=null;
   for(let n=0;open.length&&n<18000;n++){
    open.sort((a,b)=>a.f-b.f);const v=open.shift(),k=key(v.x,v.y);if(v.g!==best.get(k))continue;if(h(v.x,v.y)<size+1){route=v.path;break;}
    const at=point(v.x,v.y);for(const [dx,dy] of offsets){const x=v.x+dx*size,y=v.y+dy*size,nk=key(x,y);if(x<Math.min(start[0],goal[0])-240||x>Math.max(start[0],goal[0])+240||y<Math.min(start[1],goal[1])-240||y>Math.max(start[1],goal[1])+240||blocked.has(nk)||occupied(x,y))continue;const q=point(x,y),d=vlength(vsub(q,at)),rise=Math.abs(vlength(q)-vlength(at));if(rise>size*.70||d>size*2.2)continue;const g=v.g+d+rise*2;if(g>=(best.get(nk)??Infinity))continue;best.set(nk,g);open.push({x,y,g,f:g+h(x,y),path:[...v.path,[x,y]]});}
   }
   if(!route)break;
-  let failed=false;for(const [x,y] of route){if(walk(point(x,y),10)){if(volumeDepth(world,actor.position)>40)throw Error('surface worksite route entered cave');continue;}blocked.add(key(x,y));failed=true;console.log('WORKSITE_REPLAN',JSON.stringify({x,y,at:radialToVolumeGrid(actor.position),tx,ty}));break;}
+  let failed=false;for(const [x,y] of route){if(walk(point(x,y),10)){if(volumeDepth(world,actor.position)>40)throw Error('surface worksite route entered cave');continue;}for(let dx=-1;dx<=1;dx++)for(let dy=-1;dy<=1;dy++)blocked.add(key(x+dx*size,y+dy*size));failed=true;console.log('WORKSITE_REPLAN',JSON.stringify({x,y,at:radialToVolumeGrid(actor.position),tx,ty}));break;}
   if(!failed&&walk(grid(tx,ty),18))return true;
  }
  return false;
@@ -94,6 +95,57 @@ if(stage==='return-surface'){
  const reserve=tryPads('machine',[[2816,2944],[2848,3200],[2816,3200],[2816,3232],[2816,3264],[2688,3040]]);assert.ok(reserve,'independent powered generator backup');
  for(const [x,y] of [[2944,2920],[2976,2920],[3008,2920],[3040,2920],[3088,2920],[3120,2920]])assert.ok(walk(grid(x,y),14),'return service walkway');const repair=unitAt('repairbay',3040,2976);assert.ok(repair&&repair.powered);if(player.bag.stone>=8){const result=transfer(repair,'stone','deposit',Math.min(8-(repair.stone??0),player.bag.stone));console.log('FORTIFY_MAINTENANCE',JSON.stringify({x:repair.x,y:repair.y,moved:result.moved,error:result.error}));}
  assert.ok(west.powered&&north.powered&&reserve.powered);await save();console.log('CAMPAIGN_FORTIFY_PASS',JSON.stringify({core:match.coreHealth,health:player.health,turrets:match.units.filter(p=>p.kind==='turret'&&p.hp>0).length,generators:match.units.filter(p=>p.kind==='machine'&&p.hp>0).length}));
+ }else if(stage==='workshop'){
+ assert.ok(match.research.volume.copperDelivered>=4);const north=unitAt('crate',3040,2944);assert.ok(north&&north.copper>=4&&north.iron>=4);
+ assert.equal(transfer(north,'copper','withdraw',4).moved,4);assert.equal(transfer(north,'iron','withdraw',4).moved,4);
+ assert.ok(worksiteWalk(3040,3360),'southern materials worksite');const f=unitAt('furnace',2944,3232);assert.ok(f&&f.metal>=4);
+ assert.equal(transfer(f,'metal','withdraw',4).moved,4);if(f.resonite>0)transfer(f,'resonite','withdraw',f.resonite);
+ assert.ok(worksiteWalk(3264,3072),'workshop pad access');const assembler=build('assembler',3136,3040,1),belt=build('belt',3136,3104,1),out=unitAt('crate',3136,3136);assert.ok(assembler.powered&&belt.powered&&out.powered);
+ assert.equal(command('assembly-process',{unitId:unitId(assembler),process:'wire'}).error,null);assert.equal(transfer(assembler,'copper','deposit',4).moved,4);
+ waitFor(()=>match.research.volume.wireDelivered>=8&&out.wire>=8,1200,'physical conductor output and delivery');
+ assert.equal(transfer(out,'wire','withdraw',2).moved,2);assert.equal(command('assembly-process',{unitId:unitId(assembler),process:'mechanism'}).error,null);
+ for(const [k,n] of [['iron',4],['metal',2],['wire',2]])assert.equal(transfer(assembler,k,'deposit',n).moved,n);
+ waitFor(()=>match.research.volume.mechanismDelivered>=2&&out.mechanism>=2,1200,'physical mechanical assembly and belt delivery');
+ console.log('CAMPAIGN_WORKSHOP_PASS',JSON.stringify({wire:match.research.volume.wireDelivered,mechanism:match.research.volume.mechanismDelivered,core:match.coreHealth,health:player.health}));
+ }else if(stage==='copper-processing'){
+ assert.ok(match.research.volume.coolingVerified>=1&&player.bag.cuprite>=16);
+ const route=[[3296,3168],[3328,3120],[3328,3088],[3296,3056],[3296,3032],[3296,3008],[3296,2984],[3296,2960],[3280,2944],[3256,2944],[3232,2936],[3216,2920],[3192,2920],[3120,2920]];
+ for(const [x,y] of route)if(!walk(grid(x,y),16))assert.ok(worksiteWalk(x,y),'return to processing site '+JSON.stringify({x,y,at:radialToVolumeGrid(actor.position)}));
+ const repair=unitAt('repairbay',3040,2976);if(repair&&repair.stone<8){const qty=8-repair.stone;assert.equal(transfer(repair,'stone','deposit',qty).moved,qty);}
+ const f=unitAt('furnace',3104,2976)??build('furnace',3104,2976,3),out=unitAt('crate',3040,2944),belt=unitAt('belt',3104,2944)??build('belt',3104,2944,2);assert.ok(f.powered&&out.powered&&belt.powered);
+ for(let i=0;i<2000&&match.research.volume.copperDelivered<8;i++){
+  if(i%20===0){for(const k of ['cuprite','resonite']){const n=Math.min(player.bag[k],8-(f[k]??0));if(n>0)transfer(f,k,'deposit',n);}}
+  tick();
+ }
+ assert.ok(match.research.volume.copperDelivered>=4&&out.copper>=4,'fresh copper delivered by physical belt');
+ console.log('CAMPAIGN_COPPER_PROCESS',JSON.stringify({delivered:match.research.volume.copperDelivered,store:out.copper,core:match.coreHealth,health:player.health}));
+ }else if(stage==='copper-expedition'){
+ assert.ok(match.research.volume.coolingVerified>=1&&match.coreHealth>100&&player.health>=80);
+ const site=volumeCopperSurvey(world);assert.ok(site);const from=[...actor.position],surface=p=>{const n=vnorm(p);return vscale(n,planetSurfaceRadius(world,n)+3);},target=surface(site.center),walked=[],home=radialToVolumeGrid(actor.position),end=radialToVolumeGrid(target);
+ // The survey identifies a stable bearing. A locally planned route goes around
+ // actual hills and footprints; only authoritative movement can reach it.
+ assert.ok(worksiteWalk(end.x,end.y),'walk to real copper district');
+ const seek=()=>{const eye=vadd(actor.position,vscale(actor.frame.up,16)),choices=[];for(let i=0;i<32;i++)for(const slope of [-1.4,-1,-.65,-.4,-.2]){const direction=vnorm(vadd(vadd(vscale(actor.frame.right,Math.cos(i*Math.PI/16)),vscale(actor.frame.forward,Math.sin(i*Math.PI/16))),vscale(actor.frame.up,slope))),hit=raycastVolume(world,eye,direction,78);if(!hit||hit.material!=='cuprite')continue;const plan=manualVolumeDigPlan(world,hit),d=vlength(vsub(plan.center,actor.position));if(d<35||d>VOLUME_DIG_REACH)continue;let n=0;const lo=plan.center.map(x=>Math.floor((x-plan.radius)/16)),hi=plan.center.map(x=>Math.ceil((x+plan.radius)/16));for(let z=lo[2];z<hi[2];z++)for(let y=lo[1];y<hi[1];y++)for(let x=lo[0];x<hi[0];x++){const q=[(x+.5)*16,(y+.5)*16,(z+.5)*16];if(vlength(vsub(q,plan.center))<=plan.radius&&!world.mined.has([x,y,z].join(':'))&&volumeGeology(world,q)==='cuprite'&&sampleVolumeDensity(world,q)>0&&sampleVolumeDensityAfterCut(world,q,plan.center,plan.radius)<=0)n++;}if(n)choices.push({direction,n});}return choices.sort((a,b)=>b.n-a.n)[0];};
+ const frame=actor.frame;for(const [x,y] of [[0,0],[32,0],[-32,0],[0,32],[0,-32],[64,0],[-64,0],[0,64],[0,-64]]){if(player.bag.cuprite>=20)break;if(x||y){const q=surface(vadd(target,vadd(vscale(frame.right,x),vscale(frame.forward,y))));if(!walk(q,16))continue;}for(let i=0;i<8&&player.bag.cuprite<20;i++){const choice=seek();if(!choice)break;const before=player.bag.cuprite;assert.equal(command('volume-mine',{direction:choice.direction}).error,null);for(let t=0;t<45&&player.bag.cuprite===before&&player.volumeMine;t++)tick();assert.equal(command('volume-mine-stop').error,null);console.log('CAMPAIGN_COPPER_CUT',JSON.stringify({cuprite:player.bag.cuprite,expected:choice.n,core:match.coreHealth,health:player.health}));}}
+ assert.ok(player.bag.cuprite>=16,'actual exported mineral supply');await writeFile(dest+'.ore.json',JSON.stringify(serializeVolumeMatch(match)));await writeFile(dest+'.path.json',JSON.stringify([from,...walked]));
+ assert.ok(worksiteWalk(home.x,home.y),'physical return to medstation');console.log('CAMPAIGN_COPPER_RETURN',JSON.stringify({cuprite:player.bag.cuprite,core:match.coreHealth,health:player.health}));
+ }else if(stage==='recover-medical'){
+ const med=unitAt('medbay',3200,3200);assert.ok(med&&med.powered);assert.ok(worksiteWalk(3296,3232),'reach genuine medstation');
+ const qty=Math.min(player.bag.fiber,8-(med.fiber??0));assert.ok(qty>=1);assert.equal(transfer(med,'fiber','deposit',qty).moved,qty);
+ if(player.health<100){waitFor(()=>med.elapsed>=4500,160,'medical charge');assert.equal(command('heal',{unitId:unitId(med)}).error,null);}
+ while(med.fiber>0&&player.bag.medgel<3){waitFor(()=>med.elapsed>=4500,160,'field pack');assert.equal(command('medgel-pack',{unitId:unitId(med)}).error,null);}
+ console.log('CAMPAIGN_MEDICAL_RECOVERY',JSON.stringify({health:player.health,medgel:player.bag.medgel,core:match.coreHealth}));
+ }else if(stage==='secure-base'){
+ const route=[[3072,3360],[3104,3328],[3136,3328],[3168,3328],[3168,3280],[3168,3216],[3136,3216],[3104,3216],[3040,3216],[2976,3216],[2912,3184],[2864,3184],[2848,3168],[2848,3136],[2848,3104]];
+ for(const [x,y] of route){if(!walk(grid(x,y),18)){console.log('DEFENCE_ROUTE_BLOCKED',JSON.stringify({x,y,at:radialToVolumeGrid(actor.position)}));if(!worksiteWalk(x,y))break;}}
+ for(let i=0;i<2400&&(match.phase==='wave'||match.coreHealth<145);i++){
+  if(match.coreHealth<120&&player.bag.stone>=6)command('repair');
+  if(match.phase==='wave'&&i%60===0){const active=[...match.volumeCombat.enemies.values()].filter(e=>e.raid&&e.health>0).sort((a,b)=>vlength(vsub(a.actor.position,actor.position))-vlength(vsub(b.actor.position,actor.position)));const q=active[0];if(q&&vlength(vsub(q.actor.position,actor.position))>95){const d=vsub(q.actor.position,actor.position);walk(vadd(actor.position,vscale(vnorm(d),Math.min(60,vlength(d)-65))),20);}}
+  if(match.phase!=='wave'&&i%60===0){if(match.coreHealth<145&&player.bag.stone>=6){walk(grid(2848,3104),16);command('repair');}}
+  tick();
+ }
+ assert.ok(match.phase!=='wave'&&match.coreHealth>=145,'base genuinely survived and recovered');
+ console.log('CAMPAIGN_BASE_SECURED',JSON.stringify({core:match.coreHealth,health:player.health,raid:match.wave}));
  }else if(stage==='water-cooling'){
  assert.ok(match.research.volume.waterDelivered>=4&&player.bag.water>=4);
  // A new physical regolith bore supplies enough continuous hot work to

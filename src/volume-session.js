@@ -9,6 +9,7 @@ import {volumeTestRequested,volumeSaveKey,volumeTestURL,seedVolumeTestCopy} from
 import {volumeFogAt,applyVolumeGraphicsFog} from './volume-distance-fog.js';
 import {createVolumeSaveLifecycle} from './volume-save-lifecycle.js';
 import {createVolumeUnitMatcher,removeVolumeUnitProps} from './volume-unit-matcher.js';
+import {volumeIndustryHoldPlan} from '../shared/simulation/volume-industry-hold.js';
 import {volumePowerSummary} from '../shared/simulation/volume-power.js';
 import {volumeProgrammeStages} from '../shared/simulation/volume-programme.js';
 import {outpostEndpoint} from '../shared/protocol/endpoint.js';
@@ -129,7 +130,17 @@ export function attachVolumeSession(scene,state){
   }
  };
  scene.startWave=()=>state.dispatch('start-wave');scene.repair=()=>state.dispatch('repair',{},()=> 'Ремонт выполнен');scene.useFieldMedgel=()=>state.dispatch('medgel-use');
-  const power=document.getElementById('power');power.onclick=()=>{state.dispatch('power-all');power.blur();};
+ const power=document.getElementById('power'),powerPanel=document.createElement('section');
+ powerPanel.id='volume-power-panel';powerPanel.className='panel volume-power-panel';powerPanel.hidden=true;powerPanel.innerHTML='<header>ЭНЕРГОСЕТЬ <button type="button" aria-label="Закрыть панель">×</button></header><div data-power-hold-status></div><div class="power-hold-actions"><button type="button" data-industry-hold="true">Пауза станков</button><button type="button" data-industry-hold="false">Возобновить</button></div><small>До 480 м от ядра · бур, плавильня и мастерская. Защита, ремонт, охлаждение и транспорт остаются в сети. Шахтную головку останови отдельно.</small><button type="button" data-full-power>Переключить всю сеть</button>';document.body.append(powerPanel);
+ const holdButton=powerPanel.querySelector('[data-industry-hold="true"]'),resumeButton=powerPanel.querySelector('[data-industry-hold="false"]'),holdStatus=powerPanel.querySelector('[data-power-hold-status]');
+ const refreshPowerPanel=()=>{if(powerPanel.hidden)return;if(scene.inBag||state.menuOpen||scene.phase==='lost'){closePowerPanel();return;}const p=volumeIndustryHoldPlan(scene.units,actor.position,world.radius),near=p.accessible&&volumeDepth(world,actor.position)<30;holdButton.disabled=!near||!p.running.length;resumeButton.disabled=!near||!p.held.length;const text=(near?'Ядро доступно':'Подойди к ядру')+' · станки '+p.running.length+' · на паузе '+p.held.length;if(holdStatus.textContent!==text)holdStatus.textContent=text;};
+ const closePowerPanel=()=>{powerPanel.hidden=true;power.setAttribute('aria-expanded','false');};
+ power.setAttribute('aria-controls',powerPanel.id);power.setAttribute('aria-expanded','false');power.onclick=()=>{if(!powerPanel.hidden)closePowerPanel();else{powerPanel.hidden=false;power.setAttribute('aria-expanded','true');refreshPowerPanel();}power.blur();};
+ powerPanel.querySelector('header button').onclick=closePowerPanel;for(const b of [holdButton,resumeButton])b.onclick=()=>{const hold=b.dataset.industryHold==='true';state.dispatch('industry-hold',{hold},n=>(hold?'Приостановлено станков: ':'Возобновлено станков: ')+n);b.blur();};
+ powerPanel.querySelector('[data-full-power]').onclick=()=>{state.dispatch('power-all');closePowerPanel();};
+ const onPowerOutside=e=>{if(!powerPanel.hidden&&!powerPanel.contains(e.target)&&e.target!==power)closePowerPanel();};document.addEventListener('pointerdown',onPowerOutside);
+ const powerTimer=scene.time.addEvent({delay:200,loop:true,callback:refreshPowerPanel});scene.events.once('shutdown',()=>{powerTimer.remove();document.removeEventListener('pointerdown',onPowerOutside);powerPanel.remove();});
+
  scene.keys.F.on('up',()=>state.dispatch('volume-mine-stop'));
  scene.interact=key=>{
   if(scene.building&&key==='R'&&scene.ghost){const p=rotateBody(scene.ghost);scene.dir=p.dir;scene.portLane=p.portLane;return;}

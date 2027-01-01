@@ -139,7 +139,7 @@ export function connectBelts(units){applyHeadings(topology(units));}
 export function unit(kind,x,y,dir=2,portLane=0) {
   const [cols,rows]=footprints[kind];
   const rotated=kind==='crate' && dir%2===1;
-  const p={kind,volumeGrid:true,x,y,w:(rotated?rows:cols)*CELL,h:(rotated?cols:rows)*CELL,dir,portLane,hp:100,maxHp:100,enabled:true,...emptyMaterials(),elapsed:0,filter:kind==='drill'?'auto':'ore',process:kind==='assembler'?'wire':kind==='missionyard'?'idle':'',missionStage:0};
+  const p={kind,volumeGrid:true,x,y,w:(rotated?rows:cols)*CELL,h:(rotated?cols:rows)*CELL,dir,portLane,hp:100,maxHp:100,enabled:true,industryHeld:false,...emptyMaterials(),elapsed:0,filter:kind==='drill'?'auto':'ore',process:kind==='assembler'?'wire':kind==='missionyard'?'idle':'',missionStage:0};
   p.portLane=laneOf(p);
   return p;
 }

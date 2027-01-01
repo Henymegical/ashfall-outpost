@@ -1,0 +1,33 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {createMatch,addPlayer,applyCommand,stepMatch} from './match.js';
+import {unit,supply} from './factory.js';
+import {volumeIndustryHoldPlan} from './volume-industry-hold.js';
+import {physicalVolumeGridGround} from './volume-grid.js';
+import {parseCommand} from '../protocol/index.js';
+import {serializeVolumeMatch} from './volume-match.js';
+import {projectMatch} from '../protocol/match-state.js';
+import {volumeIndustrialPressure} from './surface-ecology.js';
+const add=(m,kind,x,y,extra={})=>{const p=Object.assign(unit(kind,x,y,0),extra);m.units.push(p);m.unitsById.set('qa:'+kind+':'+x+':'+y,p);m.props.push(p);return p;};
+test('near-core industry hold preserves manually stopped and remote equipment, safety and cargo',()=>{
+ const m=createMatch(0,7,{volume:true}),a=addPlayer(m,'local');const g=add(m,'machine',3072,3040),f=add(m,'furnace',3104,2976,{ore:3}),d=add(m,'drill',3200,3072,{process:'ore'}),off=add(m,'assembler',3104,3136,{enabled:false}),remote=add(m,'furnace',4096,4096,{ore:2}),b=add(m,'belt',3168,2976,{stone:1}),repair=add(m,'repairbay',3040,2976,{stone:8}),light=add(m,'lamp',3200,3040),turret=add(m,'turret',3008,3072),cooler=add(m,'cooler',3136,3040,{water:4});
+ a.volumeActor.position=physicalVolumeGridGround(m.volumeWorld,2960,3000,{accurate:true});a.zone='surface';
+ const cmd=hold=>applyCommand(m,a,parseCommand({id:1,type:'industry-hold',hold}));assert.equal(parseCommand({id:1,type:'industry-hold',hold:'true'}),null);
+ assert.ok(volumeIndustryHoldPlan(m.units,a.volumeActor.position,m.volumeWorld.radius).accessible);
+ supply(m.units,false);stepMatch(m,50);const before=volumeIndustrialPressure(m.units).active,stock=[f.ore,b.stone,repair.stone,cooler.water];
+ assert.equal(cmd(true).moved,2);assert.equal(f.enabled,false);assert.equal(d.industryHeld,true);assert.equal(off.enabled,false);assert.equal(off.industryHeld,false);assert.equal(remote.enabled,true);
+ for(const p of [g,b,repair,light,turret,cooler])assert.equal(p.enabled,true);assert.deepEqual([f.ore,b.stone,repair.stone,cooler.water],stock);assert.ok(volumeIndustrialPressure(m.units).active<before);
+ assert.equal(cmd(true).moved,0,'idempotent hold');
+ const copy=createMatch(0,7,{volume:true,raw:serializeVolumeMatch(m)}),p=addPlayer(copy,'local'),restored=copy.units.find(u=>u.kind==='furnace'&&u.x===3104);
+ assert.equal(restored.industryHeld,true);assert.equal(projectMatch(copy).units[restored.id].industryHeld,true);
+ p.volumeActor.position=physicalVolumeGridGround(copy.volumeWorld,2960,3000,{accurate:true});p.zone='surface';
+ assert.equal(applyCommand(copy,p,parseCommand({id:2,type:'industry-hold',hold:false})).moved,2);assert.equal(restored.enabled,true);assert.equal(restored.industryHeld,false);
+ assert.equal(copy.units.find(u=>u.kind==='assembler').enabled,false);
+});
+test('industry hold is rejected away from a living core and individual power overrides only that marker',()=>{
+ const m=createMatch(0,7,{volume:true}),a=addPlayer(m,'local'),f=add(m,'furnace',3104,2976,{ore:2});
+ a.volumeActor.position=physicalVolumeGridGround(m.volumeWorld,4000,4000,{accurate:true});a.zone='surface';
+ const cmd=hold=>applyCommand(m,a,parseCommand({id:1,type:'industry-hold',hold}));assert.equal(cmd(true).error,'out-of-range');assert.equal(f.enabled,true);
+ a.volumeActor.position=physicalVolumeGridGround(m.volumeWorld,2960,3000,{accurate:true});assert.equal(cmd(true).moved,1);
+ const id=[...m.unitsById].find(([,u])=>u===f)[0];assert.equal(applyCommand(m,a,parseCommand({id:2,type:'power',unitId:id})).error,null);assert.equal(f.enabled,true);assert.equal(f.industryHeld,false);assert.equal(cmd(false).moved,0);
+});

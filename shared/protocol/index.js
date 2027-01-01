@@ -4,7 +4,7 @@ import { slots } from '../simulation/factory.js';
 import { resourceKeys,conveyorResources } from '../simulation/inventory.js';
 
 // Exostratum 0.1.0: the wire format contains only the spherical world.
-export const PROTOCOL_VERSION = 60;
+export const PROTOCOL_VERSION = 61;
 export const ROOM_NAME = 'outpost';
 export const COMMAND_MESSAGE = 'command';
 export const RESULT_MESSAGE = 'command-result';
@@ -38,6 +38,7 @@ export function parseCommand(value) {
     case 'heal':
     case 'medgel-pack':
       return entityId(unitId) ? { type, id, unitId } : null;
+    case 'industry-hold':return typeof value.hold==='boolean'?{type,id,hold:value.hold}:null;
     case 'power-override':
       return typeof value.enabled==='boolean'?{type,id,enabled:value.enabled}:null;
     case 'equip':
@@ -57,7 +58,7 @@ export const playerFields = [
   'miningElapsed', 'miningKind','miningMaterial', 'suitLevel','cutterLevel','aimUntil', 'flashUntil', 'aimX', 'aimY', 'moveAck',
 ];
 export const unitFields = [
-  'kind', 'volumeGrid', 'x', 'y', 'w', 'h', 'dir', 'portLane', 'inDir', 'powered', 'enabled', 'elapsed',
+  'kind', 'volumeGrid', 'x', 'y', 'w', 'h', 'dir', 'portLane', 'inDir', 'powered', 'enabled', 'industryHeld', 'elapsed',
   'hp', 'maxHp', 'thermalD', 'flashUntil', 'aimAngle', 'filter', 'process','missionStage', ...resourceKeys,
 ];
 export const naturalFields = ['hp', 'flashUntil'];

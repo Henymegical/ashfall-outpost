@@ -1,3 +1,4 @@
+import {applyVolumeIndustryHold} from './volume-industry-hold.js';
 import {stepRiftHydrology} from './volume-rift-facility.js';
 import {advanceVolumeThermal} from './volume-thermal.js';
 import {advanceVolumeHaulMatch} from './volume-haul-match.js';
@@ -72,7 +73,7 @@ function build(match,player,{kind,x,y,dir,portLane}){
 }
 function interact(match,player,command){
  const p=match.unitsById.get(command.unitId);if(!p)return 'no-target';if(storageDistance(match,player,p)>BUILD_RANGE)return 'out-of-range';
- if(command.type==='power')p.enabled=!p.enabled;
+ if(command.type==='power'){p.enabled=!p.enabled;p.industryHeld=false;}
  if(command.type==='rotate'){if(command.body){const w=p.w,h=p.h;rotateBody(p);if(w!==p.w||h!==p.h){invalidatePropIndex(match.props);reconcileVolumeSurface(match,true);}}else{if(!outputs.includes(p.kind))return 'no-output';rotateOutput(p);}}
  if(command.type==='demolish'){if(p.kind==='relay'&&match.phase==='wave')return 'active-wave';if(!recoverCargoForDismantle(p,player.bag))return 'cargo-wont-fit';(player.savedHp[p.kind]??=[]).push(p.hp);player.stock[p.kind]++;if(p.kind==='relay')match.lastCore=p;removeBuilding(match,p);}
  else refreshPower(match);return null;
@@ -99,7 +100,8 @@ export function applyCommand(match,player,command){
   case 'build':return error(build(match,player,command));
   case 'power':case 'rotate':case 'demolish':return error(interact(match,player,command));
   case 'power-override':if(typeof command.enabled!=='boolean')return error('invalid-power-mode');match.powerOverride=command.enabled;refreshPower(match);return error(null);
-  case 'power-all':{const enabled=!match.units.every(p=>p.enabled);for(const p of match.units)p.enabled=enabled;refreshPower(match);return error(null);}
+  case 'industry-hold':{const r=applyVolumeIndustryHold(match,player,command.hold);if(!r.error)refreshPower(match);return r;}
+  case 'power-all':{const enabled=!match.units.every(p=>p.enabled);for(const p of match.units){p.enabled=enabled;p.industryHeld=false;}refreshPower(match);return error(null);}
   case 'repair':{const r=repairVolumeNearest(match,player);return error(r==='repaired'?null:r);}
   default:return error('wrong-zone');
  }

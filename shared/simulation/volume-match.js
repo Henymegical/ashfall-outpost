@@ -2,6 +2,7 @@ import {recordVolumeDisturbance} from './volume-disturbance.js';
 import {createRiftHydrology,serializeRiftHydrology,commandRiftPump,riftWaterAt} from './volume-rift-facility.js';
 import {normalizeVolumeSmeltingWitness} from './volume-smelting-witness.js';
 import {normalizeVolumeAssemblyWitness} from './volume-assembly-witness.js';
+import {isVolumeIndustryHeld} from './volume-industry-hold.js';
 import {restoreMissionUnit} from './volume-mission-yard.js';
 import {restoreVolumeThermal} from './volume-thermal.js';
 import {volumeBatteryEnergy} from './volume-power.js';
@@ -33,7 +34,7 @@ import {volumeLevelPlan,applyVolumeLevel,VOLUME_LEVEL_COOLDOWN,applyVolumeTerraf
 // World-space authority extends the established Exostratum match (same bags,
 // construction, research, factory). No actor or rock edit is client-owned.
 const INSTANCE_ACTIONS=new Set(['craft','medgel-use','equip','restart']);
-const DISTRICT_ACTIONS=new Set(['gear-upgrade','assembly-process','mission-yard','filter','medgel-pack','heal','transfer','build','power','rotate','demolish','power-override','power-all','repair']);
+const DISTRICT_ACTIONS=new Set(['gear-upgrade','assembly-process','mission-yard','filter','medgel-pack','heal','transfer','build','power','rotate','demolish','power-override','power-all','industry-hold','repair']);
 const MAX_WAIT=240,MAX_MOVE_QUEUE=6;
 export function initializeVolumeMatch(match,raw={},{testAccess=false}={}){
  raw??={};match.volumeTestAccess=testAccess===true;match.testKitIssued=match.volumeTestAccess&&raw.testKitIssued===true;match.testBatteryIssued=match.volumeTestAccess&&raw.testBatteryIssued===true;match.testCoolerIssued=match.volumeTestAccess&&raw.testCoolerIssued===true;match.testAssemblerIssued=match.volumeTestAccess&&raw.testAssemblerIssued===true;match.testMedbayIssued=match.volumeTestAccess&&raw.testMedbayIssued===true;
@@ -41,7 +42,7 @@ export function initializeVolumeMatch(match,raw={},{testAccess=false}={}){
  if(world.riftFacility)match.riftHydrology=createRiftHydrology(world.riftFacility,p=>sampleVolumeDensity(world,p),raw.riftHydrology);
  match.volumeNaturalOverrides=new Map(Array.isArray(raw.natural)?raw.natural:[]);
  const restored=Array.isArray(raw.units)?raw.units.filter(p=>slots.includes(p.kind)&&validVolumeFootprint(p)).map(p=>Object.assign(unit(p.kind,p.x,p.y,p.dir,p.portLane),p,{volumeGrid:true,volumeAutoWitness:normalizeVolumeAutoWitness(p),volumeAssemblyWitness:normalizeVolumeAssemblyWitness(p),...normalizeVolumeSmeltingWitness(p)})):null;
- match.units=restored??startVolumeUnits(unit);for(const p of match.units){restoreVolumeThermal(world,p);restoreMissionUnit(p);}for(const p of match.units)if(p.kind==='battery'){p.elapsed=p.volumeBatteryFormat==='kj1'?volumeBatteryEnergy(p):0;p.process='';p.volumeBatteryFormat='kj1';}match.unitsById=new Map(match.units.map(p=>[p.id??propId(p),p]));Object.assign(match,restoredVolumeIdentity(raw,match.unitsById));
+ match.units=restored??startVolumeUnits(unit);for(const p of match.units){p.industryHeld=isVolumeIndustryHeld(p);restoreVolumeThermal(world,p);restoreMissionUnit(p);}for(const p of match.units)if(p.kind==='battery'){p.elapsed=p.volumeBatteryFormat==='kj1'?volumeBatteryEnergy(p):0;p.process='';p.volumeBatteryFormat='kj1';}match.unitsById=new Map(match.units.map(p=>[p.id??propId(p),p]));Object.assign(match,restoredVolumeIdentity(raw,match.unitsById));
  match.volumeStarterDeposits=createVolumeStarterDeposits(world);
  match.props=registerPropIndex([...match.units,...match.volumeStarterDeposits]);match.oreCells=[...match.volumeStarterDeposits];match.natureById=new Map();
  match.volumeUpdates=new Set();match.volumeRevision=0;match.volumeRegionKey='';match.volumeNatureDirty=false;match.volumeRaw=raw;
