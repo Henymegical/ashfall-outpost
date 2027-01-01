@@ -6,10 +6,14 @@ import {vnorm,vdot} from './planet-volume.js';
 export const VOLUME_SOLAR_PERIOD_MS=24*60*1000;
 export const VOLUME_STAR_INITIAL=vnorm([-.3,-.5,.9]);
 export const solarClock=value=>Number.isFinite(value)?((value%VOLUME_SOLAR_PERIOD_MS)+VOLUME_SOLAR_PERIOD_MS)%VOLUME_SOLAR_PERIOD_MS:0;
+export const volumeSolarPhase=clock=>solarClock(clock)*2*Math.PI/VOLUME_SOLAR_PERIOD_MS;
 export function volumeStarDirection(clock=0){
- const a=solarClock(clock)*2*Math.PI/VOLUME_SOLAR_PERIOD_MS,c=Math.cos(a),s=Math.sin(a),[x,y,z]=VOLUME_STAR_INITIAL;
+ const a=volumeSolarPhase(clock),c=Math.cos(a),s=Math.sin(a),[x,y,z]=VOLUME_STAR_INITIAL;
  return [x*c+z*s,y,z*c-x*s];
 }
+// Inverse of the rotating planet's photometric frame: distant background
+// stars remain fixed relative to the primary star rather than the camera.
+export function volumeCelestialDirection(direction,clock=0){const a=volumeSolarPhase(clock),c=Math.cos(a),s=Math.sin(a),[x,y,z]=direction;return [x*c-z*s,y,z*c+x*s];}
 const smooth=(a,b,x)=>{const t=Math.max(0,Math.min(1,(x-a)/(b-a)));return t*t*(3-2*t);};
 // Surface daylight is radial, independent of the mesh's/camera's orientation.
 // Direct illumination disappears below the physical horizon; diffuse sky

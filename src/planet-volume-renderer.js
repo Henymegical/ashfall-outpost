@@ -47,13 +47,13 @@ ${caveMineralGLSL()}
 ${volumeFogGLSL()}
 ${volumeStarGLSL()}
 ${starShadowGLSL()}
-vec3 biomeClimate(vec3 n){
+vec4 biomeClimate(vec3 n){
  vec3 a=abs(n);float face;vec2 uv;
  if(a.x>=a.y&&a.x>=a.z){face=n.x>=0.?0.:1.;uv=vec2(n.x>=0.?n.y:-n.y,n.z)/a.x;}
  else if(a.y>=a.z){face=n.y>=0.?2.:3.;uv=vec2(n.y>=0.?-n.x:n.x,n.z)/a.y;}
  else{face=n.z>=0.?4.:5.;uv=vec2(n.y,n.z>=0.?-n.x:n.x)/a.z;}
  vec2 p=clamp(uv*.5+.5,0.,1.)*(uClimateSize-1.)+vec2(.5);
- return texture2D(uClimate,vec2((face*uClimateSize+p.x)/(6.*uClimateSize),p.y/uClimateSize)).rgb;
+ return texture2D(uClimate,vec2((face*uClimateSize+p.x)/(6.*uClimateSize),p.y/uClimateSize));
 }
 void main(){
  if(uMode>1.5&&(uCutaway<.48||uDepth<50.))discard;
@@ -117,13 +117,17 @@ void main(){
  else if(weight.z>.86)detail=texture2D(uMaterial,texPoint.xy).rgb;
  else detail=texture2D(uMaterial,texPoint.yz).rgb*weight.x+texture2D(uMaterial,texPoint.xz).rgb*weight.y+texture2D(uMaterial,texPoint.xy).rgb*weight.z;
  float grain=(detail.r-.5)*.49+(h(floor(vWorld/3.2))-.5)*.013;
- float depth=max(0.0,3072.0-length(vWorld));
- if(uMode<.5&&uDepth<18.0&&depth<32.0){float blend=smoothstep(uCut+140.0,uCut+420.0,distance(vWorld,uPlayer))*(1.-mouthCoverage);if(blend>h(floor(vWorld/3.2)))discard;}
+ float nominalDepth=max(0.0,3072.0-length(vWorld));
+ if(uMode<.5&&uDepth<18.0&&nominalDepth<32.0){float blend=smoothstep(uCut+140.0,uCut+420.0,distance(vWorld,uPlayer))*(1.-mouthCoverage);if(blend>h(floor(vWorld/3.2)))discard;}
+ // The scene-depth/LOD mask above deliberately matches the Phaser depth
+ // prepass. For optics and material, however, use local physical relief:
+ // a valley below nominal sea radius is still exterior, not a cave.
+ vec4 climateField=biomeClimate(radial);float depth=max(0.,3072.+climateField.a*255.-128.-length(vWorld));
  float underground=smoothstep(35.0,190.0,depth);
  // Distinct mineral and moisture fields break the uniform purple plane.
  // Stable XYZ fields follow the actual terrain through every rotation.
  float broad=sin(dot(vWorld,vec3(.006,.004,.007)))*cos(dot(vWorld,vec3(.003,-.008,.005)));
- vec3 climate=biomeClimate(radial);float damp=climate.r,mineral=climate.g;
+ vec3 climate=climateField.rgb;float damp=climate.r,mineral=climate.g;
  float garden=smoothstep(.57,.67,damp),crystal=(1.-garden)*smoothstep(.57,.67,mineral),basalt=(1.-garden-crystal)*smoothstep(.50,.60,climate.b),salts=1.-garden-crystal-basalt;
  vec3 surface=garden*vec3(.19,.255,.24)+crystal*vec3(.245,.224,.30)+basalt*vec3(.285,.219,.213)+salts*vec3(.28,.275,.257);
  // Rock hues follow the measured surface climate, actual depth and
@@ -278,24 +282,41 @@ void main(){
  gl_FragColor=vec4(floor(clamp(color,0.0,1.0)*96.0)/96.0,1.0);
 }`;
 const skyVertex=`attribute vec2 a;varying vec2 v;void main(){v=a;gl_Position=vec4(a,0.9999,1.0);}`;
-const skyFragment=`precision highp float;varying vec2 v;uniform float underground,uFog,uScale,uDistance,uPerspective,uRadius,uTime;uniform vec3 uEye,uView,uRight,uUp,uStar,uAir;uniform vec2 uSize;
+const skyFragment=`precision highp float;varying vec2 v;uniform float underground,uFog,uScale,uDistance,uPerspective,uRadius,uTime,uStarPhase;uniform vec3 uEye,uView,uRight,uUp,uStar,uAir;uniform vec2 uSize;
 ${volumeFogGLSL()}
 ${volumeStarGLSL()}
-void main(){float y=(v.y+1.0)*.5;vec3 zenith=vec3(.085,.091,.133),horizon=vec3(.205,.172,.226);float haze=exp(-pow((y-.60)*4.0,2.0));vec3 c=mix(zenith,horizon,haze*.72);
- // The planet's atmospheric limb is determined by the actual ray's
- // closest approach to the sphere. It is not a horizontal screen gradient.
- vec3 offset=(uRight*v.x*uSize.x+uUp*v.y*uSize.y)/(2.*uScale),origin=uEye+offset*uDistance*(1.-uPerspective),ray=normalize(uView+offset*uPerspective);
- float t=max(0.,-dot(origin,ray)),altitude=max(0.,length(origin+ray*t)-uRadius);float limb=exp(-altitude/210.);
- float day=starDay(normalize(uEye),uStar);c*=mix(vec3(.47,.52,.73),vec3(1.),day);
- c=mix(c,uAir,clamp(limb*.82,0.,.97)*uFog);
- // Angular disk and restrained circumstellar scattering; actual planet occlusion
- // is supplied by the following terrain pass. A ray below its horizon cannot see the star.
- vec3 celestialRay=normalize(uView+offset);
- float st=max(0.,-dot(uEye,celestialRay));float toward=dot(celestialRay,uStar),visible=step(uRadius-30.,length(uEye+celestialRay*st));
- float glow=pow(max(0.,toward),160.)*.32*visible;
- float disk=smoothstep(.99965,.99987,toward)*visible;
- c+=vec3(.72,.45,.22)*glow+vec3(.94,.82,.59)*disk;
- float d=smoothstep(.15,.95,underground);c=mix(c,vec3(.054,.049,.075),d);gl_FragColor=vec4(floor(c*96.0)/96.0,1.0);}`;
+float skyHash(vec3 p){p=fract(p*.1031);p+=dot(p,p.yzx+33.33);return fract((p.x+p.y)*p.z);}
+// Six inertial celestial faces with sparse, deterministically placed stars.
+// This is an original procedural sky, not a camera-space noise texture.
+vec3 distantStars(vec3 direction){
+ float cs=cos(uStarPhase),sn=sin(uStarPhase);vec3 d=vec3(direction.x*cs-direction.z*sn,direction.y,direction.z*cs+direction.x*sn),a=abs(d);vec2 uv;float face;
+ if(a.x>=a.y&&a.x>=a.z){face=d.x>=0.?0.:1.;uv=vec2(d.x>=0.?d.y:-d.y,d.z)/a.x;}
+ else if(a.y>=a.z){face=d.y>=0.?2.:3.;uv=vec2(d.y>=0.?-d.x:d.x,d.z)/a.y;}
+ else{face=d.z>=0.?4.:5.;uv=vec2(d.y,d.z>=0.?-d.x:d.x)/a.z;}
+ vec2 cell=(uv*.5+.5)*128.,id=floor(cell);float choose=skyHash(vec3(id,face+17.));if(choose<.985)return vec3(0.);
+ vec2 p=fract(cell)-(.18+.64*vec2(skyHash(vec3(id+vec2(13.,7.),face)),skyHash(vec3(id+vec2(4.,39.),face))));
+ float bright=skyHash(vec3(id+vec2(63.,12.),face)),radius=.073+.09*bright,star=1.-smoothstep(radius*.55,radius+.065,length(p));
+ return star*(.20+.47*bright)*mix(vec3(.69,.78,1.),vec3(1.,.88,.69),skyHash(vec3(id+vec2(31.,-16.),face)));
+}
+void main(){
+ // The hybrid terrain camera supplies its actual parallax ray for the
+ // atmospheric limb, while distant celestial objects have an angular FOV.
+ vec3 offset=(uRight*v.x*uSize.x+uUp*v.y*uSize.y)/(2.*uScale),origin=uEye+offset*uDistance*(1.-uPerspective),ray=normalize(uView+offset*uPerspective),celestialRay=normalize(uView+offset),radial=normalize(uEye);
+ float t=max(0.,-dot(origin,ray)),altitude=max(0.,length(origin+ray*t)-uRadius),limb=exp(-altitude/210.);
+ float day=starDay(radial,uStar),horizon=exp(-abs(dot(celestialRay,radial))*5.2),elevation=dot(radial,uStar);
+ vec3 zenith=mix(vec3(.024,.033,.062),vec3(.078,.105,.15),day),horizonColor=uAir*mix(.68,.92,day);
+ // No screen-horizontal gradient. The apparent optical thickness rises
+ // toward the actual radial horizon. The sun's forward scattering follows
+ // its own physical angular direction, even while the player orbits.
+ vec3 c=mix(zenith,horizonColor,horizon*.60);
+ c=mix(c,uAir,clamp(limb*.78,0.,.92)*uFog);
+ float st=max(0.,-dot(uEye,celestialRay)),toward=dot(celestialRay,uStar),visible=step(uRadius-30.,length(uEye+celestialRay*st));
+ float solarWarm=1.-smoothstep(.015,.42,elevation);vec3 sunTint=mix(vec3(.97,.91,.76),vec3(1.,.53,.29),solarWarm);
+ float glow=pow(max(0.,toward),160.)*.27*visible,disk=smoothstep(.99965,.99987,toward)*visible;
+ float scatter=pow(max(0.,toward),9.)*.055*day*(.2+.8*horizon)*uFog;
+ c+=sunTint*(glow+disk)+vec3(.57,.40,.29)*scatter;
+ float night=1.-smoothstep(.04,.57,day);if(night>.004&&visible>.5)c+=distantStars(celestialRay)*night*visible*(1.-limb*.82*uFog)*(1.-horizon*.45);
+ float d=smoothstep(.15,.95,underground);c=mix(c,vec3(.054,.049,.075),d);gl_FragColor=vec4(floor(clamp(c,0.,1.)*96.)/96.,1.0);}`;
 function shader(gl,t,s){const a=gl.createShader(t);gl.shaderSource(a,s);gl.compileShader(a);if(!gl.getShaderParameter(a,gl.COMPILE_STATUS))throw Error(gl.getShaderInfoLog(a));return a;}
 export function farPlanetMesh(world,steps=56){return mouthAwareFarMesh(world,steps);}
 export function localVolumeChunkIds(position,radius=1){
@@ -329,7 +350,7 @@ export function createVolumeTerrainRenderer(canvas,world){
  const billboards=createVolumeDepthBillboards(gl),oreRenderer=createVolumeOreRenderer(gl),particleRenderer=createVolumeParticleRenderer(gl),waterRenderer=world.riftFacility?createVolumeOreRenderer(gl):null;
  const program=gl.createProgram(),v=shader(gl,gl.VERTEX_SHADER,vertex),f=shader(gl,gl.FRAGMENT_SHADER,fragment);gl.attachShader(program,v);gl.attachShader(program,f);gl.linkProgram(program);
  if(!gl.getProgramParameter(program,gl.LINK_STATUS))throw Error(gl.getProgramInfoLog(program));gl.deleteShader(v);gl.deleteShader(f);gl.useProgram(program);
- const sky=gl.createProgram(),sv=shader(gl,gl.VERTEX_SHADER,skyVertex),sf=shader(gl,gl.FRAGMENT_SHADER,skyFragment);gl.attachShader(sky,sv);gl.attachShader(sky,sf);gl.linkProgram(sky);gl.deleteShader(sv);gl.deleteShader(sf);const skyLoc=gl.getAttribLocation(sky,'a'),skyDepth=gl.getUniformLocation(sky,'underground'),skyU=Object.fromEntries(['Fog','Scale','Distance','Perspective','Radius','Eye','View','Right','Up','Size','Time','Star','Air'].map(k=>[k,gl.getUniformLocation(sky,'u'+k)])),skyBuffer=gl.createBuffer();gl.bindBuffer(gl.ARRAY_BUFFER,skyBuffer);gl.bufferData(gl.ARRAY_BUFFER,new Float32Array([-1,-1,3,-1,-1,3]),gl.STATIC_DRAW);
+ const sky=gl.createProgram(),sv=shader(gl,gl.VERTEX_SHADER,skyVertex),sf=shader(gl,gl.FRAGMENT_SHADER,skyFragment);gl.attachShader(sky,sv);gl.attachShader(sky,sf);gl.linkProgram(sky);gl.deleteShader(sv);gl.deleteShader(sf);const skyLoc=gl.getAttribLocation(sky,'a'),skyDepth=gl.getUniformLocation(sky,'underground'),skyU=Object.fromEntries(['Fog','Scale','Distance','Perspective','Radius','Eye','View','Right','Up','Size','Time','Star','Air','StarPhase'].map(k=>[k,gl.getUniformLocation(sky,'u'+k)])),skyBuffer=gl.createBuffer();gl.bindBuffer(gl.ARRAY_BUFFER,skyBuffer);gl.bufferData(gl.ARRAY_BUFFER,new Float32Array([-1,-1,3,-1,-1,3]),gl.STATIC_DRAW);
  const names=['StarShadow','ShadowCenter','ShadowRight','ShadowUp','ShadowStar','ShadowActive','Star','Air','WalkSection','SectionRoof','SectionBase','SectionSide','SectionStep','SectionRadial','SectionRight','SectionForward','Eye','View','Right','Up','Size','Scale','FarClip','NearClip','Perspective','CameraDistance','Player','Cut','Mode','Depth','Cutaway','CutSlope','CutRear','SectionCenter','Roof','Material','Climate','ClimateSize','MeshFade','LightCount','SurfaceLightField','SurfaceLightActive','SurfaceLightRadius','SurfaceLightSpan','SurfaceLightRadial','SurfaceLightRight','SurfaceLightForward','Fog','Time','Grade','Grain'],u=Object.fromEntries(names.map(k=>[k,gl.getUniformLocation(program,'u'+k)]));
  const mouthCutLoc=gl.getUniformLocation(program,'uMouthCuts[0]'),mouthCuts=new Float32Array(8);
  const mouthVisualLoc=gl.getUniformLocation(program,'uMouthVisual[0]'),mouthDirLoc=gl.getUniformLocation(program,'uMouthDirections[0]'),mouthVisual=new Float32Array(8),mouthDirections=new Float32Array(8);
@@ -395,7 +416,7 @@ export function createVolumeTerrainRenderer(canvas,world){
   },
   render(camera,position,lights=[],decor=[],surfaceField=null,ores=[],particles=null,water=[],casters=null){
    if(closed)return;const depth=volumeDepth(world,position);starShadow.update(position,camera.starDirection??VOLUME_STAR_INITIAL,mesh.values(),shadowRevision,camera.starShadows!==false&&depth<48&&(camera.cutaway??0)<.35,casters);gl.viewport(0,0,canvas.width,canvas.height);
-   gl.clearColor(depth>80?.055:.115,depth>80?.052:.125,depth>80?.078:.16,1);gl.clear(gl.COLOR_BUFFER_BIT|gl.DEPTH_BUFFER_BIT);gl.disable(gl.DEPTH_TEST);gl.useProgram(sky);gl.bindBuffer(gl.ARRAY_BUFFER,skyBuffer);gl.enableVertexAttribArray(skyLoc);gl.vertexAttribPointer(skyLoc,2,gl.FLOAT,false,0,0);gl.uniform1f(skyDepth,Math.max(0,Math.min(1,depth/100)));gl.uniform1f(skyU.Fog,camera.fog===false?0:1);gl.uniform3fv(skyU.Star,camera.starDirection??VOLUME_STAR_INITIAL);gl.uniform3fv(skyU.Air,camera.starAir??[.223,.271,.314]);gl.uniform1f(skyU.Scale,camera.scale);gl.uniform1f(skyU.Distance,camera.distance);gl.uniform1f(skyU.Perspective,camera.perspective??1);gl.uniform1f(skyU.Radius,world.radius);gl.uniform1f(skyU.Time,camera.atmosphereTime??0);gl.uniform3fv(skyU.Eye,camera.eye);gl.uniform3fv(skyU.View,camera.view);gl.uniform3fv(skyU.Right,camera.right);gl.uniform3fv(skyU.Up,camera.up);gl.uniform2f(skyU.Size,camera.width,camera.height);gl.drawArrays(gl.TRIANGLES,0,3);gl.enable(gl.DEPTH_TEST);gl.useProgram(program);
+   gl.clearColor(depth>80?.055:.115,depth>80?.052:.125,depth>80?.078:.16,1);gl.clear(gl.COLOR_BUFFER_BIT|gl.DEPTH_BUFFER_BIT);gl.disable(gl.DEPTH_TEST);gl.useProgram(sky);gl.bindBuffer(gl.ARRAY_BUFFER,skyBuffer);gl.enableVertexAttribArray(skyLoc);gl.vertexAttribPointer(skyLoc,2,gl.FLOAT,false,0,0);gl.uniform1f(skyDepth,Math.max(0,Math.min(1,depth/100)));gl.uniform1f(skyU.Fog,camera.fog===false?0:1);gl.uniform3fv(skyU.Star,camera.starDirection??VOLUME_STAR_INITIAL);gl.uniform1f(skyU.StarPhase,camera.starPhase??0);gl.uniform3fv(skyU.Air,camera.starAir??[.223,.271,.314]);gl.uniform1f(skyU.Scale,camera.scale);gl.uniform1f(skyU.Distance,camera.distance);gl.uniform1f(skyU.Perspective,camera.perspective??1);gl.uniform1f(skyU.Radius,world.radius);gl.uniform1f(skyU.Time,camera.atmosphereTime??0);gl.uniform3fv(skyU.Eye,camera.eye);gl.uniform3fv(skyU.View,camera.view);gl.uniform3fv(skyU.Right,camera.right);gl.uniform3fv(skyU.Up,camera.up);gl.uniform2f(skyU.Size,camera.width,camera.height);gl.drawArrays(gl.TRIANGLES,0,3);gl.enable(gl.DEPTH_TEST);gl.useProgram(program);
    bindStarShadowUniforms(gl,u,starShadow);
    gl.uniform3fv(u.Star,camera.starDirection??VOLUME_STAR_INITIAL);gl.uniform3fv(u.Air,camera.starAir??[.223,.271,.314]);
    gl.uniform3fv(u.Eye,camera.eye);gl.uniform3fv(u.View,camera.view);gl.uniform3fv(u.Right,camera.right);gl.uniform3fv(u.Up,camera.up);gl.uniform2f(u.Size,camera.width,camera.height);gl.uniform1f(u.Scale,camera.scale);gl.uniform1f(u.FarClip,camera.far);gl.uniform1f(u.NearClip,camera.near);gl.uniform1f(u.Perspective,camera.perspective??1);gl.uniform1f(u.CameraDistance,camera.distance);gl.uniform3fv(u.Player,position);gl.uniform1f(u.Depth,depth);gl.uniform1f(u.Cutaway,camera.cutaway??0);gl.uniform3fv(u.CutSlope,camera.cutSlope??[0,0,0]);gl.uniform3fv(u.CutRear,camera.cutRear??[0,0,0]);

@@ -1,4 +1,4 @@
-import {volumeClimate,volumeDepth,volumeGeology,volumeTemperature} from './planet-volume.js';
+import {volumeClimate,volumeDepth,volumeGeology,volumeTemperature,planetSurfaceRadius} from './planet-volume.js';
 import {PLANET_FACES,chartRadial,canonicalChart} from './planet-sphere.js';
 
 const palette=(r,g,b)=>[r,g,b];
@@ -42,7 +42,9 @@ export function createVolumeClimateAtlas(world,size=49){
  const width=size*PLANET_FACES.length,height=size,data=new Uint8Array(width*height*4);
  for(let face=0;face<PLANET_FACES.length;face++)for(let y=0;y<size;y++)for(let x=0;x<size;x++){
   const n=chartRadial(PLANET_FACES[face].id,x,y,size-1),c=volumeClimate(world,n),i=(y*width+face*size+x)*4;
-  data[i]=Math.round(255*c.moisture);data[i+1]=Math.round(255*c.mineral);data[i+2]=Math.round(255*c.thermal);data[i+3]=255;
+  data[i]=Math.round(255*c.moisture);data[i+1]=Math.round(255*c.mineral);data[i+2]=Math.round(255*c.thermal);// Alpha stores original physical relief in one-meter units. It is not
+  // opacity: the same texture is an opaque RGB climate/height data atlas.
+  data[i+3]=Math.max(0,Math.min(255,Math.round(planetSurfaceRadius(world,n)-world.radius)+128));
  }
  return {width,height,size,data};
 }

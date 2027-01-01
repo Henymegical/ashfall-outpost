@@ -40,3 +40,4 @@ test('biome cores differ in generated composition, not only color',()=>{
  }
  assert.ok(counts.garden.tree>counts.salts.tree*4);assert.ok(counts.crystal.crystal>counts.crystal.tree*5);assert.ok(counts.basalt.rock>counts.basalt.tree*2);
 });
+test('climate data atlas carries original relief rather than treating low valleys as underground',()=>{const w=createPlanetVolume(151),atlas=createVolumeClimateAtlas(w),N=atlas.size;let reliefMin=Infinity,reliefMax=-Infinity;for(let f=0;f<6;f++)for(let y=0;y<N;y+=6)for(let x=0;x<N;x+=6){const n=chartRadial(PLANET_FACES[f].id,x,y,N-1),actual=planetSurfaceRadius(w,n)-w.radius,encoded=atlas.data[(y*atlas.width+f*N+x)*4+3]-128;assert.ok(Math.abs(encoded-actual)<=.51);reliefMin=Math.min(reliefMin,encoded);reliefMax=Math.max(reliefMax,encoded);}assert.ok(reliefMin< -20&&reliefMax>20);});

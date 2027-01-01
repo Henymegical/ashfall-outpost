@@ -55,7 +55,11 @@ export function createVolumeSurfaceDepthPass(scene,state){
   try{
    localField.update(state.surfaceLightField);const shadow=state.renderer.shadowGeometry;if(starShadow&&shadow){
     const candidates=function*(){for(const m of shadow.meshes){if(!m.positions?.length)continue;let b=cache.get(m.positions);if(!b){b={buffer:gl.createBuffer(),frame};gl.bindBuffer(gl.ARRAY_BUFFER,b.buffer);gl.bufferData(gl.ARRAY_BUFFER,m.positions,gl.STATIC_DRAW);cache.set(m.positions,b);uploads++;}b.frame=frame;yield {center:m.center,count:m.positions.length/3,buffers:[b.buffer]};}};
-    starShadow.update(state.actor.position,c.starDirection,candidates(),shadow.revision,c.starShadows!==false&&shadow.active,shadow.casters,shadow.frame);
+    const target=r.currentFramebuffer;
+    // Phaser knows its current render target. Avoid reading GPU state back
+    // just to restore it; reset its own scissor for narrow/mobile viewports.
+    const targetState={framebuffer:target?.webGLFramebuffer??null,viewport:[0,0,target?.renderTexture?.width??r.width,target?.renderTexture?.height??r.height],restoreState(){r.resetScissor?.();if(r.hasActiveStencilMask?.())gl.enable(gl.STENCIL_TEST);else gl.disable(gl.STENCIL_TEST);}};
+    starShadow.update(state.actor.position,c.starDirection,candidates(),shadow.revision,c.starShadows!==false&&shadow.active,shadow.casters,shadow.frame,targetState);
    }
    gl.colorMask(false,false,false,false);gl.depthMask(true);gl.clearDepth(1);gl.clear(gl.DEPTH_BUFFER_BIT);gl.enable(gl.DEPTH_TEST);gl.depthFunc(gl.LEQUAL);gl.disable(gl.BLEND);
    gl.useProgram(program);gl.uniform3fv(u.Eye,c.eye);gl.uniform3fv(u.View,c.view);gl.uniform3fv(u.Right,c.right);gl.uniform3fv(u.Up,c.up);gl.uniform2f(u.Size,c.width,c.height);gl.uniform1f(u.Scale,c.scale);gl.uniform1f(u.Near,c.near);gl.uniform1f(u.Far,c.far);gl.uniform1f(u.Distance,c.distance);gl.uniform1f(u.Perspective,c.perspective??1);
