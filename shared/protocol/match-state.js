@@ -15,6 +15,7 @@ import { naturalResources, propId } from '../simulation/world.js';
 export function projectedUnitValue(unit,key){
  switch(key){
   case 'volumeGrid':return Boolean(unit.volumeGrid);
+  case 'elapsed':return unit.volumeGrid&&unit.kind==='battery'?Math.floor(unit.elapsed??0):unit.elapsed;
   case 'inDir':return unit.inDir??unit.dir;
   case 'flashUntil':return unit.flashUntil??0;
   case 'aimAngle':return unit.aimAngle??0;
@@ -69,7 +70,7 @@ export function projectMatch(match,{includeUnits=true}={}) {
     }])),
     bags: Object.fromEntries([...match.players].map(([id, player]) => [id, { ...player.bag, stock: player.stock }])),
     units: includeUnits?Object.fromEntries([...match.unitsById].map(([id,unit])=>[id,{
-      ...unit,volumeGrid:projectedUnitValue(unit,'volumeGrid'),inDir:projectedUnitValue(unit,'inDir'),
+      ...unit,elapsed:projectedUnitValue(unit,'elapsed'),volumeGrid:projectedUnitValue(unit,'volumeGrid'),inDir:projectedUnitValue(unit,'inDir'),
       flashUntil:projectedUnitValue(unit,'flashUntil'),aimAngle:projectedUnitValue(unit,'aimAngle'),filter:projectedUnitValue(unit,'filter'),process:projectedUnitValue(unit,'process'),routeTo:projectedUnitValue(unit,'routeTo'),
     }])):null,
     enemies: Object.fromEntries(match.enemies.map(enemy => [enemy.id, {

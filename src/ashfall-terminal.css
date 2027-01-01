@@ -140,6 +140,6 @@ body.volume-world.volume-touch-mode #render-controls{bottom:8px}body.volume-worl
 
 /* Keep the ten active/deferred modules together on desktop, with the
    existing compact mobile layout unchanged. */
-@media (min-width:951px){body.volume-world #slots.many-buildings{grid-template-columns:repeat(10,minmax(0,1fr))}body.volume-world #slots.many-buildings .slot{width:clamp(48px,6.1vw,64px)}}
+@media (min-width:951px){body.volume-world #slots.many-buildings{grid-template-columns:repeat(11,minmax(0,1fr))}body.volume-world #slots.many-buildings .slot{width:clamp(46px,5.7vw,62px)}}
 @media (min-width:651px) and (max-width:950px){body.volume-world #slots.many-buildings{grid-template-columns:repeat(5,minmax(0,1fr))}}
 body.volume-world #volume-test-badge{border-color:#b6a079;color:#f0d7a5;background:#2c383a;padding:6px 8px;display:grid;align-content:center;font:10px Consolas,monospace;white-space:nowrap}

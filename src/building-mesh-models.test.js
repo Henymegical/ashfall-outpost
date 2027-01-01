@@ -34,7 +34,7 @@ test('planetary basic buildings have distinct reusable geometry and no natural m
  const {volumeBuildingMeshEligible}=await import('./building-mesh-models.js');
  const {VOLUME_BASIC_BUILDINGS}=await import('../shared/simulation/factory.js');
  const active=Object.entries(footprints).filter(([kind,[w,h]])=>volumeBuildingMeshEligible(kind,w*CELL,h*CELL)).map(([kind])=>kind);
- assert.deepEqual([...active].sort(),[...VOLUME_BASIC_BUILDINGS,'freight','feeder'].sort());
+ assert.deepEqual([...active].sort(),[...VOLUME_BASIC_BUILDINGS,'freight','feeder','battery'].sort());
  for(const kind of active){const [w,h]=footprints[kind],mesh=buildingMeshModel(kind,w*CELL,h*CELL);assert.ok(mesh.vertices.length>0&&mesh.lines.length>0);assert.ok(Object.values(mesh).every(v=>v.every(Number.isFinite)));}
  assert.equal(volumeBuildingMeshEligible('tree',128,128),false);assert.equal(volumeBuildingMeshEligible('crystal',128,128),false);
 });
@@ -59,4 +59,8 @@ test('side-mounted crate detail and actual casing rotate together; turret head s
  for(let i=0;i<t.vertices.length;i+=7)for(let k=0;k<3;k++)assert.ok(Math.abs(t.vertices[i+k]-u.vertices[i+k])<.001);
  const low=buildingMechanismModel('drill',64,64,2,{lift:0,spin:0}),raised=buildingMechanismModel('drill',64,64,2,{lift:19,spin:2});
  assert.ok(Math.min(...low.vertices.filter((_,i)=>i%7===2))<Math.min(...raised.vertices.filter((_,i)=>i%7===2)));
+});
+
+test('spherical battery has real bounded casing and charge-dependent mounted geometry',async()=>{
+ const {volumeBuildingMeshEligible,buildingMechanismModel}=await import('./building-mesh-models.js');assert.equal(volumeBuildingMeshEligible('battery',64,64),true);assert.equal(buildingMeshEligible('battery',64,64),false);const body=buildingMeshModel('battery',64,64),empty=buildingMechanismModel('battery',64,64,2,{charge:0,mode:'empty'}),full=buildingMechanismModel('battery',64,64,2,{charge:3,mode:'full'});assert.ok(body.vertices.length>0&&body.lines.length>0&&body.shadow.length>0);assert.notDeepEqual(empty.vertices,full.vertices);assert.ok(Math.max(...body.vertices.filter((_,i)=>i%7===2))<54);
 });

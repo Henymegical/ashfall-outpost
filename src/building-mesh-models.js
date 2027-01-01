@@ -1,7 +1,7 @@
 import {beltTrackPoint} from './belt-track-geometry.js';
 // Rigid low-poly visual bodies. Coordinates are in the same world units as
 // the existing sprite artists; no simulation or placement fields are changed.
-export const MESH_KINDS=Object.freeze(['relay','drill','furnace','machine','turret','dock','belt','crate','lamp','freight','feeder']);
+export const MESH_KINDS=Object.freeze(['relay','drill','furnace','machine','turret','dock','belt','crate','lamp','freight','feeder','battery']);
 export const isMeshKind=kind=>MESH_KINDS.includes(kind);
 // Design rule, not a list of arbitrary exceptions: a rigid modeled object
 // must occupy strictly more than four construction-grid cells.
@@ -152,6 +152,21 @@ class Model {
     for(const y of [-8,5])this.box(10,y,5,3,7,4,[0xb19c79,0x837057,0x574b47]);
     for(let i=0;i<4;i++)this.box(-13+i*2,-6,1,12,7.02,.35,[0x706b6b,0x706b6b,0x706b6b]);
   }
+  battery(w,h){
+    // Squat modular landed accumulator: three steel cassettes on a common
+    // frame, ceramic insulators and protected busbar, pixel-inked geometry.
+    this.chassis(w,h);this.box(-26,-23,52,46,6,15,[0x777e81,0x535f69,0x333e4b]);
+    this.box(-25,-22,50,44,21,4,[0xb0a595,0x746e6c,0x50515c]);
+    for(const x of [-18,-1,16]){
+      this.box(x-6,-18,12,30,25,13,[0x7d8c88,0x475c63,0x384651]);
+      this.box(x-7,-19,14,32,38,3,[0xa4a99e,0x717e7e,0x4c5a62]);
+      for(const y of [-12,7])this.cylinder(x,y,41,2.2,2,0xa69b85,0x62545b,6);
+      this.panels(x-5,23.2,10,9,10,0x26323d);
+      this.box(x-4,-22,8,1,16,3,[0x8e8070,0x5e6363,0x5e6363]);
+    }
+    this.box(-23,-3,46,5,43,3,[0xa18b72,0x735f5b,0x4d444b]);
+    this.box(-26,-5,4,9,40,5,[0x7e8d89,0x4e5e61,0x42464e]);
+  }
   freight(w,h){
     // Temporary cable winch: an open gantry, reinforced loading floor and real cable drum.
     this.chassis(w,h);this.box(-w*.39,-h*.35,w*.78,h*.7,6,6,[0x777e81,0x535f69,0x333e4b]);
@@ -260,6 +275,11 @@ export function buildingMechanismModel(kind,w,h,bodyDir=2,state={}){
   lens(0,12.6,9,7,3,on&&active?0x9fe5c2:amber);
   const t=active?Math.max(0,Math.min(1,phase)):0;
   m.box(5-t*12,-4,3.8,8,7.5,2,[on?0x95b6a6:0x647677,0x596d6a,0x3c474d]);
+ }else if(kind==='battery'){
+  const charge=Math.max(0,Math.min(3,Number(state.charge)||0)),mode=state.mode;
+  const color=mode==='discharging'?0xf1ba87:0x9fe5c2;
+  for(const [i,x] of [-18,-1,16].entries()){const active=i<charge;m.panels(x-4,24,8,11,6,active?color:0x45535b);if(active)m.panels(x-3,24.7,6,14,2,mode==='discharging'?0xffdfaa:0xd9f5d9);}
+  m.panels(-3,-.25,6,46,.8,mode==='charging'?0xb3e7b6:mode==='discharging'?0xf1ba87:0x6f7473);
  }else if(kind==='freight'){
   lens(-5,h*.28+1,19,10,3);
  }else if(kind==='crate'){

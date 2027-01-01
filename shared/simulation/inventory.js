@@ -34,14 +34,17 @@ export const recipes={
   caveprobe:{ingredients:{mechanism:1,wire:2,cell:1,alloy:1},yield:1},
   dock:{ingredients:{mechanism:2,wire:2,cell:1,matrix:1,metal:4},yield:1},
 };
-export function craftLimit(kind,bag){
-  const recipe=recipes[kind];
+// Planetary storage uses real assembled energy cells; the old flat recipe stays intact.
+export const VOLUME_BATTERY_RECIPE=Object.freeze({ingredients:Object.freeze({iron:4,copper:2,cell:2}),yield:1});
+export const recipeFor=(kind,volume=false)=>volume&&kind==='battery'?VOLUME_BATTERY_RECIPE:recipes[kind];
+export function craftLimit(kind,bag,volume=false){
+  const recipe=recipeFor(kind,volume);
   if(!recipe)return 0;
   return Math.max(0,Math.min(...Object.entries(recipe.ingredients).map(([key,n])=>Math.floor((bag[key]??0)/n))));
 }
-export function craft(kind,quantity,bag,stock){
-  const recipe=recipes[kind];
-  if(!recipe||!Number.isSafeInteger(quantity)||quantity<1||quantity>craftLimit(kind,bag))return 0;
+export function craft(kind,quantity,bag,stock,volume=false){
+  const recipe=recipeFor(kind,volume);
+  if(!recipe||!Number.isSafeInteger(quantity)||quantity<1||quantity>craftLimit(kind,bag,volume))return 0;
   for(const [key,n] of Object.entries(recipe.ingredients))bag[key]-=n*quantity;
   const count=recipe.yield*quantity;
   stock[kind]=(stock[kind]??0)+count;

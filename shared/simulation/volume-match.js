@@ -1,3 +1,4 @@
+import {volumeBatteryEnergy} from './volume-power.js';
 import {withUndergroundHeadCollision} from './volume-underground-head.js';
 import {normalizeVolumeAutoWitness} from './volume-auto-witness.js';
 import {initializeVolumeHaul,serializeVolumeHaul,parseVolumeHaulCommand,commandVolumeHaul,stepVolumeHaulTrace,volumeHaulBuildError,volumeHaulDemolishError} from './volume-haul-match.js';
@@ -31,11 +32,11 @@ const INSTANCE_ACTIONS=new Set(['craft','medgel-use','equip','restart']);
 const DISTRICT_ACTIONS=new Set(['gear-upgrade','assembly-process','filter','dock-route','dock-recover','medgel-pack','heal','rocket-module','transfer','build','power','rotate','demolish','power-override','power-all','repair','scanner']);
 const MAX_WAIT=240,MAX_MOVE_QUEUE=6;
 export function initializeVolumeMatch(match,raw={},{testAccess=false}={}){
- raw??={};match.volumeTestAccess=testAccess===true;match.testKitIssued=match.volumeTestAccess&&raw.testKitIssued===true;
+ raw??={};match.volumeTestAccess=testAccess===true;match.testKitIssued=match.volumeTestAccess&&raw.testKitIssued===true;match.testBatteryIssued=match.volumeTestAccess&&raw.testBatteryIssued===true;
  const world=match.volumeWorld=createPlanetVolume(match.terrain.seed??7,raw.volumeWorld??{});
  match.volumeNaturalOverrides=new Map(Array.isArray(raw.natural)?raw.natural:[]);
  const restored=Array.isArray(raw.units)?raw.units.filter(p=>slots.includes(p.kind)&&validVolumeFootprint(p)).map(p=>Object.assign(unit(p.kind,p.x,p.y,p.dir,p.portLane),p,{volumeGrid:true,volumeAutoWitness:normalizeVolumeAutoWitness(p),volumeIronWitness:['furnace','belt'].includes(p.kind)?Math.max(0,Math.min(Number.isSafeInteger(p.volumeIronWitness)?p.volumeIronWitness:0,p.iron??0)):0})):null;
- match.units=restored??startVolumeUnits(unit);match.unitsById=new Map(match.units.map(p=>[p.id??propId(p),p]));Object.assign(match,restoredVolumeIdentity(raw,match.unitsById));
+ match.units=restored??startVolumeUnits(unit);for(const p of match.units)if(p.kind==='battery'){p.elapsed=p.volumeBatteryFormat==='kj1'?volumeBatteryEnergy(p):0;p.process='';p.volumeBatteryFormat='kj1';}match.unitsById=new Map(match.units.map(p=>[p.id??propId(p),p]));Object.assign(match,restoredVolumeIdentity(raw,match.unitsById));
  match.volumeStarterDeposits=createVolumeStarterDeposits(world);
  match.props=registerPropIndex([...match.units,...match.volumeStarterDeposits]);match.oreCells=[...match.volumeStarterDeposits];match.natureById=new Map();
  match.surfaceFinds=[];match.surfaceHazards=[];match.baseSurfaceHazards=[];match.remoteWorld=null;match.ecology=null;
@@ -77,6 +78,7 @@ export function attachVolumeActor(match,player,raw={}){
  const actor=createVolumePlayer(match.volumeWorld,{position:vadd(spawn,vscale(up,4)),...restored?.actor,...raw});
  if(restored){for(const k of resourceKeys)if(Number.isSafeInteger(restored.bag?.[k])&&restored.bag[k]>=0)player.bag[k]=restored.bag[k];for(const k of slots)if(Number.isSafeInteger(restored.stock?.[k])&&restored.stock[k]>=0)player.stock[k]=restored.stock[k];player.savedHp=restored.savedHp??{};player.gear=createGear(restored.gear);player.equipped=restored.equipped!==false;}
  if(match.volumeTestAccess&&!match.testKitIssued){for(const kind of ['drill','belt','furnace','crate','machine','turret','lamp','feeder','freight'])player.stock[kind]=Math.max(5,player.stock[kind]??0);match.testKitIssued=true;}
+ if(match.volumeTestAccess&&!match.testBatteryIssued){player.stock.battery=Math.max(5,player.stock.battery??0);match.testBatteryIssued=true;}
  player.volumeActor=actor;player.volumeSurvey=createVolumeSurvey(restored?.survey,actor.position);player.volumeMove={seq:0,x:0,y:0,yaw:0,received:-Infinity};player.volumeQueue=[];player.volumeMine=null;player.volumeAck=0;player.volumeLastAction=0;
  syncVolumeCoordinates(match,player);reconcileVolumeSurface(match);
  return player;
@@ -225,7 +227,7 @@ export function stepVolumeMatchActor(match,player,dt){
  }
 }
 export const projectVolumeActor=player=>({...serializeVolumePlayer(player.volumeActor),grounded:player.volumeActor.grounded,vertical:player.volumeActor.vertical,heat:player.volumeActor.heat,jumpCooldown:player.volumeActor.jumpCooldown??0,ack:player.volumeAck,moving:player.moving,connected:player.connected,facing:[player.facingX,player.facingY],mining:player.volumeMine?.elapsed??0,...(player.volumeMine&&!player.volumeMine.targetId?{miningDirection:player.volumeMine.direction}:{}),...(player.volumeMineResult?.impact?{miningImpact:player.volumeMineResult.impact}:{})});
-export const serializeVolumeMatch=match=>({version:2,...(match.volumeTestAccess?{testKitIssued:match.testKitIssued}:{}),seed:match.volumeWorld.seed,nextId:match.nextId,wave:match.wave,phase:match.phase,volumeWorld:serializePlanetVolume(match.volumeWorld),volumeActors:Object.fromEntries([...match.players].map(([id,p])=>[id,serializeVolumePlayer(p.volumeActor)])),units:[...match.unitsById].map(([id,p])=>({...p,id,deposit:undefined})),natural:[...match.volumeNaturalOverrides],research:match.research,rocketModules:match.rocketModules,coreHealth:match.coreHealth,powerOverride:match.powerOverride,combat:serializeVolumeCombat(match),haul:serializeVolumeHaul(match),players:Object.fromEntries([...match.players].map(([id,p])=>[id,{actor:serializeVolumePlayer(p.volumeActor),bag:p.bag,stock:p.stock,gear:p.gear,savedHp:p.savedHp,equipped:p.equipped,survey:p.volumeSurvey}]))});
+export const serializeVolumeMatch=match=>({version:2,...(match.volumeTestAccess?{testKitIssued:match.testKitIssued,testBatteryIssued:match.testBatteryIssued}:{}),seed:match.volumeWorld.seed,nextId:match.nextId,wave:match.wave,phase:match.phase,volumeWorld:serializePlanetVolume(match.volumeWorld),volumeActors:Object.fromEntries([...match.players].map(([id,p])=>[id,serializeVolumePlayer(p.volumeActor)])),units:[...match.unitsById].map(([id,p])=>({...p,id,deposit:undefined})),natural:[...match.volumeNaturalOverrides],research:match.research,rocketModules:match.rocketModules,coreHealth:match.coreHealth,powerOverride:match.powerOverride,combat:serializeVolumeCombat(match),haul:serializeVolumeHaul(match),players:Object.fromEntries([...match.players].map(([id,p])=>[id,{actor:serializeVolumePlayer(p.volumeActor),bag:p.bag,stock:p.stock,gear:p.gear,savedHp:p.savedHp,equipped:p.equipped,survey:p.volumeSurvey}]))});
 export function reconcileVolumeHealth(match,player){
  if(!player.volumeActor)return;player.volumeActor.health=player.health;syncVolumeCoordinates(match,player);
 }

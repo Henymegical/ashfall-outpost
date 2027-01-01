@@ -1,5 +1,5 @@
 import {volumeProgrammeStages} from '../shared/simulation/volume-programme.js';
-import {VOLUME_POWER_RADIUS,volumePowerInRange,volumePowerPlan} from '../shared/simulation/volume-power.js';
+import {VOLUME_POWER_RADIUS,volumePowerInRange,volumePowerPlan,volumeBatteryEnergy,volumeBatteryChargeFraction,volumeBatteryMode,VOLUME_BATTERY_ENERGY_KJ,VOLUME_BATTERY_CHARGE_KW,VOLUME_BATTERY_EFFICIENCY,VOLUME_RESERVE_CAPACITY_KW} from '../shared/simulation/volume-power.js';
 import {DOCK_BUFFER,DOCK_CHARGE_MS,dockKey,activeDockCarrier} from '../shared/simulation/surface-transport.js';
 import {surfaceOreName,surfaceRawMaterials} from '../shared/simulation/surface-geology.js';
 import {freightReach,freightDuration,freightCargoDescription} from '../shared/simulation/freight.js';
@@ -7,7 +7,7 @@ import {smeltingPlan,smeltingDescription,assemblyState,assemblyDescription} from
 import {RESERVE_CAPACITY,DAMPENER_RANGE,DAMPENER_INTERVAL,hasGenerator,reserveTime} from '../shared/simulation/base-energy.js';
 import {REPAIR_AMOUNT,REPAIR_TIME,REPAIR_RANGE,repairStationTarget,ROCKET_MODULES} from '../shared/simulation/base-services.js';
 import {items,footprints,outputs,feederConnection} from '../shared/simulation/factory.js';
-import {resources,capacity,craftLimit,machineResources,recipes,resourceKeys,STORAGE_CAPACITY,BUFFER_CAPACITY,totalCargo,freeCapacity,acceptsDeposit} from '../shared/simulation/inventory.js';
+import {resources,capacity,craftLimit,machineResources,recipeFor,resourceKeys,STORAGE_CAPACITY,BUFFER_CAPACITY,totalCargo,freeCapacity,acceptsDeposit} from '../shared/simulation/inventory.js';
 import {INTERACT_RANGE} from '../shared/simulation/actions.js';
 import {CORE_HEALTH,distanceToProp} from '../shared/simulation/world.js';
 
@@ -44,11 +44,11 @@ export function inspectionTarget(position,units=[],hovered=null,range=INTERACT_R
   }
   return nearest;
 }
-export function recipeState(kind,quantity,bag={},stock={}){
-  const recipe=recipes[kind];
+export function recipeState(kind,quantity,bag={},stock={},volume=false){
+  const recipe=recipeFor(kind,volume);
   if(!recipe)return null;
   const batches=Math.max(1,Math.min(999,Math.floor(Number(quantity)||1)));
-  const max=craftLimit(kind,bag);
+  const max=craftLimit(kind,bag,volume);
   return {batches,max,count:recipe.yield*batches,owned:stock[kind]??0,canCraft:batches<=max,
     missing:Object.entries(recipe.ingredients).map(([key,amount])=>{
       const need=amount*batches,have=bag[key]??0;
@@ -59,10 +59,10 @@ const clamp=v=>Math.max(0,Math.min(1,Number(v)||0));
 export function buildingStatus(p,{coreHealth,scanner,health=100,rocketModules,sampleStage,units=[],online,powerOverride,surfaceTransport=null,volumeProgramme=null,volumeHaul=null}={}){
   const connected=Boolean(p.powered),switched=Boolean(p.enabled);
   const local=p.kind==='machine'||p.kind==='lamp',plan=p.volumeGrid&&!powerOverride&&units.includes(p)?volumePowerPlan(units):null,allocation=plan?.assignments.get(p);
-  const overloaded=allocation?.state==='capacity';
-  const powerText=!switched?'Отключено':!connected?(overloaded?'Не хватает мощности':'Нет питания'):local?'Автономно':'В сети';
+  const overloaded=allocation?.state==='capacity',batteryState=p.volumeGrid&&p.kind==='battery'?volumeBatteryMode(p):null;
+  const powerText=!switched?'Отключено':batteryState?({charging:'Заряд',discharging:'Отдача',full:'Готов',ready:'Готов',empty:'Ожидание',isolated:'Изолирован',override:'Тест'}[batteryState.mode]??'Ожидание'):!connected?(overloaded?'Не хватает мощности':'Нет питания'):local?'Автономно':'В сети';
   const powerTone=!switched?'offline':!connected?'warning':'positive';
-  const powerState=!switched?'Выключено вручную':!connected?(overloaded?'Недостаточно '+allocation.demand+' кВт свободной мощности · добавь генератор в поле':p.volumeGrid?'Нужен работающий генератор поблизости и активное ядро':'Требуется питание сети'):local?'Не требует питания сети':allocation?.demand?'Зарезервировано '+allocation.demand+' кВт':'Получает питание';
+  const powerState=!switched?'Выключено вручную':batteryState?({charging:'Только свободная мощность генератора в поле',discharging:'Питает подключённые устройства из запаса',full:'Номинальный запас накоплен',ready:'Ожидает дефицита сети',empty:'Ожидает свободной мощности',isolated:'Нужен активный центр аванпоста',override:'Тест не меняет запас'}[batteryState.mode]??'Резерв ожидает'):!connected?(overloaded?'Недостаточно '+allocation.demand+' кВт свободной мощности · добавь генератор в поле':p.volumeGrid?'Нужен работающий генератор поблизости и активное ядро':'Требуется питание сети'):local?'Не требует питания сети':allocation?.demand?'Зарезервировано '+allocation.demand+' кВт':'Получает питание';
   const hpMax=p.kind==='relay'?CORE_HEALTH:(p.maxHp??100);
   const hp=Math.max(0,Math.min(hpMax,p.kind==='relay'?(coreHealth??p.hp??hpMax):(p.hp??hpMax)));
   const cargo=totalCargo(p),resourceList=machineResources(p),sharedCargo=p.kind==='crate'||p.kind==='drill'||p.kind==='dock'||['belt','feeder'].includes(p.kind);
@@ -134,6 +134,11 @@ export function buildingStatus(p,{coreHealth,scanner,health=100,rocketModules,sa
       detail='Три уровня костюма и резака · модернизации остаются с исследователем';
       if(connected)title=['installed','open'].includes(sampleStage)?'Мастерская готова':'Нужен установленный анализатор';break;
     case 'battery': {
+      if(p.volumeGrid){const energy=volumeBatteryEnergy(p),{mode,rate}=volumeBatteryMode(p),fmt=n=>n.toFixed(2).replace('.',','),stored=fmt(energy/3600);
+       detail='Ёмкость 4 кВт·ч · заряд до '+VOLUME_BATTERY_CHARGE_KW+' кВт · отдача до '+VOLUME_RESERVE_CAPACITY_KW+' кВт · КПД '+Math.round(VOLUME_BATTERY_EFFICIENCY*100)+'%';
+       title=!switched?'Резерв отключён':powerOverride?'Тестовый режим · заряд не меняется':mode==='charging'?'Заряд '+Math.round(rate)+' кВт':mode==='discharging'?'Отдаёт '+Math.round(rate)+' кВт · запас ≈ '+Math.floor(energy/Math.max(1,rate))+' с':mode==='full'?'Накопитель заряжен':mode==='isolated'?'Изолирован · нужен активный центр':mode==='ready'?'Готов к резерву':'Ожидает свободную мощность';
+       progress=volumeBatteryChargeFraction(p);progressLabel='Запас энергии '+stored+' / 4,00 кВт·ч';break;
+      }
       const charge=Math.max(0,Math.min(RESERVE_CAPACITY,p.elapsed??0));
       detail='Запас '+Math.ceil(charge/1000)+' / 45 с · генератор заряжает накопитель';
       title=!switched?'Резерв отключён':hasGenerator(units)?charge>=RESERVE_CAPACITY?'Накопитель заряжен':'Накопление энергии':charge>0&&connected?'Сеть питается от резерва':'Резерв пуст';
@@ -168,7 +173,7 @@ export function buildingStatus(p,{coreHealth,scanner,health=100,rocketModules,sa
       const n=units.filter(u=>u.powered).length;
       detail=powerOverride?'Принудительное питание включено':online?'Устройств в сети: '+n+' / '+units.length+(reserveTime(units)>0?' · резерв '+Math.ceil(reserveTime(units)/1000)+' с':''):
         'Для питания базы нужны включённые генератор и ядро';
-      if(p.volumeGrid&&!powerOverride){const source=plan?.sources.find(s=>s.unit===p),local=units.filter(u=>u!==p&&u.powered&&volumePowerInRange(p,u)).length;detail='Поле питания '+VOLUME_POWER_RADIUS+' м · '+(source&&online?source.used+'/'+source.capacity+' кВт · '+source.consumers+' устройств'+(source.unserved?' · без мощности '+source.unserved:''):online?local+' устройств в поле':'требуется активное ядро');if(source){progress=clamp(source.used/source.capacity);progressLabel='Номинальная мощность '+source.used+' / '+source.capacity+' кВт';if(source.unserved)title='Перегрузка поля питания';}}
+      if(p.volumeGrid&&!powerOverride){const source=plan?.sources.find(s=>s.unit===p),local=units.filter(u=>u!==p&&u.powered&&volumePowerInRange(p,u)).length;detail='Поле питания '+VOLUME_POWER_RADIUS+' м · '+(source&&online?Math.round(source.used*10)/10+'/'+source.capacity+' кВт · '+source.consumers+' устройств'+(source.charging?' · заряд '+Math.round(source.charging)+' кВт':'')+(source.unserved?' · без мощности '+source.unserved:''):online?local+' устройств в поле':'требуется активное ядро');if(source){progress=clamp(source.used/source.capacity);progressLabel='Номинальная мощность '+Math.round(source.used*10)/10+' / '+source.capacity+' кВт';if(source.unserved)title='Перегрузка поля питания';}}
       break;
     }
     case 'turret':

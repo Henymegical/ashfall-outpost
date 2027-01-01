@@ -140,3 +140,7 @@ test('planetary generator shows reserved power and an explicit capacity fault, n
  const summary=buildingStatus(gen,{units,online:true});assert.equal(summary.title,'Перегрузка поля питания');assert.match(summary.detail,/кВт/);assert.match(summary.detail,/без мощности/);assert.ok(summary.progress<=1);
  const unpowered=units.find(p=>p.kind==='furnace'&&!p.powered);assert.ok(unpowered);const status=buildingStatus(unpowered,{units,online:true});assert.equal(status.powerText,'Не хватает мощности');assert.match(status.powerState,/30 кВт/);
 });
+
+test('planet battery shows actual energy in kWh and rate; new recipe requires cells and leaves legacy recipe intact',()=>{
+ const p={...unit('battery',3136,3040),volumeGrid:true,powered:true,elapsed:7200,process:'discharging:42.00'},s=buildingStatus(p,{units:[p],online:true});assert.match(s.progressLabel,/2,00 \/ 4,00 кВт·ч/);assert.match(s.title,/42 кВт/);assert.equal(s.progress,.5);const v=recipeState('battery',1,{iron:4,copper:2,cell:2},{},true);assert.ok(v.canCraft);assert.equal(recipeState('battery',1,{iron:4,copper:2,cell:2}).canCraft,false);
+});

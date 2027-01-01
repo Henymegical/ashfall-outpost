@@ -17,7 +17,7 @@ import {advanceDrillMotion} from './drill-motion.js';
 import {relayBeaconOn} from './relay-visual.js';
 import {smeltingJob} from '../shared/simulation/materials.js';
 import {totalCargo} from '../shared/simulation/inventory.js';
-import {VOLUME_POWER_RADIUS} from '../shared/simulation/volume-power.js';
+import {VOLUME_POWER_RADIUS,volumeBatteryChargeFraction,volumeBatteryMode} from '../shared/simulation/volume-power.js';
 import {attachVolumeDevCamera,devCameraPose,devCameraNear,devCameraMovementYaw,advanceVolumeFreeCamera} from './volume-dev-camera.js';
 import {attachVolumePauseMenu} from './volume-pause-menu.js';
 import {attachVolumeCaveNavigation} from './volume-cave-navigation.js';
@@ -221,6 +221,7 @@ export function attachVolumePlanet(scene,saved){
   if(p.kind==='relay')result.beacon=relayBeaconOn(p);
   else if(p.kind==='machine')result.phase=powered?(p.frame%40)*.32:0;
   else if(p.kind==='furnace'){result.active=powered&&Boolean(smeltingJob(p));result.phase=result.active?p.frame%3:0;}
+  else if(p.kind==='battery'){result.charge=ghost?0:Math.ceil(volumeBatteryChargeFraction(p)*3);result.mode=ghost?'off':volumeBatteryMode(p).mode;}
   else if(p.kind==='feeder'){result.active=powered&&totalCargo(p)>0;result.phase=result.active?Math.round(Math.min(1,p.elapsed/900)*8)/8:0;}
   else if(p.kind==='drill'){
    result.active=powered&&Boolean(p.process)&&totalCargo(p)===0;p.drillVisual=advanceDrillMotion(p.drillVisual,time,result.active);
@@ -329,7 +330,7 @@ export function attachVolumePlanet(scene,saved){
   if(!cell)return 'Выбери участок на поверхности';
   if(volumeDepth(world,actor.position)>24)return 'Наземная постройка требует поверхности';
   const p=scene.ghost;if(!p)return 'Выбери постройку';const {x,y}=cell,{w,h,kind}=p,placed={...p,x,y,volumeGrid:true};
-  if(kind==='freight'){if(!volumeHaulUnlocked(scene.snapshot?.research?.volume)||scene.units.some(p=>p.kind==='freight'&&p.hp>0))return 'Доступна одна линия после первой шахты';const h=scene.snapshot?.volumeHaul;if(h&&(h.x!==x||h.y!==y))return 'Восстанови лебёдку на прежней площадке';}else if(!volumeBuildAvailable(kind,scene.snapshot?.research?.volume))return kind==='feeder'?'Сначала завершите подземную автоматизацию':'Отложено до следующего этапа разработки';
+  if(kind==='freight'){if(!volumeHaulUnlocked(scene.snapshot?.research?.volume)||scene.units.some(p=>p.kind==='freight'&&p.hp>0))return 'Доступна одна линия после первой шахты';const h=scene.snapshot?.volumeHaul;if(h&&(h.x!==x||h.y!==y))return 'Восстанови лебёдку на прежней площадке';}else if(!volumeBuildAvailable(kind,scene.snapshot?.research?.volume))return kind==='feeder'?'Сначала завершите подземную автоматизацию':kind==='battery'?'Сначала автоматическая доставка 30 ед. железа':'Отложено до следующего этапа разработки';
   if(vlength(vsub(volumeUnitCenter(world,placed),actor.position))>160)return 'Слишком далеко';
   const levelKey=[kind,x,y,w,h,state.worldEditRevision??0].join(':');state.placementLevelCache??=new Map();
   let level=state.placementLevelCache.get(levelKey);
@@ -418,9 +419,9 @@ export function attachVolumePlanet(scene,saved){
  // Show the physical spherical field only on a generator preview/hover.
  // This is a measurement overlay, not a heavy persistent world effect.
  const powerRingCache=new Map();
- function powerRing(p){if(p.kind!=='machine')return;const key=[p.x,p.y,state.worldEditRevision??0].join(':');let pts=powerRingCache.get(key);
+ function powerRing(p){if(p.kind!=='machine'&&p.kind!=='battery')return;const key=[p.x,p.y,state.worldEditRevision??0].join(':');let pts=powerRingCache.get(key);
   if(!pts){const at=volumeUnitCenter(world,p,{accurate:true});if(!at)return;const f=planetTangentBasis(at),a=VOLUME_POWER_RADIUS/world.radius;pts=Array.from({length:48},(_,i)=>{const t=i*Math.PI/24,n=vadd(vscale(f.up,Math.cos(a)),vscale(vadd(vscale(f.right,Math.cos(t)),vscale(f.forward,Math.sin(t))),Math.sin(a)));return vscale(n,planetSurfaceRadius(world,n)+2);});if(powerRingCache.size>32)powerRingCache.clear();powerRingCache.set(key,pts);}
-  const screen=pts.map(p=>projectPlanetPoint(state.camera,p));if(screen.every(Boolean))scene.cellPreview.lineStyle(1.5,0xf2bd80,.65).strokePoints(screen,true,true);
+  const screen=pts.map(p=>projectPlanetPoint(state.camera,p));if(screen.every(Boolean))scene.cellPreview.lineStyle(1.5,p.kind==='battery'?0x93d4c2:0xf2bd80,.65).strokePoints(screen,true,true);
  }
   function outputOutline(p){if(outputs.includes(p.kind)){const cell=outputCell(p);outline({x:cell.x,y:cell.y,w:CELL,h:CELL},0xe9ba83,.7,1);}}
  scene.drawCellPreview=()=>{

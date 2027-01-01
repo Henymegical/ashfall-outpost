@@ -14,7 +14,7 @@ import {outputArrow} from './projection.js';
 import {items,slots,unit,createStock,outputs,rotateOutput,outputLanes,volumeBuildAvailable} from './factory.js';
 import {CELL,gameState as soloBag} from './world.js';
 import {equipmentIcon} from './primitives.js';
-import {resources,resourceKeys,recipes,craftLimit,craft,machineResources,capacity,freeCapacity,acceptsDeposit,
+import {resources,resourceKeys,recipeFor,craftLimit,craft,machineResources,capacity,freeCapacity,acceptsDeposit,
   depositResource,withdrawResource,withdrawAll,FIELD_MEDGEL_LIMIT,conveyorResources} from './inventory.js';
 import {canUpgradeScanner} from '../shared/simulation/actions.js';
 import {rocketModuleRecipe,ROCKET_MODULES} from '../shared/simulation/base-services.js';
@@ -111,10 +111,10 @@ function resourceIcon(key){
 export function setupUI(scene,{bag=soloBag,dispatch}={}){
   scene.stock ??= createStock();
   scene.selected=slots.includes('drill')?'drill':slots[0];
-  const programme=()=> (scene.snapshot?.research??scene.research)?.volume;
-  const available=k=>!scene.volumeMode||(k==='freight'?volumeHaulUnlocked(programme()):volumeBuildAvailable(k,programme())),present=k=>!scene.volumeMode||volumeBuildAvailable(k)||k==='feeder'||k==='freight',hasRecipe=k=>Boolean(recipes[k]&&!(scene.volumeMode&&k==='freight')),recipeKinds=slots.filter(k=>hasRecipe(k)&&present(k));
-  const lockReason=k=>k==='freight'?'Первая шахта: гематит, графит, выпуск и доставка железа':k==='feeder'?'Подземная автоматизация: 8 ед. сырья, в том числе 2 гематита':'Будущий этап';
-  const description=k=>scene.volumeMode&&k==='freight'?'Одна физическая шахтная лебёдка. После монтажа проложи кабель до нижней площадки.':buildingProfile(k).description;
+  const programme=()=> (scene.snapshot?.research??scene.research)?.volume,recipe=k=>recipeFor(k,scene.volumeMode),limit=(kind,b)=>craftLimit(kind,b,scene.volumeMode),stockRecipe=(kind,n,b,stock)=>recipeState(kind,n,b,stock,scene.volumeMode);
+  const available=k=>!scene.volumeMode||(k==='freight'?volumeHaulUnlocked(programme()):volumeBuildAvailable(k,programme())),present=k=>!scene.volumeMode||volumeBuildAvailable(k)||k==='feeder'||k==='freight'||k==='battery',hasRecipe=k=>Boolean(recipe(k)&&!(scene.volumeMode&&k==='freight')),recipeKinds=slots.filter(k=>hasRecipe(k)&&present(k));
+  const lockReason=k=>k==='freight'?'Первая шахта: гематит, графит, выпуск и доставка железа':k==='feeder'?'Подземная автоматизация: 8 ед. сырья, в том числе 2 гематита':k==='battery'?'Автоматический выпуск и доставка 30 ед. железа':'Будущий этап';
+  const description=k=>scene.volumeMode&&k==='freight'?'Одна физическая шахтная лебёдка. После монтажа проложи кабель до нижней площадки.':scene.volumeMode&&k==='battery'?'Резерв 4 кВт·ч. Заряд от свободных 60 кВт генератора; при дефиците отдаёт до 96 кВт. Пять заводских комплектов в посадочном запасе; новые требуют энергетических ячеек.':buildingProfile(k).description;
   let tab='bag',recipeKind=recipeKinds.includes('belt')?'belt':recipeKinds[0],batch=1,transferAmount=1;
   let filter='all',category='all',returnFocus=null;
   const icons=Object.fromEntries(slots.map(k=>[k,equipmentIcon(scene,unit(k,0,0))]));
@@ -151,16 +151,17 @@ export function setupUI(scene,{bag=soloBag,dispatch}={}){
   for(const button of resourcePanel.querySelectorAll('[data-resource-filter]'))button.onclick=()=>{resourceFilter=button.dataset.resourceFilter;refreshResources();};
   el('slots').replaceChildren();el('cards').replaceChildren();
   for(const id of ['slots','cards'])el(id).classList.toggle('many-buildings',slots.filter(present).length>8);
-  if(scene.volumeMode){el('build-kit').open=!matchMedia('(pointer:coarse)').matches;el('build-kit').querySelector('summary span').textContent='1–9/0';}
+  if(scene.volumeMode){el('build-kit').open=!matchMedia('(pointer:coarse)').matches;el('build-kit').querySelector('summary span').textContent='1–9/0/P';}
   const vital=(key,label,max)=>'<span class="vital vital-'+key+'"><span>'+label+'</span><strong data-vital="'+key+'">—</strong><i class="hud-meter"><b data-hud-meter="'+key+'"></b></i></span>';
   el('stats').innerHTML=vital('health','ЗДОРОВЬЕ',100)+vital('coreHealth','ЯДРО',150)
     +['ore','metal','crystal','fiber','stone','alloy','medgel'].map(k=>'<span class="vital vital-'+k+' hud-resource" '+(k==='medgel'?'hidden title="K — использовать биогель"':'title="'+resources[k]+'"')+'>'+image(resourceIcons[k])+'<strong data-vital="'+k+'">0</strong></span>').join('')+'<div id="hud-cargo-summary" hidden></div>';
-  for(const [i,kind] of slots.entries()){
-    if(!present(kind))continue;
+  const displaySlots=scene.volumeMode?[...slots.filter(k=>k!=='battery'&&present(k)),'battery']:slots;
+  for(const kind of displaySlots){
+    const i=slots.indexOf(kind);if(!present(kind))continue;
     for(const id of ['slots','cards']){
       const button=document.createElement('button');
       button.type='button';button.className='slot';button.dataset.item=kind;button.title=items[kind][0]+' — '+(available(kind)?description(kind):lockReason(kind));button.disabled=id==='slots'&&!available(kind);button.classList.toggle('deferred',!available(kind));
-      button.innerHTML=(scene.volumeMode&&kind==='feeder'?'<kbd>9</kbd>':scene.volumeMode&&kind==='freight'?'<kbd>0</kbd>':i<10?'<kbd>'+((i+1)%10)+'</kbd>':'')+image(icons[kind])+'<small>'+items[kind][0]+'</small><b></b>';
+      button.innerHTML=(scene.volumeMode&&kind==='feeder'?'<kbd>9</kbd>':scene.volumeMode&&kind==='freight'?'<kbd>0</kbd>':scene.volumeMode&&kind==='battery'?'<kbd>P</kbd>':i<10?'<kbd>'+((i+1)%10)+'</kbd>':'')+image(icons[kind])+'<small>'+items[kind][0]+'</small><b></b>';
       button.onclick=()=>{
         scene.selected=kind;
         if(id==='slots'){scene.select(kind);button.blur();}
@@ -172,7 +173,7 @@ export function setupUI(scene,{bag=soloBag,dispatch}={}){
   }
 
   function renderStockDetail(){
-    const kind=scene.selected,profile=buildingProfile(kind),s=hasRecipe(kind)?recipeState(kind,1,bag,scene.stock):null;
+    const kind=scene.selected,profile=buildingProfile(kind),s=hasRecipe(kind)?stockRecipe(kind,1,bag,scene.stock):null;
     el('detail').innerHTML='<div class="stock-description">'+image(icons[kind])
       +'<div><div class="eyebrow">'+profile.category+' · '+profile.size+'</div><h3>'+profile.name+'</h3><p>'+description(kind)+'</p>'
       +'<div class="stock-facts"><span id="detail-stock"></span><span id="detail-craftable" class="muted"></span></div></div></div>'
@@ -183,10 +184,10 @@ export function setupUI(scene,{bag=soloBag,dispatch}={}){
     refreshStockDetail();
   }
   function refreshStockDetail(){
-    const kind=scene.selected,count=scene.stock[kind]??0,max=craftLimit(kind,bag);
+    const kind=scene.selected,count=scene.stock[kind]??0,max=limit(kind,bag);
     if(!el('place'))return;
     setText(el('detail-stock'),'В рюкзаке: '+count);
-    setText(el('detail-craftable'),hasRecipe(kind)?(max?'Можно изготовить: '+max*recipes[kind].yield:'Не хватает материалов'):scene.volumeMode&&kind==='freight'?'Полевой комплект · одна действующая линия':'Уникальная постройка');
+    setText(el('detail-craftable'),hasRecipe(kind)?(max?'Можно изготовить: '+max*recipe(kind).yield:'Не хватает материалов'):scene.volumeMode&&kind==='freight'?'Полевой комплект · одна действующая линия':'Уникальная постройка');
     el('place').disabled=count<=0||!available(kind);
     setText(el('place'),!available(kind)?'Пока недоступно':count?'Установить':'Нет в рюкзаке');
   }
@@ -196,38 +197,38 @@ export function setupUI(scene,{bag=soloBag,dispatch}={}){
   recipeList.replaceChildren();
   const recipeButtons=new Map();
   for(const kind of recipeKinds){
-    const recipe=recipes[kind],profile=buildingProfile(kind),button=document.createElement('button');
+    const selectedRecipe=recipe(kind),profile=buildingProfile(kind),button=document.createElement('button');
     button.type='button';button.className='recipe-entry';button.dataset.recipe=kind;button.classList.toggle('deferred',!available(kind));
     button.innerHTML=image(icons[kind])+'<div class="recipe-main"><small class="recipe-category">'+profile.category+'</small>'
-      +'<strong>'+profile.name+' <span>×'+recipe.yield+'</span></strong></div><span class="recipe-ready"></span>';
+      +'<strong>'+profile.name+' <span>×'+selectedRecipe.yield+'</span></strong></div><span class="recipe-ready"></span>';
     button.onclick=()=>{recipeKind=kind;batch=1;renderRecipe();refreshCraft();feedback('')};
     recipeList.append(button);recipeButtons.set(kind,button);
   }
   function renderRecipe(){
-    const kind=recipeKind,recipe=recipes[kind];
-    if(!recipe){el('recipe-detail').textContent='Рецепты пока недоступны';return;}
+    const kind=recipeKind,selectedRecipe=recipe(kind);
+    if(!selectedRecipe){el('recipe-detail').textContent='Рецепты пока недоступны';return;}
     const profile=buildingProfile(kind);
     el('recipe-detail').innerHTML='<div class="recipe-heading">'+image(icons[kind])+'<div><div class="eyebrow">'+profile.category+' · '+profile.size+'</div><h3>'+profile.name
-      +'</h3><span class="muted" id="recipe-owned"></span></div></div><p class="recipe-purpose">'+profile.description+'</p>'
+      +'</h3><span class="muted" id="recipe-owned"></span></div></div><p class="recipe-purpose">'+description(kind)+'</p>'
       +'<h4>Материалы <span class="muted">нужно / есть</span></h4><div id="ingredients">'
-      +Object.entries(recipe.ingredients).map(([k])=>'<div class="ingredient" data-ingredient="'+k+'">'+image(resourceIcons[k])+'<div><span>'+resources[k]
+      +Object.entries(selectedRecipe.ingredients).map(([k])=>'<div class="ingredient" data-ingredient="'+k+'">'+image(resourceIcons[k])+'<div><span>'+resources[k]
         +'</span><div class="ingredient-track" aria-hidden="true"><div data-ingredient-fill></div></div></div><strong data-need></strong><small data-available></small></div>').join('')
-      +'</div><div class="quantity-label">Количество партий <span class="muted">×'+recipe.yield+' за партию</span></div>'
+      +'</div><div class="quantity-label">Количество партий <span class="muted">×'+selectedRecipe.yield+' за партию</span></div>'
       +'<div class="quantity-control"><button id="batch-minus" aria-label="Уменьшить количество">−</button><input id="batch" type="number" min="1" max="999" value="'+batch+'" aria-label="Количество партий">'
       +'<button id="batch-plus" aria-label="Увеличить количество">+</button><button id="batch-max">Макс.</button></div><button id="craft" class="primary craft-button"></button><p class="muted" id="craft-hint"></p>';
-    const updateBatch=n=>{batch=recipeState(kind,n,bag,scene.stock).batches;el('batch').value=batch;refreshCraft()};
+    const updateBatch=n=>{batch=stockRecipe(kind,n,bag,scene.stock).batches;el('batch').value=batch;refreshCraft()};
     el('batch-minus').onclick=()=>updateBatch(batch-1);
     el('batch-plus').onclick=()=>updateBatch(batch+1);
-    el('batch-max').onclick=()=>updateBatch(craftLimit(kind,bag));
-    el('batch').oninput=e=>{batch=recipeState(kind,e.target.value,bag,scene.stock).batches;refreshCraft()};
+    el('batch-max').onclick=()=>updateBatch(limit(kind,bag));
+    el('batch').oninput=e=>{batch=stockRecipe(kind,e.target.value,bag,scene.stock).batches;refreshCraft()};
     el('batch').onchange=e=>updateBatch(e.target.value);
     el('batch').onkeydown=e=>{if(e.key==='ArrowUp'||e.key==='ArrowDown'){e.preventDefault();e.stopPropagation();updateBatch(batch+(e.key==='ArrowUp'?1:-1));}};
-    el('craft').onclick=()=>action('craft',{kind,quantity:batch},()=>craft(kind,batch,bag,scene.stock),
+    el('craft').onclick=()=>action('craft',{kind,quantity:batch},()=>craft(kind,batch,bag,scene.stock,scene.volumeMode),
       made=>'Изготовлено: '+profile.name+' ×'+made);
   }
   function refreshCraft(){
     const selectedKinds=recipeKinds.filter(k=>category==='all'||buildingProfile(k).category===category);
-    const possible=selectedKinds.filter(k=>available(k)&&craftLimit(k,bag)>0),visible=filter==='available'?possible:selectedKinds;
+    const possible=selectedKinds.filter(k=>available(k)&&limit(k,bag)>0),visible=filter==='available'?possible:selectedKinds;
     setText(el('recipe-count'),possible.length+' из '+selectedKinds.length+' доступны');
     for(const button of el('recipe-filters').querySelectorAll('button')){
       button.classList.toggle('selected',button.dataset.filter===filter);
@@ -235,16 +236,16 @@ export function setupUI(scene,{bag=soloBag,dispatch}={}){
     }
     if(visible.length&&!visible.includes(recipeKind)){recipeKind=visible[0];batch=1;renderRecipe();}
     for(const [kind,button] of recipeButtons){
-      const n=craftLimit(kind,bag);
+      const n=limit(kind,bag);
       button.hidden=!visible.includes(kind);
       button.classList.toggle('selected',kind===recipeKind);
       button.classList.toggle('unavailable',!n||!available(kind));button.classList.toggle('deferred',!available(kind));
       button.setAttribute('aria-pressed',String(kind===recipeKind));
-      setText(button.querySelector('.recipe-ready'),!available(kind)?'Подземная автоматизация':n?'×'+n:'Нет сырья');
+      setText(button.querySelector('.recipe-ready'),!available(kind)?lockReason(kind):n?'×'+n:'Нет сырья');
     }
     el('recipe-empty').hidden=visible.length>0;el('recipe-detail').hidden=!visible.length;
     if(!el('craft'))return;
-    const state=recipeState(recipeKind,batch,bag,scene.stock);
+    const state=stockRecipe(recipeKind,batch,bag,scene.stock);
     setText(el('recipe-owned'),'В рюкзаке: '+state.owned);
     for(const row of el('ingredients').children){
       const {need,have,missing}=state.missing.find(x=>x.key===row.dataset.ingredient);
@@ -331,7 +332,7 @@ export function setupUI(scene,{bag=soloBag,dispatch}={}){
     const p=scene.openUnit,profile=buildingProfile(p.kind);
     el('bag-page').hidden=true;el('craft-page').hidden=true;el('journal-page').hidden=true;
     transferAmount=1;
-    setText(el('machine-description'),p.kind==='freight'&&p.volumeGrid?'Временная лебёдка: физический кабель и капсула между двумя площадками. Управление в полевом блоке рядом с линией.':profile.description);
+    setText(el('machine-description'),p.kind==='freight'&&p.volumeGrid?'Временная лебёдка: физический кабель и капсула между двумя площадками. Управление в полевом блоке рядом с линией.':description(p.kind));
     setText(el('machine-class'),profile.category+' · '+(p.w/CELL)+' × '+(p.h/CELL)+' кл.');
     el('machine-summary').innerHTML='<div class="machine-condition"><div class="machine-state"><div class="machine-state-line">'
       +'<span class="eyebrow">СОСТОЯНИЕ</span><span id="machine-power-state" class="status-badge"></span></div><strong id="machine-state"></strong><small id="machine-info"></small>'

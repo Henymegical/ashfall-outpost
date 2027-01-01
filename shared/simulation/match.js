@@ -411,7 +411,7 @@ function apply(match,player,command){
     }
     case 'transfer': return transferCargo(match, player, command);
     case 'craft': {
-      const moved = craft(command.kind, command.quantity, player.bag, player.stock);
+      const moved = craft(command.kind, command.quantity, player.bag, player.stock,Boolean(match.volumeWorld));
       return { moved, error: moved ? null : 'materials' };
     }
     case 'build': return { error: build(match, player, command) };

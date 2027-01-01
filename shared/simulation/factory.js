@@ -1,6 +1,6 @@
 import {takeVolumeAutoWitness,addVolumeAutoWitness} from './volume-auto-witness.js';
-import {recordVolumeEvidence,volumeFeederUnlocked} from './volume-programme.js';
-import {supplyVolumePower} from './volume-power.js';
+import {recordVolumeEvidence,volumeFeederUnlocked,volumeBatteryUnlocked} from './volume-programme.js';
+import {supplyVolumePower,advanceVolumeEnergy} from './volume-power.js';
 import {advanceVolumeDrill} from './volume-industry.js';
 import {volumeGridOutput,volumeFootprintCells,volumeGridNeighbor} from './volume-grid.js';
 import {DOCK_CHARGE_MS,dockMaterials} from './surface-transport.js';
@@ -40,7 +40,7 @@ export const slots=Object.keys(items);
 // The planet's first factory slice intentionally exposes only the seven basic
 // machines plus the existing relay. Deferred equipment remains serializable.
 export const VOLUME_BASIC_BUILDINGS=Object.freeze(['drill','belt','furnace','crate','machine','turret','relay','lamp']);
-export const volumeBuildAvailable=(kind,programme)=>VOLUME_BASIC_BUILDINGS.includes(kind)||(kind==='feeder'&&volumeFeederUnlocked(programme));
+export const volumeBuildAvailable=(kind,programme)=>VOLUME_BASIC_BUILDINGS.includes(kind)||(kind==='feeder'&&volumeFeederUnlocked(programme))||(kind==='battery'&&volumeBatteryUnlocked(programme));
 export const directions=[[1,0],[0,1],[-1,0],[0,-1]];
 export const outputs=['drill','belt','furnace','synth','feeder','fabricator','assembler','freight','dock'];
 export const footprints={belt:[1,1],crate:[2,1],drill:[2,2],furnace:[2,2],machine:[2,2],turret:[2,2],relay:[4,4],lamp:[1,1],synth:[2,2],medbay:[2,2],repairbay:[2,2],battery:[2,2],dampener:[2,2],feeder:[1,1],workbench:[2,2],fabricator:[2,2],beacon:[1,1],assembler:[2,2],freight:[2,2],caveprobe:[1,1],dock:[3,2]};
@@ -142,6 +142,7 @@ export function supply(units,powerOverride=false) {
   return online;
 }
 export function advanceEnergy(units,dt,powerOverride=false,research=null){
+  if(units.some(p=>p.volumeGrid)){connectBelts(units);return advanceVolumeEnergy(units,dt,powerOverride);}
   const before=research?reserveTime(units):0;advanceReserve(units,dt,powerOverride);
   if(research&&!powerOverride)recordReserveUse(research,before-reserveTime(units));
   return supply(units,powerOverride);
