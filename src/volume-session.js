@@ -43,7 +43,7 @@ export function attachVolumeSession(scene,state){
    initialized=false;pending=[];accumulator=0;commands.clear();restartPending=false;state.jumpPending=false;state.mining=null;state.serverMining=0;state.serverMiningDirection=null;state.serverMiningImpact=null;state.miningImpactSeen=null;state.particleLastImpact=null;state.aim=null;state.hoverUnit=null;state.levelHeld=false;state.levelMode=false;state.levelCave=false;state.headPlacement=false;state.headPending=null;state.headPreview=null;state.shotAt=-Infinity;state.nextShotAt=0;state.programmeAt=-Infinity;state.programmeAnnounced=new Set();
    if(scene.inBag)scene.toggleBag(false);state.closePauseMenu?.();scene.select(false);
    const oldUnits=new Set(scene.units);for(const p of oldUnits){p.view?.destroy();p.marker?.destroy();p.portMarker?.destroy();p.cargoView?.destroy();}removeVolumeUnitProps(scene.props,oldUnits);scene.units=[];state.unitSet=new Set();invalidatePropIndex(scene.props);state.natureDirty=true;
-   for(const view of peerViews.values())view.destroy();peerViews.clear();state.resetCombat?.();state.resetCaveNavigation?.();
+   for(const view of peerViews.values())view.destroy();peerViews.clear();state.resetCombat?.();state.resetCaveNavigation?.();state.resetMissionView?.();
   }
   epoch=next;return true;
  }

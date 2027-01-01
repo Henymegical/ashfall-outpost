@@ -34,6 +34,7 @@ import {attachVolumeTouchControls,volumeTouchAxes} from './volume-touch-controls
 import {VOLUME_PLAYER_SHOT_INTERVAL,VOLUME_PLAYER_AIM_HOLD} from '../shared/simulation/volume-combat.js';
 import {volumeNatureRange,volumeNatureOpacity,volumeHorizonFade,volumeDistanceFade,volumeSurfaceFade,volumeRetirementOpacity,volumeEditsAffectNature,volumeUnsupportedNature,filterVolumeNature,volumeNatureRequestCurrent} from './volume-nature-stream.js';
 import {createVolumeCameraFollow,updateVolumeCameraFollow,volumeEntranceCutaway} from './volume-camera-follow.js';
+import {createVolumeMissionView,beginVolumeMissionView,advanceVolumeMissionView,resetVolumeMissionView} from './volume-mission-view.js';
 import {attachVolumeLighting} from './volume-lighting.js';
 import {attachVolumeAtmosphere} from './volume-atmosphere.js';
 import {attachVolumeFinish} from './volume-finish.js';
@@ -79,7 +80,7 @@ export function attachVolumePlanet(scene,saved){
  scene.surfaceGroundStream?.dispose?.();scene.farPropStream?.dispose?.();disableHeightLens(camera);scene.heightLens=null;
  camera.stopFollow();camera.removeBounds();camera.setZoom(1);camera.setScroll(0,0);camera.setBackgroundColor('rgba(0,0,0,0)');
  scene.grid?.setVisible(false);scene.caveLabel?.setVisible(false);
- const state={world,actor,renderer,canvas,camera:null,cameraFollow:createVolumeCameraFollow(),orbit:new Orbit(-30),yaw:-Math.PI/6,targetYaw:-Math.PI/6,distance:580,visualZoom:1,cutaway:0,cutSlope:[0,0,0],lastUI:-Infinity,lastStep:0,mining:null,aim:null,anchors:createVolumeGroundCache(),lastDepth:0};
+ const state={world,actor,renderer,canvas,camera:null,cameraFollow:createVolumeCameraFollow(),missionView:createVolumeMissionView(),orbit:new Orbit(-30),yaw:-Math.PI/6,targetYaw:-Math.PI/6,distance:580,visualZoom:1,cutaway:0,cutSlope:[0,0,0],lastUI:-Infinity,lastStep:0,mining:null,aim:null,anchors:createVolumeGroundCache(),lastDepth:0};
  scene.volumePlanet=state;state.unitSet=new Set(scene.units);
  const raidNotice=document.createElement('div');raidNotice.id='volume-raid-status';raidNotice.hidden=true;raidNotice.setAttribute('role','status');document.getElementById('game-status').after(raidNotice);scene.events.once('shutdown',()=>raidNotice.remove());
  const updateRaidNotice=()=>{const snap=scene.snapshot;if(!snap||snap.phase==='lost'||!snap.hasCore){raidNotice.hidden=true;return;}const active=snap.phase==='wave',remaining=Math.max(0,Math.ceil((snap.nextWaveAt-snap.time)/1000));
@@ -96,6 +97,8 @@ export function attachVolumePlanet(scene,saved){
  const lock=document.createElement('button');lock.type='button';lock.id='camera-lock-toggle';lock.className='panel';lock.dataset.effect='cameraLock';lock.textContent='Фиксация камеры';lock.title='Строго держать героя в центре вместо мягкого следования';
  lock.onclick=()=>{graphicsSettings.set('cameraLock',!graphicsSettings.enabled('cameraLock'));lock.blur();};const unsubscribeLock=graphicsSettings.subscribe(s=>lock.setAttribute('aria-pressed',String(s.cameraLock)));scene.events.once('shutdown',unsubscribeLock);
  dock.append(lock,details);document.body.append(dock);attachVolumeTouchControls(scene,state,dock);attachVolumeDevCamera(scene,state,dock);attachVolumePauseMenu(scene,state,details);
+ state.beginMissionView=id=>{if(graphicsSettings.enabled('cameraLock'))return false;state.missionViewControls={distance:state.distance,orbit:state.orbit.target,yaw:state.devCamera.targetYaw,pitch:state.devCamera.targetPitch,health:actor.health};return beginVolumeMissionView(state.missionView,id);};
+ state.resetMissionView=()=>{resetVolumeMissionView(state.missionView);state.missionViewControls=null;};
  scene.events.once('shutdown',()=>{if(fogButton)document.body.append(fogButton);dock.remove();});
  const coopLink=document.querySelector('.coop-entry');if(coopLink){coopLink.href='?world=volume&coop=online&seed='+scene.seed;coopLink.textContent='Кооп';}scene.journey={view:null,trackSurface:o=>o,save:()=>null};
  state.starterDeposits=createVolumeStarterDeposits(world);state.natural=new Map();state.naturalOverrides=new Map();state.natureRegion='';state.natureAnchor=null;state.pendingNature=[];state.natureWorker=null;state.natureToken=0;state.naturePrepareMs=0;state.natureRetiring=new Map();state.natureViews=new Set();state.natureQueueDrained=false;state.natureBusy=false;state.natureDirty=false;state.natureGeometryRevision=0;state.natureInstalledRevision=-1;
@@ -178,8 +181,12 @@ export function attachVolumePlanet(scene,saved){
   state.cutaway+=(cut-state.cutaway)*(1-Math.exp(-dt/180));
   advanceVolumeFreeCamera(state.devCamera,dt);const pitch=Math.PI/4+state.cutaway*Math.PI/12,dist=580,viewPose=devCameraPose(state.devCamera,state.yaw,pitch,state.cutaway);
   state.visualZoom+=(580/state.distance-state.visualZoom)*(1-Math.exp(-dt/105));
-  const focus=updateVolumeCameraFollow(state.cameraFollow,state.renderPosition??actor.position,actor.frame.up,dt,scene.walking,graphicsSettings.enabled('cameraLock'));
-  state.camera=makePlanetCamera(focus,actor.frame,{yaw:viewPose.yaw,distance:dist,pitch:viewPose.pitch,perspective:.16,near:devCameraNear(state.devCamera,viewPose.pitch,state.cutaway,dist),zoom:state.visualZoom*(1-.05*state.cutaway),width:state.logicalWidth,height:state.logicalHeight});
+  const locked=graphicsSettings.enabled('cameraLock'),focus=updateVolumeCameraFollow(state.cameraFollow,state.renderPosition??actor.position,actor.frame.up,dt,scene.walking,locked);
+  const watch=state.missionView,watchUnit=watch.unitId?scene.units.find(p=>p.id===watch.unitId):null,controls=state.missionViewControls;
+  const manual=Boolean(state.missionManualMovement||state.devCamera.dragging||scene.inBag||state.menuOpen||state.cutaway>.25||state.currentManualAction||scene.snapshot?.phase==='wave'||controls&&(actor.health<controls.health||state.distance!==controls.distance||state.orbit.target!==controls.orbit||state.devCamera.targetYaw!==controls.yaw||state.devCamera.targetPitch!==controls.pitch));
+  const observation=watch.unitId||watch.strength>0?advanceVolumeMissionView(watch,{focus,unit:watchUnit,point:watchUnit?anchor(watchUnit):null,dt,manual,locked,baseZoom:state.visualZoom}):{focus,zoom:1};
+  if(!watch.unitId&&!watch.strength)state.missionViewControls=null;
+  state.camera=makePlanetCamera(observation.focus,actor.frame,{yaw:viewPose.yaw,distance:dist,pitch:viewPose.pitch,perspective:.16,near:devCameraNear(state.devCamera,viewPose.pitch,state.cutaway,dist),zoom:state.visualZoom*(1-.05*state.cutaway)*observation.zoom,width:state.logicalWidth,height:state.logicalHeight});
   state.camera.cutaway=state.cutaway;state.camera.atmosphereTime=performance.now()/1000;state.camera.fog=fogPreference.enabled;state.camera.grade=graphicsSettings.enabled('grade');state.camera.grain=graphicsSettings.enabled('grain');
   if(state.cutaway>.06){
    const feet=actor.position,epsilon=5,normal=vnorm([0,1,2].map(i=>{const a=[...feet],b=[...feet];a[i]-=epsilon;b[i]+=epsilon;return sampleVolumeDensity(world,a)-sampleVolumeDensity(world,b);}));
@@ -192,7 +199,7 @@ export function attachVolumePlanet(scene,saved){
  };
  const orbit=(key,sign)=>scene.input.keyboard.on('keydown-'+key,event=>{if(!event.repeat&&!scene.inBag&&!state.menuOpen)state.orbit.turn(sign);});
  orbit('Q',-1);orbit('E',1);
- scene.input.on('wheel',(_pointer,_objects,_dx,dy)=>{if(scene.inBag||state.menuOpen)return;if(state.levelMode){state.adjustBrush?.(Math.sign(dy));return;}state.distance=Math.max(300,Math.min(1150,state.distance+Math.sign(dy)*65));});
+ scene.input.on('wheel',(_pointer,_objects,_dx,dy)=>{if(scene.inBag||state.menuOpen)return;state.missionView.unitId=null;if(state.levelMode){state.adjustBrush?.(Math.sign(dy));return;}state.distance=Math.max(300,Math.min(1150,state.distance+Math.sign(dy)*65));});
  function anchor(p){
   const k=p.kind+':'+p.x+':'+p.y+':'+p.w+':'+p.h,base=p.volumeApprox??=volumeUnitCenter(world,p);
   const entry=state.anchors.get(k,base,Math.max(p.w??0,p.h??0)*.5,()=>volumeUnitCenter(world,p,{accurate:true}));p.volumeGroundRevision=entry.revision;
@@ -472,6 +479,7 @@ export function attachVolumePlanet(scene,saved){
  };
  state.update=(time,delta)=>{
   const dt=Math.min(delta,50),keys=scene.keys,touch=volumeTouchAxes(state.touchMove??{x:0,y:0}),x=scene.inBag||state.menuOpen?0:(Number(keys.D.isDown||keys.RIGHT.isDown)-Number(keys.A.isDown||keys.LEFT.isDown)||touch.x),y=scene.inBag||state.menuOpen?0:(Number(keys.W.isDown||keys.UP.isDown)-Number(keys.S.isDown||keys.DOWN.isDown)||-touch.y),moving=Math.hypot(x,y)>0;
+  state.missionManualMovement=moving;state.currentManualAction=Boolean(keys.F.isDown||keys.SPACE?.isDown||state.levelHeld||state.mining||time-(state.shotAt??-Infinity)<180);
   // Canonical radial actor, not a 2D map boundary or teleport.
   const priorActor=[...actor.position];const traveled=state.sessionStep?state.sessionStep(dt,x,y):stepVolumePlayer(world,actor,{x,y,yaw:devCameraMovementYaw(state.devCamera,state.yaw)},dt);scene.walking=state.sessionStep?Boolean(state.renderMoving):moving&&traveled>.1;scene.health=actor.health;
   const movementDelta=vsub(actor.position,priorActor);if(vlength(movementDelta)>.05&&moving)state.moveFacingWorld=vnorm(movementDelta);const p=radialToVolumeGrid(actor.position);scene.position=p;state.syncNature();

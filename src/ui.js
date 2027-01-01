@@ -383,7 +383,7 @@ export function setupUI(scene,{bag=soloBag,dispatch}={}){
     };
     if(el('mission-stage-start'))el('mission-stage-start').onclick=()=>action('mission-yard',{unitId:p.id,action:'start'},()=>false,()=> 'Этап начат');
     if(el('mission-qualify'))el('mission-qualify').onclick=()=>action('mission-yard',{unitId:p.id,action:'qualify'},()=>false,()=> 'Проверка начата');
-    if(el('mission-depart'))el('mission-depart').onclick=()=>action('mission-yard',{unitId:p.id,action:'depart'},()=>false,()=> 'Экспедиция готовится к отправлению');
+    if(el('mission-depart'))el('mission-depart').onclick=()=>action('mission-yard',{unitId:p.id,action:'depart'},()=>false,()=>{if(scene.inBag&&scene.openUnit?.id===p.id){scene.toggleBag(false);scene.volumePlanet?.beginMissionView?.(p.id);}return 'Экспедиция готовится к отправлению';});
     if(el('mission-stage-cancel'))el('mission-stage-cancel').onclick=()=>action('mission-yard',{unitId:p.id,action:'cancel'},()=>false,()=> 'Этап отменён');
     if(el('furnace-mode'))el('furnace-mode').onchange=event=>action('filter',{unitId:p.id,resource:event.target.value},()=>{p.filter=event.target.value;p.elapsed=0;p.process='';return true;},()=> 'Режим печи изменён');
     if(el('assembly-process'))el('assembly-process').onchange=event=>{
