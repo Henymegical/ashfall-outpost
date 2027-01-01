@@ -1,3 +1,4 @@
+import {volumeLodSeamGLSL} from './volume-lod-seam.js';
 import {WALK_MASK_START,WALK_MASK_FULL,WALK_ROOF_END} from './volume-section-view.js';
 import {createSurfaceLightTexture} from './volume-surface-light-field.js';
 import {createVolumeStarShadowMap} from './volume-star-shadow-map.js';
@@ -27,6 +28,7 @@ precision highp float;varying vec3 vWorld;uniform vec3 uPlayer,uSectionCenter,uC
 uniform float uMode,uMeshFade,uCut,uDepth,uCutaway,uRoof,uCavePass,uWalkSection,uSectionBase,uSectionSide,uSectionStep;
 uniform vec3 uSectionRadial,uSectionRight,uSectionForward;uniform sampler2D uSectionRoof;
 uniform vec4 uMouthCuts[2];
+${volumeLodSeamGLSL()}
 float h(vec3 p){p=fract(p*0.1031);p+=dot(p,p.yzx+33.33);return fract((p.x+p.y)*p.z);}
 void main(){
  if(uMode>2.5){gl_FragColor=vec4(0.);return;} // true opaque ore packet
@@ -52,14 +54,14 @@ void main(){
  float fade=smoothstep(clipRoof-4.,clipRoof+5.,height)*step(.06,uCutaway);
  if(fade>h(floor(vWorld/3.2)))discard;
  float depth=max(0.,3072.-length(vWorld));
- if(uMode<.5&&uDepth<18.&&depth<32.){float blend=smoothstep(uCut+140.,uCut+420.,distance(vWorld,uPlayer))*(1.-mouthCoverage);if(blend>h(floor(vWorld/3.2)))discard;}
+ if(uMode<.5&&uDepth<18.){float radialBlend=depth<32.?smoothstep(uCut+140.,uCut+420.,distance(vWorld,uPlayer)):0.;float seam=uCutaway<.05?volumeLodEdgeBlend(vWorld)*smoothstep(160.,230.,distance(vWorld,uPlayer)):0.;float blend=max(radialBlend,seam)*(1.-mouthCoverage);if(blend>h(floor(vWorld/3.2)))discard;}
  gl_FragColor=vec4(0.);
 }`;
 function compile(gl,type,src){const s=gl.createShader(type);gl.shaderSource(s,src);gl.compileShader(s);if(!gl.getShaderParameter(s,gl.COMPILE_STATUS))throw Error(gl.getShaderInfoLog(s));return s;}
 export function createVolumeSurfaceDepthPass(scene,state){
  const renderer=scene.game.renderer,gl=renderer.gl;if(!gl)return null;
  const program=gl.createProgram(),vs=compile(gl,gl.VERTEX_SHADER,vertex),fs=compile(gl,gl.FRAGMENT_SHADER,fragment);gl.attachShader(program,vs);gl.attachShader(program,fs);gl.linkProgram(program);gl.deleteShader(vs);gl.deleteShader(fs);if(!gl.getProgramParameter(program,gl.LINK_STATUS))throw Error(gl.getProgramInfoLog(program));
- const attr=gl.getAttribLocation(program,'aPosition'),u=Object.fromEntries(['Eye','View','Right','Up','Size','Scale','Near','Far','Distance','Perspective','Mode','MouthCuts','Player','MeshFade','Cut','Depth','Cutaway','Roof','SectionCenter','CutSlope','CutRear','CavePass','WalkSection','SectionRoof','SectionBase','SectionSide','SectionStep','SectionRadial','SectionRight','SectionForward'].map(k=>[k,gl.getUniformLocation(program,k==='MouthCuts'?'uMouthCuts[0]':'u'+k)]));
+ const attr=gl.getAttribLocation(program,'aPosition'),u=Object.fromEntries(['Eye','View','Right','Up','Size','Scale','Near','Far','Distance','Perspective','Mode','MouthCuts','Player','MeshFade','ChunkMin','ChunkEdgeLow','ChunkEdgeHigh','Cut','Depth','Cutaway','Roof','SectionCenter','CutSlope','CutRear','CavePass','WalkSection','SectionRoof','SectionBase','SectionSide','SectionStep','SectionRadial','SectionRight','SectionForward'].map(k=>[k,gl.getUniformLocation(program,k==='MouthCuts'?'uMouthCuts[0]':'u'+k)]));
  let starShadow=null;try{starShadow=createVolumeStarShadowMap(gl,{preserveTarget:true});}catch(e){console.warn('Star shadow receiver fallback',e.message);}state.phaserStarShadow=starShadow;const localField=createSurfaceLightTexture(gl);state.phaserSurfaceLight=localField;
  const cache=new Map(),orePacket=createVolumeOreDepthPacket();let frame=0,oreBuffer=gl.createBuffer(),oreRevision=-1,roofSource=null;const roofTexture=gl.createTexture();gl.activeTexture(gl.TEXTURE2);gl.bindTexture(gl.TEXTURE_2D,roofTexture);gl.texImage2D(gl.TEXTURE_2D,0,gl.RGBA,1,1,0,gl.RGBA,gl.UNSIGNED_BYTE,new Uint8Array([127,0,0,255]));gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MIN_FILTER,gl.LINEAR);gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MAG_FILTER,gl.LINEAR);gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_WRAP_S,gl.CLAMP_TO_EDGE);gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_WRAP_T,gl.CLAMP_TO_EDGE);gl.activeTexture(gl.TEXTURE0);
  const pre=scene.add.graphics().setDepth(-20000).setName('volume-terrain-depth-prepass');
@@ -84,7 +86,7 @@ export function createVolumeSurfaceDepthPass(scene,state){
    if(g.walk){const {aperture:a,pixels}=g.walk;if(roofSource!==a&&pixels){gl.texImage2D(gl.TEXTURE_2D,0,gl.RGBA,a.side,a.side,0,gl.RGBA,gl.UNSIGNED_BYTE,pixels);roofSource=a;uploads++;}gl.uniform1f(u.SectionBase,a.base);gl.uniform1f(u.SectionSide,a.side);gl.uniform1f(u.SectionStep,a.step);gl.uniform3fv(u.SectionRadial,a.radial);gl.uniform3fv(u.SectionRight,a.right);gl.uniform3fv(u.SectionForward,a.forward);}gl.activeTexture(gl.TEXTURE0);
    for(const m of g.meshes){
     if(!m.positions?.length)continue;let b=cache.get(m.positions);if(!b){b={buffer:gl.createBuffer(),frame};gl.bindBuffer(gl.ARRAY_BUFFER,b.buffer);gl.bufferData(gl.ARRAY_BUFFER,m.positions,gl.STATIC_DRAW);cache.set(m.positions,b);uploads++;}b.frame=frame;
-    gl.bindBuffer(gl.ARRAY_BUFFER,b.buffer);gl.enableVertexAttribArray(attr);gl.vertexAttribPointer(attr,3,gl.FLOAT,false,0,0);gl.uniform1f(u.Mode,m.mode);gl.uniform1f(u.MeshFade,m.fade);
+    gl.bindBuffer(gl.ARRAY_BUFFER,b.buffer);gl.enableVertexAttribArray(attr);gl.vertexAttribPointer(attr,3,gl.FLOAT,false,0,0);gl.uniform1f(u.Mode,m.mode);gl.uniform1f(u.MeshFade,m.fade);if(m.seam){gl.uniform3fv(u.ChunkMin,m.seam.min);gl.uniform3fv(u.ChunkEdgeLow,m.seam.low);gl.uniform3fv(u.ChunkEdgeHigh,m.seam.high);}
     if(m.mode>.5&&m.mode<1.5){gl.enable(gl.CULL_FACE);gl.cullFace(gl.BACK);}else gl.disable(gl.CULL_FACE);
     gl.drawArrays(gl.TRIANGLES,0,m.positions.length/3);triangles+=m.positions.length/9;drawCalls++;
    }

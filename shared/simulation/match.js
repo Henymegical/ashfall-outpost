@@ -3,7 +3,7 @@ import {applyVolumeIndustryHold} from './volume-industry-hold.js';
 import {stepRiftHydrology} from './volume-rift-facility.js';
 import {advanceVolumeThermal} from './volume-thermal.js';
 import {advanceVolumeHaulMatch} from './volume-haul-match.js';
-import {VOLUME_DRILL_MATERIALS,setAssemblyProcess,VOLUME_STRUCTURAL_OPERATIONS} from './materials.js';
+import {VOLUME_DRILL_MATERIALS,VOLUME_FURNACE_MODES,setAssemblyProcess,VOLUME_STRUCTURAL_OPERATIONS} from './materials.js';
 import {stepVolumeCombat} from './volume-combat.js';
 import {volumeFootprintsOverlap,volumeDistanceToFootprint,validVolumeFootprint,volumePlacementLevel,VOLUME_GRID_SPAWN,VOLUME_GRID_CELL} from './volume-grid.js';
 import {startVolumeUnits} from './volume-surface.js';
@@ -91,7 +91,7 @@ export function applyCommand(match,player,command){
   case 'mission-yard':{const p=match.unitsById.get(command.unitId);if(p?.kind!=='missionyard'||!p.hp)return error('no-target');if(storageDistance(match,player,p)>STORAGE_RANGE)return error('out-of-range');if(!volumeMissionYardUnlocked(match.research.volume))return error('research-incomplete');return missionYardAction(p,command.action,p.powered&&!match.powerOverride,volumeMissionReadiness(match,p));}
   case 'assembly-process':{const p=match.unitsById.get(command.unitId);if(p?.kind!=='assembler')return error('no-target');if(storageDistance(match,player,p)>STORAGE_RANGE)return error('out-of-range');if(VOLUME_STRUCTURAL_OPERATIONS.includes(command.process)&&!volumeSteelUnlocked(match.research.volume))return error('research-incomplete');return error(setAssemblyProcess(p,command.process)?null:'unavailable');}
   case 'filter':{const p=match.unitsById.get(command.unitId);if(!p||!['feeder','drill','furnace'].includes(p.kind))return error('no-target');if(storageDistance(match,player,p)>STORAGE_RANGE)return error('out-of-range');
-   if(p.kind==='furnace'){if(!['auto','steel'].includes(command.resource))return error('unavailable');if(command.resource==='steel'&&!volumeSteelUnlocked(match.research.volume))return error('research-incomplete');if(p.filter!==command.resource){p.filter=command.resource;p.elapsed=0;p.process='';}return error(null);}
+   if(p.kind==='furnace'){if(!VOLUME_FURNACE_MODES.includes(command.resource))return error('unavailable');if(command.resource==='steel'&&!volumeSteelUnlocked(match.research.volume))return error('research-incomplete');if(p.filter!==command.resource){p.filter=command.resource;p.elapsed=0;p.process='';}return error(null);}
    const valid=p.kind==='drill'?command.resource==='auto'||VOLUME_DRILL_MATERIALS.includes(command.resource):command.resource==='auto'||conveyorResources.includes(command.resource);if(!valid)return error('unavailable');
    if(p.kind==='drill'&&p.filter!==command.resource){p.elapsed=0;p.deposit=undefined;}p.filter=command.resource;return error(null);}
   case 'medgel-pack':{const p=match.unitsById.get(command.unitId);return packMedgel(p,player,p?storageDistance(match,player,p):null);}

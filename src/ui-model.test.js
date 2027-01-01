@@ -70,3 +70,8 @@ test('cooling panel shows actual accumulated programme work, without rounding ea
  const status=buildingStatus(c,{units:[f,c],online:true,volumeProgramme:{coolingVerified:0,coolingDisplayMs:9600}});
  assert.match(status.detail,/Проверка этапа: 9,6 \/ 10 с/);assert.doesNotMatch(buildingStatus(c,{units:[f,c],volumeProgramme:{coolingVerified:1,coolingDisplayMs:10000}}).detail,/Проверка этапа/);
 });
+test('fixed furnace recipe names the selected batch even when its reactants are missing',()=>{
+ const f={...unit('furnace',3136,3040),volumeGrid:true,powered:true,filter:'silicon',cassiterite:6,resonite:4};
+ const status=buildingStatus(f,{units:[f],online:true});
+ assert.equal(status.title,'Ожидает сырьё');assert.match(status.detail,/кварца/);assert.match(status.detail,/кремний/);assert.doesNotMatch(status.detail,/касситерита/);
+});

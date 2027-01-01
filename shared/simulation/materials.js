@@ -49,8 +49,9 @@ export const SMELTING=Object.freeze([
 ]);
 export const VOLUME_SMELTING=Object.freeze([...SMELTING,{id:'melt-water',name:'Плавление льда',input:{ice:1},output:'water',ms:3600,rejectKW:5},{id:'steel',name:'Конструкционная сталь',input:{iron:2,resonite:1},output:'steel',ms:8200,manual:true}]);
 export const smeltingRecipes=()=>VOLUME_SMELTING;
-export const volumeFurnaceMode=p=>p?.filter==='steel'?'steel':'auto';
-export const volumeSmeltingSelected=p=>smeltingRecipes(p).filter(r=>volumeFurnaceMode(p)==='steel'?r.id==='steel':!r.manual);
+export const VOLUME_FURNACE_MODES=Object.freeze(['auto',...VOLUME_SMELTING.map(r=>r.output)]);
+export const volumeFurnaceMode=p=>VOLUME_FURNACE_MODES.includes(p?.filter)?p.filter:'auto';
+export const volumeSmeltingSelected=p=>{const mode=volumeFurnaceMode(p);return smeltingRecipes(p).filter(r=>mode==='auto'?!r.manual:r.output===mode);};
 export const volumeFurnaceAccepts=(p,key)=>volumeSmeltingSelected(p).some(r=>Object.hasOwn(r.input,key));
 export const volumeFurnaceOutput=(p,key)=>volumeFurnaceMode(p)!=='steel'||key!=='iron';
 export const VOLUME_SMELTING_INPUTS=Object.freeze([...new Set(VOLUME_SMELTING.flatMap(r=>Object.keys(r.input)))]);
