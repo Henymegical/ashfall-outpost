@@ -117,7 +117,8 @@ export function attachVolumeCaveDecor(scene,state){
    if(xy){const ix=Math.round(xy[0]),iy=Math.round(xy[1]);connected=false;
     for(let dy=-1;dy<=1&&!connected;dy++)for(let dx=-1;dx<=1;dx++){const x=ix+dx,y=iy+dy,i=y*aperture.side+x;if(x>=0&&y>=0&&x<aperture.side&&y<aperture.side&&aperture.mask[i]&&Math.abs(aperture.floor[i]-vlength(p.point))<32){connected=true;break;}}
    }
-   const rootRayVisible=!aperture?.mask||state.camera.cutaway<=WALK_MASK_START||!nearScreen||state.renderer.isSectionVisible(p.point,state.camera,true);
+   const rootRayVisible=!nearScreen||state.camera.cutaway<=WALK_MASK_START||state.renderer.isSectionVisible(p.point,state.camera,true);
+   p.sectionAperture=aperture;p.sectionCamera=state.camera;p.sectionRootVisible=rootRayVisible;
    const sectionFactor=caveDecorApertureFactor(state.camera.cutaway,connected,rootRayVisible);
    const target=suitable?volumeDistanceFade(d,shallow?500:330,shallow?800:520)*sectionFactor:0;
    if(suitable&&sectionFactor<.001)rejectedBySection++;

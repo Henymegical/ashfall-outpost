@@ -24,7 +24,7 @@ import {volumeRenderDepth} from './volume-occlusion.js';
 import {createVolumeMotion,volumeMotionRebase,volumeMotionTick,renderVolumeMotion} from './volume-motion.js';
 import {createVolumePlayer,stepVolumePlayer} from '../shared/simulation/planet-volume-player.js';
 import {planetTangentBasis,projectPlanetFacing} from '../shared/simulation/planet-camera.js';
-import {applyVolumeEdits,volumeDepth,vlength,vsub,vscale,vadd} from '../shared/simulation/planet-volume.js';
+import {applyVolumeEdits,volumeDepth,vlength,vsub,vscale,vadd,vnorm} from '../shared/simulation/planet-volume.js';
 import {STEP_MS} from '../shared/simulation/match.js';
 import {gameState} from './world.js';
 import {unit,rotateBody,rotateOutput,outputs} from './factory.js';
@@ -127,7 +127,7 @@ export function attachVolumeSession(scene,state){
  };
  state.drawPeers=time=>{
   for(const view of peerViews.values()){
-   const p=view.volumePeer;view.volumeRender=vadd(view.volumeRender,vscale(vsub(p.position,view.volumeRender),1-Math.exp(-Math.max(1,Math.min(60,time-(view.volumeTime??time-16)))/65)));view.volumeTime=time;const q=projectPlanetPoint(state.camera,view.volumeRender),visible=q&&vlength(vsub(p.position,actor.position))<850;
+   const p=view.volumePeer;view.volumeRender=vadd(view.volumeRender,vscale(vsub(p.position,view.volumeRender),1-Math.exp(-Math.max(1,Math.min(60,time-(view.volumeTime??time-16)))/65)));view.volumeTime=time;const q=projectPlanetPoint(state.camera,view.volumeRender),visible=q&&vlength(vsub(p.position,actor.position))<850&&(volumeDepth(world,view.volumeRender)<40||state.renderer.isSectionVisible(vadd(view.volumeRender,vscale(vnorm(view.volumeRender),12)),state.camera));
    view.setVisible(Boolean(visible));if(!visible)continue;
    view.volumeStarTint=volumeDepth(world,view.volumeRender)>40&&state.camera.cutaway>.25?(state.caveExposure?.sample(view,view.volumeRender,16)??[1,1,1]):volumeStarTint(view.volumeRender,state.camera.starDirection,state.camera.cutaway,state.starExposure?.sample(view,view.volumeRender,16)??1,state.surfaceLightField);view.volumeStarAir=state.camera.starAir;applyVolumeGraphicsFog(view,volumeDepth(world,view.volumeRender)>40?0:volumeFogAt(state,view.volumeRender));const facing=p.facingWorld?projectPlanetFacing(state.camera,view.volumeRender,p.facingWorld):{x:p.facing[0],y:p.facing[1]};placeActor(view,{x:q.x,y:q.y},facing,false,{equipment:p.mining?'drill':'carbine',moving:p.moving,moveFacing:facing,mining:p.mining/1100,time});view.setScale(q.scale).setDepth(volumeRenderDepth(state.camera,q,.02));if(state.camera.cutaway>.48&&state.renderer.surfaceDepthGeometry?.cave)bindVolumeSurfaceDepthGraphics(view,state,view.volumeRender,q);else if(view.volumeDepthGraphicsInput)view.volumeDepthGraphicsInput=null;
   }
