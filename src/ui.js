@@ -11,7 +11,7 @@ import {CELL,gameState as soloBag} from './world.js';
 import {equipmentIcon} from './primitives.js';
 import {resources,resourceKeys,recipeFor,craftLimit,craft,machineResources,capacity,freeCapacity,acceptsDeposit,
   depositResource,withdrawResource,withdrawAll,FIELD_MEDGEL_LIMIT,conveyorResources} from './inventory.js';
-import {buildingProfile,buildingStatus,isInspectableBuilding,recipeState} from './ui-model.js';
+import {buildingProfile,buildingStatus,isInspectableBuilding,recipeState,cargoRouteDiagnostic} from './ui-model.js';
 
 const el=id=>document.getElementById(id);
 const setText=(node,value)=>{const text=String(value);if(node&&node.textContent!==text)node.textContent=text;};
@@ -348,6 +348,7 @@ export function setupUI(scene,{bag=soloBag,dispatch}={}){
     setText(el('machine-class'),profile.category+' · '+(p.w/CELL)+' × '+(p.h/CELL)+' кл.');
     el('machine-summary').innerHTML='<div class="machine-condition"><div class="machine-state"><div class="machine-state-line">'
       +'<span class="eyebrow">СОСТОЯНИЕ</span><span id="machine-power-state" class="status-badge"></span></div><strong id="machine-state"></strong><small id="machine-info"></small>'
+      +(p.volumeGrid&&outputs.includes(p.kind)?'<div id="machine-route" class="machine-route" hidden><span class="eyebrow">ГРУЗОВАЯ ЛИНИЯ</span><strong id="machine-route-state"></strong><small id="machine-route-detail"></small></div>':'')
       +'<div class="meter-block" id="machine-cycle"><div class="meter-label"><span id="machine-progress-label"></span><span id="machine-progress-value"></span></div><div class="progress-track"><div id="machine-progress"></div></div></div>'
       +'<div class="meter-block"><div class="meter-label"><span>Прочность</span><span id="machine-health-value"></span></div><div class="progress-track health-progress"><div id="machine-health"></div></div></div></div>'
       +(p.kind==='missionyard'?'<section class="smelting-plan"><span class="eyebrow">ЭТАПЫ ЭКСПЕДИЦИИ</span>'+VOLUME_MISSION_STAGES.map((r,i)=>'<div class="smelting-row" data-mission-stage="'+i+'"><span></span><small></small></div>').join('')+'</section>':'')
@@ -414,6 +415,13 @@ export function setupUI(scene,{bag=soloBag,dispatch}={}){
     if(!p||!el('machine-state'))return;
     const s=statusOf(p);
     setText(el('machine-state'),s.title);setText(el('machine-info'),s.detail);
+    const routeNode=el('machine-route'),now=performance.now();
+    // The modal continues receiving authoritative snapshots. Sample a route
+    // at 4 Hz, not on every draw; a new modal always samples immediately.
+    if(routeNode&&(!routeNode.dataset.checked||now-Number(routeNode.dataset.checked)>=250)){
+      routeNode.dataset.checked=String(now);const route=cargoRouteDiagnostic(p,scene.units??[]);routeNode.hidden=!route;
+      if(route){routeNode.dataset.tone=route.tone;routeNode.dataset.status=route.status;setText(el('machine-route-state'),route.title);setText(el('machine-route-detail'),route.detail);}
+    }
     if(p.kind==='furnace')for(const row of smeltingPlan(p).rows){
       const node=el('machine-summary').querySelector('[data-smelting="'+row.id+'"]');if(!node)continue;
       node.dataset.state=row.state;setText(node.querySelector('span'),row.description);setText(node.querySelector('small'),row.status);

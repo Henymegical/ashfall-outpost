@@ -92,30 +92,62 @@ function topology(units){
   cache={layout:units.map(p=>({unit:p,kind:p.kind,x:p.x,y:p.y,w:p.w,h:p.h,dir:p.dir,lane:p.portLane??0,volumeGrid:Boolean(p.volumeGrid)})),destinations,headings,sources,arrivalDirs,incoming};
   networkTopology.set(units,cache);return cache;
 }
-// Inspect the exact same adjacent-cell graph used by physical cargo transfer.
-// A loaded belt is not a fault: it may simply be moving a unit over 0.9 s.
-export function volumeCargoRouteStatus(source,units,resources){
- const live=units.every(p=>p.hp>0)?units:units.filter(p=>p.hp>0),network=topology(live),visited=new Set(),pending=new Set(resources.filter(k=>(source[k]??0)>0));
- let current=source,belts=0;
+// The exact set of exported materials used by tick and diagnostics. Ingredients
+// that are also outputs of another recipe must remain in the current recipe.
+export function cargoOutputResources(p){
+ if(p.kind==='assembler'){const input=assemblyState(p).recipe?.input;return assemblyOutputsFor(p).filter(k=>!input?.[k]);}
+ return p.kind==='furnace'?[...VOLUME_SMELTING_OUTPUTS,...VOLUME_FURNACE_BYPASS].filter(k=>volumeFurnaceOutput(p,k)):p.kind==='freight'?[...freightResources,'ice']:conveyorResources;
+}
+// Inspect the adjacent-cell graph used by physical cargo transfer. A loaded
+// belt is normal traffic, not a fault; only geometry, power and the actual
+// terminal can stop a route. Do not mutate headings or cargo while inspecting.
+function traceCargoRoute(source,units){
+ const live=units.every(p=>p.hp>0)?units:units.filter(p=>p.hp>0),network=topology(live),visited=new Set(),path=[];
+ const result=(status,cell,terminal=null)=>({status,cell,belts:path.length,path,terminal});
+ let current=source;
  while(current){
-  if(visited.has(current))return {status:'loop',cell:{x:current.x,y:current.y},belts};
+  if(visited.has(current))return result('loop',{x:current.x,y:current.y});
   visited.add(current);
-  if(!current.powered)return {status:'unpowered',cell:{x:current.x,y:current.y},belts};
+  if(!current.powered||current.hp<=0)return result('unpowered',{x:current.x,y:current.y});
   const cell=outputCell(current),dest=network.destinations.get(current);
-  if(!dest)return {status:'gap',cell:{x:cell.x,y:cell.y},belts};
+  if(!dest)return result('gap',{x:cell.x,y:cell.y});
   if(dest.kind==='belt'){
-   const arrival=network.arrivalDirs.get(current);
-   if(network.headings.get(dest)!==arrival)return {status:'direction',cell:{x:dest.x,y:dest.y},belts};
-   belts++;for(const key of resources)if((dest[key]??0)>0)pending.add(key);
-   current=dest;continue;
+   if(network.headings.get(dest)!==network.arrivalDirs.get(current))return result('direction',{x:dest.x,y:dest.y});
+   path.push(dest);current=dest;continue;
   }
-  if(!dest.powered)return {status:'unpowered',cell:{x:dest.x,y:dest.y},belts};
-  const accepted=[...pending].filter(k=>acceptsDeposit(dest,k));const kinds=resources.filter(k=>acceptsDeposit(dest,k));
-  if(!kinds.length||pending.size&&!accepted.length)return {status:'receiver',cell:{x:dest.x,y:dest.y},belts,receiver:dest.kind};
-  if(pending.size&&accepted.every(k=>freeCapacity(dest,k)<=0))return {status:'full',cell:{x:dest.x,y:dest.y},belts,receiver:dest.kind};
-  return {status:'connected',cell:{x:dest.x,y:dest.y},belts,receiver:dest.kind};
+  if(!dest.powered)return result('unpowered',{x:dest.x,y:dest.y});
+  return result('terminal',{x:dest.x,y:dest.y},dest);
  }
- return {status:'gap',cell:null,belts};
+ return result('gap',null);
+}
+// Existing field haul inspector: keep its compatible condensed status contract.
+export function volumeCargoRouteStatus(source,units,resources){
+ const {status,cell,belts,path,terminal}=traceCargoRoute(source,units);
+ if(status!=='terminal')return {status,cell,belts};
+ const pending=resources.filter(k=>(source[k]??0)>0||path.some(p=>(p[k]??0)>0)),accepted=pending.filter(k=>acceptsDeposit(terminal,k)),kinds=resources.filter(k=>acceptsDeposit(terminal,k));
+ return {status:!kinds.length||pending.length&&!accepted.length?'receiver':pending.length&&accepted.every(k=>freeCapacity(terminal,k)<=0)?'full':'connected',cell,belts,receiver:terminal.kind};
+}
+// A request doser can return its one pending material to the adjacent source
+// when the receiver changes mode. Inspection must not call that a deadlock.
+function returningFeederMaterial(p,dest,source){
+ if(!p.volumeGrid||p.kind!=='feeder'||p.filter!=='auto'||!p.powered||!dest?.volumeGrid||!dest.powered||!['furnace','assembler','missionyard'].includes(dest.kind)||source?.kind!=='crate'||!source.volumeGrid||!source.powered)return null;
+ const held=conveyorResources.find(k=>p[k]>0);
+ return held&&(!acceptsDeposit(dest,held)||freeCapacity(dest,held)<=0)&&freeCapacity(source,held)>0?held:null;
+}
+// Detailed read-only inspection for every surface output. If some materials
+// can leave and others cannot, report a partial blockage rather than calling
+// the whole route either stalled or healthy. Empty buffers are not evidence
+// of successful transport. The number in transit excludes the source unit.
+export function volumeOutputRouteDetails(source,units){
+ if(!source?.volumeGrid||!outputs.includes(source.kind)||!units.includes(source))return null;
+ const {status,cell,belts,path,terminal}=traceCargoRoute(source,units),possible=cargoOutputResources(source),materials=new Map();
+ const add=(p,keys,fromSource=false)=>{for(const key of keys){const count=Math.max(0,Number(p[key])||0);if(count){const row=materials.get(key)??{key,source:0,transit:0};row[fromSource?'source':'transit']+=count;materials.set(key,row);}}};
+ add(source,possible,true);for(const belt of new Set(path))if(belt!==source)add(belt,conveyorResources);
+ const rows=[...materials.values()].map(row=>({...row,status:!terminal?'unknown':!acceptsDeposit(terminal,row.key)?'receiver':freeCapacity(terminal,row.key)<=0?'full':'ready'}));
+ const able=rows.filter(r=>r.status==='ready').length,blocked=rows.filter(r=>r.status==='receiver'||r.status==='full');
+ const returning=terminal&&belts===0&&source.kind==='feeder'?returningFeederMaterial(source,terminal,topology(units).sources.get(source)):null;
+ const outcome=returning?'returning':status!=='terminal'?status:!rows.length?(possible.some(k=>acceptsDeposit(terminal,k))?'empty':'receiver'):!blocked.length?'connected':able?'partial':blocked.every(r=>r.status==='full')?'full':blocked.every(r=>r.status==='receiver')?'receiver':'blocked';
+ return {status:outcome,cell,belts,receiver:terminal?.kind??null,returning,sourceCount:rows.reduce((n,r)=>n+r.source,0),transitCount:rows.reduce((n,r)=>n+r.transit,0),rows};
 }
 export function feederConnection(p,units){const network=topology(units);return {source:network.sources.get(p),destination:network.destinations.get(p),arrivalDir:network.arrivalDirs.get(p)};}
 // A local demand dispenser reads ONLY the immediately adjoining machine's
@@ -193,15 +225,15 @@ export function tick(units,dt,oreCells=[],baseState=null,enemies=baseState?.enem
   }
   for(const p of units) {
     if(!p.powered || !outputs.includes(p.kind) || (['belt','feeder'].includes(p.kind) && p.elapsed<900)) continue;
-    const candidates=p.kind==='furnace'?[...VOLUME_SMELTING_OUTPUTS,...VOLUME_FURNACE_BYPASS].filter(k=>volumeFurnaceOutput(p,k)):p.kind==='freight'?[...freightResources,'ice']:p.kind==='assembler'?assemblyOutputsFor(p).filter(k=>!assemblyState(p).recipe?.input[k]):conveyorResources;
+    const candidates=cargoOutputResources(p);
     const dest=network.destinations.get(p);
     if(!dest?.powered) continue;
     // A material already in the one-cell dispenser must not deadlock a mode
     // change. Reverse one actual transfer into its original local warehouse,
     // keeping provenance and capacity; never fabricate receiver stock.
-    if(p.volumeGrid&&p.kind==='feeder'&&p.filter==='auto'&&dest.volumeGrid&&['furnace','assembler','missionyard'].includes(dest.kind)){
-      const held=conveyorResources.find(k=>p[k]>0),source=network.sources.get(p);
-      if(held&&(!acceptsDeposit(dest,held)||freeCapacity(dest,held)<=0)&&source?.kind==='crate'&&source.volumeGrid&&source.powered&&freeCapacity(source,held)>0){const tagged=takeVolumeAutoWitness(p,held,1);p[held]--;source[held]++;if(tagged&&!baseState?.powerOverride)addVolumeAutoWitness(source,held,tagged);p.elapsed=0;source.pulse=6;continue;}
+    if(p.kind==='feeder'){
+      const source=network.sources.get(p),held=returningFeederMaterial(p,dest,source);
+      if(held){const tagged=takeVolumeAutoWitness(p,held,1);p[held]--;source[held]++;if(tagged&&!baseState?.powerOverride)addVolumeAutoWitness(source,held,tagged);p.elapsed=0;source.pulse=6;continue;}
     }
     const cargo=candidates.find(key=>p[key]>0&&freeCapacity(dest,key)>0&&(dest.kind==='belt'?dest.inDir===network.arrivalDirs.get(p):acceptsDeposit(dest,key)));
     if(cargo) {

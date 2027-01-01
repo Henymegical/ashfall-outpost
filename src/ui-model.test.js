@@ -56,3 +56,12 @@ test('radiator communicates dry, paired, active and actual retained coolant',()=
 });
 
 test('demand feeder shows a local machine request and honest wait state',()=>{const U=(...args)=>({...unit(...args),volumeGrid:true,powered:true}),raw=U('crate',3200,2976,0),feeder=U('feeder',3168,2976,2),furnace=U('furnace',3104,2976,3),units=[raw,feeder,furnace];feeder.filter='auto';raw.hematite=2;assert.match(buildingStatus(feeder,{units,online:true}).title,/Буфер готов или ждёт/);raw.resonite=1;assert.match(buildingStatus(feeder,{units,online:true}).title,/Запрошено: Гематит/);assert.match(buildingStatus(feeder,{units,online:true}).detail,/Локальный запрос/);assert.equal(buildingStatus(feeder,{units:[raw,feeder],online:true}).title,'Нужен соседний получатель');});
+
+test('cargo line presentation distinguishes a gap, healthy empty line, traffic and a full receiver',async()=>{
+ const {cargoRouteDiagnostic}=await import('./ui-model.js');const U=(...args)=>Object.assign(unit(...args),{powered:true});
+ const drill=U('drill',3200,3040,0),belt=U('belt',3264,3040,0),warehouse=U('crate',3296,3040,0),units=[drill,belt];
+ assert.match(cargoRouteDiagnostic(drill,units).title,/Разрыв/);assert.equal(cargoRouteDiagnostic(drill,units).tone,'neutral');units.push(warehouse);
+ assert.match(cargoRouteDiagnostic(drill,units).title,/груза нет/);drill.hematite=2;belt.hematite=1;
+ assert.equal(cargoRouteDiagnostic(drill,units).tone,'positive');assert.match(cargoRouteDiagnostic(drill,units).detail,/На выходе: 2 · в пути: 1/);
+ warehouse.ore=120;assert.match(cargoRouteDiagnostic(drill,units).title,/заполнен/);assert.match(cargoRouteDiagnostic(drill,units).detail,/Гематит: нет места/);
+});

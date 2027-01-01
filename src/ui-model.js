@@ -4,7 +4,7 @@ import {volumeProgrammeStages} from '../shared/simulation/volume-programme.js';
 import {VOLUME_POWER_RADIUS,volumePowerInRange,volumePowerPlan,volumeBatteryEnergy,volumeBatteryChargeFraction,volumeBatteryMode,VOLUME_BATTERY_ENERGY_KJ,VOLUME_BATTERY_CHARGE_KW,VOLUME_BATTERY_EFFICIENCY,VOLUME_RESERVE_CAPACITY_KW} from '../shared/simulation/volume-power.js';
 import {smeltingPlan,smeltingDescription,assemblyState,assemblyDescription} from '../shared/simulation/materials.js';
 import {REPAIR_AMOUNT,REPAIR_TIME,REPAIR_RANGE,repairStationTarget,repairStationSupply} from '../shared/simulation/base-services.js';
-import {items,footprints,outputs,feederConnection,feederRequest} from '../shared/simulation/factory.js';
+import {items,footprints,outputs,feederConnection,feederRequest,volumeOutputRouteDetails} from '../shared/simulation/factory.js';
 import {resources,capacity,craftLimit,machineResources,recipeFor,resourceKeys,STORAGE_CAPACITY,BUFFER_CAPACITY,totalCargo,freeCapacity,acceptsDeposit} from '../shared/simulation/inventory.js';
 import {CORE_HEALTH} from '../shared/simulation/world.js';
 
@@ -41,6 +41,28 @@ export function recipeState(kind,quantity,bag={},stock={},volume=false){
     })};
 }
 const clamp=v=>Math.max(0,Math.min(1,Number(v)||0));
+// Only queried for the open station. No new logistics rules or background
+// pathfinding; the shared transfer graph explains existing cargo behaviour.
+export function cargoRouteDiagnostic(source,units){
+ const r=volumeOutputRouteDetails(source,units);if(!r)return null;
+ const receiver=r.receiver?items[r.receiver]?.[0]??'Приёмник':null,position=r.belts?'Лент до участка: '+r.belts:'Смежный выход',counts='На выходе: '+r.sourceCount+' · в пути: '+r.transitCount;
+ const faults=r.rows.filter(row=>row.status==='receiver'||row.status==='full').map(row=>`${resources[row.key]}: ${row.status==='full'?'нет места':'не принимает'}`);
+ let title,detail,tone='warning';
+ switch(r.status){
+  case 'gap':title='Разрыв грузовой линии';detail=position+' · Поставь следующий конвейер или приёмник. Можно забирать вручную.';tone=r.sourceCount||r.transitCount?'warning':'neutral';break;
+  case 'direction':title='Неверное направление ленты';detail=position+' · Поверни корпус ленты так, чтобы она принимала груз с предыдущей клетки.';break;
+  case 'loop':title='Замкнутая линия';detail=position+' · Направь один из выходов на приёмник.';break;
+  case 'unpowered':title='На линии нет питания';detail=source.powered?position+' · Проверь питание следующего участка.':'Эта установка не получает питание.';break;
+  case 'empty':title='Линия подключена, груза нет';detail=receiver+' · лент: '+r.belts+' · Ожидается выход материала.';tone='neutral';break;
+  case 'connected':title='Приёмник готов к грузу';detail=receiver+' · лент: '+r.belts+' · Занятая лента не означает поломку.';tone='positive';break;
+  case 'returning':title='Возврат в исходный склад';detail=resources[r.returning]+' · Автодозатор вернёт неподходящий материал.';tone='neutral';break;
+  case 'partial':title='Часть материалов заблокирована';detail=receiver+' · лент: '+r.belts+' · '+faults.join(' · ');break;
+  case 'full':title='Приёмник заполнен';detail=receiver+' · лент: '+r.belts+' · '+faults.join(' · ')+' · Освободи буфер.';break;
+  case 'receiver':title='Приёмник не принимает груз';detail=receiver+' · лент: '+r.belts+(faults.length?' · '+faults.join(' · '):' · Нет подходящих выходных материалов.')+' · Измени получателя или забери груз.';break;
+  default:title='Груз заблокирован';detail=receiver+' · '+faults.join(' · ');
+ }
+ return {...r,title,detail:detail+' · '+counts,tone};
+}
 export function buildingStatus(p,{coreHealth,health=100,units=[],online,powerOverride,phase,volumeProgramme=null,volumeHaul=null}={}){
   const connected=Boolean(p.powered),switched=Boolean(p.enabled);
   const local=p.kind==='machine'||p.kind==='lamp',plan=p.volumeGrid&&!powerOverride&&units.includes(p)?volumePowerPlan(units):null,allocation=plan?.assignments.get(p);
