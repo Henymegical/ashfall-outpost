@@ -1,3 +1,4 @@
+import {CAVE_NOTE_TYPES,CAVE_NOTE_LIMIT,caveNoteWrite,caveNoteRemove,caveNotesNearby,restoreCaveNotes} from './volume-cave-notebook.js';
 import {industrialCaveHint} from './volume-industrial-guide.js';
 import {volumeTestRequested,volumeTrailKey} from './volume-test-access.js';
 import {lineClearVolume} from '../shared/simulation/volume-combat.js';
@@ -89,15 +90,17 @@ export function caveHaulNavigation(haul,position,{depthBand=64,range=530}={}){
 export function attachVolumeCaveNavigation(scene,state){
  const panel=document.createElement('section');panel.id='volume-cave-map';panel.className='panel';panel.hidden=true;panel.setAttribute('aria-label','Карта исследованного прохода');
  const button=document.createElement('button');button.type='button';button.textContent='Карта недр · M';button.className='volume-cave-map-toggle';button.setAttribute('aria-expanded','true');
- const map=document.createElement('canvas');map.width=174;map.height=138;const ctx=map.getContext('2d');const description=document.createElement('div');description.className='volume-cave-map-caption';panel.append(button,map,description);document.body.append(panel);
- let industrialGuide=false,open=true,lastDraw=-Infinity,lastSave=-Infinity,trail={surface:null,points:[],known:false},aperture=null,points=[];const key=volumeTrailKey(state.world.seed,volumeTestRequested(location.search)),solo=!new URLSearchParams(location.search).has('coop');
- if(solo)try{const raw=JSON.parse(localStorage.getItem(key));trail=restoreCaveTrail(raw);}catch{}
- const saveTrail=()=>{if(solo&&!state.restarting&&state.session&&scene.snapshot?.worldMode==='volume')try{localStorage.setItem(key,JSON.stringify(trail));}catch{}};window.addEventListener('pagehide',saveTrail);
+ const map=document.createElement('canvas');map.width=174;map.height=138;const ctx=map.getContext('2d');const description=document.createElement('div');description.className='volume-cave-map-caption';
+ const noteControls=document.createElement('div');noteControls.className='volume-cave-note-controls';const noteType=document.createElement('select');noteType.setAttribute('aria-label','Тип полевой метки');for(const [kind,meta] of Object.entries(CAVE_NOTE_TYPES)){const option=document.createElement('option');option.value=kind;option.textContent=meta.label;noteType.append(option);}const noteAdd=document.createElement('button'),noteRemove=document.createElement('button');noteAdd.type=noteRemove.type='button';noteAdd.textContent='+';noteRemove.textContent='−';noteAdd.title='Записать своё текущее место';noteRemove.title='Удалить только ближайшую метку в этом проходе';noteAdd.setAttribute('aria-label','Поставить полевую метку');noteRemove.setAttribute('aria-label','Удалить ближайшую полевую метку');noteControls.append(noteType,noteAdd,noteRemove);noteControls.addEventListener('keydown',event=>event.stopPropagation());noteType.addEventListener('change',()=>noteType.blur());panel.append(button,map,description,noteControls);document.body.append(panel);
+ let industrialGuide=false,open=true,lastDraw=-Infinity,lastSave=-Infinity,trail={surface:null,points:[],known:false},notes=[],noteFeedback='',noteFeedbackUntil=0,aperture=null,points=[];const key=volumeTrailKey(state.world.seed,volumeTestRequested(location.search)),solo=!new URLSearchParams(location.search).has('coop');
+ if(solo)try{const raw=JSON.parse(localStorage.getItem(key));trail=restoreCaveTrail(raw);notes=restoreCaveNotes(raw?.notes);}catch{}
+ const saveTrail=()=>{if(solo&&!state.restarting&&state.session&&scene.snapshot?.worldMode==='volume')try{localStorage.setItem(key,JSON.stringify({...trail,notes}));}catch{}};window.addEventListener('pagehide',saveTrail);
  state.caveReturnTrail=()=>({known:trail.known,surface:trail.surface,length:routeLength(trail,state.actor.position)});
  state.setIndustrialGuide=value=>{industrialGuide=Boolean(value);lastDraw=-Infinity;};
- state.resetCaveNavigation=(discard=false)=>{trail={surface:null,points:[],known:false};aperture=null;points=[];lastDraw=-Infinity;lastSave=-Infinity;state.caveMapMetrics=null;panel.hidden=true;if(discard&&solo)try{localStorage.removeItem(key);}catch{};};
- function toggle(){if(panel.hidden)return;open=!open;map.hidden=!open;description.hidden=!open;button.setAttribute('aria-expanded',String(open));button.blur();}
- button.addEventListener('click',toggle);scene.input.keyboard.on('keydown-M',e=>{if(!e.repeat&&!scene.inBag&&!state.menuOpen)toggle();});
+ state.resetCaveNavigation=(discard=false)=>{if(discard)notes=[];trail={surface:null,points:[],known:false};aperture=null;points=[];lastDraw=-Infinity;lastSave=-Infinity;state.caveMapMetrics=null;panel.hidden=true;if(discard&&solo)try{localStorage.removeItem(key);}catch{};};
+ function toggle(){if(panel.hidden)return;open=!open;map.hidden=!open;description.hidden=!open;noteControls.hidden=!open;button.setAttribute('aria-expanded',String(open));button.blur();}
+ const changeNote=remove=>{if(panel.hidden||!open||!state.actor?.grounded||!state.session||scene.inBag||state.menuOpen)return;const result=remove?caveNoteRemove(notes,state.actor.position):caveNoteWrite(notes,state.actor.position,noteType.value);notes=result.notes;noteFeedback={added:'Метка записана',updated:'Метка обновлена',removed:'Метка удалена',missing:'Нет метки рядом',full:'Журнал заполнен · удалите старую метку'}[result.status]??'';noteFeedbackUntil=performance.now()+2400;lastDraw=-Infinity;saveTrail();};
+ noteAdd.addEventListener('click',()=>{changeNote(false);noteAdd.blur();});noteRemove.addEventListener('click',()=>{changeNote(true);noteRemove.blur();});button.addEventListener('click',toggle);scene.input.keyboard.on('keydown-M',e=>{if(!e.repeat&&!scene.inBag&&!state.menuOpen)toggle();});
  state.drawCaveNavigation=time=>{
   if(!state.session||scene.snapshot?.worldMode!=='volume'||!scene.snapshot?.volumeActors?.[state.session.playerId])return;
   const actor=state.actor,position=actor.position,depth=volumeDepth(state.world,position);trail=recordCaveTrail(trail,position,depth,(a,b)=>caveTrailCanPrune(state.world,a,b));panel.hidden=depth<22||(state.cutaway??0)<.30||scene.inBag||state.menuOpen;
@@ -125,6 +128,14 @@ export function attachVolumeCaveNavigation(scene,state){
   if(route.entrance){const [x,y]=xy(route.entrance);if(x>=5&&x<=map.width-5&&y>=5&&y<=map.height-5){ctx.fillStyle='#eac098';ctx.fillRect(x-3,y-3,6,6);ctx.strokeStyle='#362721';ctx.strokeRect(x-3,y-3,6,6);}}
   const guide=industrialGuide?industrialCaveHint(state.world,position,scene.snapshot?.research?.volume,points):null;
   if(guide?.point){const [x,y]=xy(guide.point);if(x>=5&&x<=map.width-5&&y>=5&&y<=map.height-5){ctx.strokeStyle='#a5d6c6';ctx.lineWidth=1.5;ctx.beginPath();ctx.moveTo(x,y-5);ctx.lineTo(x+5,y);ctx.lineTo(x,y+5);ctx.lineTo(x-5,y);ctx.closePath();ctx.stroke();}}
+  const localNotes=caveNotesNearby(notes,position);let visibleNotes=0;
+  for(const note of localNotes){const [x,y]=xy(note.position);if(x<6||x>map.width-6||y<6||y>map.height-6)continue;visibleNotes++;const meta=CAVE_NOTE_TYPES[note.kind];ctx.fillStyle='#19232c';ctx.fillRect(Math.round(x)-5,Math.round(y)-5,10,10);ctx.strokeStyle=meta.color;ctx.lineWidth=1.5;ctx.beginPath();
+   if(note.kind==='danger'){ctx.moveTo(x,y-4);ctx.lineTo(x+4,y+4);ctx.lineTo(x-4,y+4);ctx.closePath();}
+   else if(note.kind==='ore'){ctx.moveTo(x,y-4);ctx.lineTo(x+4,y);ctx.lineTo(x,y+4);ctx.lineTo(x-4,y);ctx.closePath();}
+   else if(note.kind==='fork'){ctx.moveTo(x,y+4);ctx.lineTo(x,y);ctx.lineTo(x-4,y-4);ctx.moveTo(x,y);ctx.lineTo(x+4,y-4);}
+   else{ctx.rect(x-3,y-3,6,6);}ctx.stroke();
+  }
+  noteAdd.disabled=!actor.grounded;noteRemove.disabled=!actor.grounded||!localNotes.some(n=>n.distance<=24&&Math.abs(n.rise)<=8);
   // White actor marker rotates with its actual world facing.
   const facing=actor.facingWorld??actor.frame.forward,fx=vdot(facing,right),fy=-vdot(facing,up),a=Math.atan2(fy,fx);ctx.fillStyle='#e7eae1';ctx.beginPath();ctx.moveTo(cx+Math.cos(a)*7,cy+Math.sin(a)*7);ctx.lineTo(cx+Math.cos(a+2.35)*5,cy+Math.sin(a+2.35)*5);ctx.lineTo(cx+Math.cos(a-2.35)*5,cy+Math.sin(a-2.35)*5);ctx.closePath();ctx.fill();
   description.textContent=trail.known&&trail.surface?'Обратный путь · '+Math.round(routeLength(trail,position))+' м':'Обратный путь ещё не записан';
@@ -132,8 +143,8 @@ export function attachVolumeCaveNavigation(scene,state){
   if(routeCrossings)description.textContent+='\nПереход · '+[crossingKinds.has('up')?'↑ выше':null,crossingKinds.has('down')?'↓ ниже':null].filter(Boolean).join(' · ');
   if(haul?.nearLine){description.textContent+='\nКабель · '+(haul.trace?'прокладка':('верх '+Math.round(haul.along)+' м · низ '+Math.round(haul.remaining)+' м'));if(haul.headReason==='vein-exhausted-or-out-of-reach'||haul.headReason==='foundation-protected')description.textContent+=' · грань исчерпана';}
   else if(cableMarkers)description.textContent+='\nГолубая метка · шахтная линия';
-  if(guide)description.textContent+='\n'+guide.label;description.style.whiteSpace=guide||haul?.nearLine||cableMarkers||routeCrossings||returnStep?'pre-line':'';
-  state.caveMapMetrics={guide:guide?.material??null,guideVisible:!!guide?.point,points:points.length,trail:trail.points.length,known:trail.known,length:routeLength(trail,position),routeSegments:route.segments.length,routeCrossings,returnStep:returnStep?{distance:Math.round(returnStep.distance),rise:Math.round(returnStep.rise),kind:returnStep.kind,status:returnStep.status,known:returnStep.known}:null,depth,haul:haul?{segments:haul.segments.length,markers:cableMarkers,nearLine:haul.nearLine,along:Math.round(haul.along),remaining:Math.round(haul.remaining)}:null};
+  if(guide)description.textContent+='\n'+guide.label;if(localNotes.length){const n=localNotes[0];description.textContent+='\n'+CAVE_NOTE_TYPES[n.kind].label+' · '+Math.round(n.distance)+' м по прямой';}if(noteFeedback&&performance.now()<noteFeedbackUntil)description.textContent+='\n'+noteFeedback;description.style.whiteSpace=localNotes.length||noteFeedback&&performance.now()<noteFeedbackUntil||guide||haul?.nearLine||cableMarkers||routeCrossings||returnStep?'pre-line':'';
+  state.caveMapMetrics={notes:{total:notes.length,visible:visibleNotes,nearest:localNotes[0]?{kind:localNotes[0].kind,distance:Math.round(localNotes[0].distance),rise:Math.round(localNotes[0].rise)}:null,limit:CAVE_NOTE_LIMIT},guide:guide?.material??null,guideVisible:!!guide?.point,points:points.length,trail:trail.points.length,known:trail.known,length:routeLength(trail,position),routeSegments:route.segments.length,routeCrossings,returnStep:returnStep?{distance:Math.round(returnStep.distance),rise:Math.round(returnStep.rise),kind:returnStep.kind,status:returnStep.status,known:returnStep.known}:null,depth,haul:haul?{segments:haul.segments.length,markers:cableMarkers,nearLine:haul.nearLine,along:Math.round(haul.along),remaining:Math.round(haul.remaining)}:null};
  };
  scene.events.once('shutdown',()=>{saveTrail();window.removeEventListener('pagehide',saveTrail);panel.remove();});
 }
