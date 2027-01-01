@@ -106,8 +106,8 @@ export function encodeVolumeSpriteDepth(camera,z,fog){
 
 // Preserve original screen-facing pixel art and its real texture alpha;
 // assign a depth to each vertex only while the matching terrain pass exists.
-export function bindVolumeSurfaceDepthSprite(view,state,point,normal,projection){
- if(!view?.scene||!projection)return;view.volumeSurfaceDepthInput={point,normal,projection};
+export function bindVolumeSurfaceDepthSprite(view,state,point,normal,projection,bodyRadius=0){
+ if(!view?.scene||!projection)return;view.volumeSurfaceDepthInput={point,normal,projection,bodyRadius};
  if(view.volumeSurfaceDepthBound)return;view.volumeSurfaceDepthBound=true;
  const original=view.renderWebGL;
  view.renderWebGL=(renderer,src,camera,parentMatrix)=>{
@@ -115,14 +115,16 @@ export function bindVolumeSurfaceDepthSprite(view,state,point,normal,projection)
   if(!state.surfaceDepthReady||!input||!c||src.alpha<=0||src.pipeline?.name!=='AshfallVolumeDistanceFog')return original.call(src,renderer,src,camera,parentMatrix);
   const texture=src.frame,originX=src.displayOriginX,originY=src.displayOriginY,width=texture.cutWidth,height=texture.cutHeight,alpha=Math.max(0,Math.min(1,src.alpha*(camera.alpha??1)));
   const tint=(((alpha*255|0)<<24)|0xffffff)>>>0,m=camera.matrix,r=src.rotation??0,cos=Math.cos(r),sin=Math.sin(r),scale=Math.max(.001,input.projection.scale),ox=src.x-camera.scrollX*(src.scrollFactorX??1),oy=src.y-camera.scrollY*(src.scrollFactorY??1);
-  const depth=createVolumeSurfaceDepthProjector(c,input.point,input.normal);
-  const pts=[[0,0],[1,0],[0,1],[1,1]].map(([u,v])=>{
-   const dx=(u*width-originX)*src.scaleX,dy=(v*height-originY)*src.scaleY,x=dx*cos-dy*sin,y=dx*sin+dy*cos,z=depth(x/scale,y/scale);
-   return {x:m.getX(ox+x,oy+y),y:m.getY(ox+x,oy+y),u:u?texture.u1:texture.u0,v:v?texture.v1:texture.v0,flag:encodeVolumeSpriteDepth(c,z,src.volumeFog??0)};
-  });
-  const pipe=renderer.pipelines.set(src.pipeline,src);let unit=pipe.setGameObject(src);
-  if(pipe.shouldFlush(6)){pipe.flush();unit=pipe.setGameObject(src);}
-  for(const i of [0,2,1,1,2,3]){const p=pts[i];pipe.batchVert(p.x,p.y,p.u,p.v,unit,p.flag,tint);}
+  const depth=input.bodyRadius>0?createVolumeFaunaDepthProjector(c,input.point,input.normal,input.bodyRadius):createVolumeSurfaceDepthProjector(c,input.point,input.normal);
+  const at=(u,v)=>{const dx=(u*width-originX)*src.scaleX,dy=(v*height-originY)*src.scaleY,x=dx*cos-dy*sin,y=dx*sin+dy*cos,z=depth(x/scale,y/scale);return {x:m.getX(ox+x,oy+y),y:m.getY(ox+x,oy+y),u:texture.u0+(texture.u1-texture.u0)*u,v:texture.v0+(texture.v1-texture.v0)*v,flag:encodeVolumeSpriteDepth(c,z,src.volumeFog??0)};};
+  // Live animal poses have a small irregular opaque extent and a nonlinear
+  // support depth. Tessellate that extent (not the transparent canvas) in
+  // six-pixel cells; each cell is one coherent alpha texture, no primitive
+  // order/sub-batch state can remove interior scanlines independently.
+  const b=input.bodyRadius>0?src.volumeFaunaPaintBounds:null;
+  if(input.bodyRadius>0&&!b)return;
+  const x0=b?b.x0:0,y0=b?b.y0:0,x1=b?b.x1:width,y1=b?b.y1:height,step=b?6:Math.max(width,height),pipe=renderer.pipelines.set(src.pipeline,src);let unit=pipe.setGameObject(src);
+  for(let y=y0;y<y1;y+=step)for(let x=x0;x<x1;x+=step){const pts=[at(x/width,y/height),at(Math.min(x+step,x1)/width,y/height),at(x/width,Math.min(y+step,y1)/height),at(Math.min(x+step,x1)/width,Math.min(y+step,y1)/height)];if(pipe.shouldFlush(6)){pipe.flush();unit=pipe.setGameObject(src);}for(const i of [0,2,1,1,2,3]){const p=pts[i];pipe.batchVert(p.x,p.y,p.u,p.v,unit,p.flag,tint);}}
   camera.addToRenderList?.(src);
  };
 }
