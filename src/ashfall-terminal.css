@@ -142,6 +142,10 @@ body.volume-world.volume-touch-mode #render-controls{bottom:8px}body.volume-worl
 @media (min-width:951px){body.volume-world #slots.many-buildings{grid-template-columns:repeat(7,minmax(0,1fr))}body.volume-world #slots.many-buildings .slot{width:clamp(46px,5.7vw,62px)}}
 @media (min-width:1451px){body.volume-world #slots.many-buildings{grid-template-columns:repeat(14,minmax(0,1fr))}}
 @media (min-width:651px) and (max-width:950px){body.volume-world #slots.many-buildings{grid-template-columns:repeat(7,minmax(0,1fr))}body.volume-world #slots.many-buildings .slot{width:clamp(44px,7vw,60px)}}
+/* A late unique platform adds a fifteenth tile. Keep exactly two rows on
+   medium desktops and one continuous row only when the screen fits it. */
+@media (min-width:651px) and (max-width:1450px){body.volume-world #slots.wide-buildings{grid-template-columns:repeat(8,minmax(0,1fr))}}
+@media (min-width:1451px){body.volume-world #slots.wide-buildings{grid-template-columns:repeat(15,minmax(0,1fr))}}
 body.volume-world #volume-test-badge{border-color:#b6a079;color:#f0d7a5;background:#2c383a;padding:6px 8px;display:grid;align-content:center;font:10px Consolas,monospace;white-space:nowrap}
 
 /* Surface survey lead is optional and uses the real local bearing. */

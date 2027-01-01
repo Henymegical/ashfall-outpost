@@ -1,5 +1,6 @@
 import {normalizeVolumeSmeltingWitness} from './volume-smelting-witness.js';
 import {normalizeVolumeAssemblyWitness} from './volume-assembly-witness.js';
+import {restoreMissionUnit} from './volume-mission-yard.js';
 import {restoreVolumeThermal} from './volume-thermal.js';
 import {volumeBatteryEnergy} from './volume-power.js';
 import {withUndergroundHeadCollision} from './volume-underground-head.js';
@@ -32,14 +33,14 @@ import {volumeLevelPlan,applyVolumeLevel,VOLUME_LEVEL_COOLDOWN,applyVolumeTerraf
 // World-space authority extends the established Ashfall match (same bags,
 // construction, research, factory). No actor or rock edit is client-owned.
 const INSTANCE_ACTIONS=new Set(['craft','medgel-use','equip','restart']);
-const DISTRICT_ACTIONS=new Set(['gear-upgrade','assembly-process','filter','dock-route','dock-recover','medgel-pack','heal','rocket-module','transfer','build','power','rotate','demolish','power-override','power-all','repair','scanner']);
+const DISTRICT_ACTIONS=new Set(['gear-upgrade','assembly-process','mission-yard','filter','dock-route','dock-recover','medgel-pack','heal','rocket-module','transfer','build','power','rotate','demolish','power-override','power-all','repair','scanner']);
 const MAX_WAIT=240,MAX_MOVE_QUEUE=6;
 export function initializeVolumeMatch(match,raw={},{testAccess=false}={}){
  raw??={};match.volumeTestAccess=testAccess===true;match.testKitIssued=match.volumeTestAccess&&raw.testKitIssued===true;match.testBatteryIssued=match.volumeTestAccess&&raw.testBatteryIssued===true;match.testCoolerIssued=match.volumeTestAccess&&raw.testCoolerIssued===true;match.testAssemblerIssued=match.volumeTestAccess&&raw.testAssemblerIssued===true;match.testMedbayIssued=match.volumeTestAccess&&raw.testMedbayIssued===true;
  const world=match.volumeWorld=createPlanetVolume(match.terrain.seed??7,raw.volumeWorld??{});
  match.volumeNaturalOverrides=new Map(Array.isArray(raw.natural)?raw.natural:[]);
  const restored=Array.isArray(raw.units)?raw.units.filter(p=>slots.includes(p.kind)&&validVolumeFootprint(p)).map(p=>Object.assign(unit(p.kind,p.x,p.y,p.dir,p.portLane),p,{volumeGrid:true,volumeAutoWitness:normalizeVolumeAutoWitness(p),volumeAssemblyWitness:normalizeVolumeAssemblyWitness(p),...normalizeVolumeSmeltingWitness(p)})):null;
- match.units=restored??startVolumeUnits(unit);for(const p of match.units)restoreVolumeThermal(world,p);for(const p of match.units)if(p.kind==='battery'){p.elapsed=p.volumeBatteryFormat==='kj1'?volumeBatteryEnergy(p):0;p.process='';p.volumeBatteryFormat='kj1';}match.unitsById=new Map(match.units.map(p=>[p.id??propId(p),p]));Object.assign(match,restoredVolumeIdentity(raw,match.unitsById));
+ match.units=restored??startVolumeUnits(unit);for(const p of match.units){restoreVolumeThermal(world,p);restoreMissionUnit(p);}for(const p of match.units)if(p.kind==='battery'){p.elapsed=p.volumeBatteryFormat==='kj1'?volumeBatteryEnergy(p):0;p.process='';p.volumeBatteryFormat='kj1';}match.unitsById=new Map(match.units.map(p=>[p.id??propId(p),p]));Object.assign(match,restoredVolumeIdentity(raw,match.unitsById));
  match.volumeStarterDeposits=createVolumeStarterDeposits(world);
  match.props=registerPropIndex([...match.units,...match.volumeStarterDeposits]);match.oreCells=[...match.volumeStarterDeposits];match.natureById=new Map();
  match.surfaceFinds=[];match.surfaceHazards=[];match.baseSurfaceHazards=[];match.remoteWorld=null;match.ecology=null;
@@ -183,6 +184,7 @@ export function volumeCommand(match,player,command){
  }
  if(command.unitId){const p=match.unitsById.get(command.unitId);if(!p)return {error:'no-target'};
   if(volumeDistanceToFootprint(player.volumeActor.position,p,match.volumeWorld.radius)>BUILD_RANGE)return {error:'out-of-range'};
+  if(command.type==='demolish'&&p.kind==='missionyard'&&(p.missionStage>0||p.process==='working'))return {error:'assembly-in-progress'};
   if(command.type==='demolish'&&p.kind==='freight'){const error=volumeHaulDemolishError(match,p);if(error)return {error};}
   if(command.type==='gear-upgrade')return upgradeVolumeFieldGear(match,player,p,command.kind);
   if(command.type==='rotate'&&command.body){

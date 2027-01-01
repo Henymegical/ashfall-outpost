@@ -415,6 +415,11 @@ function medbay(g,w,h){
 }
 // Two utility machines have distinct profiles: squat numbered storage
 // cells versus a tall resonant coil. Both remain sprites on a 2×2 footprint.
+function missionyard(g,w,h){
+  chassis(g,w,h);box(g,-w*.36,-h*.35,w*.72,h*.7,6,6,[0x777e81,0x444c57,0x373d48]);
+  for(const x of [-w*.39,w*.31]){box(g,x,-h*.36,w*.08,h*.72,12,6,[0xab8b72,0x66505b,0x493d48]);for(const y of [-h*.29,h*.22])box(g,x,y,w*.08,10,18,59,[0x86969a,0x4c5c67,0x344351]);box(g,x,-h*.30,w*.08,h*.61,77,5,[0xb19a84,0x6d6467,0x4a4b51]);}
+  box(g,-w*.32,h*.27,w*.64,7,77,5,[0xbca18a,0x6e6264,0x47474e]);box(g,-w*.29,h*.31,25,11,12,17,[0xac9380,0x68585c,0x46525b]);
+}
 function cooler(g,w,h){
   chassis(g,w,h);box(g,-26,-23,52,46,6,9,[0x777e81,0x535f69,0x333e4b]);
   box(g,-25,-22,50,5,15,34,[0x8c9996,0x4e6268,0x3c4651]);
@@ -818,7 +823,7 @@ function tree(g,w,h,r) {
     poly(g,0x64364e,[xy(0,2),xy(x-4,-3),xy(x+j*5,-10),xy(x+5,-3)],true);
   }
 }
-const heights = {relay:100,machine:52,crate:36,belt:5,furnace:70,drill:63,turret:34,ruin:99,rock:24,tree:54,crystal:35,deposit:0,lamp:43,synth:62,medbay:47,repairbay:52,battery:54,cooler:50,dampener:74,feeder:34,workbench:64,fabricator:66,beacon:84,assembler:64,freight:68,caveprobe:36,dock:49};
+const heights = {relay:100,machine:52,crate:36,belt:5,furnace:70,drill:63,turret:34,ruin:99,rock:24,tree:54,crystal:35,deposit:0,lamp:43,synth:62,medbay:47,repairbay:52,battery:54,cooler:50,dampener:74,feeder:34,workbench:64,fabricator:66,beacon:84,assembler:64,freight:68,caveprobe:36,dock:49,missionyard:128};
 const equipment = new Set(Object.keys(items));
 export const isEquipmentProp=kind=>equipment.has(kind);
 export function artAngle({kind,x,y}){
@@ -867,7 +872,7 @@ export function createProp(scene,prop,forceSprite=false,reuse=null,textureOnly=f
       else if(kind==='deposit') ore(g,w,h,r,surfaceOreKey(prop));
       else if(kind==='rock'||kind==='crystal') rock(g,w,h,r,kind==='crystal',style);
       else if(kind==='tree') style==='standard'?tree(g,w,h,r):frontierPlant(g,w,h,r,style);
-      else ({relay,machine,drill,turret,ruin,crate,belt,furnace,lamp:lantern,synth,medbay,repairbay,battery,cooler,dampener,feeder,workbench,fabricator,beacon,assembler,freight,caveprobe,dock})[kind](g,w,h);
+      else ({relay,machine,drill,turret,ruin,crate,belt,furnace,lamp:lantern,synth,medbay,repairbay,battery,cooler,dampener,feeder,workbench,fabricator,beacon,assembler,freight,caveprobe,dock,missionyard})[kind](g,w,h);
     },reuse,scene.surfaceRelief&&kind!=='deposit'&&kind!=='belt',textureOnly,Boolean(scene.volumePlanet&&(isSurfaceBillboard(kind)||isSurfaceDecal(kind))));
   if(textureOnly)return view;
   prop.view=view;
@@ -1063,6 +1068,10 @@ function drawMechanism(g,prop,angle){
     path(g,C.ink,4,[point(0,0,51),head]);path(g,0xb3a896,2,[point(0,0,51),head]);
     if(active){poly(g,0x3e3a42,[xy(head.x-6,head.y-3),xy(head.x+5,head.y-5),xy(head.x+7,head.y+5),xy(head.x-5,head.y+7)],true);g.fillStyle(materialColors[prop.process]??0x9a9d92).fillRect(head.x-3,head.y-2,6,4);}
     faceLamp(g,-15,23.7,7,10,5,on,active?0xe0b57c:0x91b3a5,0xffe6b5);
+  }else if(kind==='missionyard'){
+    const stage=Math.max(0,Math.min(4,Math.floor(prop.missionStage??0))),height=[0,17,46,65,108][stage];
+    if(stage){box(g,-14,-13,28,26,16,height,[0xcac5b2,0x86959c,0x596873]);if(stage>=3)panel(g,-8,13.2,16,67,8,0x517584);}
+    for(let i=0;i<4;i++)faceLamp(g,-w*.29+4+i*4,h*.31+11.4,19,3,3,on&&i<stage,0x96bfad,0xd4e7c9);
   }else if(kind==='assembler'){
     const active=on&&prop.elapsed>0,phase=active?Math.sin(t*.38):0,head=point(-4,1,44+phase*6);
     path(g,C.ink,6,[point(-4,-10,50),point(-4,1,50),head]);path(g,0x9baead,3,[point(-4,-10,50),point(-4,1,50),head]);

@@ -1,3 +1,4 @@
+import {VOLUME_MISSION_STAGES} from './volume-mission-yard.js';
 import {createVolumeCatalogue} from './volume-catalogue.js';
 import {volumeDepth} from './planet-volume.js';
 // Evidence belongs to the physical spherical expedition, not the old flat
@@ -80,5 +81,6 @@ export function volumeProgrammeStages(programme,units=[],{powerOverride=false}={
   {name:'Электроника и резерв',requirements:[q('siliconDelivered',2,'Кремний из кварца доставлен на склад'),q('contactDelivered',4,'Контактные заготовки доставлены'),q('circuitDelivered',2,'Управляющие платы доставлены'),q('cellDelivered',2,'Энергетические ячейки доставлены')]},
   {name:'Конструкционные материалы',requirements:[q('steelDelivered',8,'Конструкционная сталь выпущена и доставлена'),q('frameDelivered',4,'Каркасные детали доставлены'),q('insulationDelivered',2,'Теплоизоляционные панели доставлены'),q('sealDelivered',2,'Уплотнительные комплекты доставлены')]},
   {name:'Научная подготовка',requirements:[q('scienceKitDelivered',1,'Гражданский научный комплект изготовлен и доставлен')]},
+  {name:'Экспедиционная сборка',requirements:[s('missionyard','Крупная сборочная площадка с настоящим питанием'),{label:'Завершены этапы гражданской экспедиции',value:Math.max(0,...units.filter(p=>p.kind==='missionyard'&&p.hp>0).map(p=>p.missionStage??0)),needed:VOLUME_MISSION_STAGES.length,done:units.some(p=>p.kind==='missionyard'&&p.hp>0&&p.missionStage===VOLUME_MISSION_STAGES.length)}]},
  ].map(stage=>({...stage,done:stage.requirements.every(r=>r.done)}));
 }

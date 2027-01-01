@@ -1,3 +1,4 @@
+import {VOLUME_MISSION_STAGES,missionStateOf,volumeMissionStageStatus,volumeMissionYardUnlocked} from '../shared/simulation/volume-mission-yard.js';
 import {volumeHaulUnlocked} from '../shared/simulation/volume-haul-match.js';
 import {VOLUME_FIELD_GEAR,volumeFieldGearState} from '../shared/simulation/volume-field-gear.js';
 import {volumeProgrammeStages,volumeSteelUnlocked} from '../shared/simulation/volume-programme.js';
@@ -124,8 +125,8 @@ export function setupUI(scene,{bag=soloBag,dispatch}={}){
   scene.stock ??= createStock();
   scene.selected=slots.includes('drill')?'drill':slots[0];
   const programme=()=> (scene.snapshot?.research??scene.research)?.volume,recipe=k=>recipeFor(k,scene.volumeMode),limit=(kind,b)=>craftLimit(kind,b,scene.volumeMode),stockRecipe=(kind,n,b,stock)=>recipeState(kind,n,b,stock,scene.volumeMode);
-  const available=k=>!scene.volumeMode||(k==='freight'?volumeHaulUnlocked(programme()):volumeBuildAvailable(k,programme())),present=k=>scene.volumeMode?(volumeBuildAvailable(k)||['feeder','freight','battery','cooler','assembler','medbay'].includes(k)):k!=='cooler',hasRecipe=k=>Boolean(recipe(k)&&!(scene.volumeMode&&k==='freight')),recipeKinds=slots.filter(k=>hasRecipe(k)&&present(k));
-  const lockReason=k=>k==='freight'?'Первая шахта: гематит, графит, выпуск и доставка железа':k==='feeder'?'Подземная автоматизация: 8 ед. сырья, в том числе 2 гематита':k==='battery'?'Автоматический выпуск и доставка 30 ед. железа':k==='cooler'?'Четыре порции технической воды на складе':k==='assembler'?'Первая шахта и доставка четырёх порций меди':k==='medbay'?'Первая партия железа на складе':'Будущий этап';
+  const available=k=>!scene.volumeMode||(k==='freight'?volumeHaulUnlocked(programme()):volumeBuildAvailable(k,programme())),present=k=>scene.volumeMode?(volumeBuildAvailable(k)||['feeder','freight','battery','cooler','assembler','medbay','missionyard'].includes(k)):!['cooler','missionyard'].includes(k),hasRecipe=k=>Boolean(recipe(k)&&!(scene.volumeMode&&k==='freight')),recipeKinds=slots.filter(k=>hasRecipe(k)&&present(k));
+  const lockReason=k=>k==='freight'?'Первая шахта: гематит, графит, выпуск и доставка железа':k==='feeder'?'Подземная автоматизация: 8 ед. сырья, в том числе 2 гематита':k==='battery'?'Автоматический выпуск и доставка 30 ед. железа':k==='cooler'?'Четыре порции технической воды на складе':k==='assembler'?'Первая шахта и доставка четырёх порций меди':k==='medbay'?'Первая партия железа на складе':k==='missionyard'?'Конструкционные детали, научный комплект, автоматическое железо и действующий водяной контур':'Будущий этап';
   const description=k=>scene.volumeMode&&k==='freight'?'Одна физическая шахтная лебёдка. После монтажа проложи кабель до нижней площадки.':scene.volumeMode&&k==='assembler'?'Медные проводники, механические узлы из железа и стеклокерамики; позднее электроника, конструкционные детали и научные комплекты. Выбирай операцию и подавай сырьё.':scene.volumeMode&&k==='battery'?'Резерв 4 кВт·ч. Заряд от свободных 60 кВт генератора; при дефиците отдаёт до 96 кВт. Пять заводских комплектов в посадочном запасе; новые требуют энергетических ячеек.':buildingProfile(k).description;
   let tab='bag',recipeKind=recipeKinds.includes('belt')?'belt':recipeKinds[0],batch=1,transferAmount=1;
   let filter='all',category='all',returnFocus=null;
@@ -163,6 +164,7 @@ export function setupUI(scene,{bag=soloBag,dispatch}={}){
   for(const button of resourcePanel.querySelectorAll('[data-resource-filter]'))button.onclick=()=>{resourceFilter=button.dataset.resourceFilter;refreshResources();};
   el('slots').replaceChildren();el('cards').replaceChildren();
   for(const id of ['slots','cards'])el(id).classList.toggle('many-buildings',slots.filter(present).length>8);
+  el('slots').classList.toggle('wide-buildings',slots.filter(present).length>14);
   if(scene.volumeMode){el('build-kit').open=!matchMedia('(pointer:coarse)').matches;el('build-kit').querySelector('summary span').textContent='1–9/0/P/O';}
   const vital=(key,label,max)=>'<span class="vital vital-'+key+'"><span>'+label+'</span><strong data-vital="'+key+'">—</strong><i class="hud-meter"><b data-hud-meter="'+key+'"></b></i></span>';
   el('stats').innerHTML=vital('health','ЗДОРОВЬЕ',100)+vital('coreHealth','ЯДРО',150)
@@ -354,11 +356,13 @@ export function setupUI(scene,{bag=soloBag,dispatch}={}){
       +'<span class="eyebrow">СОСТОЯНИЕ</span><span id="machine-power-state" class="status-badge"></span></div><strong id="machine-state"></strong><small id="machine-info"></small>'
       +'<div class="meter-block" id="machine-cycle"><div class="meter-label"><span id="machine-progress-label"></span><span id="machine-progress-value"></span></div><div class="progress-track"><div id="machine-progress"></div></div></div>'
       +'<div class="meter-block"><div class="meter-label"><span>Прочность</span><span id="machine-health-value"></span></div><div class="progress-track health-progress"><div id="machine-health"></div></div></div></div>'
+      +(p.kind==='missionyard'?'<section class="smelting-plan"><span class="eyebrow">ЭТАПЫ ЭКСПЕДИЦИИ</span>'+VOLUME_MISSION_STAGES.map((r,i)=>'<div class="smelting-row" data-mission-stage="'+i+'"><span></span><small></small></div>').join('')+'</section>':'')
       +(p.kind==='furnace'?'<section class="smelting-plan"><span class="eyebrow">РЕЦЕПТЫ ПЕЧИ</span>'+smeltingRecipes(p).map(r=>'<div class="smelting-row" data-smelting="'+r.id+'"><span></span><small></small></div>').join('')+'</section>':'')
       +(p.kind==='relay'?'<section id="research-checklist" class="research-checklist" hidden><header><span class="eyebrow">'+(scene.volumeMode?'ПОЛЕВЫЕ ИСПЫТАНИЯ · АВАНПОСТ':'НАЗЕМНАЯ ПРОГРАММА · ИСПЫТАНИЯ')+'</span><strong id="research-tally"></strong></header><div id="research-list"></div></section>':'')+'</div>'
       +'<div class="machine-actions"><span class="eyebrow">УПРАВЛЕНИЕ</span><button id="machine-power"></button>'
       +(outputs.includes(p.kind)?'<button id="machine-output"></button>':'')
       +(p.kind==='freight'&&!p.volumeGrid?'<button id="freight-upgrade" class="primary"></button><small id="freight-upgrade-hint" class="muted"></small>':'')
+      +(p.kind==='missionyard'?'<button id="mission-stage-start" class="primary">Начать этап</button><button id="mission-stage-cancel">Отменить текущий этап</button><small id="mission-stage-hint" class="muted"></small>':'')
       +(p.kind==='furnace'&&p.volumeGrid?'<label class="machine-filter">Режим печи<select id="furnace-mode"><option value="auto">Обычная переработка</option><option value="steel" '+(volumeSteelUnlocked(programme())?'':'disabled')+'>Конструкционная сталь · отдельный цикл</option></select></label><small class="muted">Режим стали не выпускает железо как готовый продукт; оно остаётся сырьём. Открывается после первых плат и ячеек.</small>':'')
       +(p.kind==='assembler'?'<label class="machine-filter">Операция<select id="assembly-process">'+assemblyRecipes(p).map(r=>'<option value="'+r.id+'" '+(p.volumeGrid&&VOLUME_STRUCTURAL_OPERATIONS.includes(r.id)&&!volumeSteelUnlocked(programme())?'disabled':'')+'>'+r.name+'</option>').join('')+'</select></label><small class="muted">Выход и входы зависят от выбранной операции. Смена сбрасывает незавершённый цикл, но не материалы.</small>':'')
       +(p.kind==='feeder'?'<label class="machine-filter">Фильтр загрузки<select id="machine-filter">'+conveyorResources.map(k=>'<option value="'+k+'">'+resources[k]+'</option>').join('')+'</select></label>':'')
@@ -377,6 +381,8 @@ export function setupUI(scene,{bag=soloBag,dispatch}={}){
       if(dispatch)dispatch('freight-upgrade',{unitId:p.id},moved=>'Грузовая линия: до уровня '+moved);
       else{const result=scene.upgradeFreightStation?.(p);feedback(result?.error?'Нужны питание, свободный подъёмник и материалы':'Линия расширена');refreshMachine();}
     };
+    if(el('mission-stage-start'))el('mission-stage-start').onclick=()=>action('mission-yard',{unitId:p.id,action:'start'},()=>false,()=> 'Этап начат');
+    if(el('mission-stage-cancel'))el('mission-stage-cancel').onclick=()=>action('mission-yard',{unitId:p.id,action:'cancel'},()=>false,()=> 'Этап отменён');
     if(el('furnace-mode'))el('furnace-mode').onchange=event=>action('filter',{unitId:p.id,resource:event.target.value},()=>{p.filter=event.target.value;p.elapsed=0;p.process='';return true;},()=> 'Режим печи изменён');
     if(el('assembly-process'))el('assembly-process').onchange=event=>{
       const process=event.target.value;action('assembly-process',{unitId:p.id,process},()=>{const ok=setAssemblyProcess(p,process);scene.saveProgress?.();return ok},()=> 'Операция изменена');
@@ -463,6 +469,7 @@ export function setupUI(scene,{bag=soloBag,dispatch}={}){
       el('freight-upgrade').disabled=!recipe||!s.connected||p.freightCount>0||!Object.entries(recipe?.cost??{}).every(([k,n])=>(bag[k]??0)>=n);
       setText(el('freight-upgrade-hint'),recipe?Object.entries(recipe.cost).map(([k,n])=>MATERIALS[k].short+' '+(bag[k]??0)+'/'+n).join(' · '):'Доступ до уровня '+freightReach(p));
     }
+    if(el('mission-stage-start')){const yard=missionStateOf(p),status=volumeMissionStageStatus(yard,p,p.powered&&!scene.powerOverride);el('mission-stage-start').disabled=!status.ready||yard.mode==='working'||!volumeMissionYardUnlocked(programme());el('mission-stage-cancel').disabled=yard.mode!=='working';setText(el('mission-stage-hint'),status.assembled?'Все секции собраны. Далее отдельная проверка готовности экспедиции.':status.missing.length?'Недостаёт партий: '+status.missing.map(m=>MATERIALS[m.key].short+' '+m.missing).join(' · '):yard.mode==='working'?'Материалы списываются в конце этапа. При отсутствии питания работа ждёт.':'Можно начать этап.');for(let i=0;i<VOLUME_MISSION_STAGES.length;i++){const node=el('machine-summary').querySelector('[data-mission-stage="'+i+'"]'),r=VOLUME_MISSION_STAGES[i];node.dataset.state=i<yard.stage?'active':i===yard.stage?'ready':'deferred';setText(node.querySelector('span'),r.name);setText(node.querySelector('small'),i<yard.stage?'Готово':i>yard.stage?'Следующий этап':Object.entries(r.input).map(([k,n])=>MATERIALS[k].short+' '+(p[k]??0)+'/'+n).join(' · '));}}
     if(el('furnace-mode')){const select=el('furnace-mode');select.querySelector('[value=steel]').disabled=!volumeSteelUnlocked(programme());if(document.activeElement!==select)select.value=volumeFurnaceMode(p);}
     if(el('assembly-process')){const select=el('assembly-process');if(p.volumeGrid)for(const option of select.options)if(VOLUME_STRUCTURAL_OPERATIONS.includes(option.value))option.disabled=!volumeSteelUnlocked(programme());if(document.activeElement!==select)select.value=p.process||'wire';}
     if(el('machine-filter')&&document.activeElement!==el('machine-filter'))el('machine-filter').value=p.filter??(p.kind==='drill'?'auto':'ore');

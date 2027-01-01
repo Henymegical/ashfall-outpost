@@ -1,7 +1,7 @@
 import {beltTrackPoint} from './belt-track-geometry.js';
 // Rigid low-poly visual bodies. Coordinates are in the same world units as
 // the existing sprite artists; no simulation or placement fields are changed.
-export const MESH_KINDS=Object.freeze(['relay','drill','furnace','machine','turret','dock','belt','crate','lamp','freight','feeder','battery','cooler','assembler','medbay']);
+export const MESH_KINDS=Object.freeze(['relay','drill','furnace','machine','turret','dock','belt','crate','lamp','freight','feeder','battery','cooler','assembler','medbay','missionyard']);
 export const isMeshKind=kind=>MESH_KINDS.includes(kind);
 // Design rule, not a list of arbitrary exceptions: a rigid modeled object
 // must occupy strictly more than four construction-grid cells.
@@ -163,6 +163,18 @@ class Model {
     this.panels(-18,22.8,18,11,13,0x303744);this.panels(-16,23.5,14,13,9,0x5e7977);this.panels(8,22.8,13,12,12,0x374957);
     this.panels(13,23.5,3,14,8,0xdcbd89);this.panels(10,24.25,9,17,3,0xdcbd89);
   }
+  missionyard(w,h){
+    // Broad, weathered civil gantry. The expedition silhouette lives in the
+    // bounded stage-detail mesh, so the pad itself never changes collision.
+    this.chassis(w,h);this.box(-w*.36,-h*.35,w*.72,h*.70,6,6,[0x777e81,0x444c57,0x373d48]);
+    this.cylinder(0,0,12,25,4,0x677988,0x404a56,12);
+    for(const x of [-w*.39,w*.31]){this.box(x,-h*.36,w*.08,h*.72,12,6,[0xab8b72,0x66505b,0x493d48]);this.box(x,h*.22,w*.08,10,18,59,[0x86969a,0x4c5c67,0x344351]);this.box(x,-h*.29,w*.08,10,18,59,[0x86969a,0x4c5c67,0x344351]);this.box(x,-h*.30,w*.08,h*.61,77,5,[0xb19a84,0x6d6467,0x4a4b51]);
+      for(const y of [-h*.28,h*.28])for(let z=25;z<76;z+=13)this.beam([x+3,y,z],[x+3,y+(y>0?-10:10),z+8],1.2,0x727d83);}
+    this.box(-w*.32,h*.27,w*.64,7,77,5,[0xbca18a,0x6e6264,0x47474e]);
+    this.box(-w*.32,-h*.33,w*.64,7,77,5,[0x9ca5a1,0x59666c,0x3e4c57]);
+    this.box(-w*.29,h*.31,25,11,12,17,[0xac9380,0x68585c,0x46525b]);this.panels(-w*.29+5,h*.31+11.1,14,18,6,0x324952);
+    for(let i=0;i<8;i++)this.panels(-w*.31+i*w*.083,h*.35+.5,w*.035,8,2,i%2?0x66575b:0xc9a475);
+  }
   assembler(w,h){
     // Low open assembly bench: tray, separate copper feed spool and mounted
     // traversing head. The same geometry is reused across all camera angles.
@@ -316,6 +328,14 @@ export function buildingMechanismModel(kind,w,h,bodyDir=2,state={}){
  }else if(kind==='medbay'){
   const charge=Math.max(0,Math.min(3,Number(state.charge)||0));for(let i=0;i<3;i++)m.panels(-16+i*4,24.5,3,14+i*.6,5,i<charge&&on?0xa9d9b2:0x435b61);
   lens(8,24.6,10,6,3,on&&charge===3?0xa9d9b2:amber);
+ }else if(kind==='missionyard'){
+  const stage=Math.max(0,Math.min(4,Math.floor(Number(state.stage)||0))),active=on&&state.mode==='working';
+  // Deliberately stylized civic survey-vehicle art, not a real vehicle plan.
+  if(stage>=1){m.cylinder(0,0,16,19,17,0x8c9797,0x647780,12);m.box(-17,-15,34,30,17,9,[0x9b8272,0x665762,0x474856]);}
+  if(stage>=2){m.cylinder(0,0,32,17,29,0xe3d5bc,0xa6b3b0,12);m.cylinder(0,0,38,17.4,4,0xb78a63,0xa07054,12);for(const x of [-12,9])m.panels(x,15.8,4,44,12,0x758588);m.panels(-3,17.1,6,47,5,0xd2a77e);}
+  if(stage>=3){m.cylinder(0,0,61,17,19,0xc0c8ba,0x91a3a4,12);m.cylinder(0,0,61,17.4,3,0x657481,0x52636c,12);m.panels(-9,16.9,18,67,8,0x3f6573);m.panels(-7,17.4,14,70,2,0x99c3cb);}
+  if(stage>=4){m.cylinder(0,0,80,17,8,0xd8d1c3,0xb5b5a7,12);m.cylinder(0,0,88,17,17,0xe2d6c1,0xc3b9a2,12,12);m.cylinder(0,0,105,12,13,0xe8dbc4,0xc6b8a5,12,5);m.cylinder(0,0,118,5,6,0xe5ccab,0xb6a28d,12,2);}
+  for(let i=0;i<4;i++)lens(-w*.29+4+i*4,h*.31+11.3,19,3,3,i<stage?0x9fe0bb:active&&i===stage?0xf0b375:0x43575f);
  }else if(kind==='assembler'){
   const t=active?Math.max(0,Math.min(1,phase)):0,y=-8+t*12,z=45-(active?4*Math.sin(t*Math.PI):0);
   m.box(-9,-12,10,6,48,5,[0xa2b4ad,0x71888b,0x495d65]);

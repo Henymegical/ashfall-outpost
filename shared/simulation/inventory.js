@@ -1,3 +1,4 @@
+import {VOLUME_MISSION_INPUTS} from './volume-mission-yard.js';
 import {takeVolumeSmeltingWitness} from './volume-smelting-witness.js';
 import {takeVolumeAssemblyWitness} from './volume-assembly-witness.js';
 import {VOLUME_COOLANT_CAPACITY} from './volume-thermal.js';
@@ -12,7 +13,7 @@ export const resourceKeys=Object.keys(resources);
 export const STORAGE_CAPACITY=120;
 export const FIELD_MEDGEL_LIMIT=3;
 export const BUFFER_CAPACITY=8;
-export const machineKinds=['drill','furnace','crate','synth','medbay','repairbay','dampener','feeder','fabricator','assembler','freight','dock'];
+export const machineKinds=['drill','furnace','crate','synth','medbay','repairbay','dampener','feeder','fabricator','assembler','freight','dock','missionyard'];
 export const conveyorResources=resourceKeys.filter(k=>k!=='medgel');
 
 export const recipes={
@@ -42,11 +43,12 @@ export const VOLUME_BATTERY_RECIPE=Object.freeze({ingredients:Object.freeze({iro
 export const VOLUME_COOLER_RECIPE=Object.freeze({ingredients:Object.freeze({iron:3,copper:3,metal:2}),yield:1});
 export const VOLUME_ASSEMBLER_RECIPE=Object.freeze({ingredients:Object.freeze({iron:2,copper:2,metal:2,stone:3}),yield:1});
 export const VOLUME_MEDBAY_RECIPE=Object.freeze({ingredients:Object.freeze({iron:1,metal:2,fiber:2}),yield:1});
-export const recipeFor=(kind,volume=false)=>volume&&kind==='medbay'?VOLUME_MEDBAY_RECIPE:volume&&kind==='assembler'?VOLUME_ASSEMBLER_RECIPE:kind==='cooler'?(volume?VOLUME_COOLER_RECIPE:null):volume&&kind==='battery'?VOLUME_BATTERY_RECIPE:recipes[kind];
+export const VOLUME_MISSION_YARD_RECIPE=Object.freeze({ingredients:Object.freeze({structuralFrame:2,steel:2,mechanism:1,metal:4}),yield:1});
+export const recipeFor=(kind,volume=false)=>kind==='missionyard'?(volume?VOLUME_MISSION_YARD_RECIPE:null):volume&&kind==='medbay'?VOLUME_MEDBAY_RECIPE:volume&&kind==='assembler'?VOLUME_ASSEMBLER_RECIPE:kind==='cooler'?(volume?VOLUME_COOLER_RECIPE:null):volume&&kind==='battery'?VOLUME_BATTERY_RECIPE:recipes[kind];
 export function craftLimit(kind,bag,volume=false){
   const recipe=recipeFor(kind,volume);
   if(!recipe)return 0;
-  return Math.max(0,Math.min(...Object.entries(recipe.ingredients).map(([key,n])=>Math.floor((bag[key]??0)/n))));
+  return Math.max(0,Math.min(kind==='missionyard'?1:Infinity,...Object.entries(recipe.ingredients).map(([key,n])=>Math.floor((bag[key]??0)/n))));
 }
 export function craft(kind,quantity,bag,stock,volume=false){
   const recipe=recipeFor(kind,volume);
@@ -61,9 +63,10 @@ export function totalCargo(p){
   return resourceKeys.reduce((n,key)=>n+(p[key]??0),0);
 }
 export function machineResources(p){
-  return p.kind==='cooler'&&p.volumeGrid?['water']:p.kind==='crate'?resourceKeys:['belt','feeder'].includes(p.kind)?conveyorResources:p.kind==='furnace'?(p.volumeGrid?[...VOLUME_SMELTING_MATERIALS,...VOLUME_FURNACE_BYPASS]:smeltingMaterials):p.kind==='assembler'?assemblyMaterialsFor(p):p.kind==='freight'?(p.volumeGrid?[...freightResources,'ice']:freightResources):p.kind==='dock'?dockMaterials:p.kind==='drill'?(p.volumeGrid?VOLUME_DRILL_MATERIALS:surfaceRawMaterials):p.kind==='synth'?['metal','crystal','alloy']:p.kind==='fabricator'?['resonite','membrane','alloy','matrix']:p.kind==='medbay'?['fiber']:p.kind==='repairbay'?['ore']:p.kind==='dampener'?['crystal']:[];
+  return p.kind==='missionyard'&&p.volumeGrid?VOLUME_MISSION_INPUTS:p.kind==='cooler'&&p.volumeGrid?['water']:p.kind==='crate'?resourceKeys:['belt','feeder'].includes(p.kind)?conveyorResources:p.kind==='furnace'?(p.volumeGrid?[...VOLUME_SMELTING_MATERIALS,...VOLUME_FURNACE_BYPASS]:smeltingMaterials):p.kind==='assembler'?assemblyMaterialsFor(p):p.kind==='freight'?(p.volumeGrid?[...freightResources,'ice']:freightResources):p.kind==='dock'?dockMaterials:p.kind==='drill'?(p.volumeGrid?VOLUME_DRILL_MATERIALS:surfaceRawMaterials):p.kind==='synth'?['metal','crystal','alloy']:p.kind==='fabricator'?['resonite','membrane','alloy','matrix']:p.kind==='medbay'?['fiber']:p.kind==='repairbay'?['ore']:p.kind==='dampener'?['crystal']:[];
 }
 export function capacity(p,key){
+  if(p.kind==='missionyard'&&p.volumeGrid&&VOLUME_MISSION_INPUTS.includes(key))return 32;
   if(p.kind==='cooler'&&p.volumeGrid&&key==='water')return VOLUME_COOLANT_CAPACITY;
   if(p.kind==='crate'&&resourceKeys.includes(key))return STORAGE_CAPACITY;
   if(p.kind==='dock'&&dockMaterials.includes(key))return DOCK_BUFFER;
@@ -76,7 +79,7 @@ export function freeCapacity(p,key){
   return Math.max(0,capacity(p,key)-(p.kind==='crate'||p.kind==='drill'||p.kind==='dock'||['belt','feeder'].includes(p.kind)?totalCargo(p):p[key]??0));
 }
 export function acceptsDeposit(p,key){
-  return (p.kind==='cooler'&&p.volumeGrid&&key==='water')||(p.kind==='crate'&&resourceKeys.includes(key))||(p.kind==='dock'&&dockMaterials.includes(key))||(p.kind==='furnace'&&((p.volumeGrid?volumeFurnaceAccepts(p,key):smeltingInputs.includes(key))||p.volumeGrid&&VOLUME_FURNACE_BYPASS.includes(key)))||(p.kind==='assembler'&&assemblyAccepts(p,key))||(p.kind==='synth'&&['metal','crystal'].includes(key))||(p.kind==='medbay'&&key==='fiber')||(p.kind==='repairbay'&&key==='ore')||(p.kind==='dampener'&&key==='crystal')||(p.kind==='fabricator'&&['resonite','membrane','alloy'].includes(key));
+  return (p.kind==='missionyard'&&p.volumeGrid&&VOLUME_MISSION_INPUTS.includes(key))||(p.kind==='cooler'&&p.volumeGrid&&key==='water')||(p.kind==='crate'&&resourceKeys.includes(key))||(p.kind==='dock'&&dockMaterials.includes(key))||(p.kind==='furnace'&&((p.volumeGrid?volumeFurnaceAccepts(p,key):smeltingInputs.includes(key))||p.volumeGrid&&VOLUME_FURNACE_BYPASS.includes(key)))||(p.kind==='assembler'&&assemblyAccepts(p,key))||(p.kind==='synth'&&['metal','crystal'].includes(key))||(p.kind==='medbay'&&key==='fiber')||(p.kind==='repairbay'&&key==='ore')||(p.kind==='dampener'&&key==='crystal')||(p.kind==='fabricator'&&['resonite','membrane','alloy'].includes(key));
 }
 const quantity=n=>n===Infinity?Infinity:Number.isSafeInteger(n)&&n>0?n:0;
 export function depositResource(p,bag,key,n=Infinity){

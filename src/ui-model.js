@@ -1,3 +1,4 @@
+import {VOLUME_MISSION_STAGES,missionStateOf,volumeMissionStageStatus} from '../shared/simulation/volume-mission-yard.js';
 import {volumeFurnaceTemperature,volumeFurnaceRate,volumeFurnaceCooling,volumeCoolerStatus,VOLUME_COOLANT_CAPACITY} from '../shared/simulation/volume-thermal.js';
 import {volumeProgrammeStages} from '../shared/simulation/volume-programme.js';
 import {VOLUME_POWER_RADIUS,volumePowerInRange,volumePowerPlan,volumeBatteryEnergy,volumeBatteryChargeFraction,volumeBatteryMode,VOLUME_BATTERY_ENERGY_KJ,VOLUME_BATTERY_CHARGE_KW,VOLUME_BATTERY_EFFICIENCY,VOLUME_RESERVE_CAPACITY_KW} from '../shared/simulation/volume-power.js';
@@ -16,13 +17,13 @@ import {CORE_HEALTH,distanceToProp} from '../shared/simulation/world.js';
 const categoryNames={
   drill:'Добыча',belt:'Логистика',furnace:'Производство',crate:'Хранение',
   machine:'Энергия',turret:'Оборона',relay:'Штаб',lamp:'Освещение',
-  synth:'Производство',medbay:'Снабжение',repairbay:'Обслуживание',battery:'Энергия',cooler:'Теплоотвод',dampener:'Оборона',feeder:'Логистика',workbench:'Исследования',fabricator:'Производство',beacon:'Разведка',assembler:'Производство',freight:'Логистика',caveprobe:'Подземное освоение',dock:'Логистика',
+  synth:'Производство',medbay:'Снабжение',repairbay:'Обслуживание',battery:'Энергия',cooler:'Теплоотвод',dampener:'Оборона',feeder:'Логистика',workbench:'Исследования',fabricator:'Производство',beacon:'Разведка',assembler:'Производство',freight:'Логистика',caveprobe:'Подземное освоение',dock:'Логистика',missionyard:'Экспедиция',
 };
 const roles={
   drill:'Автоматическая добыча',belt:'Транспорт',furnace:'Переработка руды',
   crate:'Общее хранилище',machine:'Источник энергии',turret:'Автономная защита',
   relay:'Центр аванпоста',lamp:'Локальный свет',
-  synth:'Резонансный сплав',medbay:'Восстановление здоровья',repairbay:'Автономный ремонт базы',battery:'Резервное энергоснабжение',cooler:'Замкнутый водяной контур',dampener:'Подавление фауны',feeder:'Автоматическая загрузка из склада',workbench:'Персональные модернизации',fabricator:'Углеродный композит',beacon:'Удалённая картография',assembler:'Сборка компонентов',freight:'Доставка из пещеры',caveprobe:'Подземная добыча',dock:'Грузовая магистраль поверхности',
+  synth:'Резонансный сплав',medbay:'Восстановление здоровья',repairbay:'Автономный ремонт базы',battery:'Резервное энергоснабжение',cooler:'Замкнутый водяной контур',dampener:'Подавление фауны',feeder:'Автоматическая загрузка из склада',workbench:'Персональные модернизации',fabricator:'Углеродный композит',beacon:'Удалённая картография',assembler:'Сборка компонентов',freight:'Доставка из пещеры',caveprobe:'Подземная добыча',dock:'Грузовая магистраль поверхности',missionyard:'Поэтапная гражданская сборка',
 };
 export const isInspectableBuilding=p=>Boolean(p&&Object.hasOwn(items,p.kind));
 export function buildingProfile(kind){
@@ -123,6 +124,11 @@ export function buildingStatus(p,{coreHealth,scanner,health=100,rocketModules,sa
       detail='Глубина линии 1–'+freightReach(p)+' · '+freightCargoDescription(p);
       if(connected)title=p.freightCount>0?'Груз поднимается':'Ожидает загрузку';
       progress=p.freightCount>0?clamp((p.elapsed??0)/freightDuration(p.freightDepth)):0;progressLabel='Подъём груза';break;
+    case 'missionyard': {
+      const yard=missionStateOf(p),status=volumeMissionStageStatus(yard,p,connected&&!powerOverride),n=VOLUME_MISSION_STAGES.length;
+      title=status.assembled?'Сборка завершена':yard.mode==='working'?(connected&&!powerOverride?'Сборка: '+status.recipe.name:'Сборка приостановлена'):status.ready?'Готово: '+status.recipe.name:!connected?'Нет питания':'Ожидает партии материалов';
+      detail='36 кВт · готово '+yard.stage+'/'+n+(status.recipe?' · '+status.recipe.name:' · ожидает отдельной проверки экспедиции');progress=status.recipe?clamp(yard.elapsed/status.recipe.work):1;progressLabel='Текущий этап';break;
+    }
     case 'assembler': {
       const state=assemblyState(p),recipe=state.recipe;
       detail=recipe?(p.volumeGrid?'14 кВт · ':'')+assemblyDescription(recipe):'Выберите операцию';

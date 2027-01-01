@@ -1,3 +1,4 @@
+import {volumeMissionYardUnlocked,advanceMissionUnit} from './volume-mission-yard.js';
 import {VOLUME_SMELTING_WITNESSES,markVolumeSmeltingWitness,takeVolumeSmeltingWitness} from './volume-smelting-witness.js';
 import {VOLUME_ASSEMBLY_EVIDENCE,takeVolumeAssemblyWitness,addVolumeAssemblyWitness} from './volume-assembly-witness.js';
 import {volumeFurnaceRate} from './volume-thermal.js';
@@ -40,14 +41,15 @@ items.freight=['Грузовой подъёмник',12,'Устанавлива�
 items.caveprobe=['Полевой экстрактор',11,'Переносной модуль только для пещеры. Подведи грузовую линию кабелем, установи на открытой грани и забери сырьё из его буфера.'];
 items.dock=['Грузовой терминал',14,'После 4-й технологической ступени. Заряжается от сети, отправляет реальную партию до 8 единиц выбранного материала в другой терминал. В режиме приёма выдаёт груз на конвейер.'];
 items.cooler=['Жидкостный радиатор',6,'Замкнутый водяной контур: установи вплотную к плавильне, залей 4 порции технической воды, подай питание. Радиатору нужен свободный отвод тепла.'];
+items.missionyard=['Экспедиционная площадка',16,'Уникальная площадка для поэтапной сборки гражданской исследовательской экспедиции. Принимает партии компонентов со склада и конвейеров.'];
 export const slots=Object.keys(items);
 // The planet's first factory slice intentionally exposes only the seven basic
 // machines plus the existing relay. Deferred equipment remains serializable.
 export const VOLUME_BASIC_BUILDINGS=Object.freeze(['drill','belt','furnace','crate','machine','turret','relay','lamp']);
-export const volumeBuildAvailable=(kind,programme)=>VOLUME_BASIC_BUILDINGS.includes(kind)||(kind==='feeder'&&volumeFeederUnlocked(programme))||(kind==='battery'&&volumeBatteryUnlocked(programme))||(kind==='cooler'&&volumeCoolerUnlocked(programme))||(kind==='assembler'&&volumeAssemblerUnlocked(programme))||(kind==='medbay'&&volumeMedbayUnlocked(programme));
+export const volumeBuildAvailable=(kind,programme)=>VOLUME_BASIC_BUILDINGS.includes(kind)||(kind==='feeder'&&volumeFeederUnlocked(programme))||(kind==='battery'&&volumeBatteryUnlocked(programme))||(kind==='cooler'&&volumeCoolerUnlocked(programme))||(kind==='assembler'&&volumeAssemblerUnlocked(programme))||(kind==='medbay'&&volumeMedbayUnlocked(programme))||(kind==='missionyard'&&volumeMissionYardUnlocked(programme));
 export const directions=[[1,0],[0,1],[-1,0],[0,-1]];
 export const outputs=['drill','belt','furnace','synth','feeder','fabricator','assembler','freight','dock'];
-export const footprints={belt:[1,1],crate:[2,1],drill:[2,2],furnace:[2,2],machine:[2,2],turret:[2,2],relay:[4,4],lamp:[1,1],synth:[2,2],medbay:[2,2],repairbay:[2,2],battery:[2,2],cooler:[2,2],dampener:[2,2],feeder:[1,1],workbench:[2,2],fabricator:[2,2],beacon:[1,1],assembler:[2,2],freight:[2,2],caveprobe:[1,1],dock:[3,2]};
+export const footprints={belt:[1,1],crate:[2,1],drill:[2,2],furnace:[2,2],machine:[2,2],turret:[2,2],relay:[4,4],lamp:[1,1],synth:[2,2],medbay:[2,2],repairbay:[2,2],battery:[2,2],cooler:[2,2],dampener:[2,2],feeder:[1,1],workbench:[2,2],fabricator:[2,2],beacon:[1,1],assembler:[2,2],freight:[2,2],caveprobe:[1,1],dock:[3,2],missionyard:[4,4]};
 export function outputLanes(p){return (p.dir%2===0?p.h:p.w)/CELL;}
 function laneOf(p){return Math.max(0,Math.min(outputLanes(p)-1,p.portLane??0));}
 export function outputCell(p){
@@ -134,7 +136,7 @@ export function drillOre(p,cells){
 export function unit(kind,x,y,dir=2,portLane=0) {
   const [cols,rows]=footprints[kind];
   const rotated=kind==='crate' && dir%2===1;
-  const p={kind,x,y,w:(rotated?rows:cols)*CELL,h:(rotated?cols:rows)*CELL,dir,portLane,hp:100,maxHp:100,enabled:true,...emptyMaterials(),elapsed:0,filter:kind==='drill'?'auto':'ore',process:kind==='assembler'?'wire':'',freightLevel:0,freightDepth:0,freightCount:0,freightAutomatic:false,routeTo:''};
+  const p={kind,x,y,w:(rotated?rows:cols)*CELL,h:(rotated?cols:rows)*CELL,dir,portLane,hp:100,maxHp:100,enabled:true,...emptyMaterials(),elapsed:0,filter:kind==='drill'?'auto':'ore',process:kind==='assembler'?'wire':kind==='missionyard'?'idle':'',missionStage:0,freightLevel:0,freightDepth:0,freightCount:0,freightAutomatic:false,routeTo:''};
   p.portLane=laneOf(p);
   return p;
 }
@@ -193,6 +195,7 @@ export function tick(units,dt,oreCells=[],baseState=null,enemies=baseState?.enem
         }
       }
     }
+    if(p.kind==='missionyard'&&p.volumeGrid&&baseState?.volumeWorld&&!baseState.powerOverride&&volumeMissionYardUnlocked(research?.volume))advanceMissionUnit(p,dt,true);
     if(p.kind==='synth'&&synthesisReady(p)){p.elapsed+=dt;if(p.elapsed>=SYNTH_TIME){p.metal-=2;p.crystal--;p.alloy++;recordResearch(research,'alloy');p.elapsed-=SYNTH_TIME;p.pulse=6;}}
     if(p.kind==='fabricator'&&p.resonite>=1&&p.membrane>=2&&p.alloy>=1&&p.matrix<BUFFER_CAPACITY){p.elapsed+=dt;if(p.elapsed>=8000){p.resonite--;p.membrane-=2;p.alloy--;p.matrix++;recordResearch(research,'matrix');p.elapsed-=8000;p.pulse=6;}}
     if(p.kind==='medbay'&&p.fiber>0)p.elapsed=Math.min(MED_READY,p.elapsed+dt);
@@ -240,7 +243,7 @@ export function createStartingUnits() {
 // Testing defaults approved by the owner: every placeable item is stocked.
 export const STARTER_STOCK_VERSION=1;
 export function createStock() {
-  return Object.fromEntries(slots.map(kind=>[kind,kind==='relay'?0:5]));
+  return Object.fromEntries(slots.map(kind=>[kind,kind==='relay'||kind==='missionyard'?0:5]));
 }
 export function restoreStock(saved,version){
   const stock=createStock();

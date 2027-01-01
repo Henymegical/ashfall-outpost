@@ -24,7 +24,7 @@ class UnitState extends Schema {}
 defineTypes(UnitState, {
   kind: 'string', volumeGrid:'boolean', x: 'uint16', y: 'uint16', w: 'uint16', h: 'uint16', dir: 'uint8', portLane: 'uint8',
   inDir: 'uint8', powered: 'boolean', enabled: 'boolean', elapsed: 'uint16', hp: 'uint8', maxHp: 'uint8', thermalD: 'int16',
-  flashUntil: 'number', aimAngle: 'float32', filter:'string',process:'string',routeTo:'string',freightLevel:'uint8',freightDepth:'uint8',freightCount:'uint8', ...fieldsOfType(resourceKeys, 'uint16'),
+  flashUntil: 'number', aimAngle: 'float32', filter:'string',process:'string',routeTo:'string',freightLevel:'uint8',freightDepth:'uint8',freightCount:'uint8',missionStage:'uint8', ...fieldsOfType(resourceKeys, 'uint16'),
 });
 
 class EnemyState extends Schema {}

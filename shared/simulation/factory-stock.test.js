@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import {createStock,restoreStock,slots,STARTER_STOCK_VERSION} from './factory.js';
 import {createMatch,addPlayer} from './match.js';
 test('every buildable type starts with five copies, except the unique existing core',()=>{
- const stock=createStock();for(const kind of slots)assert.equal(stock[kind],kind==='relay'?0:5);
+ const stock=createStock();for(const kind of slots)assert.equal(stock[kind],kind==='relay'||kind==='missionyard'?0:5);
  const match=createMatch(0,10000),first=addPlayer(match,'first'),second=addPlayer(match,'second');
  assert.deepEqual(first.stock,stock);assert.deepEqual(second.stock,stock);
  first.stock.drill--;assert.equal(second.stock.drill,5);
