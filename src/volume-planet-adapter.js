@@ -33,7 +33,7 @@ import {volumeBuildingProjection,volumeBeltWarp,volumeBeltSlopeBand,volumeModelR
 import {attachVolumeShadows} from './volume-shadows.js';
 import {attachVolumeTouchControls,volumeTouchAxes} from './volume-touch-controls.js';
 import {VOLUME_PLAYER_SHOT_INTERVAL,VOLUME_PLAYER_AIM_HOLD} from '../shared/simulation/volume-combat.js';
-import {volumeNatureRange,volumeNatureOpacity,volumeHorizonFade,volumeDistanceFade,volumeSurfaceFade,volumeRetirementOpacity,volumeEditsAffectNature,volumeUnsupportedNature,filterVolumeNature,volumeNatureRequestCurrent} from './volume-nature-stream.js';
+import {volumeNatureRange,volumeNatureOpacity,volumeHorizonFade,volumeDistanceFade,volumeSurfaceFade,volumeExteriorFade,volumeRetirementOpacity,volumeEditsAffectNature,volumeUnsupportedNature,filterVolumeNature,volumeNatureRequestCurrent} from './volume-nature-stream.js';
 import {createVolumeCameraFollow,updateVolumeCameraFollow,volumeEntranceCutaway} from './volume-camera-follow.js';
 import {createVolumeMissionView,beginVolumeMissionView,advanceVolumeMissionView,resetVolumeMissionView} from './volume-mission-view.js';
 import {attachVolumeLighting} from './volume-lighting.js';
@@ -276,7 +276,7 @@ export function attachVolumePlanet(scene,saved){
   const directBelt=p.kind==='belt'&&v.gpuMesh&&state.directBeltFrame&&state.beltBatch?.enabled&&state.camera.cutaway<.35;
   v.volumeDirectRigid=false;v.volumeRigidPose=null;const approx=p.volumeApprox??=volumeUnitCenter(world,p);
   const horizon=approx?vdot(vnorm(approx),vsub(state.camera.eye,approx)):-Infinity;
-  const surfaceAlpha=volumeSurfaceFade(state.cutaway),distance=approx?vlength(vsub(approx,actor.position)):Infinity,limit=(state.natureRadius??2450)+180;
+  const surfaceAlpha=volumeExteriorFade(state.cutaway),distance=approx?vlength(vsub(approx,actor.position)):Infinity,limit=(state.natureRadius??2450)+180;
   if(!approx||surfaceAlpha<.005||distance>limit||horizon< -20){v.setVisible(false);p.marker?.setVisible(false);p.portMarker?.setVisible(false);p.crystalLight?.setVisible(false);p.cargoView?.setVisible(false);return;}
   const revision=state.worldEditRevision??0,worldPose=directBelt?reusableVolumeBeltWorldPose(p,revision):null;
   const point=p.volumeRetireAnchor??worldPose?.point??anchor(p),proj=projectPlanetPoint(state.camera,point),pointDistance=vlength(vsub(point,actor.position));p.volumeLastPoint=point;

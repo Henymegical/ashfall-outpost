@@ -46,3 +46,9 @@ test('actual prop worker incorporates new versioned shallow edits without regene
 });
 
 test('retiring unsupported nature fades from its existing alpha smoothly to zero',()=>{let prev=.8;assert.equal(volumeRetirementOpacity(prev,0),prev);for(let t=10;t<=480;t+=10){const alpha=volumeRetirementOpacity(.8,t);assert.ok(alpha<=prev&&prev-alpha<.03);prev=alpha;}assert.equal(prev,0);});
+test('solid-roof transition removes exterior ghosts smoothly before the cross-section finishes',async()=>{
+ const {volumeExteriorFade}=await import('./volume-nature-stream.js');
+ assert.equal(volumeExteriorFade(0),1);assert.equal(volumeExteriorFade(.75),0);
+ assert.ok(volumeExteriorFade(.35)>.5&&volumeExteriorFade(.683)<.04);
+ let previous=1;for(let i=0;i<=100;i++){const value=volumeExteriorFade(i/100);assert.ok(value<=previous+1e-8&&value>=0);previous=value;}
+});

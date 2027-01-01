@@ -1,3 +1,4 @@
+import {fillVolumeMouthVisual} from './volume-mouth-visual.js';
 import {createVolumeParticleRenderer} from './volume-particle-renderer.js';
 import {volumeFogGLSL,VOLUME_FOG_GLSL_COLOR} from './volume-distance-fog.js';
 import {caveMineralGLSL} from './volume-mineral-art.js';
@@ -35,7 +36,7 @@ void main(){
 const fragment=`
 precision highp float;varying vec3 vWorld;varying vec3 vNormal;varying vec3 vColor;varying float vDistance;
 uniform sampler2D uSurfaceLightField;uniform float uSurfaceLightActive,uSurfaceLightRadius,uSurfaceLightSpan;uniform vec3 uSurfaceLightRadial,uSurfaceLightRight,uSurfaceLightForward;
-uniform vec3 uPlayer;uniform float uCut;uniform float uMode;uniform float uDepth;uniform float uCutaway;uniform vec3 uView;uniform vec3 uCutSlope;uniform vec3 uCutRear;uniform vec3 uSectionCenter;uniform float uRoof;uniform vec3 uLights[8];uniform float uLightStrength[8];uniform vec3 uLightColor[8];uniform float uLightRadius[8];uniform int uLightCount;uniform float uFog;uniform float uTime;uniform float uGrade;uniform float uGrain;uniform sampler2D uSectionRoof;uniform float uWalkSection;uniform float uSectionBase;uniform float uSectionSide;uniform float uSectionStep;uniform vec3 uSectionRadial;uniform vec3 uSectionRight;uniform vec3 uSectionForward;uniform sampler2D uMaterial;uniform sampler2D uClimate;uniform float uClimateSize;uniform float uMeshFade;uniform vec3 uMouth;uniform vec3 uMouthForward;uniform float uMouthActive;uniform vec4 uMouthCuts[2];
+uniform vec3 uPlayer;uniform float uCut;uniform float uMode;uniform float uDepth;uniform float uCutaway;uniform vec3 uView;uniform vec3 uCutSlope;uniform vec3 uCutRear;uniform vec3 uSectionCenter;uniform float uRoof;uniform vec3 uLights[8];uniform float uLightStrength[8];uniform vec3 uLightColor[8];uniform float uLightRadius[8];uniform int uLightCount;uniform float uFog;uniform float uTime;uniform float uGrade;uniform float uGrain;uniform sampler2D uSectionRoof;uniform float uWalkSection;uniform float uSectionBase;uniform float uSectionSide;uniform float uSectionStep;uniform vec3 uSectionRadial;uniform vec3 uSectionRight;uniform vec3 uSectionForward;uniform sampler2D uMaterial;uniform sampler2D uClimate;uniform float uClimateSize;uniform float uMeshFade;uniform vec4 uMouthVisual[2];uniform vec4 uMouthDirections[2];uniform vec4 uMouthCuts[2];
 float h(vec3 p){p=fract(p*0.1031);p+=dot(p,p.yzx+33.33);return fract((p.x+p.y)*p.z);}
 ${caveMineralGLSL()}
 ${volumeFogGLSL()}
@@ -148,20 +149,32 @@ void main(){
  vec3 color=base*shade*radialLight*mix(1.0,.58+.42*lantern,underground)+grain;
  // Exposed entrance strata follow the *actual* tunnel direction and normal,
  // not a detached doorway sprite or an arbitrary circular decal.
- if(uMouthActive>.5&&uMode<1.5&&uCutaway<.85){
-  vec3 offset=vWorld-uMouth,up=normalize(uMouth),side=normalize(cross(up,uMouthForward));
-  float along=dot(offset,uMouthForward),across=abs(dot(offset,side));
-  float mouthZone=smoothstep(-145.,-65.,along)*(1.-smoothstep(148.,230.,along))*(1.-smoothstep(40.,100.,across));
-  float exposed=(1.-max(0.,dot(n,radial)))*mouthZone;
-  float seams=smoothstep(.57,.89,sin(dot(offset,up)*.17+sin(along*.045)*1.5+across*.045));
-  float approach=mouthZone*(1.-smoothstep(16.,49.,across))*(1.-smoothstep(82.,145.,along));
-  color=mix(color,color*vec3(1.15,1.08,1.01)+vec3(.027,.018,.009),approach*.63);
-  color=mix(color,color*vec3(1.31,1.20,1.12)+vec3(.032,.024,.016),exposed*.75);
-  color+=exposed*seams*vec3(.07,.046,.026);
-  float inset=smoothstep(15.,70.,-dot(offset,up))*smoothstep(35.,146.,along)*mouthZone*(1.-smoothstep(35.,70.,across));
-  // The actual rocky ramp must still read as traversable ground. Preserve
-  // the source texture and normal shading while gradually darkening inward.
-  color=mix(color,color*vec3(.57,.62,.75)+vec3(.008,.009,.017),inset*.74);
+ // Eroded approach and exposed bedrock, tied to each real entrance's
+ // longitudinal grade and actual surface normal. Bounded before doing
+ // trigonometry; unrelated terrain does not pay for this local shading.
+ if(uMode<1.5&&uCutaway<.85)for(int j=0;j<2;j++){
+  vec4 mouth=uMouthVisual[j],direction=uMouthDirections[j];
+  vec3 offset=vWorld-mouth.xyz;float bound=mouth.w*330.;
+  if(mouth.w>0.&&dot(offset,offset)<bound*bound){
+   vec3 up=normalize(mouth.xyz),side=normalize(cross(up,direction.xyz));
+   float along=dot(offset,direction.xyz)/mouth.w,across=abs(dot(offset,side))/mouth.w;
+   float bed=smoothstep(.35,.91,dot(n,radial));
+   float mouthZone=smoothstep(-145.,-65.,along)*(1.-smoothstep(148.,230.,along))*(1.-smoothstep(44.,100.,across));
+   float exposed=(1.-max(0.,dot(n,radial)))*mouthZone;
+   float seams=smoothstep(.57,.89,sin(dot(offset,up)*.17+sin(along*.045)*1.5+across*.045));
+   // The walking ramp is weathered matte rock; a warm, textured strip
+   // dissolves into the surrounding mineral ground rather than a road.
+   float approach=mouthZone*(1.-smoothstep(22.,54.,across))*(1.-smoothstep(104.,157.,along))*bed;
+   float chips=smoothstep(.74,.96,h(floor(vWorld/5.)))*(.4+.6*detail.r);
+   color=mix(color,color*vec3(1.23,1.14,1.06)+vec3(.039,.029,.015),approach*(.58+.18*detail.r));
+   color+=vec3(.037,.029,.019)*chips*approach;
+   color=mix(color,color*vec3(1.35,1.23,1.12)+vec3(.038,.027,.016),exposed*.75);
+   color+=exposed*seams*vec3(.075,.052,.033);
+   // The deeper steep rock remains dark while the actual traversable ramp
+   // retains its relief and material. This is purely local terrain colour.
+   float inset=smoothstep(15.,70.,-dot(offset,up)/max(.7,direction.w))*smoothstep(35.,146.,along)*mouthZone*(1.-smoothstep(35.,70.,across));
+   color=mix(color,color*vec3(.57,.62,.75)+vec3(.008,.009,.017),inset*(.74-.42*bed));
+  }
  }
  // Coloured micro-art remains crisp, but gentle in underground stone.
  if(uMode>.5&&uMode<1.5){float inset=smoothstep(.43,.88,vColor.b);color=mix(color,color*vec3(.58,.63,.74)+vec3(.008,.009,.015),inset*.78);}
@@ -290,8 +303,9 @@ export function createVolumeTerrainRenderer(canvas,world){
  const program=gl.createProgram(),v=shader(gl,gl.VERTEX_SHADER,vertex),f=shader(gl,gl.FRAGMENT_SHADER,fragment);gl.attachShader(program,v);gl.attachShader(program,f);gl.linkProgram(program);
  if(!gl.getProgramParameter(program,gl.LINK_STATUS))throw Error(gl.getProgramInfoLog(program));gl.deleteShader(v);gl.deleteShader(f);gl.useProgram(program);
  const sky=gl.createProgram(),sv=shader(gl,gl.VERTEX_SHADER,skyVertex),sf=shader(gl,gl.FRAGMENT_SHADER,skyFragment);gl.attachShader(sky,sv);gl.attachShader(sky,sf);gl.linkProgram(sky);gl.deleteShader(sv);gl.deleteShader(sf);const skyLoc=gl.getAttribLocation(sky,'a'),skyDepth=gl.getUniformLocation(sky,'underground'),skyU=Object.fromEntries(['Fog','Scale','Distance','Perspective','Radius','Eye','View','Right','Up','Size','Time'].map(k=>[k,gl.getUniformLocation(sky,'u'+k)])),skyBuffer=gl.createBuffer();gl.bindBuffer(gl.ARRAY_BUFFER,skyBuffer);gl.bufferData(gl.ARRAY_BUFFER,new Float32Array([-1,-1,3,-1,-1,3]),gl.STATIC_DRAW);
- const names=['WalkSection','SectionRoof','SectionBase','SectionSide','SectionStep','SectionRadial','SectionRight','SectionForward','Eye','View','Right','Up','Size','Scale','FarClip','NearClip','Perspective','CameraDistance','Player','Cut','Mode','Depth','Cutaway','CutSlope','CutRear','SectionCenter','Roof','Material','Climate','ClimateSize','MeshFade','LightCount','SurfaceLightField','SurfaceLightActive','SurfaceLightRadius','SurfaceLightSpan','SurfaceLightRadial','SurfaceLightRight','SurfaceLightForward','Fog','Time','Grade','Grain','Mouth','MouthForward','MouthActive'],u=Object.fromEntries(names.map(k=>[k,gl.getUniformLocation(program,'u'+k)]));
+ const names=['WalkSection','SectionRoof','SectionBase','SectionSide','SectionStep','SectionRadial','SectionRight','SectionForward','Eye','View','Right','Up','Size','Scale','FarClip','NearClip','Perspective','CameraDistance','Player','Cut','Mode','Depth','Cutaway','CutSlope','CutRear','SectionCenter','Roof','Material','Climate','ClimateSize','MeshFade','LightCount','SurfaceLightField','SurfaceLightActive','SurfaceLightRadius','SurfaceLightSpan','SurfaceLightRadial','SurfaceLightRight','SurfaceLightForward','Fog','Time','Grade','Grain'],u=Object.fromEntries(names.map(k=>[k,gl.getUniformLocation(program,'u'+k)]));
  const mouthCutLoc=gl.getUniformLocation(program,'uMouthCuts[0]'),mouthCuts=new Float32Array(8);
+ const mouthVisualLoc=gl.getUniformLocation(program,'uMouthVisual[0]'),mouthDirLoc=gl.getUniformLocation(program,'uMouthDirections[0]'),mouthVisual=new Float32Array(8),mouthDirections=new Float32Array(8);
  const lightLocation=gl.getUniformLocation(program,'uLights[0]'),strengthLocation=gl.getUniformLocation(program,'uLightStrength[0]'),lightPositions=new Float32Array(24),strengths=new Float32Array(8),lightColors=new Float32Array(24),lightRanges=new Float32Array(8),colorLocation=gl.getUniformLocation(program,'uLightColor[0]'),radiusLocation=gl.getUniformLocation(program,'uLightRadius[0]');
  const materialTexture=gl.createTexture();gl.activeTexture(gl.TEXTURE0);gl.bindTexture(gl.TEXTURE_2D,materialTexture);gl.texImage2D(gl.TEXTURE_2D,0,gl.RGBA,256,256,0,gl.RGBA,gl.UNSIGNED_BYTE,createVolumeMaterialPixels(256,world.seed));gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MIN_FILTER,gl.NEAREST);gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MAG_FILTER,gl.NEAREST);gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_WRAP_S,gl.REPEAT);gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_WRAP_T,gl.REPEAT);
  const climateAtlas=createVolumeClimateAtlas(world),climateTexture=gl.createTexture();gl.activeTexture(gl.TEXTURE1);gl.bindTexture(gl.TEXTURE_2D,climateTexture);gl.texImage2D(gl.TEXTURE_2D,0,gl.RGBA,climateAtlas.width,climateAtlas.height,0,gl.RGBA,gl.UNSIGNED_BYTE,climateAtlas.data);gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MIN_FILTER,gl.LINEAR);gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MAG_FILTER,gl.LINEAR);gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_WRAP_S,gl.CLAMP_TO_EDGE);gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_WRAP_T,gl.CLAMP_TO_EDGE);gl.activeTexture(gl.TEXTURE0);
@@ -363,9 +377,7 @@ export function createVolumeTerrainRenderer(canvas,world){
    if(surfaceField?.count){const {frame,pixels,size,revision}=surfaceField;gl.activeTexture(gl.TEXTURE3);gl.bindTexture(gl.TEXTURE_2D,surfaceLightTexture);if(surfaceLightRevision!==revision){const started=performance.now();if(size!==surfaceLightSize){gl.texImage2D(gl.TEXTURE_2D,0,gl.RGBA,size,size,0,gl.RGBA,gl.UNSIGNED_BYTE,pixels);surfaceLightSize=size;}else gl.texSubImage2D(gl.TEXTURE_2D,0,0,0,size,size,gl.RGBA,gl.UNSIGNED_BYTE,pixels);surfaceLightRevision=revision;surfaceLightUpload=performance.now()-started;}gl.uniform1f(u.SurfaceLightRadius,frame.radius);gl.uniform1f(u.SurfaceLightSpan,frame.span);gl.uniform3fv(u.SurfaceLightRadial,frame.radial);gl.uniform3fv(u.SurfaceLightRight,frame.right);gl.uniform3fv(u.SurfaceLightForward,frame.forward);gl.activeTexture(gl.TEXTURE0);}
 
    const cut=camera.cutaway??0,depthMeshes=[],desiredHeight=cut<.03?430:Math.max(26,(depth+60)*(1-cut)+26*cut);
-   let nearest=null,nearestDistance=2200;for(const m of world.entrances){const d=vlength(vsub(m.surface,position));if(d<nearestDistance){nearest=m;nearestDistance=d;}}
-   gl.uniform1f(u.MouthActive,nearest?1:0);
-   if(nearest){const forward=vsub(nearest.tunnel[1],nearest.tunnel[0]),flat=vsub(forward,vscale(nearest.radial,vdot(forward,nearest.radial)));gl.uniform3fv(u.Mouth,nearest.surface);gl.uniform3fv(u.MouthForward,vnorm(flat));}
+   fillVolumeMouthVisual(world,position,mouthVisual,mouthDirections);gl.uniform4fv(mouthVisualLoc,mouthVisual);gl.uniform4fv(mouthDirLoc,mouthDirections);
    if(cut>.35){
     if(sectionReady){const data=sectionReady;sectionReady=null;if(data.epoch===epoch){release(section);section=upload(data.mesh);sectionPosition=data.position;sectionHeight=data.height;sectionEpoch=data.epoch;sectionSlope=data.slope;sectionRear=data.rear??[0,0,0];}}
     const needs=!section||sectionEpoch!==epoch||Math.abs(desiredHeight-sectionHeight)>7||vlength(vsub(sectionPosition,position))>24||(!section.aperture?.roof&&(vlength(vsub(sectionSlope,camera.cutSlope??[0,0,0]))>.075||vlength(vsub(sectionRear??[0,0,0],camera.cutRear??[0,0,0]))>.23));

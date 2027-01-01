@@ -44,7 +44,7 @@ void main(){
   alpha=(1.-smoothstep(.10,.93,abs(q.x)+abs(q.y)))*(.65+.35*sin(age*15.+vSeed));
   color*=1.13;
  }
- float transition=smoothstep(.08,.94,uCut),visibility=mix(1.-transition,transition,vLayer);float opacity=alpha*vMaterial.y*(1.-smoothstep(.88,1.,d))*visibility;if(opacity<.004)discard;
+ float transition=smoothstep(.08,.94,uCut),visibility=mix((1.-transition)*(1.-smoothstep(.25,.75,uCut)),transition,vLayer);float opacity=alpha*vMaterial.y*(1.-smoothstep(.88,1.,d))*visibility;if(opacity<.004)discard;
  // Dust and condensate pick up the same physical light field as the rock.
  vec3 localLight=vec3(0.);
  if(uFieldActive>.5){vec3 n=normalize(vWorld);float f=dot(n,uFieldRadial);

@@ -3,7 +3,7 @@ import {applyVolumeImageFog} from './volume-fog-pipeline.js';
 import {bindVolumeSurfaceDepthGraphics} from './volume-depth-graphics.js';
 import {volumeSurfaceSupportNormal,volumeCameraActorVisible,volumeFaunaVisualSupport,bindVolumeSurfaceDepthSprite} from './volume-surface-depth.js';
 import {volumeFogAt,applyVolumeGraphicsFog} from './volume-distance-fog.js';
-import {volumeDistanceFade,volumeEaseVisibility,volumeHorizonFade,volumeSurfaceFade} from './volume-nature-stream.js';
+import {volumeDistanceFade,volumeEaseVisibility,volumeHorizonFade,volumeSurfaceFade,volumeExteriorFade} from './volume-nature-stream.js';
 import {volumeVisualProjectile,sampleVolumeProjectile} from './volume-projectile-motion.js';
 import {volumeRenderDepth} from './volume-occlusion.js';
 import {projectPlanetPoint,planetTangentBasis} from '../shared/simulation/planet-camera.js';
@@ -64,7 +64,7 @@ export function attachVolumeCombatVisual(scene,state){
    // line of sight. Keep physical LOS in caves only; the server still owns
    // all interaction and collision decisions. This removes curvature pop-in.
    if(!e.cave)v.volumeVisible=true;else if(within&&time-(v.volumeVisibilityAt??-Infinity)>120){v.volumeVisibilityAt=time;v.volumeVisible=lineClearVolume(world,vadd(actor.position,vscale(actor.frame.up,16)),vadd(position,vscale(vnorm(position),12)));}
-   const aperture=!e.cave||state.renderer.isSectionVisible(vadd(position,vscale(vnorm(position),12)),state.camera),horizon=e.cave?1:volumeHorizonFade(vdot(vnorm(position),vsub(state.camera.eye,position))),layer=e.cave?1-volumeSurfaceFade(state.camera.cutaway):volumeSurfaceFade(state.camera.cutaway);
+   const aperture=!e.cave||state.renderer.isSectionVisible(vadd(position,vscale(vnorm(position),12)),state.camera),horizon=e.cave?1:volumeHorizonFade(vdot(vnorm(position),vsub(state.camera.eye,position))),layer=e.cave?1-volumeSurfaceFade(state.camera.cutaway):volumeExteriorFade(state.camera.cutaway);
    const target=within&&v.volumeVisible&&aperture&&!retired?volumeDistanceFade(distance,start,far)*horizon*layer:0,now=performance.now(),fadeDt=Math.min(100,Math.max(0,now-(v.fadeAt??now-16)));v.fadeAt=now;
    v.volumeVisibilityAlpha=volumeEaseVisibility(v.volumeVisibilityAlpha??0,target,fadeDt*.65);
    // A negative target means fade; it must not also hard-hide the sprite.

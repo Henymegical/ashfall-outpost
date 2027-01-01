@@ -24,6 +24,10 @@ export function volumeEaseVisibility(current,target,dt){return current+(target-c
 
 // The same eased cross-section controls every surface presentation layer.
 export const volumeSurfaceFade=cut=>1-smooth((cut-.08)/.86);
+// The ground cross-section may still be transitioning under a solid roof.
+// Exterior sprites, glow and dust must not float through it as ghosts.
+// Gentle overlap at the brow, then a continuous earlier exterior fade.
+export const volumeExteriorFade=cut=>volumeSurfaceFade(cut)*(1-smooth((cut-.25)/.50));
 
 // Only edits which can affect an exposed surface support sample require
 // nature resynchronisation. Deep cave mining never invalidates the region.

@@ -12,7 +12,7 @@ import {planetSurfaceRadius,vadd,vscale,vnorm,vlength,vsub,vdot,volumeDepth} fro
 import {projectPlanetPoint,planetScreenRay} from '../shared/simulation/planet-camera.js';
 import {withYaw,project,cameraSettings} from './projection.js';
 import {volumeRenderDepth} from './volume-occlusion.js';
-import {volumeSurfaceFade,volumeDistanceFade,volumeNatureOpacity} from './volume-nature-stream.js';
+import {volumeExteriorFade,volumeDistanceFade,volumeNatureOpacity} from './volume-nature-stream.js';
 import {volumeEmissionArt} from './volume-emissive-art.js';
 import {createSurfaceLightField,surfaceLightFrame} from './volume-surface-light-field.js';
 const rgb=c=>[c>>16&255,c>>8&255,c&255].map(n=>n/255);
@@ -55,7 +55,7 @@ export function attachVolumeLighting(scene,state,anchor){
  function refresh(time){
   const active=graphicsSettings.enabled('lights');if(!active){state.surfaceLightField=null;enabledBefore=false;return;}
   if(enabledBefore&&time-last<115&&revision===(state.worldEditRevision??0))return;enabledBefore=true;last=time;revision=state.worldEditRevision??0;
-  const position=state.actor.position,candidates=[],groundLights=[],surface=volumeSurfaceFade(state.cutaway);
+  const position=state.actor.position,candidates=[],groundLights=[],surface=volumeExteriorFade(state.cutaway);
   if(!frameAnchor||vlength(vsub(position,frameAnchor))>120){frame=surfaceLightFrame(position,w.radius,3800);frameAnchor=[...position];}
   const add=(p,s,ground,intensity,id,crystal=false)=>{
    const point=emitterWorld(w,p,s,ground),d=vlength(vsub(point,position)),range=state.natureRange?.fadeEnd??2100;
