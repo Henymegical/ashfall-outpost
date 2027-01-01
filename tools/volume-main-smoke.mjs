@@ -84,6 +84,7 @@ try{
  if(saveFixture){
   await until(()=>get('s.snapshot.phase==="wave"&&Object.values(s.snapshot.volumeEnemies).some(e=>e.raid)'),'real active raid loaded from the isolated fixture');
   await until(()=>evaluate('!document.querySelector("#volume-raid-status").hidden&&document.querySelector("#volume-raid-status").textContent.includes("Атака")'),'real attack notice in HUD');
+  const defence=await evaluate(`(()=>{const n=document.querySelector('#volume-raid-status');return {text:n.textContent,severity:n.dataset.defence};})()`);assert.ok(defence.text.includes('Турелей нет')&&defence.text.includes('ядро')&&defence.severity==='critical');console.log('VOLUME_RAID_DEFENCE_NOTICE_PASS',JSON.stringify(defence));
   await evaluate('document.querySelector("#exostratum-menu-toggle").click()');await until(()=>get('v.menuOpen'),'actual pause menu');await wait(250);
   const readRaid='({wave:s.snapshot.wave,attackers:Object.values(s.snapshot.volumeEnemies).filter(e=>e.raid).map(e=>({id:e.id,health:e.health,position:e.position})),ids:s.units.map(p=>p.id),defence:s.snapshot.research.volume.defendedWaves})';
   const before=await get(readRaid);assert.ok(before.attackers.length>0&&before.wave===1);assert.ok(saveFixture.ids.every(id=>before.ids.includes(id)));

@@ -92,6 +92,31 @@ function topology(units){
   cache={layout:units.map(p=>({unit:p,kind:p.kind,x:p.x,y:p.y,w:p.w,h:p.h,dir:p.dir,lane:p.portLane??0,volumeGrid:Boolean(p.volumeGrid)})),destinations,headings,sources,arrivalDirs,incoming};
   networkTopology.set(units,cache);return cache;
 }
+// Inspect the exact same adjacent-cell graph used by physical cargo transfer.
+// A loaded belt is not a fault: it may simply be moving a unit over 0.9 s.
+export function volumeCargoRouteStatus(source,units,resources){
+ const live=units.every(p=>p.hp>0)?units:units.filter(p=>p.hp>0),network=topology(live),visited=new Set(),pending=new Set(resources.filter(k=>(source[k]??0)>0));
+ let current=source,belts=0;
+ while(current){
+  if(visited.has(current))return {status:'loop',cell:{x:current.x,y:current.y},belts};
+  visited.add(current);
+  if(!current.powered)return {status:'unpowered',cell:{x:current.x,y:current.y},belts};
+  const cell=outputCell(current),dest=network.destinations.get(current);
+  if(!dest)return {status:'gap',cell:{x:cell.x,y:cell.y},belts};
+  if(dest.kind==='belt'){
+   const arrival=network.arrivalDirs.get(current);
+   if(network.headings.get(dest)!==arrival)return {status:'direction',cell:{x:dest.x,y:dest.y},belts};
+   belts++;for(const key of resources)if((dest[key]??0)>0)pending.add(key);
+   current=dest;continue;
+  }
+  if(!dest.powered)return {status:'unpowered',cell:{x:dest.x,y:dest.y},belts};
+  const accepted=[...pending].filter(k=>acceptsDeposit(dest,k));const kinds=resources.filter(k=>acceptsDeposit(dest,k));
+  if(!kinds.length||pending.size&&!accepted.length)return {status:'receiver',cell:{x:dest.x,y:dest.y},belts,receiver:dest.kind};
+  if(pending.size&&accepted.every(k=>freeCapacity(dest,k)<=0))return {status:'full',cell:{x:dest.x,y:dest.y},belts,receiver:dest.kind};
+  return {status:'connected',cell:{x:dest.x,y:dest.y},belts,receiver:dest.kind};
+ }
+ return {status:'gap',cell:null,belts};
+}
 export function feederConnection(p,units){const network=topology(units);return {source:network.sources.get(p),destination:network.destinations.get(p),arrivalDir:network.arrivalDirs.get(p)};}
 // A local demand dispenser reads ONLY the immediately adjoining machine's
 // own buffer. It neither searches other warehouses nor pulls over a belt.

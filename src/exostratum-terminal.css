@@ -153,3 +153,4 @@ body.volume-world #volume-test-badge{border-color:#b6a079;color:#f0d7a5;backgrou
 @media(max-width:650px){.volume-water-guide{right:6px;top:96px;width:min(170px,42vw);padding:5px;font-size:10px}.water-lead-row i{font-size:17px}}
 .journal-water-lead{grid-column:1/-1;display:grid;grid-template-columns:minmax(0,1fr) auto;column-gap:12px;align-items:center}.journal-water-lead>span,.journal-water-lead>strong,.journal-water-lead>small{grid-column:1}.journal-water-lead button{grid-column:2;grid-row:1/4;align-self:center;white-space:nowrap;margin:0}
 @media(max-width:650px){.journal-water-lead{grid-template-columns:1fr}.journal-water-lead button{grid-column:1;grid-row:auto;margin-top:5px}}
+.volume-haul-panel [data-haul-route]{display:block;margin-top:5px;font-size:10px;color:#e3ba86;line-height:1.35}.volume-haul-panel [data-haul-route][data-status="connected"]{color:#a7c7b2}
