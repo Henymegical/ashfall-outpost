@@ -1,4 +1,4 @@
-import {vadd,vnorm,vscale,vsub,vlength,vdot,volumeDepth,volumeGeology,sampleVolumeDensity,canExcavateVolume,excavateVolume,volumeExcavationRewardBound,volumeTemperature,VOLUME_MAX_DIG_HEAT} from './planet-volume.js';
+import {vadd,vnorm,vscale,vsub,vlength,vdot,volumeDepth,volumeGeology,sampleVolumeDensity,sampleVolumeDensityAfterCut,canExcavateVolume,excavateVolume,volumeExcavationRewardBound,volumeTemperature,VOLUME_MAX_DIG_HEAT} from './planet-volume.js';
 import {raycastVolume} from './planet-volume-mesh.js';
 import {planetTangentBasis} from './planet-camera.js';
 
@@ -61,13 +61,13 @@ export function undergroundHeadTarget(world,head){
  // The anchored linear carriage translates the bit across a compact face.
  // Every lane begins at the mount, stops at its first intact rock, and
  // is cut sequentially; no isolated remote voxel is selected.
- const offsets=[0,-16,16,-32,32,-48,48],levels=[0,16,32,48,-16],lanes=offsets.flatMap(x=>levels.map(y=>[x,y]));
+ let protectedSupport=false;const offsets=[0,-16,16,-32,32,-48,48],levels=[0,16,32,48,-16],lanes=offsets.flatMap(x=>levels.map(y=>[x,y]));
  for(let k=0;k<lanes.length;k++){
   const lane=(head.lane+k)%lanes.length,[x,y]=lanes[lane],o=vadd(head.origin,vadd(vscale(head.side,x),vscale(head.rise,y)));
   if(!clear(world,head.origin,o)||!clear(world,o,vadd(o,vscale(head.axis,16))))continue;
-  for(let d=20;d<=HEAD_REACH;d+=4){const point=vadd(o,vscale(head.axis,d));if(sampleVolumeDensity(world,point)<4)continue;const center=vadd(point,vscale(head.axis,5));if(vlength(vsub(center,head.base))<28||head.feet.some(q=>vlength(vsub(q,center))<HEAD_RADIUS+4))break;if(volumeTemperature(world,center)>VOLUME_MAX_DIG_HEAT)break;if(!canExcavateVolume(world,center,HEAD_RADIUS))continue;return {point:center,distance:d+5,material:volumeGeology(world,center),lane};}
+  for(let d=20;d<=HEAD_REACH;d+=4){const point=vadd(o,vscale(head.axis,d));if(sampleVolumeDensity(world,point)<4)continue;const center=vadd(point,vscale(head.axis,5));if(vlength(vsub(center,head.base))<28||head.feet.some(q=>vlength(vsub(q,center))<HEAD_RADIUS+4))break;if(volumeTemperature(world,center)>VOLUME_MAX_DIG_HEAT)break;if(!canExcavateVolume(world,center,HEAD_RADIUS))continue;if(head.feet.some(q=>sampleVolumeDensityAfterCut(world,q,center,HEAD_RADIUS)<=1)){protectedSupport=true;break;}return {point:center,distance:d+5,material:volumeGeology(world,center),lane};}
  }
- return {error:'vein-exhausted-or-out-of-reach'};
+ return {error:protectedSupport?'foundation-protected':'vein-exhausted-or-out-of-reach'};
 }
 export function advanceUndergroundHead(world,head,dt,{powered=true,pathReady=true,witness=true}={}){
  if(!head?.ok||!head.enabled||!powered||!pathReady){if(head?.ok)head.reason=!powered?'no-power':!pathReady?'cable-blocked':'disabled';return {changed:0};}

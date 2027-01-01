@@ -302,14 +302,25 @@ export function densityNode(world,x,y,z,features=null){
  const value=quantize(baseVolumeDensity(world,[x*VOLUME_VOXEL,y*VOLUME_VOXEL,z*VOLUME_VOXEL],features));
  world.baseNodes.set(id,value);if(world.baseNodes.size>MAX_BASE_NODES)world.baseNodes.delete(world.baseNodes.keys().next().value);return value;
 }
-export function sampleVolumeDensity(world,p){
+function sampleVolumeDensityWith(p,node){
  const q=p.map(v=>v/VOLUME_VOXEL),a=q.map(Math.floor),f=q.map((v,i)=>v-a[i]);
  // The very same six tetrahedra as the mesh. Trilinear sampling would
  // disagree with a tetrahedron's diagonal, causing phantom wall collision.
  const order=[0,1,2].sort((i,j)=>f[j]-f[i]||i-j),v0=[...a],v1=[...a],v2=[...a],v3=a.map(v=>v+1);
  v1[order[0]]++;v2[order[0]]++;v2[order[1]]++;
  const [u,v,w]=order.map(i=>f[i]);
- return (densityNode(world,...v0)*(1-u)+densityNode(world,...v1)*(u-v)+densityNode(world,...v2)*(v-w)+densityNode(world,...v3)*w)/16;
+ return (node(v0)*(1-u)+node(v1)*(u-v)+node(v2)*(v-w)+node(v3)*w)/16;
+}
+export function sampleVolumeDensity(world,p){return sampleVolumeDensityWith(p,v=>densityNode(world,...v));}
+// Non-mutating prediction of the same tetrahedral density after a spherical
+// excavation. Useful for preserving real machine supports; it never creates
+// terrain, pays rewards or modifies the edit ledger.
+export function sampleVolumeDensityAfterCut(world,p,center,radius){
+ return sampleVolumeDensityWith(p,v=>{
+  const old=densityNode(world,...v),at=v.map(x=>x*VOLUME_VOXEL),d=vlength(vsub(at,center))-radius;
+  if(d>0||vlength(at)<world.coreRadius+32||world.edits.size>=MAX_EDIT_NODES&&!world.edits.has(key(...v)))return old;
+  return Math.min(old,quantize(d));
+ });
 }
 export function volumeChunk(world,id){
  const old=world.chunks.get(id),revision=world.revisions.get(id)??0;if(old?.revision===revision){world.chunks.delete(id);world.chunks.set(id,old);return old;}

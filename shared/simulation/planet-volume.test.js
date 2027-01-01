@@ -68,3 +68,11 @@ test('natural mouth exposes a graded directional approach without altering the d
   for(const p of [...m.tunnel.slice(3),m.chamber,...m.branches.flatMap(b=>b.path)])for(const d of [-48,0,48]){const q=vadd(p,vscale(vnorm(p),d));assert.equal(baseVolumeDensity(w,q),baseVolumeDensity(old,q));}
  }
 });
+
+test('non-mutating cut prediction matches tetrahedral density after the actual committed excavation',async()=>{
+ const {sampleVolumeDensityAfterCut}=await import('./planet-volume.js');
+ const w=createPlanetVolume(7),m=naturalMouth(w),center=vadd(m.tunnel[5],[24,32,-40]),points=[];
+ for(let x=-32;x<=32;x+=7)for(let y=-32;y<=32;y+=11)for(let z=-32;z<=32;z+=13)points.push(vadd(center,[x,y,z]));
+ const before=w.edits.size,predicted=points.map(p=>sampleVolumeDensityAfterCut(w,p,center,22));
+ assert.equal(w.edits.size,before);const result=excavateVolume(w,center,22);assert.ok(result.changed>0);assert.deepEqual(points.map(p=>sampleVolumeDensity(w,p)),predicted);
+});

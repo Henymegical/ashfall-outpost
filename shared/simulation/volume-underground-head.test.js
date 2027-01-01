@@ -1,14 +1,14 @@
 import test from 'node:test';import assert from 'node:assert/strict';
-import {createPlanetVolume,starterGeologyBodies,vadd,vnorm,vscale,vsub,volumeDepth,excavateVolume} from './planet-volume.js';
+import {createPlanetVolume,starterGeologyBodies,vadd,vnorm,vscale,vsub,volumeDepth,excavateVolume,sampleVolumeDensity} from './planet-volume.js';
 import {createVolumePlayer,stepVolumePlayer} from './planet-volume-player.js';
 import {createUndergroundHead,advanceUndergroundHead,HEAD_CYCLE,HEAD_CAPACITY} from './volume-underground-head.js';
 function fixture(material='hematite'){const world=createPlanetVolume(7),body=starterGeologyBodies(world).find(p=>p.material===material),actor=createVolumePlayer(world,{position:body.air});for(let i=0;i<100&&!actor.grounded;i++)stepVolumePlayer(world,actor,{x:0,y:0,yaw:0},50);const origin=vadd(actor.position,vscale(vnorm(actor.position),16)),head=createUndergroundHead(world,actor.position,vnorm(vsub(body.contact,origin)));assert.ok(head.ok);return {world,head,actor};}
 test('anchored head accumulates finite mineral into a bounded buffer, pauses without power, and never sinks',()=>{
  const {world,head}=fixture(),base=[...head.base];assert.ok(volumeDepth(world,base)>180);assert.equal(advanceUndergroundHead(world,head,HEAD_CYCLE,{powered:false}).changed,0);assert.equal(world.edits.size,0);
  const produced={};let cycles=0,batches=0,peak=0;for(let i=0;i<200;i++){
-  const before=Object.values(head.buffer).reduce((a,b)=>a+b,0),r=advanceUndergroundHead(world,head,HEAD_CYCLE);if(r.changed){const cargo=Object.values(head.buffer).reduce((a,b)=>a+b,0);assert.ok(cargo<=HEAD_CAPACITY&&cargo>=before);assert.equal(cargo-before,Object.values(r.reward).reduce((a,b)=>a+b,0));for(const [k,n] of Object.entries(r.reward))produced[k]=(produced[k]??0)+n;cycles++;peak=Math.max(peak,cargo);}
+  const before=Object.values(head.buffer).reduce((a,b)=>a+b,0),r=advanceUndergroundHead(world,head,HEAD_CYCLE);if(r.changed){assert.ok(head.feet.every(p=>sampleVolumeDensity(world,p)>1),'a cutter never undermines its own real support');const cargo=Object.values(head.buffer).reduce((a,b)=>a+b,0);assert.ok(cargo<=HEAD_CAPACITY&&cargo>=before);assert.equal(cargo-before,Object.values(r.reward).reduce((a,b)=>a+b,0));for(const [k,n] of Object.entries(r.reward))produced[k]=(produced[k]??0)+n;cycles++;peak=Math.max(peak,cargo);}
   if(head.reason==='buffer-full'){const cargo=JSON.stringify(head.buffer),edits=world.edits.size;assert.equal(advanceUndergroundHead(world,head,HEAD_CYCLE).changed,0);assert.equal(JSON.stringify(head.buffer),cargo);assert.equal(world.edits.size,edits);head.buffer={};head.witness={};batches++;}
-  if(head.reason==='vein-exhausted-or-out-of-reach')break;
+  if(['vein-exhausted-or-out-of-reach','foundation-protected'].includes(head.reason))break;
  }
  assert.ok(cycles>2&&produced.hematite>10&&peak>=8&&batches<cycles);assert.ok(world.edits.size>30);assert.deepEqual(head.base,base);console.log('prototype finite batched output',produced,'cycles',cycles,'peak',peak,'batches',batches);
 });

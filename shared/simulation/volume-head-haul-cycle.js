@@ -14,7 +14,7 @@ export function advanceHeadHaulCycle(world,route,capsule,head,upperBuffer,dt,{po
  // A stopped cutter still drains its already-mined stock safely. Dispatch a
  // full basket when possible, but flush the last partial batch when a face
  // ends, the support fails, or the operator pauses before relocating.
- const flush=!head.enabled||['vein-exhausted-or-out-of-reach','foundation-lost','buffer-full'].includes(head.reason);
+ const flush=!head.enabled||['vein-exhausted-or-out-of-reach','foundation-lost','foundation-protected','buffer-full'].includes(head.reason);
  if(powered&&!capsule.blocked){
   if(capsule.mode==='upper'&&total(capsule.cargo)===0&&total(head.buffer)>0&&(total(head.buffer)>=VOLUME_HAUL_CAPACITY||flush))capsule.mode='down';
   if(capsule.mode==='lower'){
