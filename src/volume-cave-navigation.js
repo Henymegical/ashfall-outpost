@@ -29,6 +29,23 @@ export function apertureMapPoints(section){
 // Only the authoritative installed cable is displayed. Clip by the local
 // radial stratum as well as range: stacked passages are not a flat shortcut.
 const validPoint=p=>Array.isArray(p)&&p.length===3&&p.every(Number.isFinite);
+// Route notebook and length remain complete. The view is only a local radial
+// section: horizontal projections of old, stacked floors are not walkable
+// instructions on the current floor. Subdivision keeps sloping transitions.
+export function caveTrailNavigation(trail,position,{depthBand=36,range=530}={}){
+ if(!validPoint(position)||!Array.isArray(trail?.points)||!trail.points.every(validPoint))return {segments:[],crossings:[],entrance:null};
+ const route=[...trail.points,position],radial=vlength(position),local=p=>Math.abs(vlength(p)-radial)<=depthBand&&distance(p,position)<=range;
+ const segments=[],crossings=[];
+ for(let i=1;i<route.length;i++){const a=route[i-1],delta=vsub(route[i],a),len=vlength(delta);if(len<.001)continue;const n=Math.max(1,Math.ceil(len/12));
+  for(let j=0;j<n;j++){const from=vadd(a,vscale(delta,j/n)),to=vadd(a,vscale(delta,(j+1)/n)),f=local(from),t=local(to);if(f&&t)segments.push([from,to]);else if(f!==t){const near=f?from:to,far=f?to:from,offset=vlength(far)-radial;if(Math.abs(offset)>depthBand&&distance(near,position)<=range)crossings.push({point:near,kind:offset>0?'up':'down'});}}
+ }
+ const entrance=trail.known&&validPoint(trail.surface)&&local(trail.surface)?trail.surface:null;
+ return {segments,crossings,entrance};
+}
+export function restoreCaveTrail(raw){
+ if(!raw||!Array.isArray(raw.points)||raw.points.length>CAVE_TRAIL_LIMIT||!raw.points.every(validPoint))return {surface:null,points:[],known:false};
+ const surface=validPoint(raw.surface)?[...raw.surface]:null;return {surface,points:raw.points.map(p=>[...p]),known:Boolean(raw.known&&surface)};
+}
 export function caveHaulNavigation(haul,position,{depthBand=64,range=530}={}){
  if(!validPoint(position)||!Array.isArray(haul?.points)||haul.points.length<2||!haul.points.every(validPoint))return null;
  const points=haul.points,radial=vlength(position),local=p=>Math.abs(vlength(p)-radial)<=depthBand&&distance(p,position)<=range;
@@ -46,7 +63,7 @@ export function attachVolumeCaveNavigation(scene,state){
  const button=document.createElement('button');button.type='button';button.textContent='Карта недр · M';button.className='volume-cave-map-toggle';button.setAttribute('aria-expanded','true');
  const map=document.createElement('canvas');map.width=174;map.height=138;const ctx=map.getContext('2d');const description=document.createElement('div');description.className='volume-cave-map-caption';panel.append(button,map,description);document.body.append(panel);
  let industrialGuide=false,open=true,lastDraw=-Infinity,lastSave=-Infinity,trail={surface:null,points:[],known:false},aperture=null,points=[];const key=volumeTrailKey(state.world.seed,volumeTestRequested(location.search)),solo=!new URLSearchParams(location.search).has('coop');
- if(solo)try{const raw=JSON.parse(localStorage.getItem(key));if(raw&&Array.isArray(raw.points)&&raw.points.length<=CAVE_TRAIL_LIMIT&&raw.points.every(p=>Array.isArray(p)&&p.length===3&&p.every(Number.isFinite)))trail=raw;}catch{}
+ if(solo)try{const raw=JSON.parse(localStorage.getItem(key));trail=restoreCaveTrail(raw);}catch{}
  const saveTrail=()=>{if(solo&&!state.restarting&&state.session&&scene.snapshot?.worldMode==='volume')try{localStorage.setItem(key,JSON.stringify(trail));}catch{}};window.addEventListener('pagehide',saveTrail);
  state.setIndustrialGuide=value=>{industrialGuide=Boolean(value);lastDraw=-Infinity;};
  state.resetCaveNavigation=(discard=false)=>{trail={surface:null,points:[],known:false};aperture=null;points=[];lastDraw=-Infinity;lastSave=-Infinity;state.caveMapMetrics=null;panel.hidden=true;if(discard&&solo)try{localStorage.removeItem(key);}catch{};};
@@ -67,17 +84,19 @@ export function attachVolumeCaveNavigation(scene,state){
   if(haul){ctx.strokeStyle='#79b7c8';ctx.lineWidth=1.5;ctx.setLineDash(haul.trace?[2,3]:[5,3]);ctx.beginPath();for(const [a,b] of haul.segments){const [x,y]=xy(a),[u,v]=xy(b);ctx.moveTo(x,y);ctx.lineTo(u,v);}ctx.stroke();ctx.setLineDash([]);
    for(const marker of haul.markers){const [x,y]=xy(marker.point);if(x<5||x>map.width-5||y<5||y>map.height-5)continue;cableMarkers++;ctx.strokeStyle=marker.kind==='head'?'#d4ebf3':'#79b7c8';ctx.fillStyle='#192e38';ctx.lineWidth=1.5;ctx.fillRect(x-4,y-4,8,8);ctx.strokeRect(x-4,y-4,8,8);if(marker.kind==='head'){ctx.fillStyle='#d4ebf3';ctx.fillRect(x-1,y-1,2,2);}}
   }
-  ctx.lineWidth=1.5;ctx.strokeStyle='#e6b781';ctx.setLineDash([3,3]);ctx.beginPath();const route=[...trail.points,position];for(let i=0;i<route.length;i++){const [x,y]=xy(route[i]);if(i===0)ctx.moveTo(x,y);else ctx.lineTo(x,y);}ctx.stroke();ctx.setLineDash([]);
-  if(trail.known&&trail.surface){const [x,y]=xy(trail.surface);if(x>=5&&x<=map.width-5&&y>=5&&y<=map.height-5){ctx.fillStyle='#eac098';ctx.fillRect(x-3,y-3,6,6);ctx.strokeStyle='#362721';ctx.strokeRect(x-3,y-3,6,6);}}
+  const route=caveTrailNavigation(trail,position);let routeCrossings=0;const crossingKinds=new Set();ctx.lineWidth=1.5;ctx.strokeStyle='#e6b781';ctx.setLineDash([3,3]);ctx.beginPath();let lastRoutePoint=null;for(const [a,b] of route.segments){const [x,y]=xy(a),[u,v]=xy(b);if(!lastRoutePoint||distance(a,lastRoutePoint)>.01)ctx.moveTo(x,y);ctx.lineTo(u,v);lastRoutePoint=b;}ctx.stroke();ctx.setLineDash([]);
+  for(const crossing of route.crossings){const [x,y]=xy(crossing.point);if(x<6||x>map.width-6||y<6||y>map.height-6)continue;routeCrossings++;crossingKinds.add(crossing.kind);const dir=crossing.kind==='up'?-1:1;ctx.fillStyle='#141b24';ctx.fillRect(x-5,y-5,10,10);ctx.strokeStyle='#e6b781';ctx.beginPath();ctx.moveTo(x-3,y-2*dir);ctx.lineTo(x,y+3*dir);ctx.lineTo(x+3,y-2*dir);ctx.stroke();}
+  if(route.entrance){const [x,y]=xy(route.entrance);if(x>=5&&x<=map.width-5&&y>=5&&y<=map.height-5){ctx.fillStyle='#eac098';ctx.fillRect(x-3,y-3,6,6);ctx.strokeStyle='#362721';ctx.strokeRect(x-3,y-3,6,6);}}
   const guide=industrialGuide?industrialCaveHint(state.world,position,scene.snapshot?.research?.volume,points):null;
   if(guide?.point){const [x,y]=xy(guide.point);if(x>=5&&x<=map.width-5&&y>=5&&y<=map.height-5){ctx.strokeStyle='#a5d6c6';ctx.lineWidth=1.5;ctx.beginPath();ctx.moveTo(x,y-5);ctx.lineTo(x+5,y);ctx.lineTo(x,y+5);ctx.lineTo(x-5,y);ctx.closePath();ctx.stroke();}}
   // White actor marker rotates with its actual world facing.
   const facing=actor.facingWorld??actor.frame.forward,fx=vdot(facing,right),fy=-vdot(facing,up),a=Math.atan2(fy,fx);ctx.fillStyle='#e7eae1';ctx.beginPath();ctx.moveTo(cx+Math.cos(a)*7,cy+Math.sin(a)*7);ctx.lineTo(cx+Math.cos(a+2.35)*5,cy+Math.sin(a+2.35)*5);ctx.lineTo(cx+Math.cos(a-2.35)*5,cy+Math.sin(a-2.35)*5);ctx.closePath();ctx.fill();
   description.textContent=trail.known&&trail.surface?'Обратный путь · '+Math.round(routeLength(trail,position))+' м':'Обратный путь ещё не записан';
+  if(routeCrossings)description.textContent+='\nПереход · '+[crossingKinds.has('up')?'↑ выше':null,crossingKinds.has('down')?'↓ ниже':null].filter(Boolean).join(' · ');
   if(haul?.nearLine){description.textContent+='\nКабель · '+(haul.trace?'прокладка':('верх '+Math.round(haul.along)+' м · низ '+Math.round(haul.remaining)+' м'));if(haul.headReason==='vein-exhausted-or-out-of-reach'||haul.headReason==='foundation-protected')description.textContent+=' · грань исчерпана';}
   else if(cableMarkers)description.textContent+='\nГолубая метка · шахтная линия';
-  if(guide)description.textContent+='\n'+guide.label;description.style.whiteSpace=guide||haul?.nearLine||cableMarkers?'pre-line':'';
-  state.caveMapMetrics={guide:guide?.material??null,guideVisible:!!guide?.point,points:points.length,trail:trail.points.length,known:trail.known,length:routeLength(trail,position),depth,haul:haul?{segments:haul.segments.length,markers:cableMarkers,nearLine:haul.nearLine,along:Math.round(haul.along),remaining:Math.round(haul.remaining)}:null};
+  if(guide)description.textContent+='\n'+guide.label;description.style.whiteSpace=guide||haul?.nearLine||cableMarkers||routeCrossings?'pre-line':'';
+  state.caveMapMetrics={guide:guide?.material??null,guideVisible:!!guide?.point,points:points.length,trail:trail.points.length,known:trail.known,length:routeLength(trail,position),routeSegments:route.segments.length,routeCrossings,depth,haul:haul?{segments:haul.segments.length,markers:cableMarkers,nearLine:haul.nearLine,along:Math.round(haul.along),remaining:Math.round(haul.remaining)}:null};
  };
  scene.events.once('shutdown',()=>{saveTrail();window.removeEventListener('pagehide',saveTrail);panel.remove();});
 }

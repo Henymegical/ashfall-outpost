@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {recordCaveTrail,routeLength,apertureMapPoints,caveHaulNavigation} from './volume-cave-navigation.js';
+import {recordCaveTrail,routeLength,apertureMapPoints,caveHaulNavigation,caveTrailNavigation,restoreCaveTrail} from './volume-cave-navigation.js';
 
 test('backtracking map records the physical walked path, not a straight arrow through walls',()=>{
  let t=recordCaveTrail({},[0,0,3072],0);t=recordCaveTrail(t,[30,0,3050],22);t=recordCaveTrail(t,[60,0,3030],42);t=recordCaveTrail(t,[60,35,3010],62);
@@ -33,4 +33,12 @@ test('physical return route stays available in the notebook without ground arrow
 test('cable notebook shows only real local installed segments and uses along-cable rather than straight-line distance',()=>{
  const position=[40,0,2900],haul={mode:'upper',points:[[0,0,3072],[0,0,2950],[0,0,2900],[80,0,2900],[80,100,2900]],head:{base:[80,100,2885]}};const h=caveHaulNavigation(haul,position);assert.ok(h.nearLine);assert.ok(h.along>200&&h.remaining>100);assert.ok(h.segments.length>0&&h.segments.every(pair=>pair.every(p=>Math.abs(Math.hypot(...p)-Math.hypot(...position))<=64)));assert.ok(h.markers.some(m=>m.kind==='head'));assert.ok(h.markers.some(m=>m.kind==='lower'));
  const upper=caveHaulNavigation(haul,[0,0,3072]);assert.equal(upper.markers.length,0,'deep machinery is not a marker on the surface floor');const far=caveHaulNavigation(haul,[1000,0,2900]);assert.equal(far.nearLine,false);assert.equal(caveHaulNavigation({points:[[0,0,1],[0,0,NaN]]},position),null);
+});
+
+
+test('return route shows local strata only, preserves genuine full length and marks vertical transitions',()=>{
+ const position=[40,0,2900],trail={surface:[0,0,3072],known:true,points:[[0,0,3072],[80,0,3072],[80,0,3000],[0,0,3000],[0,0,2900],[20,0,2900]]};const before=routeLength(trail,position),local=caveTrailNavigation(trail,position);assert.ok(local.segments.length>0&&local.crossings.some(c=>c.kind==='up'));for(const s of local.segments)for(const p of s)assert.ok(Math.abs(Math.hypot(...p)-Math.hypot(...position))<=36);assert.equal(local.entrance,null);assert.equal(routeLength(trail,position),before);assert.ok(before>300);const surface=caveTrailNavigation(trail,[0,0,3072]);assert.deepEqual(surface.entrance,trail.surface);assert.ok(surface.crossings.some(c=>c.kind==='down'));
+});
+test('invalid persisted cave entrance fails closed without discarding valid physical breadcrumbs',()=>{
+ const raw={surface:[0,0,null],known:true,points:[[0,0,2900],[10,0,2900]]};const result=restoreCaveTrail(raw);assert.equal(result.known,false);assert.equal(result.surface,null);assert.deepEqual(result.points,raw.points);assert.equal(restoreCaveTrail({points:[[NaN,0,0]]}).points.length,0);const legit=restoreCaveTrail({...raw,surface:[0,0,3072]});assert.ok(legit.known);assert.deepEqual(legit.surface,[0,0,3072]);
 });
