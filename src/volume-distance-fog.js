@@ -17,7 +17,7 @@ export function volumeAtmosphereAmount(origin,point,cut=0,enabled=true,time=0){
  return volumeFogAmount(vlength(vsub(point,origin)),cut,enabled);
 }
 export const volumeFogAt=(state,point)=>volumeAtmosphereAmount(state.actor.position,point,state.camera.cutaway??0,state.camera.fog!==false,state.camera.atmosphereTime??0);
-export function volumeFogColor(color,fog,air=null){if(!(fog>0))return color;const c=air?air.map(v=>v*255):channels;const a=1-fog,r=Math.round((color>>16&255)*a+c[0]*fog),g=Math.round((color>>8&255)*a+c[1]*fog),b=Math.round((color&255)*a+c[2]*fog);return (r<<16)|(g<<8)|b;}
+export function volumeFogColor(color,fog,air=null){if(!(fog>0))return color;const ar=air?air[0]*255:channels[0],ag=air?air[1]*255:channels[1],ab=air?air[2]*255:channels[2];const a=1-fog,r=Math.round((color>>16&255)*a+ar*fog),g=Math.round((color>>8&255)*a+ag*fog),b=Math.round((color&255)*a+ab*fog);return (r<<16)|(g<<8)|b;}
 export const volumeFogGLSL=()=>`
 float worldFog(float distance, float cutaway){return (1.-exp(-pow(max(0.,(distance-${VOLUME_FOG_START}.0)/${VOLUME_FOG_LENGTH}.0),${VOLUME_FOG_EXPONENT})))*(1.-smoothstep(.08,.94,cutaway));}
 float worldAtmosphere(vec3 origin,vec3 point,float cutaway,float time){

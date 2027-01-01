@@ -1,3 +1,4 @@
+import {createVolumeLampShadowCache} from './volume-lamp-shadow-cache.js';
 import {bindVolumeSurfaceDepthSprite} from './volume-surface-depth.js';
 import {applyVolumeImageFog} from './volume-fog-pipeline.js';
 import {volumeFogAt} from './volume-distance-fog.js';
@@ -14,7 +15,8 @@ import {withYaw,project,cameraSettings} from './projection.js';
 import {volumeRenderDepth} from './volume-occlusion.js';
 import {volumeExteriorFade,volumeDistanceFade,volumeNatureOpacity} from './volume-nature-stream.js';
 import {volumeEmissionArt} from './volume-emissive-art.js';
-import {createSurfaceLightField,surfaceLightFrame} from './volume-surface-light-field.js';
+import {surfaceLightFrame} from './volume-surface-light-field.js';
+import {createAsyncSurfaceLightField} from './volume-surface-light-async.js';
 const rgb=c=>[c>>16&255,c>>8&255,c&255].map(n=>n/255);
 const clamp=(x,a,b)=>Math.max(a,Math.min(b,x));
 const raise=(p,z)=>vadd(p,vscale(vnorm(p),z));
@@ -40,7 +42,7 @@ function volumeEmitterFacing(p,s,camera){
  const t=bodyQuarterTurn(p.dir)*Math.PI/180,n=vnorm(vadd(vscale(a.chartX,-Math.sin(t)),vscale(a.chartY,Math.cos(t)))),ray=planetScreenRay(camera,projection.x,projection.y),u=clamp((-vdot(n,ray.direction)-.057)/.28,0,1);return u*u*(3-2*u);
 }
 export function attachVolumeLighting(scene,state,anchor){
- const pool=new Map(),templates=new Map(),w=state.world,field=createSurfaceLightField();let last=-Infinity,emitters=[],revision=-1,frame=null,frameAnchor=null,enabledBefore=false,fieldMs=0,maskMs=0;
+ const pool=new Map(),templates=new Map(),w=state.world,field=createAsyncSurfaceLightField(),lampShadows=createVolumeLampShadowCache(w);let last=-Infinity,emitters=[],revision=-1,frame=null,frameAnchor=null,enabledBefore=false,fieldMs=0,maskMs=0;
  // The immutable crystal sprite is the emission mask. Cache each authored
  // variant once (including origin), then batch identical light textures.
  function template(v){
@@ -53,9 +55,9 @@ export function attachVolumeLighting(scene,state,anchor){
  }
  function crystalIntensity(p,d){const n=performance.now(),retiring=p.volumeRetireAnchor!==undefined,life=retiring?p.view?.alpha??0:volumeNatureOpacity(n-(p.volumeBorn??n-1000),d,state.natureRange);return life;}
  function refresh(time){
-  const active=graphicsSettings.enabled('lights');if(!active){state.surfaceLightField=null;enabledBefore=false;return;}
-  if(enabledBefore&&time-last<115&&revision===(state.worldEditRevision??0))return;enabledBefore=true;last=time;revision=state.worldEditRevision??0;
-  const position=state.actor.position,candidates=[],groundLights=[],surface=volumeExteriorFade(state.cutaway);
+  const active=graphicsSettings.enabled('lights');if(!active){state.surfaceLightField=null;state.localLampDirections=[];field.clear();enabledBefore=false;return;}
+  if(enabledBefore&&time-last<115&&revision===(state.worldEditRevision??0)){state.surfaceLightField=field.current;return;}enabledBefore=true;last=time;revision=state.worldEditRevision??0;
+  const position=state.actor.position,candidates=[],groundLights=[],lampRequests=new Map(),surface=volumeExteriorFade(state.cutaway);
   if(!frameAnchor||vlength(vsub(position,frameAnchor))>120){frame=surfaceLightFrame(position,w.radius,3800);frameAnchor=[...position];}
   const add=(p,s,ground,intensity,id,crystal=false)=>{
    const point=emitterWorld(w,p,s,ground),d=vlength(vsub(point,position)),range=state.natureRange?.fadeEnd??2100;
@@ -65,7 +67,8 @@ export function attachVolumeLighting(scene,state,anchor){
    if((s.layer==='ground'||crystal||s.id==='beacon'||s.id==='bulb')&&d<1600){
     const color=rgb(s.color).map(n=>n*(crystal?.55:.39)),radius=s.layer==='ground'?s.width*.43:crystal?Math.max(33,Math.min(78,p.w*.9)):s.id==='bulb'?68:47;
     const blink=p.kind==='relay'&&s.id.startsWith('beacon')?relayBeaconIntensity(p):1;
-    groundLights.push({position:point,strength:intensity*(crystal?1.12:.85)*life*volumeDistanceFade(d,1130,1560)*blink,color,radius});
+    const lampId=p.kind==='lamp'?objectKey(p):null;groundLights.push({position:point,strength:intensity*(crystal?1.12:.85)*life*volumeDistanceFade(d,1130,1560)*blink,color,radius,lampId});
+    if(lampId&&d<1100){const old=lampRequests.get(lampId);if(!old||radius>old.radius){const bulb=equipmentLightSpecs('lamp').find(q=>q.id==='bulb');lampRequests.set(lampId,{id:lampId,unit:p,source:emitterWorld(w,p,bulb,ground),radius,d});}}
    }
   };
   if(surface>.005){
@@ -80,10 +83,10 @@ export function attachVolumeLighting(scene,state,anchor){
     const art=templates.get(p.view.texture.key),color=art?.color??crystalColor(p),s={id:lantern?'lantern-fruit':'crystal',color,width:p.w,height:p.w,x:0,y:0,z:lantern?25:13,layer:'source'};add(p,s,ground,lantern?.17:.38,objectKey(p)+':'+s.id,true);
    }
   }
-  emitters=candidates;
+  emitters=candidates;const sortedLamps=[...lampRequests.values()].sort((a,b)=>a.d-b.d);state.localLampDirections=sortedLamps.slice(0,8);const localNature=sortedLamps.length?[...state.natural.values()].filter(p=>p.hp!==0&&['tree','crystal','rock'].includes(p.kind)&&p.volumeApprox&&vlength(vsub(p.volumeApprox,position))<1250):[];const masks=lampShadows.update(sortedLamps,scene.units.concat(localNature),anchor,state.worldEditRevision??0);const lampFade=new Map(sortedLamps.map(a=>[a.id,volumeDistanceFade(a.d,820,1100)]));for(const l of groundLights)if(l.lampId){l.occlusion=masks.get(l.lampId)??null;l.occlusionWeight=lampFade.get(l.lampId)??0;}
   // The field's true world coordinates are sampled by the terrain shader.
   // It includes every relevant light; the cave shader retains its own budget.
-  const started=performance.now();state.surfaceLightField=groundLights.length?field.build(frame,groundLights):null;fieldMs=performance.now()-started;
+  const started=performance.now();state.surfaceLightField=field.request(frame,groundLights);fieldMs=performance.now()-started;
  }
  state.collectVolumeLights=(time,cave=[])=>{
   refresh(time);if(!graphicsSettings.enabled('lights'))return [];return cave.slice(0,8);
@@ -121,7 +124,7 @@ export function attachVolumeLighting(scene,state,anchor){
    if(v.gpuMesh)bindVolumeSurfaceDepthSprite(r.scatter,state,point,vnorm(point),q);
   }
   for(const [id,r] of pool)if(!active.has(id)){r.source.destroy();r.scatter?.destroy();pool.delete(id);}
-  state.lightMetrics={emitters:sourceCount,scattering:[...pool.values()].filter(r=>r.scatter?.visible).length,terrain:state.surfaceLightField?.count??0,crystals,flora,templates:templates.size,fieldMs,maskMs};
+  state.lightMetrics={emitters:sourceCount,scattering:[...pool.values()].filter(r=>r.scatter?.visible).length,terrain:state.surfaceLightField?.count??0,crystals,flora,templates:templates.size,fieldMs,fieldWorker:field.metrics,maskMs,lampShadows:lampShadows.metrics};
  };
- scene.events.once('shutdown',()=>{for(const r of pool.values()){r.source.destroy();r.scatter?.destroy();}state.surfaceLightField=null;});
+ scene.events.once('shutdown',()=>{lampShadows.destroy();field.destroy();for(const r of pool.values()){r.source.destroy();r.scatter?.destroy();}state.surfaceLightField=null;});
 }

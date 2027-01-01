@@ -1,0 +1,8 @@
+import test from 'node:test';import assert from 'node:assert/strict';
+import {createPlanetVolume,vnorm,vscale,planetSurfaceRadius} from '../shared/simulation/planet-volume.js';
+import {lampPhysicalVisibility,lampRayHitsBox,lampRayHitsEllipsoid,buildLampShadowMask,sampleLampShadow,lampLocalRevision} from './volume-lamp-shadow.js';
+const world=createPlanetVolume(7),r=planetSurfaceRadius(world,[0,0,1]),source=[0,0,r+40],box={center:[35,0,r+20],half:[8,14,24],axes:[[1,0,0],[0,1,0],[0,0,1]]};
+test('nearby physical casing can hide actual ground from a lamp without hiding lateral ground',()=>{const target=[70,0,r+4];assert.equal(lampRayHitsBox(source,target,box),true);assert.equal(lampRayHitsBox(source,[0,70,r+4],box),false);assert.equal(lampPhysicalVisibility(world,source,vnorm(target)),1);assert.equal(lampPhysicalVisibility(world,source,vnorm(target),[box]),0);assert.equal(lampPhysicalVisibility(world,source,vnorm([0,70,r+4]),[box]),1);const mask=buildLampShadowMask(world,{source,radius:90,blockers:[box]},17);assert.ok(sampleLampShadow(mask,0,70)<.3);assert.ok(sampleLampShadow(mask,-70,0)>.8);});
+test('lamp terrain mask invalidation is limited to neighboring physical chunks',()=>{const w=createPlanetVolume(7),a=lampLocalRevision(w,source,90);w.revisions.set('100:100:100',1);assert.equal(lampLocalRevision(w,source,90),a);w.revisions.set('0:0:12',1);assert.notEqual(lampLocalRevision(w,source,90),a);});
+
+test('world-space plant ellipsoid blocks a ray through its crown, not outside it',()=>{const hull={shape:'ellipsoid',center:[35,0,r+20],half:[10,13,16],axes:[[1,0,0],[0,1,0],[0,0,1]]};assert.equal(lampRayHitsEllipsoid(source,[70,0,r+4],hull),true);assert.equal(lampRayHitsEllipsoid(source,[70,30,r+4],hull),false);});

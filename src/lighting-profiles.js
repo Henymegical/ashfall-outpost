@@ -52,7 +52,8 @@ export function lightIntensity(light,state,time=0,phase=0){
  const base=state==='working'?light.active:light.idle;
  if(!base)return 0;
  // Restrained variation, no flashing full-screen pool. Idle remains stable.
- const variation=state==='working'?(Math.sin(time*.004+phase)*.045+Math.sin(time*.0017+phase)*.025):0;
+ const stableLamp=['wash','center','bulb'].includes(light.id);
+ const variation=state==='working'&&!stableLamp?(Math.sin(time*.004+phase)*.045+Math.sin(time*.0017+phase)*.025):0;
  return Math.max(0,base*(1+variation));
 }
 // Covariance of a world-space ellipse projected onto a sloping ground

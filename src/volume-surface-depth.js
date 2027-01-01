@@ -1,3 +1,4 @@
+import {createSurfaceLightTexture} from './volume-surface-light-field.js';
 import {createVolumeStarShadowMap} from './volume-star-shadow-map.js';
 import {starTintHex} from './volume-star-visual.js';
 import {createVolumeOreDepthPacket} from './volume-ore-depth.js';
@@ -42,7 +43,7 @@ export function createVolumeSurfaceDepthPass(scene,state){
  const renderer=scene.game.renderer,gl=renderer.gl;if(!gl)return null;
  const program=gl.createProgram(),vs=compile(gl,gl.VERTEX_SHADER,vertex),fs=compile(gl,gl.FRAGMENT_SHADER,fragment);gl.attachShader(program,vs);gl.attachShader(program,fs);gl.linkProgram(program);gl.deleteShader(vs);gl.deleteShader(fs);if(!gl.getProgramParameter(program,gl.LINK_STATUS))throw Error(gl.getProgramInfoLog(program));
  const attr=gl.getAttribLocation(program,'aPosition'),u=Object.fromEntries(['Eye','View','Right','Up','Size','Scale','Near','Far','Distance','Perspective','Mode','MouthCuts','Player','MeshFade','Cut','Depth','Cutaway','Roof','SectionCenter','CutSlope','CutRear'].map(k=>[k,gl.getUniformLocation(program,k==='MouthCuts'?'uMouthCuts[0]':'u'+k)]));
- let starShadow=null;try{starShadow=createVolumeStarShadowMap(gl,{preserveTarget:true});}catch(e){console.warn('Star shadow receiver fallback',e.message);}state.phaserStarShadow=starShadow;
+ let starShadow=null;try{starShadow=createVolumeStarShadowMap(gl,{preserveTarget:true});}catch(e){console.warn('Star shadow receiver fallback',e.message);}state.phaserStarShadow=starShadow;const localField=createSurfaceLightTexture(gl);state.phaserSurfaceLight=localField;
  const cache=new Map(),orePacket=createVolumeOreDepthPacket();let frame=0,oreBuffer=gl.createBuffer(),oreRevision=-1;
  const pre=scene.add.graphics().setDepth(-20000).setName('volume-terrain-depth-prepass');
  pre.renderWebGL=(r)=>{
@@ -52,7 +53,7 @@ export function createVolumeSurfaceDepthPass(scene,state){
   // or before Phaser binds the camera's post-processing framebuffer.
   r.pipelines.clear();
   try{
-   const shadow=state.renderer.shadowGeometry;if(starShadow&&shadow){
+   localField.update(state.surfaceLightField);const shadow=state.renderer.shadowGeometry;if(starShadow&&shadow){
     const candidates=function*(){for(const m of shadow.meshes){if(!m.positions?.length)continue;let b=cache.get(m.positions);if(!b){b={buffer:gl.createBuffer(),frame};gl.bindBuffer(gl.ARRAY_BUFFER,b.buffer);gl.bufferData(gl.ARRAY_BUFFER,m.positions,gl.STATIC_DRAW);cache.set(m.positions,b);uploads++;}b.frame=frame;yield {center:m.center,count:m.positions.length/3,buffers:[b.buffer]};}};
     starShadow.update(state.actor.position,c.starDirection,candidates(),shadow.revision,c.starShadows!==false&&shadow.active,shadow.casters,shadow.frame);
    }
@@ -73,9 +74,9 @@ export function createVolumeSurfaceDepthPass(scene,state){
    for(const [data,b] of cache)if(frame-b.frame>180){gl.deleteBuffer(b.buffer);cache.delete(data);}
    state.surfaceDepthReady=drawCalls>0;if(state.surfaceDepthPipeline)state.surfaceDepthPipeline.surfaceDepthEnabled=state.surfaceDepthReady;
   }finally{gl.disableVertexAttribArray(attr);gl.disable(gl.CULL_FACE);gl.colorMask(true,true,true,true);gl.depthMask(false);gl.disable(gl.DEPTH_TEST);gl.enable(gl.BLEND);r.pipelines.rebind();gl.depthMask(true);}
-  state.surfaceDepthMetrics={active:state.surfaceDepthReady,triangles,uploads,drawCalls,oreTriangles,buffers:cache.size,starShadow:starShadow?.metrics??null,ms:performance.now()-start};
+  state.surfaceDepthMetrics={active:state.surfaceDepthReady,triangles,uploads,drawCalls,oreTriangles,buffers:cache.size,starShadow:starShadow?.metrics??null,localField:localField.metrics,ms:performance.now()-start};
  };
- scene.events.once('shutdown',()=>{starShadow?.destroy();state.phaserStarShadow=null;pre.destroy();for(const b of cache.values())gl.deleteBuffer(b.buffer);cache.clear();gl.deleteBuffer(oreBuffer);gl.deleteProgram(program);});
+ scene.events.once('shutdown',()=>{starShadow?.destroy();localField.destroy();state.phaserStarShadow=null;state.phaserSurfaceLight=null;pre.destroy();for(const b of cache.values())gl.deleteBuffer(b.buffer);cache.clear();gl.deleteBuffer(oreBuffer);gl.deleteProgram(program);});
  return pre;
 }
 // Measured support normal once per actual ground revision, not every frame.

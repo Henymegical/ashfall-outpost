@@ -38,3 +38,5 @@ test('expanded relay beacon glow is local to the same blinking point and other e
  assert.deepEqual([halo.x,halo.y,halo.z,halo.layer],[beacon.x,beacon.y,beacon.z,beacon.layer]);
  assert.equal(mast.active,.23);assert.equal(lightIntensity(halo,'off'),0);
 });
+
+test('a normally powered lamp stays steady rather than faking a flicker',()=>{for(const l of equipmentLightSpecs('lamp'))assert.equal(lightIntensity(l,'working',10),lightIntensity(l,'working',10000));});

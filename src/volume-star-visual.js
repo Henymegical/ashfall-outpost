@@ -1,3 +1,4 @@
+import {sampleSurfaceLight} from './volume-surface-light-field.js';
 import {volumeStarIllumination,volumeStarObjectTint,VOLUME_STAR_INITIAL} from '../shared/simulation/volume-star-light.js';
 // One world-space optical palette. Day air remains close to the existing
 // slate-blue fog; at night it is darker and cooler. Never tint emissive
@@ -6,7 +7,7 @@ export function volumeStarAir(point,direction=VOLUME_STAR_INITIAL){
  const {day,warmth}=volumeStarIllumination(point,direction);
  return [.072+day*(.151+.025*warmth),.092+day*.179,.145+day*(.169-.025*warmth)];
 }
-export function volumeStarTint(point,direction=VOLUME_STAR_INITIAL,cut=0,exposure=1){const tint=volumeStarObjectTint(point,direction,cut),day=volumeStarIllumination(point,direction).day;return tint.map(v=>v*(1-.23*(1-exposure)*day*(1-cut)));}
+export function volumeStarTint(point,direction=VOLUME_STAR_INITIAL,cut=0,exposure=1,field=null){const tint=volumeStarObjectTint(point,direction,cut),day=volumeStarIllumination(point,direction).day,local=cut<.65&&field?.count?sampleSurfaceLight(field,point):null;return tint.map((v,i)=>{const a=v*(1-.23*(1-exposure)*day*(1-cut));return local?a+(1-a)*Math.min(.9,local[i]*2.6)*(1-cut):a;});}
 export const starTintHex=rgb=>(Math.round(rgb[0]*255)<<16)|(Math.round(rgb[1]*255)<<8)|Math.round(rgb[2]*255);
 export const multiplyStarColor=(color,rgb)=>rgb?((Math.round((color>>16&255)*rgb[0])<<16)|(Math.round((color>>8&255)*rgb[1])<<8)|Math.round((color&255)*rgb[2])):color;
 export const volumeStarGLSL=()=>`
