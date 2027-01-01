@@ -1,3 +1,4 @@
+import {startVolumeRaid} from '../shared/simulation/volume-combat.js';
 import {volumeBrowserGpu} from './volume-browser-gpu.mjs';
 import {beginVolumeScreencast} from './volume-screencast.mjs';
 import {createMatch,addPlayer,applyCommand} from '../shared/simulation/match.js';
@@ -48,7 +49,8 @@ try{
  if(process.env.VOLUME_SAVE_QA==='1'){
   const m=createMatch(0,7,{volume:true}),a=addPlayer(m,'local'),w=m.volumeWorld,at=volumeGridGround(w,3152,3104,{accurate:true});
   a.volumeActor=createVolumePlayer(w,{position:vadd(at,vscale(vnorm(at),3))});a.zone='surface';
-  assert.equal(applyCommand(m,a,{type:'build',kind:'machine',x:3072,y:3040,dir:0,portLane:0}).error,null);m.volumeCombat.raidClock=185000;saveFixture={raw:serializeVolumeMatch(m),ids:[...m.unitsById.keys()]};
+  assert.equal(applyCommand(m,a,{type:'build',kind:'machine',x:3072,y:3040,dir:0,portLane:0}).error,null);// Save/load QA starts a real active wave; a quiet generator must no longer summon a timed raid.
+  assert.ok(startVolumeRaid(m,true));saveFixture={raw:serializeVolumeMatch(m),ids:[...m.unitsById.keys()]};
   await call('Page.addScriptToEvaluateOnNewDocument',{source:`if(!sessionStorage.getItem('saveFixture')){localStorage.setItem('ashfall.volume.v2.7',${JSON.stringify(JSON.stringify(saveFixture.raw))});sessionStorage.setItem('saveFixture','1');}`});
  }
  if(process.env.VOLUME_NATURE_EDIT_QA==='1'){
@@ -80,7 +82,7 @@ try{
   assert.ok(finding.render.alpha>.4);assert.deepEqual(errors,[]);console.log('VOLUME_FORAGE_PASS',JSON.stringify(finding));
  }else{
  if(saveFixture){
-  await until(()=>get('s.snapshot.phase==="wave"&&Object.values(s.snapshot.volumeEnemies).some(e=>e.raid)'),'actual incoming raid after authoritative clock');
+  await until(()=>get('s.snapshot.phase==="wave"&&Object.values(s.snapshot.volumeEnemies).some(e=>e.raid)'),'real active raid loaded from the isolated fixture');
   await until(()=>evaluate('!document.querySelector("#volume-raid-status").hidden&&document.querySelector("#volume-raid-status").textContent.includes("Атака")'),'real attack notice in HUD');
   await evaluate('document.querySelector("#exostratum-menu-toggle").click()');await until(()=>get('v.menuOpen'),'actual pause menu');await wait(250);
   const readRaid='({wave:s.snapshot.wave,attackers:Object.values(s.snapshot.volumeEnemies).filter(e=>e.raid).map(e=>({id:e.id,health:e.health,position:e.position})),ids:s.units.map(p=>p.id),defence:s.snapshot.research.volume.defendedWaves})';

@@ -18,7 +18,7 @@ import {PixelBrush,PIXEL_SIZE} from './pixel-brush.js';
 import {attachVolumeOreStream} from './volume-ore-stream.js';
 import {volumeFogAmount,applyVolumeGraphicsFog} from './volume-distance-fog.js';
 import {applyVolumeImageFog} from './volume-fog-pipeline.js';
-import {volumeOutputGeometry,projectVolumeOutput} from './volume-output-visual.js';
+import {volumeOutputGeometry,projectVolumeOutput,volumeOutputRaster} from './volume-output-visual.js';
 import {createVolumeGroundCache} from './volume-ground-cache.js';
 import {advanceDrillMotion} from './drill-motion.js';
 import {relayBeaconOn} from './relay-visual.js';
@@ -215,9 +215,9 @@ export function attachVolumePlanet(scene,saved){
  const artAxesCache=new Map(),artGroupCache=new Map();
  function artAxes(p,point){const key=[p.kind,p.x,p.y,p.w,p.h,p.volumeGroundRevision].join(':');
   if(p.volumeArtAxesKey!==key){p.volumeArtAxesKey=key;let axes=artAxesCache.get(key);if(!axes){axes=volumeChartAxes(world,p,point,{terrain:p.kind==='belt',accurate:p.kind==='belt'});if(artAxesCache.size>=1800)artAxesCache.clear();artAxesCache.set(key,axes);}p.volumeArtAxes=axes;}return p.volumeArtAxes;}
- function artFrame(p){
+ function artFrame(p,point=anchor(p)){
   const face=gridFaceAt(p.x,p.y)?.face??'pz';let base=state.chartYaws?.get(face);if(base===undefined){base=volumeChartArtYaw(state.camera,face);state.chartYaws?.set(face,base);}
-  const point=anchor(p);artAxes(p,point);
+  artAxes(p,point);
   const local=volumeChartPose(state.camera,point,p.volumeArtAxes,base),group=volumeArtGroup(p),groupKey=group.variant+':'+(state.worldEditRevision??0),localVariant=group.variant+'-unit-'+p.x+'-'+p.y;
   const localFrame={...local,face,variant:localVariant,bodyYaw:local.yaw+bodyQuarterTurn(p.dir),roll:0,physical:volumeBuildingProjection(state.camera,point,p.volumeArtAxes,p.kind==='belt'?1:Math.SQRT2)};
   if(p.kind!=='belt')return localFrame;
@@ -260,10 +260,9 @@ export function attachVolumePlanet(scene,saved){
   if(!placed.volumeGrid||placed.kind==='belt'||!outputs.includes(placed.kind)){viewProp.portMarker?.setVisible(false);viewProp.volumePort=null;return;}
   const key=[placed.x,placed.y,placed.w,placed.h,placed.dir,placed.portLane,state.worldEditRevision??0].join(':');let geometry=portCache.get(key);
   if(!geometry){geometry=volumeOutputGeometry(world,placed);if(!geometry)return;portCache.set(key,geometry);if(portCache.size>512)portCache.delete(portCache.keys().next().value);}
-  const marker=viewProp.portMarker??=scene.add.graphics(),projection=projectVolumeOutput(state.camera,geometry);marker.clear();applyVolumeGraphicsFog(marker,viewProp.volumeFog??0);if(!projection){marker.setVisible(false);viewProp.volumePort=null;return;}
-   const {chevron,tip}=projection;marker.setVisible(true).setPosition(tip.x,tip.y).setScale(1).setRotation(0).setDepth(18990).setAlpha(alpha);
-  const local=chevron.map(q=>({x:q.x-tip.x,y:q.y-tip.y})),g=new PixelBrush(marker,Math.max(.85,PIXEL_SIZE*tip.scale));
-  g.fillStyle(0x241e29,.75).fillPoints(local.map(q=>({x:q.x+.8*tip.scale,y:q.y+1.4*tip.scale})));g.fillStyle(placed.powered?0xf1c38a:0xa99a9c).fillPoints(local);
+  const marker=viewProp.portMarker??=scene.add.graphics(),projection=projectVolumeOutput(state.camera,geometry);applyVolumeGraphicsFog(marker,viewProp.volumeFog??0);if(!projection){marker.setVisible(false);viewProp.volumePort=null;return;}
+  const {tip}=projection,raster=volumeOutputRaster(projection,placed.powered,viewProp.volumeFog??0);marker.setVisible(true).setPosition(tip.x,tip.y).setScale(raster.step).setRotation(0).setDepth(18990).setAlpha(alpha);
+  if(marker.volumePortRasterKey!==raster.key){marker.clear();const g=new PixelBrush(marker,1);g.fillStyle(raster.ink,.75).fillPoints(raster.shadow);g.fillStyle(raster.face).fillPoints(raster.local);marker.volumePortRasterKey=raster.key;state.portRasterBuilds=(state.portRasterBuilds??0)+1;}else state.portRasterHits=(state.portRasterHits??0)+1;
   if(placed===viewProp){geometry.depthNormal??=volumeSurfaceSupportNormal(world,geometry.tip);bindVolumeSurfaceDepthGraphics(marker,state,geometry.tip,tip,geometry.depthNormal);}
   else marker.volumeDepthGraphicsInput=null;
   viewProp.volumePort={cell:geometry.cell,dir:geometry.dir,lane:geometry.lane,tip:{x:tip.x,y:tip.y},destination:projection.destination};
@@ -294,7 +293,7 @@ export function attachVolumePlanet(scene,saved){
   // flora and rocks retain coherent natural billboards.
   const oldYaw=p.viewYaw;let rigidPrepared,rigidFrame,rigidMotion;
   if(directBelt){const axes=worldPose?.axes??artAxes(p,point);if(worldPose)state.beltPoseCache.worldHits++;else {state.beltPoseCache.worldMisses++;rememberVolumeBeltWorldPose(p,revision,point,axes);}v.volumeDirectBelt=updateVolumeDirectBeltPose(v.volumeDirectBelt,state.camera,point,axes,p.dir,p.inDir??p.dir,!!p.powered);if(v.rotation!==0)v.setRotation(0);if(v.volumeBeltWarp||!v.volumeBeltRenderBound)setVolumeBeltWarp(v,null);p.chartArtYaw=cameraSettings.yaw;p.viewYaw=cameraSettings.yaw+bodyQuarterTurn(p.dir);p.volumeArtPitch=state.camera.pitch*180/Math.PI;}
-  else if(v.gpuMesh){v.volumeDirectBelt=null;const frame=artFrame(p);
+  else if(v.gpuMesh){v.volumeDirectBelt=null;const frame=artFrame(p,point);
    if(p.kind!=='belt'&&state.rigidBatch?.enabled&&state.surfaceDepthReady&&state.camera.cutaway<.35){
     rigidMotion=mechanismState(p,time);rigidPrepared=state.rigidBatch.prepare(p,rigidMotion);
     if(rigidPrepared){rigidFrame=frame;v.volumeRigidPose={point,axes:p.volumeArtAxes,dir:p.dir??2,pitch:frame.pitch,physical:frame.physical,model:rigidPrepared.model,mechanismVertices:rigidPrepared.mechanismVertices,zOffset:0};v.setRotation(0);setVolumeBeltWarp(v,null);p.chartArtYaw=frame.yaw;p.viewYaw=frame.bodyYaw;p.volumeArtPitch=frame.pitch;}

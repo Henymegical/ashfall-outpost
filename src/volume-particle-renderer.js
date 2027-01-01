@@ -8,7 +8,9 @@ varying vec3 vWorld,vColor;varying vec4 vMaterial;varying float vSeed,vLayer;
 void main(){
  vec3 r=aPosition-uEye;float z=dot(r,uView),w=mix(uDistance,z,uPerspective);
  gl_Position=vec4(dot(r,uRight)*2.*uScale/uSize.x,dot(r,uUp)*2.*uScale/uSize.y,(2.*(z-uNear)/(uFar-uNear)-1.)*w,w);
- gl_PointSize=clamp(aMaterial.x*uScale/max(1.,w)*uPixelRatio,1.,uPointMax);
+ // The seed needs a resolvable core in the reduced-resolution world buffer.
+ float minimum=aMaterial.z>6.5?2.1:1.;
+ gl_PointSize=clamp(aMaterial.x*uScale/max(1.,w)*uPixelRatio,minimum,uPointMax);
  vWorld=aPosition;vColor=aColor;vMaterial=aMaterial;vSeed=aSeed;vLayer=aLayer;
 }`;
 const fragment=`
@@ -40,9 +42,14 @@ void main(){
  }else if(kind<5.5){ // ember: fading bright glint
   alpha=.38*(1.-smoothstep(.1,.94,d))+.62*(1.-smoothstep(.08,.38,abs(q.x)+abs(q.y)));
   color*=1.3-.35*age;
- }else{ // ionized crystal dust: small quiet glimmer
+ }else if(kind<6.5){ // ionized crystal dust: small quiet glimmer
   alpha=(1.-smoothstep(.10,.93,abs(q.x)+abs(q.y)))*(.65+.35*sin(age*15.+vSeed));
   color*=1.13;
+ }else{ // local pollen: distinct solid pixel core, softly fading seed edge
+  float seed=1.-smoothstep(.42,.84,abs(q.x)*.82+abs(q.y));
+  float shell=1.-smoothstep(.25,.97,d);
+  alpha=.78*seed+.22*shell;
+  color=mix(color,vec3(.86,.91,.79),.28*seed);
  }
  float transition=smoothstep(.08,.94,uCut),visibility=mix((1.-transition)*(1.-smoothstep(.25,.75,uCut)),transition,vLayer);float opacity=alpha*vMaterial.y*(1.-smoothstep(.88,1.,d))*visibility;if(opacity<.004)discard;
  // Dust and condensate pick up the same physical light field as the rock.

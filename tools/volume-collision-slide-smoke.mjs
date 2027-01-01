@@ -2,7 +2,7 @@ import {createServer} from 'node:http';
 import {readFile,mkdtemp,writeFile,mkdir,rm} from 'node:fs/promises';
 import {tmpdir} from 'node:os';
 import {join,resolve,extname,sep} from 'node:path';
-import {spawn} from 'node:child_process';
+import {spawn,execFileSync} from 'node:child_process';
 import assert from 'node:assert/strict';
 import {createMatch,addPlayer} from '../shared/simulation/match.js';
 import {serializeVolumeMatch} from '../shared/simulation/volume-match.js';
@@ -31,7 +31,7 @@ try{
  // All following movement is real D key input to the authoritative worker.
  const match=createMatch(0,7,{volume:true}),player=addPlayer(match,'local'),world=match.volumeWorld,core=match.units.find(p=>p.kind==='relay'),x=core.x+32,y=core.y-11;
  const ground=physicalVolumeGridGround(world,x,y,{accurate:true}),pos=vadd(ground,vscale(vnorm(ground),3)),target=physicalVolumeGridGround(world,x+80,y+60,{accurate:true}),up=vnorm(pos),delta=vsub(target,pos),heading=vnorm(vsub(delta,vscale(up,vdot(delta,up)))),frame=planetTangentBasis(pos,heading),yaw=-Math.PI/6,forward=vadd(vscale(heading,Math.sin(yaw)),vscale(frame.right,-Math.cos(yaw)));
- player.volumeActor=createVolumePlayer(world,{position:pos,forward});const raw=serializeVolumeMatch(match),expectedVersion=JSON.parse(await readFile(resolve('package.json'),'utf8')).version,expectedCommit=process.env.EXPECTED_COMMIT??'dev';
+ player.volumeActor=createVolumePlayer(world,{position:pos,forward});const raw=serializeVolumeMatch(match),expectedVersion=JSON.parse(await readFile(resolve('package.json'),'utf8')).version,expectedCommit=process.env.EXPECTED_COMMIT??(()=>{try{return execFileSync('git',['rev-parse','--short=7','HEAD'],{encoding:'utf8'}).trim();}catch{return 'dev';}})();
  await call('Page.enable');await call('Runtime.enable');await call('Emulation.setDeviceMetricsOverride',{width:1280,height:800,deviceScaleFactor:1,mobile:false});
  await call('Page.addScriptToEvaluateOnNewDocument',{source:`if(!sessionStorage.getItem('slideFixture')){localStorage.setItem('ashfall.volume.v2.7',${JSON.stringify(JSON.stringify(raw))});sessionStorage.setItem('slideFixture','1');}`});await call('Page.navigate',{url:base+'/?seed=7'});
  const start=await until(async()=>{const s=await state();return s?.position&&s?.label&&s;},'real sphere and HUD');const before=radialToVolumeGrid(start.position);assert.equal(start.label,expectedVersion+' · '+expectedCommit);assert.ok(start.rect.x<20&&start.rect.bottom>start.height-20&&start.rect.width>40);assert.ok(Math.abs(start.yaw-yaw)<.01);assert.ok(Math.abs(before.x-x)<3&&Math.abs(before.y-y)<3);await shot('01-core-before-slide');

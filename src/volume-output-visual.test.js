@@ -1,6 +1,6 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
-import {volumeOutputGeometry,projectVolumeOutput} from './volume-output-visual.js';
+import {volumeOutputGeometry,projectVolumeOutput,volumeOutputRaster} from './volume-output-visual.js';
 import {unit,outputCell,rotateOutput} from '../shared/simulation/factory.js';
 import {createPlanetVolume} from '../shared/simulation/planet-volume.js';
 import {canonicalVolumeCell,VOLUME_GRID_SIZE,volumeUnitCenter} from '../shared/simulation/volume-grid.js';
@@ -14,4 +14,13 @@ test('the actual outlet chevron lies inside its real receiving cell for each fac
   }
   assert.equal(p.dir,dir);assert.equal(p.portLane,0);
  }
+});
+
+
+test('outlet pixel raster reuses a translated or proportionally zoomed pose but invalidates direction, power and fog',()=>{
+ const base={tip:{x:320,y:220,scale:1.2},chevron:[{x:316,y:219},{x:318,y:214},{x:320,y:220},{x:322,y:214},{x:324,y:219}]};
+ const shifted={tip:{x:base.tip.x+100,y:base.tip.y-80,scale:base.tip.scale*1.6},chevron:base.chevron.map(q=>({x:420+(q.x-320)*1.6,y:140+(q.y-220)*1.6}))};
+ const a=volumeOutputRaster(base,true,.1),b=volumeOutputRaster(shifted,true,.1);assert.equal(a.key,b.key);assert.ok(Math.abs(a.step*1.6-b.step)<1e-8);
+ assert.notEqual(a.key,volumeOutputRaster(base,false,.1).key);assert.notEqual(a.key,volumeOutputRaster(base,true,.4).key);
+ const turn={...base,chevron:base.chevron.map(q=>({x:base.tip.x+(q.y-base.tip.y),y:base.tip.y-(q.x-base.tip.x)}))};assert.notEqual(a.key,volumeOutputRaster(turn,true,.1).key);
 });

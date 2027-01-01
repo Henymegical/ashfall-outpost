@@ -19,10 +19,13 @@ test('real SDK rejoin retires the received backlog on both peers without stale m
  a.reconnection.minUptime=0;let reconnected=false;a.onReconnect(()=>{reconnected=true;a.send('volume-ready',{});});
  for(let seq=1;seq<=6;seq++)a.send(COMMAND_MESSAGE,{type:'volume-move',seq,x:0,y:1,yaw:0});
  await until(()=>author.volumeMove.seq===6&&author.volumeQueue.length>0,'final received input queued');console.log('INPUT_BACKLOG',author.volumeQueue.length,author.volumeAck);
- const atDrop=[...author.volumeActor.position];a.connection.close(CloseCode.MAY_TRY_RECONNECT);
- await until(()=>!author.connected,'drop observed');console.log('INPUT_DROP',author.volumeAck);assert.equal(author.volumeAck,6);assert.equal(author.volumeQueue.length,0);
+ const beforeClose=[...author.volumeActor.position];a.connection.close(CloseCode.MAY_TRY_RECONNECT);
+ await until(()=>!author.connected,'drop observed');const atDrop=[...author.volumeActor.position];console.log('INPUT_DROP',author.volumeAck,'pre-disconnect movement',vlength(vsub(atDrop,beforeClose)));assert.equal(author.volumeAck,6);assert.equal(author.volumeQueue.length,0);
  await until(()=>reconnected&&actor(a)?.connected&&actor(b)?.connected&&actor(a).ack===6&&actor(b).ack===6,'both peers get retired ack');
- await delay(200);assert.ok(vlength(vsub(author.volumeActor.position,atDrop))<15,'old backlog not replayed');
+ // The transport can legitimately process movement before the server observes
+ // the close. Compare against the actual authoritative disconnected position,
+ // not the instant the client asked to close.
+ await delay(200);assert.ok(vlength(vsub(author.volumeActor.position,atDrop))<3,'old backlog not replayed after authoritative disconnect');
  a.send(COMMAND_MESSAGE,{type:'volume-move',seq:7,x:0,y:1,yaw:0});
  await until(()=>actor(a)?.ack===7&&actor(b)?.ack===7,'new input works');
 });

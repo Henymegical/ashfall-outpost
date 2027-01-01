@@ -3,6 +3,13 @@ import {VOLUME_FOG_GLSL_COLOR} from './volume-distance-fog.js';
 import {createVolumePixelDepthLayer,volumePixelStep} from './volume-pixel-depth-layer.js';
 
 const STRIDE=14;
+// Static machinery keeps identical world transforms, fade and fog even while
+// the view turns. Do not resubmit those instance records to the driver.
+export function volumeRigidUploadChanged(previous,count,data,nextCount){
+ if(count!==nextCount||!previous||previous.length<nextCount*STRIDE)return true;
+ const n=nextCount*STRIDE;for(let i=0;i<n;i++)if(previous[i]!==data[i])return true;
+ return false;
+}
 const vertex=`precision highp float;
 attribute vec3 aPosition,aOrigin,aX,aY,aZ;attribute vec4 aColor;attribute vec2 aFadeFog;
 uniform vec3 uEye,uView,uRight,uUp;uniform vec2 uSize;uniform float uScale,uNear,uFar,uDistance,uPerspective,uBias;
@@ -29,7 +36,7 @@ export function createVolumeRigidBatch(scene,state){
  const init=()=>{program=makeProgram(gl);attrs=Object.fromEntries(['Position','Color','Origin','X','Y','Z','FadeFog'].map(k=>[k,gl.getAttribLocation(program,'a'+k)]));u=Object.fromEntries(['Eye','View','Right','Up','Size','Scale','Near','Far','Distance','Perspective','Bias'].map(k=>[k,gl.getUniformLocation(program,'u'+k)]));};
  try{init();}catch(e){console.warn('Direct rigid fallback',e.message);pixels?.destroy();return null;}
  const upload=data=>{const b=gl.createBuffer();gl.bindBuffer(gl.ARRAY_BUFFER,b);gl.bufferData(gl.ARRAY_BUFFER,data,gl.STATIC_DRAW);return b;};
- const group=(key,detail,make)=>{let g=groups.get(key);if(!g){const model=make();if(!model)return null;g={model,detail,frame,count:0,capacity:16,data:new Float32Array(16*STRIDE),instances:gl.createBuffer(),body:upload(model.vertices),ink:upload(model.lines)};groups.set(key,g);}g.frame=frame;return g;};
+ const group=(key,detail,make)=>{let g=groups.get(key);if(!g){const model=make();if(!model)return null;g={model,detail,frame,count:0,capacity:16,data:new Float32Array(16*STRIDE),uploaded:null,uploadedCount:0,instances:gl.createBuffer(),body:upload(model.vertices),ink:upload(model.lines)};groups.set(key,g);}g.frame=frame;return g;};
  const add=(g,point,axes,opacity,fog)=>{if(!g)return;if(g.count>=g.capacity){g.capacity*=2;const data=new Float32Array(g.capacity*STRIDE);data.set(g.data);g.data=data;}const i=g.count++*STRIDE;g.data.set(point,i);g.data.set(axes.chartX,i+3);g.data.set(axes.chartY,i+6);for(let j=0;j<3;j++)g.data[i+9+j]=axes.up[j]*Math.SQRT2;g.data[i+12]=opacity;g.data[i+13]=fog;};
  const api={get enabled(){return available&&!renderer.contextLost&&(!pixels||pixels.enabled);},get metrics(){return metrics;},
   begin(){frame++;for(const g of groups.values())g.count=0;},
@@ -49,14 +56,19 @@ export function createVolumeRigidBatch(scene,state){
  const pass=scene.add.graphics().setName('volume-instanced-rigid-pass').setDepth(9500);
  const remove=g=>{for(const b of [g.instances,g.body,g.ink])if(b)gl.deleteBuffer(b);};
  pass.renderWebGL=r=>{
-  const c=state.camera,m={instances:0,bodyGroups:0,detailGroups:0,drawCalls:0,bytes:0,submissionMs:0};metrics=m;
+  const c=state.camera,m={instances:0,bodyGroups:0,detailGroups:0,drawCalls:0,bytes:0,uploadedBytes:0,uploadedGroups:0,reusedGroups:0,submissionMs:0};metrics=m;
   if(!api.enabled||!c||!state.surfaceDepthReady)return;let any=false;for(const g of groups.values())if(g.count){any=true;break;}if(!any)return;const start=performance.now();r.pipelines.clear();let pixelContext=null;
   try{
    if(pixels&&volumePixelStep(c)>1){pixelContext=pixels.begin(c);if(!pixelContext)return;Object.assign(m,{pixelWidth:pixelContext.pixelWidth,pixelHeight:pixelContext.pixelHeight,pixelStep:pixelContext.step});}else m.pixelStep=1;
    gl.useProgram(program);gl.colorMask(true,true,true,true);gl.enable(gl.DEPTH_TEST);gl.depthFunc(gl.LEQUAL);gl.disable(gl.CULL_FACE);gl.enable(gl.BLEND);gl.blendFunc(gl.ONE,gl.ONE_MINUS_SRC_ALPHA);
    gl.uniform3fv(u.Eye,c.eye);gl.uniform3fv(u.View,c.view);gl.uniform3fv(u.Right,c.right);gl.uniform3fv(u.Up,c.up);gl.uniform2f(u.Size,c.width,c.height);gl.uniform1f(u.Scale,c.scale);gl.uniform1f(u.Near,c.near);gl.uniform1f(u.Far,c.far);gl.uniform1f(u.Distance,c.distance);gl.uniform1f(u.Perspective,c.perspective??1);
    const base=(b,mode,count,n)=>{if(!count)return;gl.bindBuffer(gl.ARRAY_BUFFER,b);gl.enableVertexAttribArray(attrs.Position);gl.vertexAttribPointer(attrs.Position,3,gl.FLOAT,false,28,0);gl.enableVertexAttribArray(attrs.Color);gl.vertexAttribPointer(attrs.Color,4,gl.FLOAT,false,28,12);instanced(mode,0,count/7,n);m.drawCalls++;};
-   for(const g of groups.values())if(g.count){if(g.detail)m.detailGroups++;else {m.instances+=g.count;m.bodyGroups++;}m.bytes+=g.count*STRIDE*4;gl.bindBuffer(gl.ARRAY_BUFFER,g.instances);gl.bufferData(gl.ARRAY_BUFFER,g.data.subarray(0,g.count*STRIDE),gl.DYNAMIC_DRAW);}
+   for(const g of groups.values())if(g.count){if(g.detail)m.detailGroups++;else {m.instances+=g.count;m.bodyGroups++;}m.bytes+=g.count*STRIDE*4;
+    if(volumeRigidUploadChanged(g.uploaded,g.uploadedCount,g.data,g.count)){
+     const payload=g.data.subarray(0,g.count*STRIDE);gl.bindBuffer(gl.ARRAY_BUFFER,g.instances);gl.bufferData(gl.ARRAY_BUFFER,payload,gl.DYNAMIC_DRAW);
+     if(!g.uploaded||g.uploaded.length<g.capacity*STRIDE)g.uploaded=new Float32Array(g.capacity*STRIDE);g.uploaded.set(payload);g.uploadedCount=g.count;m.uploadedBytes+=payload.byteLength;m.uploadedGroups++;
+    }else m.reusedGroups++;
+   }
    // Submit every solid triangle before any ink, so an outline behind
    // another building cannot draw over the nearer opaque structure.
    for(const ink of [false,true]){gl.depthMask(Boolean(pixelContext)||!ink);gl.uniform1f(u.Bias,ink?.12:0);if(ink)gl.lineWidth(1);

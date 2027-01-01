@@ -24,6 +24,13 @@ export const VOLUME_AMBIENT_PARTICLES=Object.freeze({
  sulfur:{kind:K.dust,color:[.76,.58,.29],size:[1.6,4.5],speed:6,life:[4,8],opacity:.38},
  deep:{kind:K.ion,color:[.67,.50,.96],size:[1.3,3.5],speed:4,life:[4,8],opacity:.47},
 });
+// Local reproductive motes are brighter than background aerosols but still
+// physically occluded. A tighter emission cadence avoids a swarm around a
+// single plant; a solid pixel core survives the terrain's reduced framebuffer.
+export function volumeFloraParticleProfile(biome,cave=false){
+ const base=VOLUME_AMBIENT_PARTICLES[biome]??VOLUME_AMBIENT_PARTICLES.garden;
+ return {kind:K.pollen,color:base.color.map(v=>.20+v*.93),size:cave?[4.4,6.2]:[5.0,7.0],life:[3.0,5.0],opacity:.90,speed:5};
+}
 export function volumeParticleEmitterActive(p){
  if(!p||p.hp===0)return false;
  if(p.kind==='missionyard')return missionDepartureVisual(p).active;
@@ -116,8 +123,8 @@ export function attachVolumeParticles(scene,state){
    for(let i=0;i<budget;i++){const p=candidates[unitCursor++%candidates.length];if(volumeParticleEmitterActive(p))emitUnit(p);}
   }
   if(floraClock>.27){floraClock%=.27;const depth=volumeDepth(world,state.actor.position),underground=depth>35&&(state.camera?.cutaway??state.cutaway??0)>.28,source=underground?caveFlora:flora;
-   if(source.length){let budget=organic.take(Math.min(4,source.length*2));while(budget--){const p=source[underground?caveCursor++%source.length:floraCursor++%source.length],ground=underground?p.point:p.volumeLastPoint,frame=planetTangentBasis(ground),a=r()*Math.PI*2,l=underground?between(12,26):between(18,34),point=vadd(ground,randomOffset(frame,Math.cos(a)*l,Math.sin(a)*l,underground?between(28,38):Math.min(108,(p.artHeight??40)*1.4)+between(2,12))),profile=VOLUME_AMBIENT_PARTICLES[underground?p.biome:surfaceBiomeAt(world,vnorm(ground))]??VOLUME_AMBIENT_PARTICLES.garden;
-    if(sampleVolumeDensity(world,point)>0)continue;spawn(point,frame,{kind:K.spore,color:profile.color.map(v=>.12+v*1.25),size:between(3.6,6.0),life:between(3,5.5),opacity:.85,speed:6,up:between(2,6),gravity:0,priority:1,source:underground?'cave-flora':'surface-flora',cave:underground});
+   if(source.length){let budget=organic.take(Math.min(3,source.length));while(budget--){const p=source[underground?caveCursor++%source.length:floraCursor++%source.length],ground=underground?p.point:p.volumeLastPoint,frame=planetTangentBasis(ground),a=r()*Math.PI*2,l=underground?between(16,30):between(23,39),point=vadd(ground,randomOffset(frame,Math.cos(a)*l,Math.sin(a)*l,underground?between(28,38):Math.min(108,(p.artHeight??40)*1.4)+between(4,14))),profile=volumeFloraParticleProfile(underground?p.biome:surfaceBiomeAt(world,vnorm(ground)),underground);
+    if(sampleVolumeDensity(world,point)>0)continue;spawn(point,frame,{...profile,size:between(...profile.size),life:between(...profile.life),up:between(2,5),gravity:0,priority:1,source:underground?'cave-flora':'surface-flora',cave:underground});
    }}
   }
   // Actual movement produces occasional fine regolith at a foot contact,

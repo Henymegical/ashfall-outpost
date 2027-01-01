@@ -49,7 +49,12 @@ try{
  assert.ok(candidate,'legal build on actual ground at low orbit');
  await pointer(candidate.q);await shot('02b-free-camera-build-preview');await pointer(candidate.q,'mousePressed',{button:'left',clickCount:1});await pointer(candidate.q,'mouseReleased',{button:'left',clickCount:1});
  await until(()=>get("s.units.some(u=>u.kind==='belt'&&u.x==="+candidate.cell.x+"&&u.y==="+candidate.cell.y+")"),'actual authoritative belt at selected cell',400);
- await shot('02c-free-camera-built');await call('Input.dispatchKeyEvent',{type:'keyDown',key:'Escape',code:'Escape',windowsVirtualKeyCode:27});await call('Input.dispatchKeyEvent',{type:'keyUp',key:'Escape',code:'Escape',windowsVirtualKeyCode:27});console.log('VOLUME_NORMAL_CAMERA_BUILD_PASS',JSON.stringify(candidate.cell));
+ await shot('02c-free-camera-built');
+ // A build acknowledgement may clear placement before Escape. In that case
+ // Escape legitimately opens the terminal; resume instead of testing motion
+ // against a paused world. The game behavior is checked independently.
+ const esc=async()=>{await call('Input.dispatchKeyEvent',{type:'keyDown',key:'Escape',code:'Escape',windowsVirtualKeyCode:27});await call('Input.dispatchKeyEvent',{type:'keyUp',key:'Escape',code:'Escape',windowsVirtualKeyCode:27});};
+ await esc();await wait(350);if(await get('v.menuOpen')){await evaluate('document.querySelector("#pause-close").click()');await until(()=>get('!v.menuOpen'),'resume after legitimate pause',100);}await until(()=>get('!s.building&&!v.menuOpen'),'placement cancelled and ordinary input available',150);console.log('VOLUME_NORMAL_CAMERA_BUILD_PASS',JSON.stringify(candidate.cell));
  const heading=vadd(vscale(low.frame.forward,Math.cos(low.camera.yaw)),vscale(low.frame.right,-Math.sin(low.camera.yaw))),key=async(k,down)=>call('Input.dispatchKeyEvent',{type:down?'keyDown':'keyUp',code:'Key'+k,key:k.toLowerCase(),windowsVirtualKeyCode:k.charCodeAt(0)});
  await key('W',true);let moved=await until(async()=>{const p=await state();return p?.travel>low.travel+22&&p;},'actual camera-relative movement',300);await key('W',false);const delta=vsub(moved.position,low.position),flat=vsub(delta,vscale(low.frame.up,vdot(delta,low.frame.up)));assert.ok(vdot(vnorm(flat),vnorm(heading))>.75,'W follows currently displayed free view');await shot('03-camera-relative-motion');
  await evaluate("document.querySelector('#volume-camera-reset').click()");const reset=await until(async()=>{const p=await state();return p?.rig.enabled&&Math.abs(p.rig.yawOffset)<.001&&Math.abs(p.rig.pitchOffset)<.001&&p;},'reset smooth return to standard camera',500);assert.ok(Math.abs(reset.camera.pitch-Math.PI/4)<.03);await shot('04-reset-camera');
