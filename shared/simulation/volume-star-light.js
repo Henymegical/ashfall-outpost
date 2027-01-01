@@ -14,6 +14,14 @@ export function volumeStarDirection(clock=0){
 // Inverse of the rotating planet's photometric frame: distant background
 // stars remain fixed relative to the primary star rather than the camera.
 export function volumeCelestialDirection(direction,clock=0){const a=volumeSolarPhase(clock),c=Math.cos(a),s=Math.sin(a),[x,y,z]=direction;return [x*c-z*s,y,z*c+x*s];}
+// Rotation is about the world's Y axis. Local apparent solar time is the
+// hour angle on that equatorial plane, not the global preview phase. At
+// either rotation pole longitude (and hence local solar time) is undefined.
+export function volumeLocalSolarMinute(point,direction){
+ const p=vnorm(point),star=vnorm(direction);if(Math.hypot(p[0],p[2])<1e-6||Math.hypot(star[0],star[2])<1e-6)return null;
+ const angle=Math.atan2(star[0]*p[2]-star[2]*p[0],star[0]*p[0]+star[2]*p[2]);
+ const minute=(720+angle*720/Math.PI+1440)%1440;return Math.floor(minute+1e-9)%1440;
+}
 const smooth=(a,b,x)=>{const t=Math.max(0,Math.min(1,(x-a)/(b-a)));return t*t*(3-2*t);};
 // Surface daylight is radial, independent of the mesh's/camera's orientation.
 // Direct illumination disappears below the physical horizon; diffuse sky

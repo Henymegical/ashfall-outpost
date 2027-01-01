@@ -1,5 +1,5 @@
 import test from 'node:test';import assert from 'node:assert/strict';
-import {volumeStarDirection,volumeCelestialDirection,volumeStarIllumination,volumeStarObjectTint,solarClock,VOLUME_SOLAR_PERIOD_MS} from './volume-star-light.js';
+import {volumeStarDirection,volumeCelestialDirection,volumeStarIllumination,volumeStarObjectTint,volumeLocalSolarMinute,solarClock,VOLUME_SOLAR_PERIOD_MS} from './volume-star-light.js';
 import {createMatch,stepMatch} from './match.js';import {serializeVolumeMatch} from './volume-match.js';import {projectMatch} from '../protocol/match-state.js';import {vnorm,vdot,vlength,vscale} from './planet-volume.js';
 test('world star unit direction, opposing hemispheres and day cycle',()=>{
  const s=volumeStarDirection(0),later=volumeStarDirection(VOLUME_SOLAR_PERIOD_MS/2);assert.ok(Math.abs(vlength(s)-1)<1e-10);assert.ok(vdot(s,later)<0);assert.deepEqual(volumeStarDirection(VOLUME_SOLAR_PERIOD_MS),s);
@@ -11,3 +11,8 @@ test('solar clock advances only simulation, survives restore and appears in prot
 });
 
 test('distant starfield rotates with the same authoritative world phase, not the camera',()=>{const initial=volumeStarDirection(0);for(const t of [12300,180000,420000,1000000]){const inertial=volumeCelestialDirection(volumeStarDirection(t),t);assert.ok(inertial.every((n,i)=>Math.abs(n-initial[i])<1e-10));}});
+
+
+test('local apparent solar time is determined by the actual rotation axis and geographic longitude',()=>{
+ const star=volumeStarDirection(0),equator=vnorm([star[0],0,star[2]]),opposite=vscale(equator,-1);assert.equal(volumeLocalSolarMinute(equator,star),720);assert.equal(volumeLocalSolarMinute(opposite,star),0);assert.equal(volumeLocalSolarMinute(equator,volumeStarDirection(VOLUME_SOLAR_PERIOD_MS/4)),1080);assert.equal(volumeLocalSolarMinute(equator,volumeStarDirection(VOLUME_SOLAR_PERIOD_MS*3/4)),360);assert.equal(volumeLocalSolarMinute([0,1,0],star),null);assert.equal(volumeLocalSolarMinute([0,-1,0],star),null);assert.equal(volumeLocalSolarMinute([equator[0]*.5,.866,equator[2]*.5],star),720);
+});

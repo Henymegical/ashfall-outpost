@@ -1,6 +1,6 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
-import {createVolumeSolarPreview,solarPreviewMinute,solarPreviewLabel,solarElevationLabel} from './volume-solar-preview.js';
+import {createVolumeSolarPreview,solarPreviewMinute,solarPreviewLabel,solarElevationLabel,solarLocalTimeLabel} from './volume-solar-preview.js';
 import {VOLUME_SOLAR_PERIOD_MS,volumeStarDirection} from '../shared/simulation/volume-star-light.js';
 test('visual clock follows authoritative phase by default and reset restores sync',()=>{
  const s=createVolumeSolarPreview();assert.equal(s.advance(40000,100),40000);assert.ok(s.synchronized);s.seek(.5);assert.equal(s.clock,VOLUME_SOLAR_PERIOD_MS/2);assert.equal(s.synchronized,false);assert.equal(s.advance(40000,200),VOLUME_SOLAR_PERIOD_MS/2+200);s.reset(47000);assert.equal(s.clock,47000);assert.equal(s.rate,1);assert.ok(s.synchronized);
@@ -14,4 +14,8 @@ test('all 1440 slider positions keep the exact minute and label without rounding
 });
 test('pause restores the actual preview speed and reset restores synchronized 1x',()=>{
  const s=createVolumeSolarPreview();s.advance(1000);s.setRate(3.75);assert.equal(s.togglePause(),0);assert.equal(s.advance(40000,500),1000);assert.equal(s.togglePause(),3.75);assert.equal(s.advance(40000,400),2500);s.reset(3000);assert.equal(s.togglePause(),0);assert.equal(s.togglePause(),1);
+});
+
+ test('local time label varies with longitude while global phase remains unchanged',()=>{
+ const star=volumeStarDirection(0),p=[star[0],0,star[2]];assert.equal(solarPreviewLabel(0),'00:00');assert.equal(solarLocalTimeLabel(0,p),'12:00');assert.equal(solarLocalTimeLabel(0,p.map(n=>-n)),'00:00');assert.equal(solarLocalTimeLabel(0,[0,1,0]),'полюс');
 });
