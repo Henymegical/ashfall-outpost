@@ -39,6 +39,8 @@ export function createHostedPreview({accessKey,secret,secure=true,dist=resolve('
   // Only immutable release identifiers are public; room and player state
   // stay behind the existing cookie-protected preview-status endpoint.
   app.get('/healthz',(_req,res)=>{res.set('X-Exostratum-Version',releaseVersion);if(deployedCommit)res.set('X-Exostratum-Commit',deployedCommit.slice(0,7));return res.status(200).type('text').send('ok');});
+  // Body fallback for proxies that omit custom health-response headers.
+  app.get('/release-info',(_req,res)=>res.json({version:releaseVersion,...(deployedCommit?{commit:deployedCommit.slice(0,7)}:{})}));
   // Authenticated, minimal health of the preview room. The owner can check
   // whether a manual deploy would interrupt a session without entering it.
   // No room IDs, player IDs, game state or credentials are returned.
@@ -66,7 +68,7 @@ export function createHostedPreview({accessKey,secret,secure=true,dist=resolve('
   const http=transport.server,delegates=http.listeners('request');http.removeAllListeners('request');
   http.on('request',(req,res)=>{
    const path=(req.url??'/').split('?')[0];res.setHeader('Cache-Control','private, no-store');res.setHeader('X-Content-Type-Options','nosniff');res.setHeader('Referrer-Policy','same-origin');res.setHeader('X-Frame-Options','DENY');
-   if(!validCookie(req)&&path!=='/healthz'&&path!=='/login'){
+   if(!validCookie(req)&&path!=='/healthz'&&path!=='/release-info'&&path!=='/login'){
     if(req.method==='GET'&&!path.startsWith('/matchmake/')){res.writeHead(401,{'Content-Type':'text/html; charset=utf-8'});res.end(loginPage(localReturnPath(req.url)));return;}
     res.writeHead(401,{'Content-Type':'application/json'});res.end(JSON.stringify({error:'Private preview: sign in first'}));return;
    }

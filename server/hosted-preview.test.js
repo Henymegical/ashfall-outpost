@@ -25,7 +25,8 @@ test('protected hosted preview blocks static and matchmaking without login; two 
  const origin='http://127.0.0.1:'+preview.transport.server.address().port,roomPath='/matchmake/create/'+ROOM_NAME,options={world:'volume',version:PROTOCOL_VERSION,seed:7};
  const post=(path,body,headers={})=>fetch(origin+path,{method:'POST',headers:{Origin:origin,...headers},body,redirect:'manual'});
  const health=await fetch(origin+'/healthz');assert.equal(health.status,200);assert.equal(await health.text(),'ok');assert.equal(health.headers.get('x-exostratum-version'),version);assert.equal(health.headers.get('x-exostratum-commit'),commit.slice(0,7));
- assert.equal((await fetch(origin+'/')).status,401);assert.equal((await fetch(origin+'/fixture.js')).status,401);assert.equal((await fetch(origin+'/preview-status')).status,401);
+ const release=await fetch(origin+'/release-info');assert.equal(release.status,200);assert.equal(release.headers.get('cache-control'),'private, no-store');assert.deepEqual(await release.json(),{version,commit:commit.slice(0,7)});
+ assert.equal((await fetch(origin+'/')).status,401);assert.equal((await fetch(origin+'/fixture.js')).status,401);assert.equal((await fetch(origin+'/preview-status')).status,401);assert.equal((await fetch(origin+'/release-info/extra')).status,401);
  assert.equal((await post(roomPath,JSON.stringify(options),{'Content-Type':'application/json'})).status,401);
  const login=await post('/login',new URLSearchParams({key:'fixture-access-key',next:'/?world=volume&coop=online'}));assert.equal(login.status,303);assert.equal(login.headers.get('location'),'/?world=volume&coop=online');
  const cookie=login.headers.get('set-cookie').split(';')[0];assert.ok(cookie);
