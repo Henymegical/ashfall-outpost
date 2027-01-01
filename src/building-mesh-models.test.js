@@ -34,7 +34,7 @@ test('planetary basic buildings have distinct reusable geometry and no natural m
  const {volumeBuildingMeshEligible}=await import('./building-mesh-models.js');
  const {VOLUME_BASIC_BUILDINGS}=await import('../shared/simulation/factory.js');
  const active=Object.entries(footprints).filter(([kind,[w,h]])=>volumeBuildingMeshEligible(kind,w*CELL,h*CELL)).map(([kind])=>kind);
- assert.deepEqual([...active].sort(),[...VOLUME_BASIC_BUILDINGS,'freight','feeder','battery','cooler'].sort());
+ assert.deepEqual([...active].sort(),[...VOLUME_BASIC_BUILDINGS,'freight','feeder','battery','cooler','assembler'].sort());
  for(const kind of active){const [w,h]=footprints[kind],mesh=buildingMeshModel(kind,w*CELL,h*CELL);assert.ok(mesh.vertices.length>0&&mesh.lines.length>0);assert.ok(Object.values(mesh).every(v=>v.every(Number.isFinite)));}
  assert.equal(volumeBuildingMeshEligible('tree',128,128),false);assert.equal(volumeBuildingMeshEligible('crystal',128,128),false);
 });
@@ -69,3 +69,5 @@ test('liquid radiator is a real finned body with mounted coolant and mode indica
  const {volumeBuildingMeshEligible,buildingMechanismModel}=await import('./building-mesh-models.js');assert.equal(volumeBuildingMeshEligible('cooler',64,64),true);assert.equal(buildingMeshEligible('cooler',64,64),false);
  const body=buildingMeshModel('cooler',64,64),dry=buildingMechanismModel('cooler',64,64,2,{charge:0,mode:'dry'}),wet=buildingMechanismModel('cooler',64,64,2,{charge:4,mode:'cooling'});assert.ok(body.vertices.length>1500&&body.lines.length>0&&body.shadow.length>0);assert.notDeepEqual(dry.vertices,wet.vertices);assert.ok(Math.max(...body.vertices.filter((_,i)=>i%7===2))<=50.1);
 });
+
+ test('assembly workshop is rigid and its bounded mounted head and actual component tint animate',async()=>{const {volumeBuildingMeshEligible,buildingMechanismModel}=await import('./building-mesh-models.js');assert.equal(volumeBuildingMeshEligible('assembler',64,64),true);assert.equal(buildingMeshEligible('assembler',64,64),false);const body=buildingMeshModel('assembler',64,64),rest=buildingMechanismModel('assembler',64,64,2,{powered:true,active:false,process:'wire'}),work=buildingMechanismModel('assembler',64,64,2,{powered:true,active:true,phase:.5,process:'wire'});assert.ok(body.vertices.length>1500&&body.lines.length>0&&body.shadow.length>0);assert.notDeepEqual(rest.vertices,work.vertices);assert.ok(Math.max(...body.vertices.filter((_,i)=>i%7===2))<=57.1);assert.ok(Math.max(...work.vertices.filter((_,i)=>i%7===2))<=57.1);});

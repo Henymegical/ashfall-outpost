@@ -125,7 +125,7 @@ export function buildingStatus(p,{coreHealth,scanner,health=100,rocketModules,sa
       progress=p.freightCount>0?clamp((p.elapsed??0)/freightDuration(p.freightDepth)):0;progressLabel='Подъём груза';break;
     case 'assembler': {
       const state=assemblyState(p),recipe=state.recipe;
-      detail=recipe?assemblyDescription(recipe):'Выберите операцию';
+      detail=recipe?(p.volumeGrid?'14 кВт · ':'')+assemblyDescription(recipe):'Выберите операцию';
       if(connected)title=state.full?'Выход заполнен':state.missing.length?'Нужны материалы: '+state.missing.map(m=>resources[m.key]+' ×'+m.count).join(', '):recipe?.name??'Выберите операцию';
       progress=recipe?clamp((p.elapsed??0)/recipe.ms):null;progressLabel='Цикл сборки';break;
     }

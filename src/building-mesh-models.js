@@ -1,7 +1,7 @@
 import {beltTrackPoint} from './belt-track-geometry.js';
 // Rigid low-poly visual bodies. Coordinates are in the same world units as
 // the existing sprite artists; no simulation or placement fields are changed.
-export const MESH_KINDS=Object.freeze(['relay','drill','furnace','machine','turret','dock','belt','crate','lamp','freight','feeder','battery','cooler']);
+export const MESH_KINDS=Object.freeze(['relay','drill','furnace','machine','turret','dock','belt','crate','lamp','freight','feeder','battery','cooler','assembler']);
 export const isMeshKind=kind=>MESH_KINDS.includes(kind);
 // Design rule, not a list of arbitrary exceptions: a rigid modeled object
 // must occupy strictly more than four construction-grid cells.
@@ -152,6 +152,21 @@ class Model {
     for(const y of [-8,5])this.box(10,y,5,3,7,4,[0xb19c79,0x837057,0x574b47]);
     for(let i=0;i<4;i++)this.box(-13+i*2,-6,1,12,7.02,.35,[0x706b6b,0x706b6b,0x706b6b]);
   }
+  assembler(w,h){
+    // Low open assembly bench: tray, separate copper feed spool and mounted
+    // traversing head. The same geometry is reused across all camera angles.
+    this.chassis(w,h);this.box(-26,-23,52,46,6,14,[0x777e81,0x535f69,0x333e4b]);
+    this.box(-25,-22,50,44,20,5,[0x9ca6a2,0x66767b,0x424e56]);
+    this.box(-21,-17,30,34,25,3,[0x536b72,0x3e555d,0x303b45]);
+    for(let y=-13;y<=13;y+=8)this.box(-19,y,26,2,28,2,[0x80999b,0x455b61,0x39464d]);
+    this.box(11,-18,11,36,25,30,[0x6d8287,0x475f68,0x354751]);
+    this.box(-20,-17,41,9,47,10,[0x8c9795,0x596c73,0x394a54]);
+    for(const x of [-16,4])this.cylinder(x,-12,28,2.4,19,0xc0a086,0x796259,8);
+    this.cylinder(-18,10,28,7,8,0xe0b68a,0x985e45,10);
+    this.cylinder(-18,10,36,7.8,1.8,0xb0a491,0x6b6661,10);
+    this.cylinder(-18,10,37.8,2.2,1.4,0x63514b,0x433941,8);
+    this.panels(10,23.2,12,10,9,0x435762);this.panels(-19,22.9,12,13,3,0x32424b);
+  }
   cooler(w,h){
     // Open radiator bank, copper manifolds, ceramic pump housing and
     // shaded gaps through the fins. No decorative particle emitters.
@@ -287,6 +302,14 @@ export function buildingMechanismModel(kind,w,h,bodyDir=2,state={}){
   lens(0,12.6,9,7,3,on&&active?0x9fe5c2:amber);
   const t=active?Math.max(0,Math.min(1,phase)):0;
   m.box(5-t*12,-4,3.8,8,7.5,2,[on?0x95b6a6:0x647677,0x596d6a,0x3c474d]);
+ }else if(kind==='assembler'){
+  const t=active?Math.max(0,Math.min(1,phase)):0,y=-8+t*12,z=45-(active?4*Math.sin(t*Math.PI):0);
+  m.box(-9,-12,10,6,48,5,[0xa2b4ad,0x71888b,0x495d65]);
+  m.beam([-4,-9,50],[-4,y,50],1.8,0xa0b0ae);
+  m.cylinder(-4,y,z,2.5,50-z,0xacb9b1,0x657980,8);m.cylinder(-4,y,z-3,3.8,3,active?0xe1b182:0x778784,0x49565d,8);
+  const material=state.process==='wire'?0xb78a60:state.process==='contact'?0xc5aea3:state.process==='mechanism'?0x9caba8:state.process==='circuit'?0x7d9e8d:0x9ba69b;
+  if(active)m.box(-8,y-3,8,6,30,2,[material,0x5d686a,0x39464d]);
+  lens(11,24.1,13,8,4,active?0xa9d9b2:amber);
  }else if(kind==='cooler'){
   const wet=Math.max(0,Math.min(4,Number(state.charge)||0)),mode=state.mode;
   for(let i=0;i<4;i++)m.panels(-21+i*3.4,27.3,2.6,20,5,i<wet?0x8fc7cc:0x344953);

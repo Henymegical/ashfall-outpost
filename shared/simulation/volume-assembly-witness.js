@@ -1,0 +1,7 @@
+// A small authoritative provenance ledger for fresh, assembled products.
+// Tags travel along belts, never with backpacks or already-counted warehouses.
+export const VOLUME_ASSEMBLY_EVIDENCE=Object.freeze({wire:['wireProduced','wireDelivered'],contact:['contactProduced','contactDelivered'],mechanism:['mechanismProduced','mechanismDelivered'],circuit:['circuitProduced','circuitDelivered'],cell:['cellProduced','cellDelivered']});
+const int=n=>Number.isSafeInteger(n)&&n>0?n:0;
+export function normalizeVolumeAssemblyWitness(unit,raw=unit?.volumeAssemblyWitness){const result={};if(!['assembler','belt'].includes(unit?.kind))return result;for(const k of Object.keys(VOLUME_ASSEMBLY_EVIDENCE)){const n=Math.min(int(raw?.[k]),int(unit?.[k]));if(n)result[k]=n;}return result;}
+export function takeVolumeAssemblyWitness(unit,key,n){if(!unit?.volumeGrid||!unit.volumeAssemblyWitness||!Object.hasOwn(VOLUME_ASSEMBLY_EVIDENCE,key))return 0;const before=Math.min(int(unit.volumeAssemblyWitness[key]),int(unit[key])),taken=Math.min(before,int(n));if(before>taken)unit.volumeAssemblyWitness[key]=before-taken;else delete unit.volumeAssemblyWitness[key];return taken;}
+export function addVolumeAssemblyWitness(unit,key,n){if(!unit?.volumeGrid||!['assembler','belt'].includes(unit.kind)||!Object.hasOwn(VOLUME_ASSEMBLY_EVIDENCE,key)||!int(n))return;unit.volumeAssemblyWitness??={};const value=Math.min(int(unit[key]),int(unit.volumeAssemblyWitness[key])+int(n));if(value)unit.volumeAssemblyWitness[key]=value;}

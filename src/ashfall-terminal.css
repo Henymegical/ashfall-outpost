@@ -133,15 +133,15 @@ body.volume-world.volume-touch-mode #render-controls{bottom:8px}body.volume-worl
 
 .volume-haul-panel{position:fixed;left:14px;bottom:152px;z-index:45;width:min(330px,calc(100vw - 28px));padding:8px 10px;background:#17242bed;border:1px solid #53686e;box-shadow:3px 4px #0f181bb3;color:#b9c9c8;font:12px var(--terminal-font,monospace);pointer-events:auto}.volume-haul-panel[hidden],.volume-haul-panel [hidden]{display:none!important}.volume-haul-panel header{display:flex;justify-content:space-between;font-size:11px;letter-spacing:.05em;color:#e5c4a0;border-bottom:1px solid #4e6063;padding-bottom:5px;margin-bottom:6px}.volume-haul-panel header span{font-size:10px;color:#93aaa9}.volume-haul-panel .haul-actions,.volume-haul-panel [data-haul-load]{display:flex;flex-wrap:wrap;gap:4px;margin-top:6px}.volume-haul-panel button,.volume-haul-panel select{background:#26363e;color:#c9d7d4;border:1px solid #647a7f;padding:5px 7px;font:inherit;cursor:pointer}.volume-haul-panel button:hover{border-color:#e0bb83;color:#ffe1b3}@media(max-width:700px){.volume-haul-panel{bottom:165px;font-size:10px;width:min(260px,calc(100vw - 28px))}}
 
-@media (max-width:650px){body.volume-world #slots.many-buildings{grid-template-columns:repeat(3,minmax(0,1fr))}body.volume-world #slots.many-buildings .slot{width:55px;height:48px}}
+@media (max-width:650px){body.volume-world #slots.many-buildings{grid-template-columns:repeat(4,minmax(0,1fr))}body.volume-world #slots.many-buildings .slot{width:55px;height:48px}}
 @media(max-height:500px) and (orientation:landscape){body.volume-world #slots.many-buildings .slot{height:47px}}
 /* Reserve a separate strip for camera/touch controls above the ninth tile. */
 @media (min-width:651px) and (max-width:1450px) and (min-height:501px){body.volume-world #render-controls{bottom:100px}}
 
-/* Keep twelve tiles balanced and clear of separate camera controls. */
-@media (min-width:951px){body.volume-world #slots.many-buildings{grid-template-columns:repeat(6,minmax(0,1fr))}body.volume-world #slots.many-buildings .slot{width:clamp(46px,5.7vw,62px)}}
-@media (min-width:1451px){body.volume-world #slots.many-buildings{grid-template-columns:repeat(12,minmax(0,1fr))}}
-@media (min-width:651px) and (max-width:950px){body.volume-world #slots.many-buildings{grid-template-columns:repeat(6,minmax(0,1fr))}}
+/* Keep the current thirteen construction tiles balanced, without a lone third row. */
+@media (min-width:951px){body.volume-world #slots.many-buildings{grid-template-columns:repeat(7,minmax(0,1fr))}body.volume-world #slots.many-buildings .slot{width:clamp(46px,5.7vw,62px)}}
+@media (min-width:1451px){body.volume-world #slots.many-buildings{grid-template-columns:repeat(14,minmax(0,1fr))}}
+@media (min-width:651px) and (max-width:950px){body.volume-world #slots.many-buildings{grid-template-columns:repeat(7,minmax(0,1fr))}body.volume-world #slots.many-buildings .slot{width:clamp(44px,7vw,60px)}}
 body.volume-world #volume-test-badge{border-color:#b6a079;color:#f0d7a5;background:#2c383a;padding:6px 8px;display:grid;align-content:center;font:10px Consolas,monospace;white-space:nowrap}
 
 /* Surface survey lead is optional and uses the real local bearing. */

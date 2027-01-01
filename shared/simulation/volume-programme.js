@@ -3,7 +3,7 @@ import {volumeDepth} from './planet-volume.js';
 // Evidence belongs to the physical spherical expedition, not the old flat
 // world technology tree. Counters are bounded and derived only from actual
 // server operations; no timer, duplicate unlock or transferred bag claim.
-const LIMITS=Object.freeze({handMined:12,drilled:16,smelted:8,factoryExported:8,storedByBelt:8,depth:400,returnedSurveys:2,turretKills:3,defendedWaves:2,deepHematiteReturned:60,deepGraphiteReturned:30,ironProduced:30,ironDelivered:30,haulMaterialDelivered:64,autoHauled:120,autoHematiteDelivered:60,autoGraphiteDelivered:30,autoIronProduced:30,autoIronDelivered:30,waterProduced:24,waterDelivered:24,coolingVerified:1,copperProduced:32,copperDelivered:32});
+const LIMITS=Object.freeze({handMined:12,drilled:16,smelted:8,factoryExported:8,storedByBelt:8,depth:400,returnedSurveys:2,turretKills:3,defendedWaves:2,deepHematiteReturned:60,deepGraphiteReturned:30,ironProduced:30,ironDelivered:30,haulMaterialDelivered:64,autoHauled:120,autoHematiteDelivered:60,autoGraphiteDelivered:30,autoIronProduced:30,autoIronDelivered:30,waterProduced:24,waterDelivered:24,coolingVerified:1,copperProduced:32,copperDelivered:32,wireProduced:64,wireDelivered:64,contactProduced:32,contactDelivered:32,mechanismProduced:32,mechanismDelivered:32,circuitProduced:32,circuitDelivered:32,cellProduced:32,cellDelivered:32});
 const bounded=(n,max)=>Math.max(0,Math.min(max,Number.isFinite(n)?Math.floor(n):0));
 export const createVolumeProgramme=(raw={})=>({...Object.fromEntries(Object.entries(LIMITS).map(([k,max])=>[k,bounded(raw?.[k],max)])),catalogue:createVolumeCatalogue(raw?.catalogue)});
 export function recordVolumeEvidence(programme,key,quantity=1){
@@ -57,6 +57,7 @@ const station=(units,kind,label)=>({label,done:units.some(p=>p.kind===kind&&p.hp
 export const volumeFeederUnlocked=p=>!!p&&(p.testAccess===true||p.autoHauled>=8&&p.autoHematiteDelivered>=2);
 export const volumeBatteryUnlocked=p=>!!p&&(p.testAccess===true||p.autoIronDelivered>=30);
 export const volumeCoolerUnlocked=p=>!!p&&(p.testAccess===true||p.waterDelivered>=4);
+export const volumeAssemblerUnlocked=p=>!!p&&(p.testAccess===true||p.ironDelivered>=1&&p.copperDelivered>=4);
 export const volumeHeadUnlocked=p=>!!p&&(p.testAccess===true||p.haulMaterialDelivered>=8);
 export function volumeProgrammeStages(programme,units=[],{powerOverride=false}={}){
  const q=(key,n,label)=>requirement(programme,key,n,label),s=(kind,label)=>station(units,kind,label);
@@ -72,5 +73,6 @@ export function volumeProgrammeStages(programme,units=[],{powerOverride=false}={
   {name:'Водяной резерв',requirements:[{label:'Лёд извлечён из реальной мерзлотной породы',value:(programme?.catalogue?.ice?.manual??0)+(programme?.catalogue?.ice?.drilled??0),needed:4,done:(programme?.catalogue?.ice?.manual??0)+(programme?.catalogue?.ice?.drilled??0)>=4},q('waterProduced',4,'Партии технической воды выпущены из льда'),q('waterDelivered',4,'Вода с печи поступила по ленте на склад')]},
   {name:'Замкнутый теплоотвод',requirements:[q('coolingVerified',1,'10 с работы водяного контура при действующей плавильне')]},
   {name:'Медная экспедиция',requirements:[{label:'Куприт извлечён из естественной породы',value:(programme?.catalogue?.cuprite?.manual??0)+(programme?.catalogue?.cuprite?.drilled??0),needed:8,done:(programme?.catalogue?.cuprite?.manual??0)+(programme?.catalogue?.cuprite?.drilled??0)>=8},q('copperProduced',4,'Четыре порции меди выпущены из куприта'),q('copperDelivered',4,'Свежая медь поступила по ленте на склад')]},
+  {name:'Электромеханическая мастерская',requirements:[s('assembler','Сборочная мастерская с питанием'),q('wireDelivered',4,'Медные проводники выпущены и доставлены на склад'),q('mechanismDelivered',2,'Механические узлы собраны и доставлены по ленте')]},
  ].map(stage=>({...stage,done:stage.requirements.every(r=>r.done)}));
 }

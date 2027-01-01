@@ -11,5 +11,5 @@ export function seedVolumeTestCopy(storage,seed){
  if(raw?.version!==2||raw.seed!==seed)return false;
  // A copy from the campaign is explicitly a fresh testing copy; its actual
  // research, geometry, resources and player position are preserved.
- delete raw.testKitIssued;delete raw.testBatteryIssued;delete raw.testCoolerIssued;storage.setItem(dest,JSON.stringify(raw));const trail=storage.getItem(volumeTrailKey(seed));if(trail!==null&&storage.getItem(volumeTrailKey(seed,true))===null)storage.setItem(volumeTrailKey(seed,true),trail);return true;
+ delete raw.testKitIssued;delete raw.testBatteryIssued;delete raw.testCoolerIssued;delete raw.testAssemblerIssued;storage.setItem(dest,JSON.stringify(raw));const trail=storage.getItem(volumeTrailKey(seed));if(trail!==null&&storage.getItem(volumeTrailKey(seed,true))===null)storage.setItem(volumeTrailKey(seed,true),trail);return true;
 }

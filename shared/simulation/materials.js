@@ -24,7 +24,7 @@ export const MATERIALS=Object.freeze({
  silicon:{name:'Кремний',short:'Кремний',color:0x98a6bf,source:'Электропечь',description:'Материал электротехники; получение представлено упрощённой игровой плавкой.'},
  wire:{name:'Медный проводник',short:'Проводник',color:0xe9a17c,source:'Сборочная мастерская',description:'Обработанная медь для передачи энергии и сигналов.'},
  contact:{name:'Контактный сплав',short:'Контакт',color:0xc2b39e,source:'Сборочная мастерская',description:'Медно-оловянная заготовка для соединителей и контактов.'},
- mechanism:{name:'Механический узел',short:'Механизм',color:0x9caebd,source:'Сборочная мастерская',description:'Комплект металлических деталей и композитных опор.'},
+ mechanism:{name:'Механический узел',short:'Механизм',color:0x9caebd,source:'Сборочная мастерская',description:'Комплект металлических деталей, изоляции и приводных соединений.'},
  circuit:{name:'Управляющая плата',short:'Плата',color:0x8db8aa,source:'Сборочная мастерская',description:'Собранный узел управления для сложной инфраструктуры.'},
  cell:{name:'Энергетическая ячейка',short:'Ячейка',color:0xd9c38b,source:'Сборочная мастерская',description:'Абстрактный игровой компонент накопления энергии, не готовый источник питания.'},
 
@@ -84,19 +84,24 @@ export const ASSEMBLY=Object.freeze([
  {id:'circuit',name:'Управляющая плата',input:{silicon:1,wire:1,contact:1},output:'circuit',qty:1,ms:8500},
  {id:'cell',name:'Энергетическая ячейка',input:{sulfur:1,resonite:1,contact:1},output:'cell',qty:1,ms:8000},
 ]);
-export const assemblyRecipe=id=>ASSEMBLY.find(r=>r.id===id)??null;
+// Spherical machinery starts with accessible electro-mechanical and ceramic parts;
+// no hidden legacy composite station is required. All recipes are game abstractions.
+export const VOLUME_ASSEMBLY=Object.freeze(ASSEMBLY.map(r=>r.id==='mechanism'?{...r,input:{iron:2,metal:1,wire:1}}:r.id==='cell'?{...r,input:{sulfur:1,resonite:1,contact:1,metal:1}}:r));
+export const assemblyRecipe=(id,station)=> (station?.volumeGrid?VOLUME_ASSEMBLY:ASSEMBLY).find(r=>r.id===id)??null;
 export const assemblyInputs=[...new Set(ASSEMBLY.flatMap(r=>Object.keys(r.input)))];
 export const assemblyOutputs=ASSEMBLY.map(r=>r.output);
 export const assemblyMaterials=[...new Set([...assemblyInputs,...assemblyOutputs])];
-export const assemblyAccepts=(station,key)=>Boolean(assemblyRecipe(station.process||'wire')?.input[key]);
+const volumeAssemblyMaterials=[...new Set([...VOLUME_ASSEMBLY.flatMap(r=>Object.keys(r.input)),...assemblyOutputs])];
+export const assemblyMaterialsFor=station=>station?.volumeGrid?volumeAssemblyMaterials:assemblyMaterials;
+export const assemblyAccepts=(station,key)=>Boolean(assemblyRecipe(station.process||'wire',station)?.input[key]);
 export const assemblyState=(station)=>{
- const recipe=assemblyRecipe(station.process||'wire');
+ const recipe=assemblyRecipe(station.process||'wire',station);
  if(!recipe)return {recipe:null,missing:[],full:false,ready:false};
  const missing=Object.entries(recipe.input).filter(([k,n])=>(station[k]??0)<n).map(([k,n])=>({key:k,count:n-(station[k]??0)})),full=(station[recipe.output]??0)+recipe.qty>8;
  return {recipe,missing,full,ready:!missing.length&&!full};
 };
 export function setAssemblyProcess(station,id){
- if(station?.kind!=='assembler'||!assemblyRecipe(id))return false;
+ if(station?.kind!=='assembler'||!assemblyRecipe(id,station))return false;
  if(station.process!==id){station.process=id;station.elapsed=0;}return true;
 }
 export function assemblyDescription(recipe){
