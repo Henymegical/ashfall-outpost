@@ -6,7 +6,7 @@ import {DOCK_BUFFER,dockMaterials} from './surface-transport.js';
 import {surfaceRawMaterials} from './surface-geology.js';
 import {freightResources} from './freight.js';
 // Shared production and inventory rules. The UI never mutates counts directly.
-import {materialNames,smeltingInputs,smeltingOutputs,smeltingMaterials,VOLUME_SMELTING_MATERIALS,VOLUME_SMELTING_INPUTS,VOLUME_FURNACE_BYPASS,VOLUME_DRILL_MATERIALS,assemblyMaterialsFor,assemblyAccepts} from './materials.js';
+import {materialNames,smeltingInputs,smeltingOutputs,smeltingMaterials,VOLUME_SMELTING_MATERIALS,VOLUME_SMELTING_INPUTS,VOLUME_FURNACE_BYPASS,volumeFurnaceAccepts,VOLUME_DRILL_MATERIALS,assemblyMaterialsFor,assemblyAccepts} from './materials.js';
 export const resources=materialNames;
 export const resourceKeys=Object.keys(resources);
 export const STORAGE_CAPACITY=120;
@@ -76,7 +76,7 @@ export function freeCapacity(p,key){
   return Math.max(0,capacity(p,key)-(p.kind==='crate'||p.kind==='drill'||p.kind==='dock'||['belt','feeder'].includes(p.kind)?totalCargo(p):p[key]??0));
 }
 export function acceptsDeposit(p,key){
-  return (p.kind==='cooler'&&p.volumeGrid&&key==='water')||(p.kind==='crate'&&resourceKeys.includes(key))||(p.kind==='dock'&&dockMaterials.includes(key))||(p.kind==='furnace'&&((p.volumeGrid?VOLUME_SMELTING_INPUTS:smeltingInputs).includes(key)||p.volumeGrid&&VOLUME_FURNACE_BYPASS.includes(key)))||(p.kind==='assembler'&&assemblyAccepts(p,key))||(p.kind==='synth'&&['metal','crystal'].includes(key))||(p.kind==='medbay'&&key==='fiber')||(p.kind==='repairbay'&&key==='ore')||(p.kind==='dampener'&&key==='crystal')||(p.kind==='fabricator'&&['resonite','membrane','alloy'].includes(key));
+  return (p.kind==='cooler'&&p.volumeGrid&&key==='water')||(p.kind==='crate'&&resourceKeys.includes(key))||(p.kind==='dock'&&dockMaterials.includes(key))||(p.kind==='furnace'&&((p.volumeGrid?volumeFurnaceAccepts(p,key):smeltingInputs.includes(key))||p.volumeGrid&&VOLUME_FURNACE_BYPASS.includes(key)))||(p.kind==='assembler'&&assemblyAccepts(p,key))||(p.kind==='synth'&&['metal','crystal'].includes(key))||(p.kind==='medbay'&&key==='fiber')||(p.kind==='repairbay'&&key==='ore')||(p.kind==='dampener'&&key==='crystal')||(p.kind==='fabricator'&&['resonite','membrane','alloy'].includes(key));
 }
 const quantity=n=>n===Infinity?Infinity:Number.isSafeInteger(n)&&n>0?n:0;
 export function depositResource(p,bag,key,n=Infinity){

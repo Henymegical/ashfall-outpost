@@ -10,7 +10,7 @@ import {DOCK_CHARGE_MS,dockMaterials} from './surface-transport.js';
 import {surfaceRawMaterials,surfaceOreKey} from './surface-geology.js';
 import {advanceFreight,freightResources} from './freight.js';
 import {recordResearch,recordReserveUse} from './ground-research.js';
-import {emptyMaterials,smeltingJob,smeltingOutputs,VOLUME_SMELTING_OUTPUTS,VOLUME_FURNACE_BYPASS,assemblyState,assemblyOutputs} from './materials.js';
+import {emptyMaterials,smeltingJob,smeltingOutputs,VOLUME_SMELTING_OUTPUTS,VOLUME_FURNACE_BYPASS,assemblyState,assemblyOutputsFor,volumeFurnaceOutput} from './materials.js';
 import {advanceReserve,advanceDampener,hasPoweredCore,hasGenerator,hasReserve,reserveTime} from './base-energy.js';
 import { CELL, oreAt } from './world.js';
 import {SYNTH_TIME,MED_READY,synthesisReady,advanceRepairStation} from './base-services.js';
@@ -206,7 +206,7 @@ export function tick(units,dt,oreCells=[],baseState=null,enemies=baseState?.enem
   }
   for(const p of units) {
     if(!p.powered || !outputs.includes(p.kind) || (['belt','feeder'].includes(p.kind) && p.elapsed<900)) continue;
-    const candidates=p.kind==='fabricator'?['matrix']:p.kind==='synth'?['alloy']:p.kind==='furnace'?(p.volumeGrid?[...VOLUME_SMELTING_OUTPUTS,...VOLUME_FURNACE_BYPASS]:smeltingOutputs):p.kind==='freight'?(p.volumeGrid?[...freightResources,'ice']:freightResources):p.kind==='dock'?(p.routeTo?[]:dockMaterials):p.kind==='assembler'?assemblyOutputs.filter(k=>!assemblyState(p).recipe?.input[k]):p.kind==='drill'?(p.volumeGrid?conveyorResources:surfaceRawMaterials):conveyorResources;
+    const candidates=p.kind==='fabricator'?['matrix']:p.kind==='synth'?['alloy']:p.kind==='furnace'?(p.volumeGrid?[...VOLUME_SMELTING_OUTPUTS,...VOLUME_FURNACE_BYPASS].filter(k=>volumeFurnaceOutput(p,k)):smeltingOutputs):p.kind==='freight'?(p.volumeGrid?[...freightResources,'ice']:freightResources):p.kind==='dock'?(p.routeTo?[]:dockMaterials):p.kind==='assembler'?assemblyOutputsFor(p).filter(k=>!assemblyState(p).recipe?.input[k]):p.kind==='drill'?(p.volumeGrid?conveyorResources:surfaceRawMaterials):conveyorResources;
     const dest=network.destinations.get(p);
     if(!dest?.powered) continue;
     const cargo=candidates.find(key=>p[key]>0&&freeCapacity(dest,key)>0&&(dest.kind==='belt'?dest.inDir===network.arrivalDirs.get(p):acceptsDeposit(dest,key)));

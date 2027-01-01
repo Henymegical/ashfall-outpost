@@ -1,5 +1,5 @@
 import {volumeCatalogueRows} from '../shared/simulation/volume-catalogue.js';
-import {volumeProgrammeStages} from '../shared/simulation/volume-programme.js';
+import {volumeProgrammeStages,volumeSteelUnlocked} from '../shared/simulation/volume-programme.js';
 import {researchRequirements,researchLine} from '../shared/simulation/ground-research.js';
 import {ROCKET_MODULES,rocketModuleRecipe} from '../shared/simulation/base-services.js';
 import {MAX_CAVE_SECTOR} from '../shared/simulation/cave-sector.js';
@@ -10,7 +10,7 @@ import {createGear,gearRecipe,MAX_GEAR_LEVEL} from '../shared/simulation/expedit
 export function journalState(scene){
  if(scene.volumeMode){
   const progress=(scene.snapshot?.research??scene.research)?.volume??{},units=scene.units??[],stages=volumeProgrammeStages(progress,units,{powerOverride:scene.powerOverride});
-  return {volume:true,waterLead:progress.testAccess===true||(progress.ironDelivered??0)>=1,copperLead:progress.testAccess===true||(progress.ironDelivered??0)>=1,deepLead:progress.testAccess===true||(progress.wireDelivered??0)>=4&&(progress.mechanismDelivered??0)>=2,catalogue:volumeCatalogueRows(progress.catalogue),depth:progress.depth??0,returned:progress.returnedSurveys??0,gear:createGear(scene.gear),stagesDone:stages.filter(s=>s.done).length,stageCount:stages.length,finished:false,goals:stages.map(s=>({title:s.name,description:s.requirements.map(researchLine).join(' • '),done:s.done}))};
+  return {volume:true,structuralLead:volumeSteelUnlocked(progress),waterLead:progress.testAccess===true||(progress.ironDelivered??0)>=1,copperLead:progress.testAccess===true||(progress.ironDelivered??0)>=1,deepLead:progress.testAccess===true||(progress.wireDelivered??0)>=4&&(progress.mechanismDelivered??0)>=2,catalogue:volumeCatalogueRows(progress.catalogue),depth:progress.depth??0,returned:progress.returnedSurveys??0,gear:createGear(scene.gear),stagesDone:stages.filter(s=>s.done).length,stageCount:stages.length,finished:false,goals:stages.map(s=>({title:s.name,description:s.requirements.map(researchLine).join(' • '),done:s.done}))};
  }
  const cave=scene.snapshot?.cave,exp=scene.expedition??{},levels=exp.levels??{},remote=cave?.expeditionSummary;
  const finds=cave?.surfaceFinds??scene.surfaceFinds??[];

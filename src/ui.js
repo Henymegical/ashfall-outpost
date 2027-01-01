@@ -1,12 +1,12 @@
 import {volumeHaulUnlocked} from '../shared/simulation/volume-haul-match.js';
 import {VOLUME_FIELD_GEAR,volumeFieldGearState} from '../shared/simulation/volume-field-gear.js';
-import {volumeProgrammeStages} from '../shared/simulation/volume-programme.js';
+import {volumeProgrammeStages,volumeSteelUnlocked} from '../shared/simulation/volume-programme.js';
 import {VOLUME_DRILL_MATERIALS} from '../shared/simulation/materials.js';
 import {dockKey,dockRange,dockMaterials,configureDockRoute,DOCK_STAGE} from '../shared/simulation/surface-transport.js';
 import {surfaceRawMaterials} from '../shared/simulation/surface-geology.js';
 import {freightUpgradeRecipe,freightReach} from '../shared/simulation/freight.js';
 import {MAX_CAVE_SECTOR} from '../shared/simulation/cave-sector.js';
-import {MATERIALS,MATERIAL_GROUPS,smeltingRecipes,smeltingPlan,ASSEMBLY,setAssemblyProcess} from '../shared/simulation/materials.js';
+import {MATERIALS,MATERIAL_GROUPS,smeltingRecipes,smeltingPlan,assemblyRecipes,VOLUME_STRUCTURAL_OPERATIONS,volumeFurnaceMode,setAssemblyProcess} from '../shared/simulation/materials.js';
 import {journalState} from './expedition-journal.js';
 import {researchRequirements} from '../shared/simulation/ground-research.js';
 import {GEAR_UPGRADES,gearRecipe,createGear,MAX_GEAR_LEVEL} from '../shared/simulation/expedition-gear.js';
@@ -84,6 +84,14 @@ function resourceIcon(key){
     ctx.fillStyle='#32313c';ctx.fillRect(5,4,14,18);ctx.fillRect(9,2,6,2);
     ctx.fillStyle='#a9a092';ctx.fillRect(6,5,12,16);ctx.fillStyle='#d7bd77';ctx.fillRect(7,8,10,9);
     ctx.fillStyle='#eee3ae';ctx.fillRect(8,8,3,6);ctx.fillStyle='#756f6b';ctx.fillRect(7,18,10,2);
+  }else if(key==='structuralFrame'){
+    poly('#2d3542',[[2,11],[13,4],[22,9],[22,14],[11,22],[2,17]]);poly('#869dab',[[3,11],[13,5],[21,9],[11,16]]);poly('#344b5a',[[6,11],[13,7],[18,10],[11,14]]);poly('#5f6c7b',[[11,16],[21,9],[21,14],[11,20]]);
+  }else if(key==='insulation'){
+    poly('#3a3b43',[[2,10],[12,4],[22,9],[22,16],[11,22],[2,16]]);poly('#d3c7ac',[[3,10],[12,5],[21,9],[11,16]]);for(let i=0;i<3;i++){ctx.strokeStyle='#8c8a83';ctx.lineWidth=1;ctx.beginPath();ctx.moveTo(5+i*4,11+i);ctx.lineTo(13+i*3,7+i);ctx.stroke();}poly('#847b72',[[11,16],[21,9],[21,15],[11,21]]);
+  }else if(key==='seal'){
+    poly('#33323b',[[3,7],[11,3],[21,8],[21,17],[12,22],[3,17]]);poly('#b79081',[[4,8],[11,4],[20,8],[12,13]]);poly('#4d4149',[[7,8],[11,6],[17,9],[12,11]]);ctx.fillStyle='#c9a48c';ctx.fillRect(7,15,12,3);
+  }else if(key==='scienceKit'){
+    poly('#293946',[[2,10],[12,4],[22,9],[22,17],[12,22],[2,16]]);poly('#83b5bc',[[3,10],[12,5],[21,9],[12,15]]);ctx.fillStyle='#344a57';ctx.fillRect(8,10,7,5);ctx.fillStyle='#c9e6d9';ctx.fillRect(9,11,5,2);poly('#456170',[[12,15],[21,9],[21,16],[12,21]]);
   }else if(key==='fiber'){
     ctx.strokeStyle='#493646';ctx.lineWidth=5;ctx.beginPath();ctx.moveTo(6,19);ctx.lineTo(15,4);ctx.moveTo(10,20);ctx.lineTo(20,8);ctx.stroke();
     ctx.strokeStyle='#b78475';ctx.lineWidth=2;ctx.stroke();
@@ -99,7 +107,7 @@ function resourceIcon(key){
     poly('#789a98',[[10,19],[11,9],[17,3],[12,20]]);
   }else{
     const color='#'+(MATERIALS[key]?.color??0x92979d).toString(16).padStart(6,'0');
-    if(['iron','copper','tin','silicon'].includes(key)){
+    if(['iron','copper','tin','silicon','steel'].includes(key)){
       poly('#242b36',[[2,12],[13,5],[22,10],[22,16],[11,22],[2,17]]);
       poly(color,[[3,11],[13,6],[21,10],[11,16]]);
       poly('#636671',[[11,16],[21,11],[21,15],[11,20]]);
@@ -118,7 +126,7 @@ export function setupUI(scene,{bag=soloBag,dispatch}={}){
   const programme=()=> (scene.snapshot?.research??scene.research)?.volume,recipe=k=>recipeFor(k,scene.volumeMode),limit=(kind,b)=>craftLimit(kind,b,scene.volumeMode),stockRecipe=(kind,n,b,stock)=>recipeState(kind,n,b,stock,scene.volumeMode);
   const available=k=>!scene.volumeMode||(k==='freight'?volumeHaulUnlocked(programme()):volumeBuildAvailable(k,programme())),present=k=>scene.volumeMode?(volumeBuildAvailable(k)||['feeder','freight','battery','cooler','assembler','medbay'].includes(k)):k!=='cooler',hasRecipe=k=>Boolean(recipe(k)&&!(scene.volumeMode&&k==='freight')),recipeKinds=slots.filter(k=>hasRecipe(k)&&present(k));
   const lockReason=k=>k==='freight'?'Первая шахта: гематит, графит, выпуск и доставка железа':k==='feeder'?'Подземная автоматизация: 8 ед. сырья, в том числе 2 гематита':k==='battery'?'Автоматический выпуск и доставка 30 ед. железа':k==='cooler'?'Четыре порции технической воды на складе':k==='assembler'?'Первая шахта и доставка четырёх порций меди':k==='medbay'?'Первая партия железа на складе':'Будущий этап';
-  const description=k=>scene.volumeMode&&k==='freight'?'Одна физическая шахтная лебёдка. После монтажа проложи кабель до нижней площадки.':scene.volumeMode&&k==='assembler'?'Медные проводники, механические узлы из железа и стеклокерамики; позднее контакты, платы и ячейки. Выбирай операцию и подавай сырьё.':scene.volumeMode&&k==='battery'?'Резерв 4 кВт·ч. Заряд от свободных 60 кВт генератора; при дефиците отдаёт до 96 кВт. Пять заводских комплектов в посадочном запасе; новые требуют энергетических ячеек.':buildingProfile(k).description;
+  const description=k=>scene.volumeMode&&k==='freight'?'Одна физическая шахтная лебёдка. После монтажа проложи кабель до нижней площадки.':scene.volumeMode&&k==='assembler'?'Медные проводники, механические узлы из железа и стеклокерамики; позднее электроника, конструкционные детали и научные комплекты. Выбирай операцию и подавай сырьё.':scene.volumeMode&&k==='battery'?'Резерв 4 кВт·ч. Заряд от свободных 60 кВт генератора; при дефиците отдаёт до 96 кВт. Пять заводских комплектов в посадочном запасе; новые требуют энергетических ячеек.':buildingProfile(k).description;
   let tab='bag',recipeKind=recipeKinds.includes('belt')?'belt':recipeKinds[0],batch=1,transferAmount=1;
   let filter='all',category='all',returnFocus=null;
   const icons=Object.fromEntries(slots.map(k=>[k,equipmentIcon(scene,unit(k,0,0))]));
@@ -273,10 +281,11 @@ export function setupUI(scene,{bag=soloBag,dispatch}={}){
   let lastJournalKey='';
   function refreshJournal(){
     const data=journalState(scene),key=JSON.stringify(data);if(lastJournalKey===key)return;lastJournalKey=key;
-    el('journal-summary').innerHTML=data.volume?'<div class="journal-brief"><span>НЕДРА</span><strong>Глубина '+data.depth+(data.depth>=400?'+':'')+' м</strong><small>Возвраты с добычей '+data.returned+'</small></div><div class="journal-brief"><span>ПОЛЕВАЯ ПРОГРАММА</span><strong>'+data.stagesDone+'/'+data.stageCount+' испытаний</strong><small>Реальные операции, не таймер</small></div><div class="journal-brief"><span>ДАЛЬНЯЯ ЦЕЛЬ</span><strong>Стабильный аванпост</strong><small>Ракета — поздний этап · костюм '+data.gear.suit+'/1 · резак '+data.gear.cutter+'/1</small></div>':'<div class="journal-brief"><span>КАРТА ЭКСПЕДИЦИИ</span><strong>Глубина '+data.depth+'/'+MAX_CAVE_SECTOR+'</strong><small>Находки камер '+data.roomClaims+'</small></div><div class="journal-brief"><span>ПОВЕРХНОСТЬ</span><strong>'+data.finds+'/'+data.sites+' находок</strong><small>Большая карта • M</small></div><div class="journal-brief"><span>СНАРЯЖЕНИЕ</span><strong>Костюм '+data.gear.suit+'/'+MAX_GEAR_LEVEL+'</strong><small>Резак '+data.gear.cutter+'/'+MAX_GEAR_LEVEL+'</small></div>';
+    el('journal-summary').innerHTML=data.volume?'<div class="journal-brief"><span>НЕДРА</span><strong>Глубина '+data.depth+(data.depth>=400?'+':'')+' м</strong><small>Возвраты с добычей '+data.returned+'</small></div><div class="journal-brief"><span>ПОЛЕВАЯ ПРОГРАММА</span><strong>'+data.stagesDone+'/'+data.stageCount+' испытаний</strong><small>Реальные операции, не таймер</small></div><div class="journal-brief"><span>ДАЛЬНЯЯ ЦЕЛЬ</span><strong>Первая научная экспедиция</strong><small>Промышленная база перед запуском · костюм '+data.gear.suit+'/1 · резак '+data.gear.cutter+'/1</small></div>':'<div class="journal-brief"><span>КАРТА ЭКСПЕДИЦИИ</span><strong>Глубина '+data.depth+'/'+MAX_CAVE_SECTOR+'</strong><small>Находки камер '+data.roomClaims+'</small></div><div class="journal-brief"><span>ПОВЕРХНОСТЬ</span><strong>'+data.finds+'/'+data.sites+' находок</strong><small>Большая карта • M</small></div><div class="journal-brief"><span>СНАРЯЖЕНИЕ</span><strong>Костюм '+data.gear.suit+'/'+MAX_GEAR_LEVEL+'</strong><small>Резак '+data.gear.cutter+'/'+MAX_GEAR_LEVEL+'</small></div>';
     if(data.volume){const lead=document.createElement('div');lead.className='journal-brief journal-water-lead';lead.innerHTML='<span>ЭКСПЕДИЦИЯ // ВОДА</span><strong>Мерзлотный район</strong><small>Светло-голубые обнажения на холодной поверхности. Подтверди состав добычей.</small><button type="button" class="primary" '+(data.waterLead?'':'disabled')+'> '+(data.waterLead?'Показать ориентир':'После первой шахты')+'</button>';el('journal-summary').append(lead);lead.querySelector('button').onclick=()=>{scene.toggleBag(false);scene.volumePlanet?.toggleWaterLead(true);};}
     if(data.volume){const lead=document.createElement('div');lead.className='journal-brief journal-water-lead journal-copper-lead';lead.innerHTML='<span>ЭКСПЕДИЦИЯ // МЕДЬ</span><strong>Медный район</strong><small>Полевой прогноз окисленных медных пород. Крупные пятна куприта, состав подтверждается резаком.</small><button type="button" class="primary" '+(data.copperLead?'':'disabled')+'>'+ (data.copperLead?'Показать ориентир':'После первой шахты')+'</button>';el('journal-summary').append(lead);lead.querySelector('button').onclick=()=>{scene.toggleBag(false);scene.volumePlanet?.toggleCopperLead(true);};}
     if(data.volume&&data.deepLead){const lead=document.createElement('div');lead.className='journal-brief journal-water-lead journal-industrial-lead';lead.innerHTML='<span>ЭКСПЕДИЦИЯ // НЕДРА</span><strong>Глубокая минерализация</strong><small>За первой железной шахтой следуй по естественному спуску. Оловянная минерализация на 300–360 м, серные прожилки на 390–455 м. Ищи боковые обнажения; карта на M отмечает только ближайший открытый участок прохода.</small><button type="button" class="primary">Полевой маршрут</button>';el('journal-summary').append(lead);lead.querySelector('button').onclick=()=>{scene.toggleBag(false);scene.volumePlanet?.toggleIndustrialLead(true);};}
+    if(data.volume&&data.structuralLead){const lead=document.createElement('div');lead.className='journal-brief journal-water-lead journal-industrial-lead';lead.innerHTML='<span>ПРОИЗВОДСТВО // НОВЫЙ ЭТАП</span><strong>Серийные конструкционные детали</strong><small>Выбери отдельный цикл стали на электропечи и новые операции на сборочной мастерской. Готовые партии отправляй по лентам на склад. Для подготовки первой научной экспедиции развивай автоматическую шахту и водяное охлаждение; одного рюкзака недостаточно.</small>';el('journal-summary').append(lead);}
     const geology=el('journal-geology');geology.hidden=!data.volume;
     if(data.volume){
       setText(el('journal-geology-title'),'Геологический журнал · '+data.catalogue.length+'/'+VOLUME_DRILL_MATERIALS.length+' пород');
@@ -350,7 +359,8 @@ export function setupUI(scene,{bag=soloBag,dispatch}={}){
       +'<div class="machine-actions"><span class="eyebrow">УПРАВЛЕНИЕ</span><button id="machine-power"></button>'
       +(outputs.includes(p.kind)?'<button id="machine-output"></button>':'')
       +(p.kind==='freight'&&!p.volumeGrid?'<button id="freight-upgrade" class="primary"></button><small id="freight-upgrade-hint" class="muted"></small>':'')
-      +(p.kind==='assembler'?'<label class="machine-filter">Операция<select id="assembly-process">'+ASSEMBLY.map(r=>'<option value="'+r.id+'">'+r.name+'</option>').join('')+'</select></label><small class="muted">Выход и входы зависят от выбранной операции. Смена сбрасывает незавершённый цикл, но не материалы.</small>':'')
+      +(p.kind==='furnace'&&p.volumeGrid?'<label class="machine-filter">Режим печи<select id="furnace-mode"><option value="auto">Обычная переработка</option><option value="steel" '+(volumeSteelUnlocked(programme())?'':'disabled')+'>Конструкционная сталь · отдельный цикл</option></select></label><small class="muted">Режим стали не выпускает железо как готовый продукт; оно остаётся сырьём. Открывается после первых плат и ячеек.</small>':'')
+      +(p.kind==='assembler'?'<label class="machine-filter">Операция<select id="assembly-process">'+assemblyRecipes(p).map(r=>'<option value="'+r.id+'" '+(p.volumeGrid&&VOLUME_STRUCTURAL_OPERATIONS.includes(r.id)&&!volumeSteelUnlocked(programme())?'disabled':'')+'>'+r.name+'</option>').join('')+'</select></label><small class="muted">Выход и входы зависят от выбранной операции. Смена сбрасывает незавершённый цикл, но не материалы.</small>':'')
       +(p.kind==='feeder'?'<label class="machine-filter">Фильтр загрузки<select id="machine-filter">'+conveyorResources.map(k=>'<option value="'+k+'">'+resources[k]+'</option>').join('')+'</select></label>':'')
       +(p.kind==='drill'?'<label class="machine-filter">Сырьё под головкой<select id="machine-filter"><option value="auto">Авто · '+(p.volumeGrid?'ближайшая порода':'предпочтение минералу')+'</option>'+(p.volumeGrid?VOLUME_DRILL_MATERIALS:surfaceRawMaterials).map(k=>'<option value="'+k+'">'+resources[k]+'</option>').join('')+'</select></label><small class="muted">'+(p.volumeGrid?'Реальная порода под головкой, глубина до 176 м. Общий буфер 8 единиц.':'Выбор ограничен реальными клетками под буром. Буфер общий на 8 единиц.')+'</small>':'')
       +(p.kind==='dock'?'<label class="machine-filter">Получатель<select id="dock-route"></select></label><label class="machine-filter">Материал отправки<select id="machine-filter">'+dockMaterials.map(k=>'<option value="'+k+'">'+resources[k]+'</option>').join('')+'</select></label><small id="dock-route-hint" class="muted"></small>':'')
@@ -367,6 +377,7 @@ export function setupUI(scene,{bag=soloBag,dispatch}={}){
       if(dispatch)dispatch('freight-upgrade',{unitId:p.id},moved=>'Грузовая линия: до уровня '+moved);
       else{const result=scene.upgradeFreightStation?.(p);feedback(result?.error?'Нужны питание, свободный подъёмник и материалы':'Линия расширена');refreshMachine();}
     };
+    if(el('furnace-mode'))el('furnace-mode').onchange=event=>action('filter',{unitId:p.id,resource:event.target.value},()=>{p.filter=event.target.value;p.elapsed=0;p.process='';return true;},()=> 'Режим печи изменён');
     if(el('assembly-process'))el('assembly-process').onchange=event=>{
       const process=event.target.value;action('assembly-process',{unitId:p.id,process},()=>{const ok=setAssemblyProcess(p,process);scene.saveProgress?.();return ok},()=> 'Операция изменена');
     };
@@ -452,7 +463,8 @@ export function setupUI(scene,{bag=soloBag,dispatch}={}){
       el('freight-upgrade').disabled=!recipe||!s.connected||p.freightCount>0||!Object.entries(recipe?.cost??{}).every(([k,n])=>(bag[k]??0)>=n);
       setText(el('freight-upgrade-hint'),recipe?Object.entries(recipe.cost).map(([k,n])=>MATERIALS[k].short+' '+(bag[k]??0)+'/'+n).join(' · '):'Доступ до уровня '+freightReach(p));
     }
-    if(el('assembly-process')&&document.activeElement!==el('assembly-process'))el('assembly-process').value=p.process||'wire';
+    if(el('furnace-mode')){const select=el('furnace-mode');select.querySelector('[value=steel]').disabled=!volumeSteelUnlocked(programme());if(document.activeElement!==select)select.value=volumeFurnaceMode(p);}
+    if(el('assembly-process')){const select=el('assembly-process');if(p.volumeGrid)for(const option of select.options)if(VOLUME_STRUCTURAL_OPERATIONS.includes(option.value))option.disabled=!volumeSteelUnlocked(programme());if(document.activeElement!==select)select.value=p.process||'wire';}
     if(el('machine-filter')&&document.activeElement!==el('machine-filter'))el('machine-filter').value=p.filter??(p.kind==='drill'?'auto':'ore');
     if(el('dock-route')){
       const select=el('dock-route'),reach=dockRange(rocketModules()??0),destinations=(scene.units??[]).filter(d=>d.kind==='dock'&&d.hp>0&&d!==p).map(d=>({key:dockKey(d),distance:Math.hypot(d.x-p.x,d.y-p.y),x:d.x,y:d.y})).sort((a,b)=>a.distance-b.distance);

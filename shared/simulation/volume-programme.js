@@ -3,7 +3,7 @@ import {volumeDepth} from './planet-volume.js';
 // Evidence belongs to the physical spherical expedition, not the old flat
 // world technology tree. Counters are bounded and derived only from actual
 // server operations; no timer, duplicate unlock or transferred bag claim.
-const LIMITS=Object.freeze({handMined:12,drilled:16,smelted:8,factoryExported:8,storedByBelt:8,depth:400,returnedSurveys:2,turretKills:3,defendedWaves:2,deepHematiteReturned:60,deepGraphiteReturned:30,ironProduced:30,ironDelivered:30,haulMaterialDelivered:64,autoHauled:120,autoHematiteDelivered:60,autoGraphiteDelivered:30,autoIronProduced:30,autoIronDelivered:30,waterProduced:24,waterDelivered:24,coolingVerified:1,copperProduced:32,copperDelivered:32,tinProduced:32,tinDelivered:32,siliconProduced:32,siliconDelivered:32,wireProduced:64,wireDelivered:64,contactProduced:32,contactDelivered:32,mechanismProduced:32,mechanismDelivered:32,circuitProduced:32,circuitDelivered:32,cellProduced:32,cellDelivered:32});
+const LIMITS=Object.freeze({handMined:12,drilled:16,smelted:8,factoryExported:8,storedByBelt:8,depth:400,returnedSurveys:2,turretKills:3,defendedWaves:2,deepHematiteReturned:60,deepGraphiteReturned:30,ironProduced:30,ironDelivered:30,haulMaterialDelivered:64,autoHauled:120,autoHematiteDelivered:60,autoGraphiteDelivered:30,autoIronProduced:30,autoIronDelivered:30,waterProduced:24,waterDelivered:24,coolingVerified:1,copperProduced:32,copperDelivered:32,tinProduced:32,tinDelivered:32,siliconProduced:32,siliconDelivered:32,steelProduced:64,steelDelivered:64,frameProduced:32,frameDelivered:32,insulationProduced:32,insulationDelivered:32,sealProduced:32,sealDelivered:32,scienceKitProduced:8,scienceKitDelivered:8,wireProduced:64,wireDelivered:64,contactProduced:32,contactDelivered:32,mechanismProduced:32,mechanismDelivered:32,circuitProduced:32,circuitDelivered:32,cellProduced:32,cellDelivered:32});
 const bounded=(n,max)=>Math.max(0,Math.min(max,Number.isFinite(n)?Math.floor(n):0));
 export const createVolumeProgramme=(raw={})=>({...Object.fromEntries(Object.entries(LIMITS).map(([k,max])=>[k,bounded(raw?.[k],max)])),catalogue:createVolumeCatalogue(raw?.catalogue)});
 export function recordVolumeEvidence(programme,key,quantity=1){
@@ -59,6 +59,7 @@ export const volumeBatteryUnlocked=p=>!!p&&(p.testAccess===true||p.autoIronDeliv
 export const volumeCoolerUnlocked=p=>!!p&&(p.testAccess===true||p.waterDelivered>=4);
 export const volumeAssemblerUnlocked=p=>!!p&&(p.testAccess===true||p.ironDelivered>=1&&p.copperDelivered>=4);
 export const volumeMedbayUnlocked=p=>!!p&&(p.testAccess===true||p.ironDelivered>=1);
+export const volumeSteelUnlocked=p=>!!p&&(p.testAccess===true||p.circuitDelivered>=2&&p.cellDelivered>=2);
 export const volumeHeadUnlocked=p=>!!p&&(p.testAccess===true||p.haulMaterialDelivered>=8);
 export function volumeProgrammeStages(programme,units=[],{powerOverride=false}={}){
  const q=(key,n,label)=>requirement(programme,key,n,label),s=(kind,label)=>station(units,kind,label);
@@ -77,5 +78,7 @@ export function volumeProgrammeStages(programme,units=[],{powerOverride=false}={
   {name:'Электромеханическая мастерская',requirements:[s('assembler','Сборочная мастерская с питанием'),q('wireDelivered',4,'Медные проводники выпущены и доставлены на склад'),q('mechanismDelivered',2,'Механические узлы собраны и доставлены по ленте')]},
   {name:'Глубокая минерализация',requirements:[{label:'Касситерит извлечён из естественной породы',value:(programme?.catalogue?.cassiterite?.manual??0)+(programme?.catalogue?.cassiterite?.drilled??0),needed:8,done:(programme?.catalogue?.cassiterite?.manual??0)+(programme?.catalogue?.cassiterite?.drilled??0)>=8},{label:'Самородная сера добыта из естественной породы',value:(programme?.catalogue?.sulfur?.manual??0)+(programme?.catalogue?.sulfur?.drilled??0),needed:4,done:(programme?.catalogue?.sulfur?.manual??0)+(programme?.catalogue?.sulfur?.drilled??0)>=4},q('tinDelivered',4,'Олово выпущено из касситерита и поступило на склад')]},
   {name:'Электроника и резерв',requirements:[q('siliconDelivered',2,'Кремний из кварца доставлен на склад'),q('contactDelivered',4,'Контактные заготовки доставлены'),q('circuitDelivered',2,'Управляющие платы доставлены'),q('cellDelivered',2,'Энергетические ячейки доставлены')]},
+  {name:'Конструкционные материалы',requirements:[q('steelDelivered',8,'Конструкционная сталь выпущена и доставлена'),q('frameDelivered',4,'Каркасные детали доставлены'),q('insulationDelivered',2,'Теплоизоляционные панели доставлены'),q('sealDelivered',2,'Уплотнительные комплекты доставлены')]},
+  {name:'Научная подготовка',requirements:[q('scienceKitDelivered',1,'Гражданский научный комплект изготовлен и доставлен')]},
  ].map(stage=>({...stage,done:stage.requirements.every(r=>r.done)}));
 }
