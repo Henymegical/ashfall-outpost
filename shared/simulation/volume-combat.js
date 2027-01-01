@@ -1,3 +1,4 @@
+import {wardenResonanceBand,wardenResonanceContains} from './volume-warden-resonance.js';
 import {prismSporeLobes} from './volume-prism-spore.js';
 import {volumeEcologyRecovery,volumeEcologyCalmSeconds} from './volume-ecology-recovery.js';
 import {expireVolumeDisturbances,nearbyVolumeDisturbance,recordVolumeDisturbance} from './volume-disturbance.js';
@@ -450,6 +451,13 @@ export function stepVolumeCombat(match,dt,destroy){
     const point=victim?.volumeActor.position??(unit?volumeUnitCenter(w,unit):e.aimPoint),dist=point?(unit?volumeDistanceToFootprint(origin,unit,w.radius):distance(origin,point)):Infinity;
     if(e.attackType==='spore'){const prism=e.cave&&e.kind==='prism';for(const direction of prism?prismSporeLobes(origin,e.aim):[e.aim])shot(match,raised(origin,18),direction,'enemy',{damage:prism?7:(profile.sporeDamage??12),speed:prism?175:210,range:prism?profile.range:340,kind:prism?'prism-spore':'spore'});e.attackAt=match.time+(profile.sporeRecover??1500);if(prism)e.exposedUntil=match.time+1350;}
     else if(e.attackType==='charge'){e.phase='charge';e.chargeUntil=match.time+(profile.chargeTime??300);e.chargeHits=new Set();}
+    else if(e.cave&&e.kind==='warden'&&wardenResonanceBand(profile,e.attackType)){
+     const band=wardenResonanceBand(profile,e.attackType);
+     for(const p of match.players.values())if(p.connected&&wardenResonanceContains(origin,p.volumeActor.position,band)&&lineClearVolume(w,raised(origin,12),raised(p.volumeActor.position,12)))harmPlayer(match,p,band.damage);
+     if(e.attackType==='resonance-inner'){
+      e.phase='windup';e.attackType='resonance-outer';e.windupStart=match.time;e.windupUntil=match.time+profile.resonanceSecondWindup;
+     }else{e.attackAt=match.time+profile.pulseRecover;e.exposedUntil=match.time+profile.resonanceExpose;}
+    }
     else{
      const reach=e.cave?profile.pulseRadius??65:profile.reach+16,amount=e.cave?profile.pulseDamage??15:profile.damage;
      if(e.attackType==='pulse'){for(const p of match.players.values())if(p.connected&&distance(origin,p.volumeActor.position)<=reach&&lineClearVolume(w,raised(origin,12),raised(p.volumeActor.position,12)))harmPlayer(match,p,amount);if(unit&&dist<=reach&&lineClearVolume(w,raised(origin,12),raised(point,12)))harmUnit(match,unit,amount,destroy);}
@@ -477,7 +485,7 @@ export function stepVolumeCombat(match,dt,destroy){
    const ranged=e.cave&&profile.sporeWindup&&(!profile.pulseRadius||dist>profile.pulseRadius),crusherClose=e.cave&&e.kind==='crusher'&&dist<(profile.pulseRadius??0)+6,charger=e.cave&&profile.chargeWindup&&dist<(profile.range??130)&&!crusherClose,pulse=e.cave&&profile.pulseRadius&&dist<profile.pulseRadius+22||!e.cave&&e.kind==='bloom';
    const reach=e.cave?(ranged?(profile.range??290):charger?profile.range:pulse?profile.pulseRadius+22:30):profile.reach+10;
    if(dist<reach&&match.time>=e.attackAt&&lineClearVolume(w,raised(origin,12),raised(target.position,12))){
-    e.phase='windup';e.windupStart=match.time;e.attackType=ranged?'spore':charger?'charge':pulse?'pulse':'melee';e.windupUntil=match.time+(ranged?profile.sporeWindup:charger?profile.chargeWindup:pulse?(profile.pulseWindup??profile.windup??680):profile.windup??500);
+    e.phase='windup';e.windupStart=match.time;e.attackType=ranged?'spore':charger?'charge':pulse?(e.cave&&e.kind==='warden'?'resonance-inner':'pulse'):'melee';e.windupUntil=match.time+(ranged?profile.sporeWindup:charger?profile.chargeWindup:pulse?(profile.pulseWindup??profile.windup??680):profile.windup??500);
     e.aim=aim;e.aimPoint=target.position;e.targetId=target.player?.id??null;e.targetUnit=target.unit?(target.id??[...match.unitsById].find(([,u])=>u===target.unit)?.[0]):null;e.moving=false;
    }else if(!ranged&&(e.cave?(profile.chase??40):profile.speed)>0&&dist>Math.min(reach,25))steer(match,e,pursuitPoint(e,target.position,dist,reach),dt,e.cave?(profile.chase??40):profile.speed);
    else e.moving=false;

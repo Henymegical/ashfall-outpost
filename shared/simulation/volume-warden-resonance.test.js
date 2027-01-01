@@ -1,0 +1,32 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {wardenResonanceBand,wardenResonanceContains} from './volume-warden-resonance.js';
+import {CAVE_CREATURES,caveCreatureShotDamage} from './cave-creatures.js';
+import {createMatch,addPlayer,stepMatch} from './match.js';
+import {createVolumePlayer,volumeCanOccupy} from './planet-volume-player.js';
+import {stepVolumeCombat,lineClearVolume} from './volume-combat.js';
+import {previewCaveLockedCharge} from './volume-cave-charge.js';
+import {vadd,vscale,vnorm,vlength,vsub} from './planet-volume.js';
+const profile=CAVE_CREATURES.warden;
+test('guardian rings are sequential physical local bands, not effects on another floor',()=>{
+ const origin=[0,0,2900],inner=wardenResonanceBand(profile,'resonance-inner'),outer=wardenResonanceBand(profile,'resonance-outer');
+ assert.ok(wardenResonanceContains(origin,[40,0,2900],inner));
+ assert.ok(!wardenResonanceContains(origin,[90,0,2900],inner));
+ assert.ok(wardenResonanceContains(origin,[90,0,2900],outer));
+ assert.ok(!wardenResonanceContains(origin,[90,0,2855],outer));
+ assert.ok(!wardenResonanceContains(origin,[140,0,2900],outer));
+ assert.equal(wardenResonanceBand(profile,'spore'),null);
+});
+test('guardian windup resolves inner then outer band, then opens a real vulnerability window',()=>{
+ const m=createMatch(0,7,{volume:true}),p=addPlayer(m,'local'),w=m.volumeWorld,origin=createVolumePlayer(w,{position:w.mouth.chamber});
+ p.volumeActor=origin;for(let i=0;i<5;i++)stepMatch(m);
+ const enemy=[...m.volumeCombat.enemies.values()].find(e=>e.cave);assert.ok(enemy);for(const q of [...m.volumeCombat.enemies.values()])if(q!==enemy)m.volumeCombat.enemies.delete(q.id);
+ const aim=vadd(vscale(origin.frame.forward,Math.cos(3*Math.PI/8)),vscale(origin.frame.right,Math.sin(3*Math.PI/8))),path=previewCaveLockedCharge(w,origin.position,aim,CAVE_CREATURES.crusher),outer=wardenResonanceBand(profile,'resonance-outer');
+ const candidate=path.points.find(x=>wardenResonanceContains(origin.position,x,outer)&&volumeCanOccupy(w,x)&&lineClearVolume(w,vadd(origin.position,vscale(vnorm(origin.position),12)),vadd(x,vscale(vnorm(x),12))));assert.ok(candidate);
+ p.volumeActor=createVolumePlayer(w,{position:candidate});p.health=100;p.volumeActor.health=100;
+ Object.assign(enemy,{actor:createVolumePlayer(w,{position:origin.position}),kind:'warden',health:profile.hp,maxHp:profile.hp,home:[...origin.position],aim:aim,direction:aim,phase:'windup',attackType:'resonance-inner',windupStart:m.time,windupUntil:m.time+100,targetId:p.id,targetUnit:null,moving:false});
+ m.time+=100;stepVolumeCombat(m,100,()=>{});assert.equal(enemy.attackType,'resonance-outer');assert.equal(enemy.phase,'windup');assert.equal(p.volumeActor.health,100);
+ m.time+=profile.resonanceSecondWindup;stepVolumeCombat(m,profile.resonanceSecondWindup,()=>{});assert.equal(enemy.phase,'recover');assert.equal(p.volumeActor.health,80);
+ assert.equal(caveCreatureShotDamage({species:'warden',exposedUntil:enemy.exposedUntil},m.time),2);
+ assert.equal(caveCreatureShotDamage({species:'warden',exposedUntil:enemy.exposedUntil},m.time+profile.resonanceExpose),1);
+});
