@@ -92,7 +92,8 @@ export function attachVolumePlanet(scene,saved){
  scene.volumePlanet=state;state.unitSet=new Set(scene.units);
  const raidNotice=document.createElement('div');raidNotice.id='volume-raid-status';raidNotice.hidden=true;raidNotice.setAttribute('role','status');document.getElementById('game-status').after(raidNotice);scene.events.once('shutdown',()=>raidNotice.remove());
  const updateRaidNotice=()=>{const snap=scene.snapshot;if(!snap||snap.phase==='lost'||!snap.hasCore){raidNotice.hidden=true;return;}const active=snap.phase==='wave',remaining=Math.max(0,Math.ceil((snap.nextWaveAt-snap.time)/1000));
-  raidNotice.hidden=!active&&remaining>12;if(!raidNotice.hidden){raidNotice.dataset.phase=active?'wave':'warning';const text=active?'Атака '+snap.wave+' · угроз '+Object.values(snap.volumeEnemies??{}).filter(e=>e.raid).length:'Фауна приближается · '+remaining+' с';if(raidNotice.textContent!==text)raidNotice.textContent=text;}
+  const focus=snap.cave?.volumeRaidFocus,delta=focus?.remote?vsub(focus.position,actor.position):null,range=delta?vlength(delta):0,noticeWindow=delta?Math.min(50,Math.max(18,Math.ceil(range/200)+20)):12;
+  raidNotice.hidden=!active&&remaining>noticeWindow;if(!raidNotice.hidden){raidNotice.dataset.phase=active?'wave':'warning';const heading=delta&&state.camera?Math.atan2(vdot(delta,state.camera.right),vdot(delta,state.camera.up)):0,arrows=['↑','↗','→','↘','↓','↙','←','↖'],where=focus?.remote?' · промзона '+arrows[((Math.round(heading/(Math.PI/4))%8)+8)%8]+' '+Math.round(range)+' м':'';const text=(active?'Атака '+snap.wave+' · угроз '+Object.values(snap.volumeEnemies??{}).filter(e=>e.raid).length:'Фауна приближается · '+remaining+' с')+where;if(raidNotice.textContent!==text)raidNotice.textContent=text;}
  };
 
  // Fixed 65% terrain-only resolution by the owner's explicit choice. UI and sprites remain full resolution.

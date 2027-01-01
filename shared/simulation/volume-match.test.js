@@ -18,7 +18,7 @@ test('the established match has a single authoritative volume, fixed input, real
  for(let i=0;i<25;i++)stepMatch(match);
  assert.ok(match.volumeWorld.edits.size>0);assert.ok(match.volumeUpdates.size>0);assert.ok(match.volumeRevision>0);assert.deepEqual(b.bag,before);assert.ok(Object.keys(a.bag).some(k=>a.bag[k]>before[k]));
  const impact=projectVolumeActor(a).miningImpact;assert.ok(impact&&impact.faceRadius>20&&impact.samplePoints.length>1&&impact.samplePoints.length<=8);assert.ok(impact.samplePoints.every(p=>sampleVolumeDensity(match.volumeWorld,p)<=0));assert.deepEqual(impact.sampleMaterials,impact.samplePoints.map(p=>volumeGeology(match.volumeWorld,p)));
- assert.equal(projectVolumeActor(b).miningImpact,undefined);
+ assert.equal(projectVolumeActor(b).miningImpact,undefined);assert.ok(match.volumeCombat.disturbances.some(d=>vlength(vsub(d.position,impact.point))<1),'accepted mining creates a true local vibration');
  assert.equal(applyCommand(match,a,parseVolumeCommand({type:'volume-mine',id:1,direction})).error,'stale-action');
  assert.equal(applyCommand(match,a,{type:'cave-door',id:3}).error,'wrong-zone');
  assert.equal(applyCommand(match,a,{type:'move',x:1,y:0}).error,'wrong-zone');

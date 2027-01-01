@@ -221,3 +221,30 @@ test('only an inactive raid can disengage; real integrity or movement progress r
  for(const e of raiders){assert.ok(m.volumeCombat.enemies.has(e.id));assert.equal(e.raid,false);assert.equal(e.retreatMs,VOLUME_RAID_RETREAT_MS);assert.equal(e.phase,'retreat');assert.ok(e.health>0);}
  const retreated=serializeVolumeMatch(m);assert.ok(retreated.combat.enemies.filter(e=>e.formerRaid).every(e=>e.retreatMs===VOLUME_RAID_RETREAT_MS&&!e.raid));
 });
+
+test('actual surface native investigates local vibration without phantom damage, grazers retreat from the same event',async()=>{
+ const {recordVolumeDisturbance}=await import('./volume-disturbance.js');
+ const m=createMatch(0,7,{volume:true}),p=addPlayer(m,'p'),w=m.volumeWorld,c=m.volumeCombat;stepMatch(m);
+ const e=[...c.enemies.values()].find(e=>!e.cave);assert.ok(e);
+ for(const other of [...c.enemies.values()])if(other!==e){c.killed.add(other.id);c.enemies.delete(other.id);}
+ e.kind='shellback';e.home=[...e.actor.position];e.phase='idle';e.attackAt=0;
+ const start=[...e.actor.position],goal=surfaceRoundGround(w,surfaceRoundPath(w,start,e.actor.frame.forward,70).points.at(-1)),far=surfaceRoundPath(w,start,e.actor.frame.right,700).points.at(-1);setSurfaceActor(m,p,far);
+ recordVolumeDisturbance(m,goal,1.3);const d0=vlength(vsub(e.actor.position,goal)),hp=p.volumeActor.health;
+ for(let i=0;i<20;i++){m.time+=50;stepVolumeCombat(m,50,()=>{});assert.ok(volumeCanOccupy(w,e.actor.position));}
+ assert.equal(e.phase,'investigate');assert.ok(vlength(vsub(e.actor.position,goal))<d0-5);assert.equal(p.volumeActor.health,hp);
+ e.kind='grazer';e.phase='idle';e.home=[...e.actor.position];c.disturbances=[];
+ const alarm=surfaceRoundGround(w,surfaceRoundPath(w,e.actor.position,e.actor.frame.forward,25).points.at(-1));recordVolumeDisturbance(m,alarm,1.3);const before=vlength(vsub(e.actor.position,alarm));
+ for(let i=0;i<20;i++){m.time+=50;stepVolumeCombat(m,50,()=>{});assert.ok(volumeCanOccupy(w,e.actor.position));}
+ assert.ok(vlength(vsub(e.actor.position,alarm))>before+5);
+});
+
+test('a cleared real habitat gets a new identity only when an actual nearby living source is available',async()=>{
+ const {scheduleHabitatRecovery,habitatGenerationId}=await import('./volume-habitat-recovery.js');const {serializeVolumeMatch}=await import('./volume-match.js');const m=createMatch(0,7,{volume:true}),p=addPlayer(m,'p'),w=m.volumeWorld,c=m.volumeCombat;stepMatch(m);
+ const natives=[...c.enemies.values()].filter(e=>!e.cave&&!e.raid);let victim=null,parent=null;
+ for(const e of natives){const neighbour=natives.find(o=>o!==e&&o.kind===e.kind&&vlength(vsub(e.home,o.home))<650&&lineClearVolume(w,vadd(e.home,vscale(vnorm(e.home),12)),vadd(o.home,vscale(vnorm(o.home),12))));if(neighbour){victim=e;parent=neighbour;break;}}
+ assert.ok(victim&&parent,'two actual compatible residents in local habitat');c.enemies.delete(victim.id);c.killed.add(victim.id);assert.ok(scheduleHabitatRecovery(c.recovery,victim));c.recovery.get(victim.id).remaining=1000;
+ const remote=surfaceRoundPath(w,victim.home,victim.actor.frame.right,850).points.at(-1);setSurfaceActor(m,p,remote);
+ for(let i=0;i<20;i++){m.time+=50;stepVolumeCombat(m,50,()=>{});}
+ assert.equal(c.habitatGenerations.get(victim.id),1);assert.ok(c.killed.has(victim.id));assert.equal(c.recovery.has(victim.id),false);
+ const next=habitatGenerationId(victim.id,1);assert.notEqual(next,victim.id);const save=serializeVolumeMatch(m),restored=createMatch(0,7,{volume:true,raw:save});assert.equal(restored.volumeCombat.habitatGenerations.get(victim.id),1);assert.ok(restored.volumeCombat.killed.has(victim.id));
+});

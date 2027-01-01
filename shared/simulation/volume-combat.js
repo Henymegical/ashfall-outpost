@@ -1,3 +1,6 @@
+import {expireVolumeDisturbances,nearbyVolumeDisturbance,recordVolumeDisturbance} from './volume-disturbance.js';
+import {restoreHabitatRecovery,scheduleHabitatRecovery,advanceHabitatRecovery,habitatGenerationId,canonicalHabitatId} from './volume-habitat-recovery.js';
+import {chooseVolumeRaidDistrict,normalizeVolumeRaidDistrict} from './volume-industrial-district.js';
 import {volumeFurnaceRate} from './volume-thermal.js';
 import {chooseVolumeForageSite} from './volume-foraging.js';
 import {retireVolumeMovement} from './volume-input.js';
@@ -10,7 +13,7 @@ import {planetSurfaceRadius,volumeDepth,volumeGeology,volumeHabitats,sampleVolum
 import {raycastVolume} from './planet-volume-mesh.js';
 import {volumeUnitCenter,volumeDistanceToFootprint,canonicalVolumeCell,VOLUME_GRID_SIZE} from './volume-grid.js';
 import {localPlanetCells,chartRadial,stablePlanetHash} from './planet-sphere.js';
-import {surfaceProfile,surfaceLoot,baseThreat} from './surface-ecology.js';
+import {surfaceProfile,surfaceLoot,baseThreat,volumeIndustrialPressure} from './surface-ecology.js';
 import {CAVE_CREATURES,caveCreatureMembrane,caveCreatureReward,caveCreatureShotDamage} from './cave-creatures.js';
 import {gearDamage} from './expedition-gear.js';
 import {CORE_HEALTH} from './world.js';
@@ -29,7 +32,9 @@ const cross=(a,b)=>[a[1]*b[2]-a[2]*b[1],a[2]*b[0]-a[0]*b[2],a[0]*b[1]-a[1]*b[0]]
 const raised=(p,h=14)=>vadd(p,vscale(vnorm(p),h));
 export function initializeVolumeCombat(match,raw={}){
  raw??={};
- match.volumeCombat={enemies:new Map(),sleeping:new Map(),pendingRaids:new Map(),raidRestoreAt:0,raidRetryAt:0,killed:new Set(raw.killed??[]),shots:new Map(),serial:0,raidClock:Math.max(0,Math.min(210000,Number(raw.raidClock)||0)),raidStallMs:Math.max(0,Math.min(VOLUME_RAID_STALL_MS,Number(raw.raidStallMs)||0)),raidSampleMs:0,raidActivity:null,noise:0,regions:'',nextFaunaScan:0,restorePending:true,sourceCache:new Map(),seen:new Set()};
+ match.volumeCombat={enemies:new Map(),sleeping:new Map(),pendingRaids:new Map(),raidRestoreAt:0,raidRetryAt:0,killed:new Set(raw.killed??[]),shots:new Map(),serial:0,raidClock:Math.max(0,Math.min(210000,Number(raw.raidClock)||0)),raidStallMs:Math.max(0,Math.min(VOLUME_RAID_STALL_MS,Number(raw.raidStallMs)||0)),raidSampleMs:0,raidActivity:null,raidFocus:match.phase==='wave'?normalizeVolumeRaidDistrict(raw.raidFocus):null,raidCandidate:null,raidFocusAt:-Infinity,noise:0,disturbances:[],regions:'',nextFaunaScan:0,restorePending:true,sourceCache:new Map(),seen:new Set()};
+ match.volumeCombat.recovery=restoreHabitatRecovery(raw.recovery,match.volumeCombat.killed);match.volumeCombat.recoveryElapsed=0;match.volumeCombat.habitatGenerations=new Map();
+ for(const entry of Array.isArray(raw.habitatGenerations)?raw.habitatGenerations.slice(0,1024):[]){if(!Array.isArray(entry))continue;const [id,n]=entry;if(typeof id==='string'&&id.length<=64&&canonicalHabitatId(id)===id&&Number.isSafeInteger(n)&&n>0)match.volumeCombat.habitatGenerations.set(id,Math.min(n,100000));}
  // Persist living and cleared habitats in the new physical coordinate format.
  for(const e of Array.isArray(raw.enemies)?raw.enemies:[]){if(!e?.id||match.volumeCombat.killed.has(e.id)||!Array.isArray(e.position)||e.position.length!==3||!e.position.every(Number.isFinite)||!(e.health>0)||e.cave&&!CAVE_CREATURES[e.kind])continue;
   if(e.raid&&!e.cave&&match.phase==='wave')match.volumeCombat.pendingRaids.set(e.id,e);
@@ -157,14 +162,14 @@ export function reconcileVolumeFauna(match){
   const h=queue[ordinal];if(!h||visited.has(h.id)||!permits(h.cave)||attempts>=18)continue;visited.add(h.id);
   const rare=h.cave&&h.branch!=='loop'&&h.depth>350&&h.radius>75&&h.hash%7===0,count=rare?1:h.branch==='side'||h.branch==='loop'?1:h.cave?(h.hash%4===0?2:1):2+h.hash%2;
   for(let i=0;i<count&&permits(h.cave)&&attempts<18;i++){
-   const id=h.id+':'+i;if(c.killed.has(id)||c.enemies.has(id)||c.sleeping.has(id))continue;attempts++;
+   const baseId=h.id+':'+i,id=habitatGenerationId(baseId,c.habitatGenerations.get(baseId));if(c.killed.has(id)||c.enemies.has(id)||c.sleeping.has(id))continue;attempts++;
    const kind=h.cave?(rare?(['warden','crusher','prism'][(Math.floor(h.depth/300)+h.hash)%3]):(h.branch==='loop'?'lamellid':h.branch==='side'?'runner':h.id==='cave:starter'?['burrower','runner'][i%2]:caveBiomeFauna(w,h.center,h.hash+i))):surfaceBiomeFauna(w,h.center,h.hash+i);
    const e=spawnAround(match,h.center,kind,id,h.hash*.618+i*2.39,h.cave?Math.min(37,h.radius*.32):38+i*18,h.cave,false);if(e)register(e);
   }
  }
 }
 function persistEnemy(e,awake=false){return {awake,id:e.id,kind:e.kind,cave:e.cave,raid:e.raid,position:[...e.actor.position],home:e.home,health:e.health,maxHp:e.maxHp,direction:[...e.direction],walkPhase:e.walkPhase,...(e.formerRaid?{formerRaid:true,retreatMs:Math.max(0,e.retreatMs??0)}:{})};}
-export function serializeVolumeCombat(match){const c=match.volumeCombat;return {killed:[...c.killed],raidClock:c.raidClock,raidStallMs:c.raidStallMs,enemies:[...c.sleeping.values(),...c.pendingRaids.values(),...[...c.enemies.values()].map(e=>persistEnemy(e,true))]};}
+export function serializeVolumeCombat(match){const c=match.volumeCombat;return {killed:[...c.killed],raidClock:c.raidClock,raidStallMs:c.raidStallMs,recovery:[...c.recovery.values()],habitatGenerations:[...c.habitatGenerations],...(c.raidFocus?{raidFocus:c.raidFocus}:{}),enemies:[...c.sleeping.values(),...c.pendingRaids.values(),...[...c.enemies.values()].map(e=>persistEnemy(e,true))]};}
 function tangentDirection(actor,target){const d=vsub(target,actor.position);return vnorm(vsub(d,vscale(actor.frame.up,vdot(d,actor.frame.up))));}
 function steer(match,e,target,dt,speed){
  const actor=e.actor,desired=tangentDirection(actor,target),old=[...actor.position],side=vnorm(cross(desired,actor.frame.up));
@@ -188,8 +193,15 @@ function steer(match,e,target,dt,speed){
 }
 // A native colony only reacts to industrial activity inside its territory.
 // This set is built once, not once per creature per conveyor in a large base.
-export const volumeIndustrialActivity=p=>Boolean(p.powered&&(p.kind==='machine'||p.kind==='drill'&&p.process&&p.elapsed>0&&totalCargo(p)===0||p.kind==='furnace'&&smeltingJob(p)&&volumeFurnaceRate(p)>0));
+export const volumeIndustrialActivity=p=>Boolean(p.powered&&(p.kind==='machine'||p.kind==='drill'&&p.process&&p.elapsed>0&&totalCargo(p)===0||p.kind==='furnace'&&smeltingJob(p)&&volumeFurnaceRate(p)>0||['assembler','fabricator','synth'].includes(p.kind)&&volumeIndustrialPressure([p]).active>0));
 export function volumeActivitySites(match){return [...match.unitsById].filter(([,p])=>p.hp>0&&volumeIndustrialActivity(p)).map(([id,unit])=>({id,unit,position:match.volumeUnitCenters?.get(unit)?.point??volumeUnitCenter(match.volumeWorld,unit)}));}
+export function volumeRaidDistrict(match,sites=volumeActivitySites(match)){
+ const core=match.units.find(p=>p.kind==='relay'&&p.hp>0);if(!core)return null;
+ const active=sites.filter(s=>s.unit.kind!=='machine');
+ const h=match.volumeHaul,station=h?.stationId&&match.unitsById.get(h.stationId);
+ if(station&&volumeHaulIndustrialActive(match))active.push({id:h.stationId,unit:station,position:volumeUnitCenter(match.volumeWorld,station),weight:1.15});
+ return chooseVolumeRaidDistrict(active,volumeUnitCenter(match.volumeWorld,core));
+}
 function selectTarget(match,e,range,sites=[]){
  const w=match.volumeWorld,origin=e.actor.position,profile=e.cave?CAVE_CREATURES[e.kind]:surfaceProfile(e.kind),shallow=e.cave&&volumeDepth(w,e.home)<220;
  // Shallow animals defend their own local chamber instead of pursuing
@@ -201,6 +213,10 @@ function selectTarget(match,e,range,sites=[]){
   .sort((a,b)=>distance(origin,a.volumeActor.position)-distance(origin,b.volumeActor.position));
  for(const p of players)if(lineClearVolume(w,raised(origin,11),raised(p.volumeActor.position,13)))return {player:p,position:p.volumeActor.position};
  if(e.cave){const investigate=volumeHeadInvestigationTarget(match,e,range);if(investigate)return investigate;}
+ if(!e.raid&&!profile.passive&&(e.cave?(profile.chase??0)>0:profile.speed>0)){
+  const disturbance=nearbyVolumeDisturbance(match,e,Math.min(range,e.cave?155:178),territory);
+  if(disturbance)return {investigate:true,position:disturbance.position};
+ }
  if(e.raid){const structures=match.units.filter(p=>p.hp>0).map(unit=>({unit,position:volumeUnitCenter(w,unit)})).sort((a,b)=>distance(origin,a.position)-distance(origin,b.position));return structures[0]??null;}
  if(!e.cave&&!profile.passive){
   const nearby=sites.filter(s=>distance(origin,s.position)<range&&inTerritory(s.position)).sort((a,b)=>distance(origin,a.position)-distance(origin,b.position));
@@ -238,7 +254,7 @@ function harmUnit(match,p,amount,destroy){
 }
 function enemyDamage(match,e,amount,owner=null){
  e.health-=amount;e.flashUntil=match.time+180;if(e.health>0)return false;
- const c=match.volumeCombat;c.enemies.delete(e.id);if(!e.raid)c.killed.add(e.id);
+ const c=match.volumeCombat;c.enemies.delete(e.id);if(!e.raid){c.killed.add(e.id);scheduleHabitatRecovery(c.recovery,e);}
  if(owner){const loot=e.cave?{crystal:caveCreatureReward({species:e.kind}),membrane:caveCreatureMembrane({species:e.kind}),stone:CAVE_CREATURES[e.kind]?.passive?0:1}:surfaceLoot(e);
   for(const [k,n] of Object.entries(loot))if(n)owner.bag[k]=(owner.bag[k]??0)+n;}return true;
 }
@@ -270,7 +286,13 @@ function shot(match,origin,direction,source,{ownerId=null,damage=1,speed=740,ran
 export function fireVolumePlayer(match,p,direction){
  if(!p.equipped)return {error:'unavailable'};
  if(match.time<(p.volumeFireAt??0))return {error:'cooldown'};
- orientVolumePlayer(p.volumeActor,direction);p.volumeFireAt=match.time+VOLUME_PLAYER_SHOT_INTERVAL;p.volumeMine=null;if(volumeDepth(match.volumeWorld,p.volumeActor.position)<35)match.volumeCombat.noise=Math.min(25,match.volumeCombat.noise+.45);
+ orientVolumePlayer(p.volumeActor,direction);p.volumeFireAt=match.time+VOLUME_PLAYER_SHOT_INTERVAL;p.volumeMine=null;if(volumeDepth(match.volumeWorld,p.volumeActor.position)<35){
+  const point=p.volumeActor.position,core=match.units.find(u=>u.kind==='relay'&&u.hp>0);
+  recordVolumeDisturbance(match,point,.55);
+  // A loud action in an empty wilderness must not magically call a raid
+  // on a distant base. Only its local industrial neighbourhood accumulates exposure.
+  if(core&&distance(point,volumeUnitCenter(match.volumeWorld,core))<420||volumeActivitySites(match).some(s=>distance(point,s.position)<350))match.volumeCombat.noise=Math.min(25,match.volumeCombat.noise+.45);
+ }
  shot(match,raised(p.volumeActor.position),direction,'player',{ownerId:p.id,surface:volumeDepth(match.volumeWorld,p.volumeActor.position)<30});p.volumeAimUntil=match.time+VOLUME_PLAYER_AIM_HOLD;
  return {error:null};
 }
@@ -309,9 +331,9 @@ export function volumeHaulIndustrialActive(match){
 export function startVolumeRaid(match,manual=false){
  const c=match.volumeCombat;if(match.time<c.raidRetryAt||match.phase==='wave'||c.pendingRaids.size||[...c.enemies.values()].some(e=>e.raid)||!match.hasCore)return false;
  const core=match.units.find(p=>p.kind==='relay');if(!core)return false;
- const p=volumeUnitCenter(match.volumeWorld,core),threat=baseThreat(match.units,c.noise,{volume:true,haulActive:volumeHaulIndustrialActive(match)}),count=Math.min(MAX_RAID,2+Math.floor(threat.pressure/2.5)+Math.min(1,Math.floor((match.research?.volume?.defendedWaves??0)/2))),heading=(match.volumeWorld.seed+match.wave*9.21)%(Math.PI*2);
+ const center=volumeUnitCenter(match.volumeWorld,core),focus=manual?{id:'core',position:center,score:0,count:0,remote:false}:volumeRaidDistrict(match),p=focus?.position??center,threat=baseThreat(match.units,c.noise,{volume:true,haulActive:volumeHaulIndustrialActive(match)}),count=Math.min(MAX_RAID,2+Math.floor(threat.pressure/2.5)+Math.min(1,Math.floor((match.research?.volume?.defendedWaves??0)/2))),heading=(match.volumeWorld.seed+match.wave*9.21)%(Math.PI*2);
  let spawned=0;for(let i=0;i<count;i++){const kind=['raider','skitter','shellback','glider'][Math.floor((i+match.wave)%4)];if(spawnAround(match,p,kind,'raid:'+(match.wave+1)+':'+i,heading+i*.55,420+i*22,false,true))spawned++;}
- if(!spawned){c.raidRetryAt=match.time+1000;return false;}match.wave++;match.phase='wave';c.raidClock=0;c.raidStallMs=0;c.raidSampleMs=0;c.raidActivity=null;return true;
+ if(!spawned){c.raidRetryAt=match.time+1000;return false;}match.wave++;match.phase='wave';c.raidClock=0;c.raidStallMs=0;c.raidSampleMs=0;c.raidActivity=null;c.raidFocus=focus;return true;
 }
 // Cave scavengers use the same physical floor and swept collision as the
 // explorer. Feeding sites are real exposed rock, not invented items or ores.
@@ -329,7 +351,7 @@ function caveScavengeSite(match,e,avoid=null){
 }
 function stepCaveScavenger(match,e,profile,dt,players){
  const w=match.volumeWorld,origin=e.actor.position;
- const near=players.filter(p=>distance(origin,p)<76&&lineClearVolume(w,raised(origin,9),raised(p,12))).sort((a,b)=>distance(origin,a)-distance(origin,b))[0];
+ const near=players.filter(p=>distance(origin,p)<76&&lineClearVolume(w,raised(origin,9),raised(p,12))).sort((a,b)=>distance(origin,a)-distance(origin,b))[0]??nearbyVolumeDisturbance(match,e,110,profile.territory)?.position;
  if(near){
   e.scavengeSite=null;e.scavengeUntil=0;e.scavengeStall=0;e.phase='idle';
   const away=vnorm(vsub(origin,near)),goal=vadd(origin,vscale(away,36));
@@ -365,7 +387,13 @@ export function updateVolumeRaidStall(match,dt){
 }
 export function stepVolumeCombat(match,dt,destroy){
  const c=match.volumeCombat,w=match.volumeWorld;if(match.phase==='lost')return;
- reconcileVolumeFauna(match);c.noise=Math.max(0,c.noise-dt*.000075);const threat=baseThreat(match.units,c.noise,{volume:true,haulActive:volumeHaulIndustrialActive(match)}),sites=volumeActivitySites(match),playerPositions=[...match.players.values()].filter(p=>p.connected&&p.volumeActor).map(p=>p.volumeActor.position);match.threatLevel=threat.level;
+ reconcileVolumeFauna(match);expireVolumeDisturbances(match);c.noise=Math.max(0,c.noise-dt*.000075);const threat=baseThreat(match.units,c.noise,{volume:true,haulActive:volumeHaulIndustrialActive(match)}),sites=volumeActivitySites(match),playerPositions=[...match.players.values()].filter(p=>p.connected&&p.volumeActor).map(p=>p.volumeActor.position);match.threatLevel=threat.level;
+ c.recoveryElapsed+=dt;if(c.recoveryElapsed>=1000&&c.recovery.size){
+  const adults=[...c.enemies.values(),...c.sleeping.values()].filter(e=>!e.raid&&!e.formerRaid&&e.health>0);
+  const ready=advanceHabitatRecovery(c.recovery,c.killed,c.recoveryElapsed,playerPositions,sites,volumeHeadNoise(match),r=>adults.some(e=>e.id!==r.id&&e.kind===r.kind&&e.cave===r.cave&&distance(e.home,r.home)<(r.cave?220:650)&&lineClearVolume(w,raised(e.home,12),raised(r.home,12))));
+  for(const r of ready){if(c.habitatGenerations.size<1024||c.habitatGenerations.has(r.habitat))c.habitatGenerations.set(r.habitat,Math.max(c.habitatGenerations.get(r.habitat)??0,Number(r.id.match(/:g([0-9]+)$/)?.[1])||0)+1);}
+ }if(c.recoveryElapsed>=1000)c.recoveryElapsed=0;
+ if(match.phase!=='wave'&&match.time>=c.raidFocusAt){c.raidFocusAt=match.time+1250;c.raidCandidate=volumeRaidDistrict(match,sites);}
  if(match.hasCore&&match.phase!=='wave'&&!c.pendingRaids.size&&!([...c.enemies.values()].some(e=>e.raid))){
   // Exposure grows only while equipment actually works or a loud surface
   // disturbance lasts. A quiet base slowly cools; arrived animals remain.
@@ -381,10 +409,10 @@ export function stepVolumeCombat(match,dt,destroy){
   if(e.formerRaid&&e.retreatMs>0){e.retreatMs=Math.max(0,e.retreatMs-dt);e.phase='retreat';if(distance(origin,e.home)>28)steer(match,e,e.home,dt,profile.speed*.8);else e.moving=false;if(!e.retreatMs)e.phase='idle';continue;}
   if(e.cave&&profile.passive){stepCaveScavenger(match,e,profile,dt,playerPositions);continue;}
   if(profile.passive){
-   const nearby=[...match.players.values()].filter(p=>p.connected&&distance(origin,p.volumeActor.position)<85).sort((a,b)=>distance(origin,a.volumeActor.position)-distance(origin,b.volumeActor.position))[0];
+   const nearby=[...match.players.values()].filter(p=>p.connected&&distance(origin,p.volumeActor.position)<85).sort((a,b)=>distance(origin,a.volumeActor.position)-distance(origin,b.volumeActor.position))[0]?.volumeActor.position??nearbyVolumeDisturbance(match,e,135,profile.territory)?.position;
    // Wild herbivores flee first, then browse living local vegetation. They
    // do not consume player resources or erase plants while unattended.
-   if(nearby){e.forageSite=null;e.forageUntil=0;e.forageStall=0;e.phase='idle';const target=vadd(origin,vscale(vnorm(vsub(origin,nearby.volumeActor.position)),90));steer(match,e,target,dt,profile.speed*1.5);continue;}
+   if(nearby){e.forageSite=null;e.forageUntil=0;e.forageStall=0;e.phase='idle';const target=vadd(origin,vscale(vnorm(vsub(origin,nearby)),90));steer(match,e,target,dt,profile.speed*1.5);continue;}
    const cadence=idlePatrolStep(e,match.time,playerPositions);if(!cadence)continue;
    if(e.phase==='forage'&&match.time<e.forageUntil&&match.natureById.has(e.forageSite?.id)){e.moving=false;continue;}
    if(e.phase==='forage'){e.lastForageSite=e.forageSite?.id;e.forageSite=null;e.phase='idle';}
@@ -425,7 +453,7 @@ export function stepVolumeCombat(match,dt,destroy){
   if(e.phase==='recover'&&match.time<e.attackAt){e.moving=false;continue;}else if(e.phase==='recover')e.phase='idle';
   if(e.phase==='investigate'&&!target?.investigate)e.phase='idle';
   if(target){
-   if(target.investigate){e.phase='investigate';if(distance(origin,target.position)>34)steer(match,e,target.position,dt,(profile.chase??40)*.7);else{e.direction=tangentDirection(e.actor,target.position);e.moving=false;}continue;}
+   if(target.investigate){e.phase='investigate';if(distance(origin,target.position)>34)steer(match,e,target.position,dt,(e.cave?profile.chase??40:profile.speed)*.7);else{e.direction=tangentDirection(e.actor,target.position);e.moving=false;}continue;}
    const dist=target.unit?volumeDistanceToFootprint(origin,target.unit,w.radius):distance(origin,target.position),aim=vnorm(vsub(raised(target.position,12),raised(origin,12)));
    const ranged=e.cave&&profile.sporeWindup&&(!profile.pulseRadius||dist>profile.pulseRadius),charger=e.cave&&profile.chargeWindup&&dist<(profile.range??130),pulse=e.cave&&profile.pulseRadius&&dist<profile.pulseRadius+22||!e.cave&&e.kind==='bloom';
    const reach=e.cave?(ranged?(profile.range??290):charger?profile.range:pulse?profile.pulseRadius+22:30):profile.reach+10;
@@ -443,7 +471,7 @@ export function stepVolumeCombat(match,dt,destroy){
  }
  stepShots(match,dt);
  updateVolumeRaidStall(match,dt);
- if(match.phase==='wave'&&!c.pendingRaids.size&&![...c.enemies.values()].some(e=>e.raid)){match.phase='prepare';if(!match.powerOverride&&match.coreHealth>0)recordVolumeEvidence(match.research?.volume,'defendedWaves');}
+ if(match.phase==='wave'&&!c.pendingRaids.size&&![...c.enemies.values()].some(e=>e.raid)){match.phase='prepare';c.raidFocus=null;if(!match.powerOverride&&match.coreHealth>0)recordVolumeEvidence(match.research?.volume,'defendedWaves');}
 }
 // Realtime visual coordinates need sub-pixel precision, not 17-digit
 // floats. Authoritative actor positions and the saved habitat are untouched.

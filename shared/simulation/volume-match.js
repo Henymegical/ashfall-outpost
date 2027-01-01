@@ -1,3 +1,4 @@
+import {recordVolumeDisturbance} from './volume-disturbance.js';
 import {createRiftHydrology,serializeRiftHydrology,commandRiftPump,riftWaterAt} from './volume-rift-facility.js';
 import {normalizeVolumeSmeltingWitness} from './volume-smelting-witness.js';
 import {normalizeVolumeAssemblyWitness} from './volume-assembly-witness.js';
@@ -234,14 +235,14 @@ export function stepVolumeMatchActor(match,player,dt){
    if(mining.targetId){
     const target=match.natureById.get(mining.targetId);
     if(target&&target.hp>0&&volumeDistanceToFootprint(actor.position,target,match.volumeWorld.radius)<65){
-     target.hp--;match.volumeNaturalOverrides.set(mining.targetId,target.hp);
+     target.hp--;recordVolumeDisturbance(match,volumeUnitCenter(match.volumeWorld,target),.45);match.volumeNaturalOverrides.set(mining.targetId,target.hp);
      if(!target.hp){const material=target.kind==='tree'?'fiber':target.kind==='crystal'?'crystal':'stone';player.bag[material]=(player.bag[material]??0)+2;match.natureById.delete(mining.targetId);reconcileVolumeSurface(match,true);}
      player.volumeMine=mining.held&&target.hp?{...mining,elapsed:0}:null;return;
     }player.volumeMine=null;return;
    }
    const hit=aimVolume(match.volumeWorld,actor,mining.direction);
    if(hit){const plan=manualVolumeDigPlan(match.volumeWorld,hit),r=excavateVolume(match.volumeWorld,plan.center,plan.radius,{player:actor.position});
-    if(!r.error){for(const [k,n] of Object.entries(r.reward))player.bag[k]=(player.bag[k]??0)+n;recordVolumeEvidence(match.research.volume,'handMined',Object.values(r.reward).reduce((a,b)=>a+b,0));surveyMining(player.volumeSurvey,depth,r.reward,match.volumeWorld,r.samples);recordVolumeCatalogue(match.research.volume,match.volumeWorld,r.samples,'manual');for(const id of r.dirty)match.volumeUpdates.add(id);match.volumeRevision++;if(volumeDepth(match.volumeWorld,hit.point)<54)match.volumeNatureDirty=true;}
+    if(!r.error){recordVolumeDisturbance(match,hit.point,Math.min(1.3,.55+(r.changed??0)*.015));for(const [k,n] of Object.entries(r.reward))player.bag[k]=(player.bag[k]??0)+n;recordVolumeEvidence(match.research.volume,'handMined',Object.values(r.reward).reduce((a,b)=>a+b,0));surveyMining(player.volumeSurvey,depth,r.reward,match.volumeWorld,r.samples);recordVolumeCatalogue(match.research.volume,match.volumeWorld,r.samples,'manual');for(const id of r.dirty)match.volumeUpdates.add(id);match.volumeRevision++;if(volumeDepth(match.volumeWorld,hit.point)<54)match.volumeNatureDirty=true;}
     // Compact cosmetic impact metadata: it describes the actual accepted cut,
     // not the latest client cursor. It is not part of save or collision state.
     const samples=r.samples??[],selected=samples.length?Array.from({length:Math.min(8,samples.length)},(_,i)=>samples[Math.floor(i*samples.length/Math.min(8,samples.length))]):[],samplePoints=selected.map(p=>p.point),sampleMaterials=selected.map(p=>p.material);
