@@ -188,7 +188,7 @@ export function attachVolumePlanet(scene,saved){
   const observation=watch.unitId||watch.strength>0?advanceVolumeMissionView(watch,{focus,unit:watchUnit,point:watchUnit?anchor(watchUnit):null,dt,manual,locked,baseZoom:state.visualZoom}):{focus,zoom:1};
   if(!watch.unitId&&!watch.strength)state.missionViewControls=null;
   state.camera=makePlanetCamera(observation.focus,actor.frame,{yaw:viewPose.yaw,distance:dist,pitch:viewPose.pitch,perspective:.16,near:devCameraNear(state.devCamera,viewPose.pitch,state.cutaway,dist),zoom:state.visualZoom*(1-.05*state.cutaway)*observation.zoom,width:state.logicalWidth,height:state.logicalHeight});
-  state.camera.cutaway=state.cutaway;state.camera.atmosphereTime=performance.now()/1000;state.camera.fog=fogPreference.enabled;state.camera.grade=graphicsSettings.enabled('grade');state.camera.grain=graphicsSettings.enabled('grain');
+  state.camera.cutaway=state.cutaway;state.camera.cutTarget=cut;state.camera.atmosphereTime=performance.now()/1000;state.camera.fog=fogPreference.enabled;state.camera.grade=graphicsSettings.enabled('grade');state.camera.grain=graphicsSettings.enabled('grain');
   if(state.cutaway>.06){
    const feet=actor.position,epsilon=5,normal=vnorm([0,1,2].map(i=>{const a=[...feet],b=[...feet];a[i]-=epsilon;b[i]+=epsilon;return sampleVolumeDensity(world,a)-sampleVolumeDensity(world,b);}));
    const dn=vdot(normal,actor.frame.up),tangent=vsub(normal,vscale(actor.frame.up,dn));

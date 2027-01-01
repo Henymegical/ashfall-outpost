@@ -1,3 +1,4 @@
+import {volumeConnectedMaskBlend,WALK_MASK_START} from './volume-section-view.js';
 import {VOLUME_CAVE_BIOMES,caveBiomeAt} from '../shared/simulation/volume-biome.js';
 import {rasterCaveBillboard} from './volume-depth-billboards.js';
 import {lineClearVolume} from '../shared/simulation/volume-combat.js';
@@ -104,12 +105,12 @@ export function attachVolumeCaveDecor(scene,state){
    const suitable=nearScreen&&!p.retiring&&d<850&&Math.abs(volumeDepth(state.world,p.point)-depth)<(shallow?155:110);
    // Reject only unrelated stacked chambers, not pieces behind walls.
    // Terrain fragments in the same pass determine the actual silhouette.
-   const aperture=state.renderer.aperture,xy=aperture?.roof&&state.camera.cutaway>.75?caveSectionCoordinates(aperture,p.point):null;
+   const aperture=state.renderer.aperture,xy=aperture?.roof&&state.camera.cutaway>WALK_MASK_START?caveSectionCoordinates(aperture,p.point):null;
    let connected=true;
    if(xy){const ix=Math.round(xy[0]),iy=Math.round(xy[1]);connected=false;
     for(let dy=-1;dy<=1&&!connected;dy++)for(let dx=-1;dx<=1;dx++){const x=ix+dx,y=iy+dy,i=y*aperture.side+x;if(x>=0&&y>=0&&x<aperture.side&&y<aperture.side&&aperture.mask[i]&&Math.abs(aperture.floor[i]-vlength(p.point))<32){connected=true;break;}}
    }
-   const target=suitable&&connected?volumeDistanceFade(d,shallow?500:330,shallow?800:520):0;
+   const target=suitable?volumeDistanceFade(d,shallow?500:330,shallow?800:520)*(connected?1:1-volumeConnectedMaskBlend(state.camera.cutaway)):0;
    p.opacity+=(target-p.opacity)*(1-Math.exp(-dt/(target>p.opacity?180:190)));
    if(p.retiring&&p.opacity<.012){pool.delete(id);continue;}
    if(!q||p.opacity<.012)continue;

@@ -59,8 +59,8 @@ export function raycastVolume(world,origin,direction,maxDistance=2200){
 // A real cross-section of the solid rock used only by the camera. It is
 // generated from the same world density, never inserted into collision or edits.
 // The curved section lies at a constant radius, matching the shader's roof cut.
-export function meshVolumeSection(world,center,height,{radius=480,step=16,slope=[0,0,0],rear=[0,0,0],connected=true}={}){
- const radial=vnorm(center),base=Math.hypot(...center)+height,axis=Math.abs(radial[2])>.94?[1,0,0]:[0,0,1],right=vnorm(cross(axis,radial)),forward=vnorm(cross(radial,right));
+export function meshVolumeSection(world,center,height,{radius=480,step=16,slope=[0,0,0],rear=[0,0,0],connected=true,preferWalk=false}={}){
+ let base=Math.hypot(...center)+height;const radial=vnorm(center),axis=Math.abs(radial[2])>.94?[1,0,0]:[0,0,1],right=vnorm(cross(axis,radial)),forward=vnorm(cross(radial,right));
  const centerSlope=vdot(center,slope),centerRear=vdot(center,rear);
  let walk=null;const onSection=(direction,layerBase=base)=>{
   if(walk&&layerBase===base)return vscale(vnorm(direction),caveSectionRoof(walk,direction));
@@ -72,8 +72,15 @@ export function meshVolumeSection(world,center,height,{radius=480,step=16,slope=
  const n=Math.ceil(radius/step),side=2*n+1,points=new Array(side*side),positions=[],normals=[],colors=[];
  const direction=(x,y)=>vadd(vscale(radial,base),vadd(vscale(right,(x-n)*step),vscale(forward,(y-n)*step)));
  let connectivity=null,hiddenAir=0;
- const chart={base,center:[...center],slope,rear,side,step,n,radial,right,forward};
- if(connected&&height<=40){const slice=caveWalkSlice(world,center,chart);if(slice){walk={...chart,...slice};connectivity={top:walk.mask,count:walk.count};}}
+ let chart={base,center:[...center],slope,rear,side,step,n,radial,right,forward};
+ // A genuine walkable floor can be prepared while the visible section is
+ // still opening. Encode it against a stable local radius, not the high
+ // temporary visual roof; if the search fails retain the original cap.
+ if(connected&&(height<=40||preferWalk)){
+  const walkChart=preferWalk&&height>40?{...chart,base:Math.hypot(...center)+32}:chart;
+  const slice=caveWalkSlice(world,center,walkChart);
+  if(slice){chart=walkChart;base=chart.base;walk={...chart,...slice};connectivity={top:walk.mask,count:walk.count};}
+ }
  if(!walk&&connected&&height<=74){
   const low=Math.hypot(...center)-32,layers=Math.max(2,Math.ceil((base-low)/step)+1),spacing=(base-low)/(layers-1),headLayer=Math.max(0,Math.min(layers-1,Math.round(48/spacing)));
   connectivity=connectedSectionAir(side,layers,[n,n,headLayer],(x,y,z)=>sampleVolumeDensity(world,onSection(direction(x,y),low+spacing*z)));

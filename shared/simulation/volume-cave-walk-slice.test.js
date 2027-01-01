@@ -21,3 +21,11 @@ test('actual deep natural tunnel walkable section follows uphill and downhill fl
  const mesh=meshVolumeSection(w,center,26,{radius:512,step:16});assert.ok(mesh.aperture?.roof);assert.ok(mesh.connectivity.walkable>100&&mesh.connectivity.span>120);
  assert.equal(w.edits.size,0,'renderer never excavates');
 });
+test('the real entrance transition can prepare its connected floor at a high temporary visual roof without editing rock',()=>{
+ const w=createPlanetVolume(7),center=[384.45230668707956,146.88519788946073,2950.3955856725843];
+ const mesh=meshVolumeSection(w,center,80,{radius:512,step:16,preferWalk:true});
+ assert.ok(mesh.aperture?.roof,'real walkable roof available before low visual cut');
+ assert.ok(mesh.connectivity.walkable>3&&mesh.connectivity.hiddenAir>=0);
+ assert.ok(Math.abs(mesh.aperture.base-vlength(center)-32)<1e-6,'stable local walk chart');
+ assert.equal(w.edits.size,0);
+});

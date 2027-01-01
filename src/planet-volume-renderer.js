@@ -1,3 +1,4 @@
+import {volumeSectionViewDecision,WALK_MASK_START,WALK_MASK_FULL,WALK_ROOF_END} from './volume-section-view.js';
 import {fillVolumeMouthVisual} from './volume-mouth-visual.js';
 import {createVolumeParticleRenderer} from './volume-particle-renderer.js';
 import {volumeFogGLSL,VOLUME_FOG_GLSL_COLOR} from './volume-distance-fog.js';
@@ -50,6 +51,9 @@ vec3 biomeClimate(vec3 n){
 }
 void main(){
  if(uMode>1.5&&(uCutaway<.48||uDepth<50.))discard;
+ // The physical walk aperture is prewarmed earlier; bring its cap into
+ // view as the higher roof opens, avoiding a disconnected hard slice.
+ if(uMode>1.5&&uWalkSection>.5&&smoothstep(.48,.70,uCutaway)<h(floor(vWorld/3.2)))discard;
  // The deep cut cap covers most pixels, but pure sealed rock is deliberately
  // exactly the same dark as the sky. Skip triplanar textures and all 8 lights
  // on these pixels instead of shading an invisible plane.
@@ -90,9 +94,11 @@ void main(){
  }
  // Advance a real section boundary down through the rock. Only the narrow
  // edge of that boundary is feathered, never the whole visible surface.
- float clipRoof=roof+300.*(1.-smoothstep(.10,.88,uCutaway));
+ float connectedBlend=smoothstep(${WALK_MASK_START},${WALK_MASK_FULL},uCutaway);
+ float roofEnd=mix(.88,${WALK_ROOF_END},uWalkSection);
+ float clipRoof=roof+300.*(1.-smoothstep(.10,roofEnd,uCutaway));
  float fade=smoothstep(clipRoof-4.,clipRoof+5.,height)*step(.06,uCutaway);
- if(uWalkSection>.5&&uMode<.5&&uCutaway>.92&&walkCoverage<.025)discard;
+ if(uWalkSection>.5&&uMode<.5&&walkCoverage<.025&&connectedBlend>h(floor(vWorld/3.2)))discard;
  if(uMode<1.5&&uCutaway>.06&&((uCutaway>.92&&height>roof+.5)||(uCutaway<=.92&&fade>h(floor(vWorld/3.2)))))discard;
  float radialLight=0.76+0.24*max(0.0,dot(n,radial));
  float diffuse=0.63+0.37*max(0.0,dot(n,normalize(vec3(-0.3,-0.5,0.9))));
@@ -200,14 +206,14 @@ void main(){
   color+=lantern*floorLight*vec3(.034,.025,.013);
   color-=lantern*(1.-floorLight)*lowerEdge*vec3(.022,.018,.012);
   color-=lantern*wall*max(0.,-rise)*vec3(.018,.012,.008);
-  color=mix(vec3(.054,.049,.075),color,smoothstep(.02,.85,walkCoverage));
+  color=mix(color,mix(vec3(.054,.049,.075),color,smoothstep(.02,.85,walkCoverage)),connectedBlend);
  }
 
  // Don't let unlit independent tunnels sparkle around the active passage.
  // Near physical walls remain textured; the hidden distance merges with sky.
  if(uMode<.5&&uCutaway>.50){
   float unlit=max(smoothstep(235.,420.,distance(vWorld,uPlayer))*smoothstep(.32,.89,uCutaway),fade*.65);
-  if(uWalkSection>.5)unlit=max(.20*smoothstep(250.,550.,distance(vWorld,uPlayer)),(1.-walkCoverage)*.9);
+  if(uWalkSection>.5)unlit=max(.20*smoothstep(250.,550.,distance(vWorld,uPlayer)),(1.-walkCoverage)*.9*connectedBlend);
   color=mix(color,vec3(.054,.049,.075),unlit);
  }
  if(uMode<1.5&&uCutaway>.10){
@@ -317,7 +323,7 @@ export function createVolumeTerrainRenderer(canvas,world){
  const release=m=>{for(const b of m?.buffers??[])gl.deleteBuffer(b);};
  const draw=m=>{if(!m||!m.count)return;for(let i=0;i<3;i++){gl.bindBuffer(gl.ARRAY_BUFFER,m.buffers[i]);gl.enableVertexAttribArray(attrs[i]);gl.vertexAttribPointer(attrs[i],3,i===2?gl.UNSIGNED_BYTE:gl.FLOAT,i===2,0,0);}gl.drawArrays(gl.TRIANGLES,0,m.count);};
  gl.enable(gl.DEPTH_TEST);gl.depthFunc(gl.LEQUAL);gl.clearColor(.115,.125,.16,1);
- const far=upload(farPlanetMesh(world)),mesh=new Map(),desired=new Set();let activeCut=null,surfaceDepthGeometry=null;let worker=null,pending=null,token=0,epoch=0,closed=false,lastCenter='',serialized=serializePlanetVolume(world),requested=0,received=0,section=null,sectionPosition=null,sectionHeight=null,sectionEpoch=-1,sectionSlope=null,sectionRear=null,ready=new Map(),lastWorkerEpoch=-1,lastPosition=null,syncMeshes=0,uploadPeak=0,sectionWorker=null,sectionPending=null,sectionReady=null,sectionToken=0,sectionWorkerEpoch=-1,mouthPatches=[];
+ const far=upload(farPlanetMesh(world)),mesh=new Map(),desired=new Set();let activeCut=null,surfaceDepthGeometry=null;let worker=null,pending=null,token=0,epoch=0,closed=false,lastCenter='',serialized=serializePlanetVolume(world),requested=0,received=0,section=null,sectionPosition=null,sectionHeight=null,sectionEpoch=-1,sectionSlope=null,sectionRear=null,sectionPreferWalk=false,ready=new Map(),lastWorkerEpoch=-1,lastPosition=null,syncMeshes=0,uploadPeak=0,sectionWorker=null,sectionPending=null,sectionReady=null,sectionToken=0,sectionWorkerEpoch=-1,mouthPatches=[];
  function install(id,result,instant=false){release(mesh.get(id));const start=performance.now(),m=upload(result);uploadPeak=Math.max(uploadPeak,performance.now()-start);m.installedAt=instant?-Infinity:performance.now();m.center=id.split(':').map(n=>(Number(n)+.5)*VOLUME_CHUNK);mesh.set(id,m);}
  function start(){
   if(closed||pending||ready.size>=3)return;const id=[...desired].find(k=>!ready.has(k)&&(!mesh.has(k)||mesh.get(k).revision!==(world.revisions.get(k)??0)));if(!id)return;
@@ -378,20 +384,21 @@ export function createVolumeTerrainRenderer(canvas,world){
 
    const cut=camera.cutaway??0,depthMeshes=[],desiredHeight=cut<.03?430:Math.max(26,(depth+60)*(1-cut)+26*cut);
    fillVolumeMouthVisual(world,position,mouthVisual,mouthDirections);gl.uniform4fv(mouthVisualLoc,mouthVisual);gl.uniform4fv(mouthDirLoc,mouthDirections);
-   if(cut>.35){
-    if(sectionReady){const data=sectionReady;sectionReady=null;if(data.epoch===epoch){release(section);section=upload(data.mesh);sectionPosition=data.position;sectionHeight=data.height;sectionEpoch=data.epoch;sectionSlope=data.slope;sectionRear=data.rear??[0,0,0];}}
-    const needs=!section||sectionEpoch!==epoch||Math.abs(desiredHeight-sectionHeight)>7||vlength(vsub(sectionPosition,position))>24||(!section.aperture?.roof&&(vlength(vsub(sectionSlope,camera.cutSlope??[0,0,0]))>.075||vlength(vsub(sectionRear??[0,0,0],camera.cutRear??[0,0,0]))>.23));
+   const sectionView=volumeSectionViewDecision(cut,camera.cutTarget??cut,depth);
+   if(sectionView.preparing){
+    if(sectionReady){const data=sectionReady;sectionReady=null;if(data.epoch===epoch&&vlength(vsub(data.position,position))<96){release(section);section=upload(data.mesh);sectionPosition=data.position;sectionHeight=data.height;sectionEpoch=data.epoch;sectionSlope=data.slope;sectionRear=data.rear??[0,0,0];sectionPreferWalk=Boolean(data.preferWalk);}}
+    const needs=!section||sectionEpoch!==epoch||vlength(vsub(sectionPosition,position))>24||(!section.aperture?.roof&&(Math.abs(desiredHeight-sectionHeight)>7||(sectionView.preferWalk&&!sectionPreferWalk)||vlength(vsub(sectionSlope,camera.cutSlope??[0,0,0]))>.075||vlength(vsub(sectionRear??[0,0,0],camera.cutRear??[0,0,0]))>.23));
     if(needs&&!sectionPending){
      if(!sectionWorker&&typeof Worker!=='undefined')try{
       sectionWorker=new Worker(new URL('./volume-section-worker.js',import.meta.url),{type:'module'});
       sectionWorker.onmessage=({data})=>{if(data.token!==sectionPending)return;sectionPending=null;if(data.mesh)sectionReady=data;};
       sectionWorker.onerror=()=>{sectionWorker?.terminate();sectionWorker=null;sectionPending=null;sectionWorkerEpoch=-1;};
      }catch{}
-     if(sectionWorker){sectionPending=++sectionToken;sectionWorker.postMessage({token:sectionPending,epoch,seed:world.seed,position:[...position],height:desiredHeight,slope:camera.cutSlope??[0,0,0],rear:camera.cutRear??[0,0,0],...(sectionWorkerEpoch!==epoch?{raw:serialized}:{})});sectionWorkerEpoch=epoch;}
-     else{release(section);section=upload(meshVolumeSection(world,position,desiredHeight,{radius:512,step:16,slope:camera.cutSlope??[0,0,0],rear:camera.cutRear??[0,0,0]}));sectionPosition=[...position];sectionHeight=desiredHeight;sectionEpoch=epoch;sectionSlope=[...(camera.cutSlope??[0,0,0])];sectionRear=[...(camera.cutRear??[0,0,0])];}
+     if(sectionWorker){sectionPending=++sectionToken;sectionWorker.postMessage({token:sectionPending,epoch,seed:world.seed,position:[...position],height:desiredHeight,preferWalk:sectionView.preferWalk,slope:camera.cutSlope??[0,0,0],rear:camera.cutRear??[0,0,0],...(sectionWorkerEpoch!==epoch?{raw:serialized}:{})});sectionWorkerEpoch=epoch;}
+     else{release(section);section=upload(meshVolumeSection(world,position,desiredHeight,{radius:512,step:16,preferWalk:sectionView.preferWalk,slope:camera.cutSlope??[0,0,0],rear:camera.cutRear??[0,0,0]}));sectionPosition=[...position];sectionHeight=desiredHeight;sectionEpoch=epoch;sectionSlope=[...(camera.cutSlope??[0,0,0])];sectionRear=[...(camera.cutRear??[0,0,0])];sectionPreferWalk=sectionView.preferWalk;}
     }
-   }else if(section){release(section);section=null;}
-   const activeSection=section&&cut>.35;activeCut={aperture:activeSection?section.aperture:null,center:[...(activeSection?sectionPosition:position)],height:activeSection?sectionHeight:desiredHeight,slope:[...(activeSection?sectionSlope:(camera.cutSlope??[0,0,0]))],rear:[...(activeSection?(sectionRear??[0,0,0]):(camera.cutRear??[0,0,0]))]};gl.uniform3fv(u.SectionCenter,activeSection?sectionPosition:position);gl.uniform1f(u.Roof,activeSection?sectionHeight:desiredHeight);gl.uniform3fv(u.CutSlope,activeSection?sectionSlope:(camera.cutSlope??[0,0,0]));gl.uniform3fv(u.CutRear,activeSection?(sectionRear??[0,0,0]):(camera.cutRear??[0,0,0]));
+   }else {if(section){release(section);section=null;}sectionReady=null;sectionPreferWalk=false;}
+   const activeSection=section&&sectionView.active;activeCut={aperture:activeSection?section.aperture:null,center:[...(activeSection?sectionPosition:position)],height:activeSection?sectionHeight:desiredHeight,slope:[...(activeSection?sectionSlope:(camera.cutSlope??[0,0,0]))],rear:[...(activeSection?(sectionRear??[0,0,0]):(camera.cutRear??[0,0,0]))]};gl.uniform3fv(u.SectionCenter,activeSection?sectionPosition:position);gl.uniform1f(u.Roof,activeSection?sectionHeight:desiredHeight);gl.uniform3fv(u.CutSlope,activeSection?sectionSlope:(camera.cutSlope??[0,0,0]));gl.uniform3fv(u.CutRear,activeSection?(sectionRear??[0,0,0]):(camera.cutRear??[0,0,0]));
    const aperture=activeSection?section.aperture:null,walk=Boolean(aperture?.roof);
    gl.uniform1f(u.WalkSection,walk?1:0);gl.activeTexture(gl.TEXTURE2);gl.bindTexture(gl.TEXTURE_2D,roofTexture);gl.uniform1i(u.SectionRoof,2);
    if(walk){if(roofSource!==aperture){const rgba=new Uint8Array(aperture.roof.length*4);for(let i=0;i<aperture.roof.length;i++){rgba[i*4]=aperture.roof[i];rgba[i*4+2]=aperture.mask[i]?255:0;rgba[i*4+3]=255;
@@ -417,7 +424,7 @@ export function createVolumeTerrainRenderer(canvas,world){
   },
   get activeCut(){return activeCut;},get surfaceDepthGeometry(){return surfaceDepthGeometry;},
   get aperture(){return section?.aperture??null;},
-  isSectionVisible(point,camera,requireOpening=false){return (camera.cutaway??0)<.70||!section?.aperture||sectionApertureVisible(section.aperture,camera.eye,point,requireOpening);},
+  isSectionVisible(point,camera,requireOpening=false){return (camera.cutaway??0)<(section?.aperture?.roof ? .56 : .70)||!section?.aperture||sectionApertureVisible(section.aperture,camera.eye,point,requireOpening);},
   get metrics(){return {chunks:mesh.size,requested,received,syncMeshes,uploadPeak,surfaceLightCount,surfaceLightUpload,sectionConnectivity:section?.connectivity??null,depthBillboards:billboards.metrics,ore:oreRenderer.metrics,particles:particleRenderer.metrics,mouthCuts:mouthPatches.map(p=>({distance:p.distance,cut:p.cut??0})),triangles:[...mesh.values()].reduce((n,m)=>n+m.count/3,0),bytes:[...mesh.values()].reduce((n,m)=>n+m.bytes,far.bytes),gl:gl.getError()};},
   destroy(){closed=true;billboards.destroy();oreRenderer.destroy();particleRenderer.destroy();worker?.terminate();sectionWorker?.terminate();for(const m of mesh.values())release(m);release(far);release(section);gl.deleteTexture(materialTexture);gl.deleteTexture(climateTexture);gl.deleteTexture(roofTexture);gl.deleteTexture(surfaceLightTexture);gl.deleteBuffer(skyBuffer);gl.deleteProgram(sky);gl.deleteProgram(program);}
  };
