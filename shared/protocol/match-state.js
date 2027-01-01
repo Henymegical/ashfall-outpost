@@ -1,6 +1,6 @@
 import {projectRiftHydrology} from '../simulation/volume-rift-facility.js';
 import {projectVolumeHaul} from '../simulation/volume-haul-match.js';
-import {projectVolumeEnemy,projectVolumeShot} from '../simulation/volume-combat.js';
+import {projectVolumeEnemy,projectVolumeShot,projectVolumeEcology} from '../simulation/volume-combat.js';
 import {isVolumeIndustryHeld} from '../simulation/volume-industry-hold.js';
 import {projectVolumeActor} from '../simulation/volume-match.js';
 import { PROTOCOL_VERSION } from './index.js';
@@ -26,6 +26,7 @@ export function projectMatch(match,{includeUnits=true}={}) {
   const haul=projectVolumeHaul(match);
   const {points:haulPoints=[],...haulState}=haul??{};
   return {
+    volumeEcology:JSON.stringify(projectVolumeEcology(match)),
     volumeRift:JSON.stringify(projectRiftHydrology(match.riftHydrology)),volumeHaulRoute:JSON.stringify(haulPoints),volumeHaul:haul?JSON.stringify(haulState):'null',
     version: PROTOCOL_VERSION,
     worldMode:'volume',volumeSeed:match.volumeWorld.seed,volumeRevision:match.volumeRevision??0,volumeActors:match.volumeWorld?Object.fromEntries([...match.players].map(([id,p])=>[id,JSON.stringify(projectVolumeActor(p))])):{},

@@ -328,6 +328,13 @@ export function volumeHaulIndustrialActive(match){
  const h=match.volumeHaul,station=h?.stationId&&match.unitsById.get(h.stationId);if(!station?.powered||h?.trace||h?.capsule?.blocked)return false;
  return Boolean(h.head?.enabled&&h.head.process&&!h.head.reason||h.capsule?.mode==='down'||h.capsule?.mode==='up');
 }
+// The HUD sees a quantized description of the same ecological accumulator
+// that actually creates raids, not an independent timer or extra simulation.
+export function projectVolumeEcology(match){
+ const c=match.volumeCombat,info=c?.ecology;if(!info||!match.hasCore)return null;
+ const exposure=Math.max(0,Math.min(100,Math.floor(c.raidClock/Math.max(1,info.interval)*100))),state=match.phase==='wave'?'raid':info.attracting?'rising':exposure>0?'falling':'quiet';
+ return {state,exposure,activity:Math.round(info.activity*10)/10,noise:Math.round(info.noise*10)/10};
+}
 export function startVolumeRaid(match,manual=false){
  const c=match.volumeCombat;if(match.time<c.raidRetryAt||match.phase==='wave'||c.pendingRaids.size||[...c.enemies.values()].some(e=>e.raid)||!match.hasCore)return false;
  const core=match.units.find(p=>p.kind==='relay');if(!core)return false;
@@ -394,11 +401,12 @@ export function stepVolumeCombat(match,dt,destroy){
   for(const r of ready){if(c.habitatGenerations.size<1024||c.habitatGenerations.has(r.habitat))c.habitatGenerations.set(r.habitat,Math.max(c.habitatGenerations.get(r.habitat)??0,Number(r.id.match(/:g([0-9]+)$/)?.[1])||0)+1);}
  }if(c.recoveryElapsed>=1000)c.recoveryElapsed=0;
  if(match.phase!=='wave'&&match.time>=c.raidFocusAt){c.raidFocusAt=match.time+1250;c.raidCandidate=volumeRaidDistrict(match,sites);}
+ const attracting=threat.activity>=.6||c.noise>=8;c.ecology={interval:threat.interval,activity:threat.activity,noise:c.noise,attracting};
  if(match.hasCore&&match.phase!=='wave'&&!c.pendingRaids.size&&!([...c.enemies.values()].some(e=>e.raid))){
   // Exposure grows only while equipment actually works or a loud surface
   // disturbance lasts. A quiet base slowly cools; arrived animals remain.
   // The honest observation countdown is scaled by current exposure rate.
-  const attracting=threat.activity>=.6||c.noise>=8,rate=attracting?clamp((threat.activity+Math.min(c.noise,15)*.12)/1.5,.4,2):0;
+  const rate=attracting?clamp((threat.activity+Math.min(c.noise,15)*.12)/1.5,.4,2):0;
   c.raidClock=attracting?Math.min(210000,c.raidClock+dt*rate):Math.max(0,c.raidClock-dt*.3);
   match.nextWaveAt=match.time+(attracting?Math.max(0,(threat.interval-c.raidClock)/rate):210000);
   if(attracting&&c.raidClock>=threat.interval&&match.time>=c.raidRetryAt){if(!startVolumeRaid(match))c.raidRetryAt=match.time+1000;}

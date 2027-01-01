@@ -4,7 +4,7 @@ import { slots } from '../simulation/factory.js';
 import { resourceKeys,conveyorResources } from '../simulation/inventory.js';
 
 // Exostratum 0.1.0: the wire format contains only the spherical world.
-export const PROTOCOL_VERSION = 61;
+export const PROTOCOL_VERSION = 62;
 export const ROOM_NAME = 'outpost';
 export const COMMAND_MESSAGE = 'command';
 export const RESULT_MESSAGE = 'command-result';
@@ -74,6 +74,7 @@ export function readSnapshot(state, playerId) {
   const personal = state.bags?.[playerId];
   const haul=state.volumeHaul?JSON.parse(state.volumeHaul):null;
   return {
+    volumeEcology:state.volumeEcology?JSON.parse(state.volumeEcology):null,
     volumeRift:state.volumeRift?JSON.parse(state.volumeRift):null,
     volumeHaul:haul?{...haul,points:JSON.parse(state.volumeHaulRoute||'[]')}:null,
     version: state.version,

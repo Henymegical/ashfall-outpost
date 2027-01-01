@@ -41,7 +41,7 @@ export class RoomState extends Schema {
 
 defineTypes(RoomState, {
   version: 'uint16', epoch: 'number', time: 'number', phase: 'string', wave: 'uint16', nextWaveAt: 'number', raidFocus:'string',research:'string',
-  worldMode:'string',volumeSeed:'uint32',volumeRevision:'number',volumeRift:'string',volumeHaulRoute:'string',volumeHaul:'string',volumeActors:{map:'string'},volumeEnemies:{map:'string'},volumeShots:{map:'string'},
+  worldMode:'string',volumeSeed:'uint32',volumeRevision:'number',volumeRift:'string',volumeEcology:'string',volumeHaulRoute:'string',volumeHaul:'string',volumeActors:{map:'string'},volumeEnemies:{map:'string'},volumeShots:{map:'string'},
   coreHealth: 'uint8', online: 'boolean', powerOverride: 'boolean', hasCore: 'boolean',threatLevel:'uint8', players: { map: PlayerState },
   units: { map: UnitState },
   natural: { map: NaturalState }, reserves: { map: 'uint8' }, bags: { map: BagState },
@@ -82,7 +82,7 @@ export function syncRoomState(state, match) {
   state.worldMode='volume';
   if(match.volumeWorld){
     state.volumeSeed=match.volumeWorld.seed;state.volumeRevision=match.volumeRevision;
-    if(state.volumeRift!==source.volumeRift)state.volumeRift=source.volumeRift;if(state.volumeHaulRoute!==source.volumeHaulRoute)state.volumeHaulRoute=source.volumeHaulRoute;if(state.volumeHaul!==source.volumeHaul)state.volumeHaul=source.volumeHaul;
+    if(state.volumeEcology!==source.volumeEcology)state.volumeEcology=source.volumeEcology;if(state.volumeRift!==source.volumeRift)state.volumeRift=source.volumeRift;if(state.volumeHaulRoute!==source.volumeHaulRoute)state.volumeHaulRoute=source.volumeHaulRoute;if(state.volumeHaul!==source.volumeHaul)state.volumeHaul=source.volumeHaul;
     for(const field of ['volumeEnemies','volumeShots']){for(const id of state[field].keys())if(!Object.hasOwn(source[field],id))state[field].delete(id);for(const [id,value] of Object.entries(source[field]))if(state[field].get(id)!==value)state[field].set(id,value);}
     for(const id of state.volumeActors.keys())if(!match.players.has(id))state.volumeActors.delete(id);
     for(const [id,value] of Object.entries(source.volumeActors))if(state.volumeActors.get(id)!==value)state.volumeActors.set(id,value);
