@@ -20,3 +20,13 @@ float volumeLodEdgeBlend(vec3 point){
  vec3 edge=max(lo,hi);return max(edge.x,max(edge.y,edge.z));
 }
 `;
+
+// A loaded physical entrance replaces the coarse globe locally. The globe
+// cannot remain as an opaque plug over a deeper, fully prepared mouth.
+export const volumePreparedMouthGLSL=()=>`
+float volumePreparedMouthCoverage(vec3 point){
+ float coverage=0.;
+ for(int j=0;j<2;j++){vec4 cut=uMouthCuts[j];if(cut.w>35.)coverage=max(coverage,1.-smoothstep(cut.w-30.,cut.w+12.,distance(point,cut.xyz)));}
+ return coverage;
+}
+`;

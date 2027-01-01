@@ -21,6 +21,20 @@ export function volumeEntranceCutaway(world,position,depth=volumeDepth(world,pos
  // player is walking down an open-to-sky slope.
  return cut*Math.max(a,.30*b,.12*c,smooth((depth-62)/48));
 }
+// Anticipate the physical mouth before stepping under its roof, only near
+// the actual approach corridor. This is lens framing, not excavation.
+export function volumeEntranceApproach(world,position,depth=volumeDepth(world,position)){
+ if(depth>110)return 0;
+ let factor=0;
+ for(const m of [...world.entrances,...(world.riftFacility?.entrances??[])]){
+  if(!m.entry||vlength(vsub(m.surface,position))>190)continue;
+  const offset=vsub(position,m.surface),along=vdot(offset,m.entry.forward),side=m.entry.side?Math.abs(vdot(offset,m.entry.side)):vlength(vsub(offset,vadd(vscale(vnorm(m.surface),vdot(offset,vnorm(m.surface))),vscale(m.entry.forward,along)))),scale=m.entry.lengthScale??1;
+  const near=smooth((175-vlength(offset))/145),corridor=1-smooth((side-35*scale)/(85*scale));
+  const approach=smooth((along+135*scale)/(135*scale)),away=1-smooth((along-110*scale)/(95*scale));
+  factor=Math.max(factor,.58*near*corridor*approach*away);
+ }
+ return factor;
+}
 // A purely visual orbit target with bounded lag and velocity lead. World
 // input, aiming, collision and game state use the real actor position.
 export function createVolumeCameraFollow(){return {focus:null,last:null,lead:[0,0,0]};}

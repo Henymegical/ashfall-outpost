@@ -9,6 +9,10 @@ export const INTERIOR_PITCH=2*Math.PI/9;
 const MIN_EYE_PITCH=Math.PI/9,MAX_EYE_PITCH=Math.PI/3;
 export const INTERIOR_MIN_PITCH=-Math.PI*.29,INTERIOR_MAX_PITCH=Math.PI*.38;
 export const createInteriorCameraRig=()=>({distance:null,probe:null});
+export function interiorAvatarScale(outerScale,amount,current,dt=16){
+ const target=outerScale*(1+(Math.min(3.3,outerScale*1.76)/Math.max(.001,outerScale)-1)*smooth(clamp(amount,0,1)));
+ return Number.isFinite(current)?current+(target-current)*(1-Math.exp(-clamp(dt,0,100)/130)):target;
+}
 export const CAVE_CAMERA_PREF='exostratum.caveCamera.v1';
 // New players get the physical cave view. The old section remains an
 // intentional comparison mode; diagnostics never overwrite a local choice.
@@ -23,14 +27,16 @@ export function interiorCameraPreference(search='',saved=null){
 export function interiorAirDistance(world,target,axis,desired,density=sampleVolumeDensity){
  const direction=vnorm(axis),margin=3,step=3;
  if(density(world,target)>=0)return 0;
- let safe=0;
+ let safe=0,blocked=null;
  for(let distance=step;distance<=desired;distance+=step){
   const at=vadd(target,vscale(direction,distance));
-  if(density(world,at)>-margin)break;
+  if(density(world,at)>-margin){blocked=distance;break;}
   safe=distance;
  }
- if(safe>=desired-step&&density(world,vadd(target,vscale(direction,desired)))<=-margin)return desired;
- return Math.max(.75,safe-1.6);
+ if(blocked===null&&density(world,vadd(target,vscale(direction,desired)))<=-margin)return desired;
+ let lo=safe,hi=blocked??desired;
+ for(let i=0;i<5;i++){const m=(lo+hi)/2;if(density(world,vadd(target,vscale(direction,m)))<=-margin)lo=m;else hi=m;}
+ return Math.max(.75,lo-.75);
 }
 // Camera collision contracts immediately before a real surface. It only
 // eases outward after a tunnel opens up; the target never moves through rock.
@@ -70,13 +76,13 @@ export function blendVolumeInteriorCamera(world,outer,inner,amount,density=sampl
  // sitting behind a roof even if both endpoints happen to be empty.
  const clearance=interiorAirDistance(world,inner.target,axis,requested,density);
  if(clearance<requested-2){
-  if(clearance<inner.distance*.60)return {...inner,interiorBlend:amount};
+  if(clearance<Math.max(3,inner.distance*.35))return {...inner,interiorBlend:amount};
   eye=vadd(inner.target,vscale(axis,clearance));view=vscale(axis,-1);
   const right=inner.right;up=vnorm([right[1]*view[2]-right[2]*view[1],right[2]*view[0]-right[0]*view[2],right[0]*view[1]-right[1]*view[0]]);
   distance=clearance;
  }
  const scale=distance*mix(outer.scale/outer.distance,inner.scale/inner.distance);
- return {...inner,eye,view,up,target,distance,scale,perspective:mix(outer.perspective??1,1),near:mix(outer.near,inner.near),far:mix(outer.far,inner.far),pitch:mix(outer.pitch,inner.pitch),interiorBlend:amount,clearance};
+ return {...inner,eye,view,up,target,distance,scale,perspective:mix(outer.perspective??1,1),near:Math.min(mix(outer.near,inner.near),Math.max(.05,distance*.15)),far:mix(outer.far,inner.far),pitch:mix(outer.pitch,inner.pitch),interiorBlend:amount,clearance};
 }
 // The cursor targets the real first surface from the in-air camera, then
 // the authoritative tool ray independently verifies the same face and reach.

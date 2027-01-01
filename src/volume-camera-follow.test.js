@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {createVolumeCameraFollow,updateVolumeCameraFollow,volumeEntranceCutaway} from './volume-camera-follow.js';
+import {createVolumeCameraFollow,updateVolumeCameraFollow,volumeEntranceCutaway,volumeEntranceApproach} from './volume-camera-follow.js';
 import {createPlanetVolume,vadd,vscale,vnorm,planetSurfaceRadius,volumeDepth} from '../shared/simulation/planet-volume.js';
 import {raycastVolume} from '../shared/simulation/planet-volume-mesh.js';
 test('planet camera has bounded inertial follow, settles and supports exact center',()=>{
@@ -16,4 +16,12 @@ test('open-to-sky entrance descent keeps the exterior camera until physical cove
  const point=a=>{const n=vnorm(vadd(m.surface,vscale(forward,a))),r=planetSurfaceRadius(w,n),hit=raycastVolume(w,vscale(n,r+60),vscale(n,-1),210);assert.ok(hit);return vadd(hit.point,vscale(n,2));};
  const open=point(60);assert.ok(volumeDepth(w,open)>35);assert.ok(volumeEntranceCutaway(w,open)<.2);
  const middle=m.tunnel[3],hit=raycastVolume(w,middle,vscale(vnorm(middle),-1),150);assert.ok(hit);const inside=vadd(hit.point,vscale(vnorm(hit.point),2));assert.equal(volumeEntranceCutaway(w,inside),1);
+});
+
+test('seed 151 mouth anticipates the slope without treating distant surface or rift as a cave',()=>{
+ const w=createPlanetVolume(151),m=w.mouth;
+ assert.equal(volumeEntranceApproach(w,vadd(m.surface,vscale(m.entry.forward,-250))),0);
+ assert.ok(volumeEntranceApproach(w,m.approach)>.05);
+ assert.ok(volumeEntranceApproach(w,m.surface)>volumeEntranceApproach(w,m.approach));
+ const rift={...m,entry:{forward:m.entry.forward,lengthScale:.66}};assert.ok(Number.isFinite(volumeEntranceApproach({...w,entrances:[],riftFacility:{entrances:[rift]}},rift.surface)));
 });

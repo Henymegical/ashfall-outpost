@@ -1,4 +1,4 @@
-import {volumeLodSeamGLSL} from './volume-lod-seam.js';
+import {volumeLodSeamGLSL,volumePreparedMouthGLSL} from './volume-lod-seam.js';
 import {WALK_MASK_START,WALK_MASK_FULL,WALK_ROOF_END} from './volume-section-view.js';
 import {createSurfaceLightTexture} from './volume-surface-light-field.js';
 import {createVolumeStarShadowMap} from './volume-star-shadow-map.js';
@@ -29,8 +29,11 @@ uniform float uMode,uMeshFade,uCut,uDepth,uCutaway,uRoof,uCavePass,uWalkSection,
 uniform vec3 uSectionRadial,uSectionRight,uSectionForward;uniform sampler2D uSectionRoof;
 uniform vec4 uMouthCuts[2];
 ${volumeLodSeamGLSL()}
+${volumePreparedMouthGLSL()}
 float h(vec3 p){p=fract(p*0.1031);p+=dot(p,p.yzx+33.33);return fract((p.x+p.y)*p.z);}
 void main(){
+ float mouthCoverage=volumePreparedMouthCoverage(vWorld);
+ if(uMode>.5&&uMode<1.5&&mouthCoverage>h(floor(vWorld/3.2)))discard;
  if(uMode>2.5){gl_FragColor=vec4(0.);return;} // true opaque ore packet
  if(uCavePass>.5){
   // Match the exact rock/cap visibility in the world color pass, including
@@ -47,7 +50,7 @@ void main(){
   if(uMode<1.5&&uCutaway>.06&&((uCutaway>.92&&height>roof+.5)||(uCutaway<=.92&&fade>h(floor(vWorld/3.2)))))discard;
   gl_FragColor=vec4(0.);return;
  }
- float mouthCoverage=0.;for(int j=0;j<2;j++){vec4 cut=uMouthCuts[j];if(cut.w>35.)mouthCoverage=max(mouthCoverage,1.-smoothstep(cut.w-30.,cut.w+12.,distance(vWorld,cut.xyz)));}
+
  if(uMode<.5&&uMeshFade<.999&&distance(vWorld,uPlayer)>190.&&h(floor(vWorld/3.2))>uMeshFade)discard;
  float height=length(vWorld)-length(uSectionCenter)-dot(vWorld-uSectionCenter,uCutSlope)-clamp(dot(vWorld-uSectionCenter,uCutRear),0.,100.)*.26;
  float clipRoof=uRoof+300.*(1.-smoothstep(.10,.88,uCutaway));

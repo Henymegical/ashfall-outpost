@@ -15,7 +15,7 @@ import {createVolumeDepthBillboards} from './volume-depth-billboards.js';
 import {mouthAwareFarMesh} from './volume-mouth-lod.js';
 import {createVolumeClimateAtlas} from '../shared/simulation/volume-biome.js';
 import {sectionApertureVisible} from '../shared/simulation/volume-section-connectivity.js';
-import {volumeLodSeam,volumeLodSeamGLSL} from './volume-lod-seam.js';
+import {volumeLodSeam,volumeLodSeamGLSL,volumePreparedMouthGLSL} from './volume-lod-seam.js';
 import {createVolumeMaterialPixels} from './volume-material.js';
 import {VOLUME_CHUNK,VOLUME_RADIUS,planetSurfaceRadius,volumeDepth,volumeChunkKey,serializePlanetVolume,vnorm,vscale,vsub,vadd,vlength,vdot} from '../shared/simulation/planet-volume.js';
 import {meshVolumeChunk,meshVolumeSection} from '../shared/simulation/planet-volume-mesh.js';
@@ -51,6 +51,7 @@ float h(vec3 p){p=fract(p*0.1031);p+=dot(p,p.yzx+33.33);return fract((p.x+p.y)*p
 ${caveMineralGLSL()}
 ${volumeFogGLSL()}
 ${volumeLodSeamGLSL()}
+${volumePreparedMouthGLSL()}
 ${volumeStarGLSL()}
 ${starShadowGLSL()}
 ${caveHeadShadowGLSL()}
@@ -93,11 +94,11 @@ void main(){
  if(uMode>1.5&&uCutaway>.92&&length(vWorld)<2882.&&uGrade<.5&&uGrain<.5&&((vColor.r<.018&&uWalkSection<.5)||distance(vWorld,uPlayer)>=mix(350.,500.,uWalkSection))){
   gl_FragColor=vec4(floor(vec3(.054,.049,.075)*96.)/96.,1.);return;
  }
- // The low LOD is an uninterrupted background layer, NOT a cut sphere.
- // Real near geometry is drawn in front of it with fresh depth. Feather the
- // actual mouth coverage instead of making a circle of empty sky.
- float mouthCoverage=0.;
- for(int j=0;j<2;j++){vec4 cut=uMouthCuts[j];if(cut.w>35.)mouthCoverage=max(mouthCoverage,1.-smoothstep(cut.w-30.,cut.w+12.,distance(vWorld,cut.xyz)));}
+ // The far globe remains a continuous backdrop except where the complete
+ // near mouth patch is ready. Remove its coarse plug there in both color
+ // and depth, leaving the actual terrain and entrance geometry untouched.
+ float mouthCoverage=volumePreparedMouthCoverage(vWorld);
+ if(uMode>.5&&uMode<1.5&&mouthCoverage>h(floor(vWorld/3.2)))discard;
  if(uMode>0.5&&uMode<1.5&&uCutaway>.92)discard;
  // The distant surface darkens continuously during the transition. Do not
  // perforate the entire terrain into noisy holes while the roof is opening.
@@ -489,7 +490,7 @@ export function createVolumeTerrainRenderer(canvas,world){
     gl.uniform1f(u.SectionBase,aperture.base);gl.uniform1f(u.SectionSide,aperture.side);gl.uniform1f(u.SectionStep,aperture.step);gl.uniform3fv(u.SectionRadial,aperture.radial);gl.uniform3fv(u.SectionRight,aperture.right);gl.uniform3fv(u.SectionForward,aperture.forward);}
    gl.activeTexture(gl.TEXTURE0);
    mouthCuts.fill(0);for(let i=0;i<mouthPatches.length;i++){const m=mouthPatches[i],cut=readyMouthCut(m.center,id=>mesh.has(id)&&performance.now()-mesh.get(id).installedAt>=400);m.cut=cut;mouthCuts.set([...m.center,cut],i*4);}gl.uniform4fv(mouthCutLoc,mouthCuts);
-   const actualFarCut=safeFarCut(position);if(depth<100&&(!camera.interior||(camera.interiorBlend??1)<.70)){gl.uniform1f(u.Mode,1);gl.uniform1f(u.Cut,actualFarCut);gl.enable(gl.CULL_FACE);gl.cullFace(gl.BACK);
+   const actualFarCut=safeFarCut(position);if(depth<100||(camera.interior&&depth<145)){gl.uniform1f(u.Mode,1);gl.uniform1f(u.Cut,actualFarCut);gl.enable(gl.CULL_FACE);gl.cullFace(gl.BACK);
     // Continuous coarse depth behind the near shell; no circular aperture cut.
     draw(far);depthMeshes.push({positions:far.positions,mode:1,fade:1});gl.disable(gl.CULL_FACE);}
    if(orbitOnly){surfaceDepthGeometry=null;return;}

@@ -1,5 +1,5 @@
 import test from 'node:test';import assert from 'node:assert/strict';
-import {createInteriorCameraRig,interiorAirDistance,makeVolumeInteriorCamera,blendVolumeInteriorCamera,interiorCameraPreference,pickInteriorRock} from './volume-interior-camera.js';
+import {createInteriorCameraRig,interiorAirDistance,makeVolumeInteriorCamera,blendVolumeInteriorCamera,interiorAvatarScale,interiorCameraPreference,pickInteriorRock} from './volume-interior-camera.js';
 import {planetTangentBasis,projectPlanetPoint,makePlanetCamera} from '../shared/simulation/planet-camera.js';
 import {createPlanetVolume,naturalMouth,vnorm,vadd,vscale,sampleVolumeDensity,vsub,vlength,vdot,manualVolumeDigPlan,excavateVolume} from '../shared/simulation/planet-volume.js';
 import {createVolumePlayer,volumeCanOccupy} from '../shared/simulation/planet-volume-player.js';
@@ -59,4 +59,11 @@ test('actual cursor selects and excavates a naturally generated downward-facing 
  assert.ok(hit?.reachable&&vdot(hit.normal,frame.up)<-.5,'true roof is inside mining reach by both rays');
  const plan=manualVolumeDigPlan(world,hit),result=excavateVolume(world,plan.center,plan.radius,{player:actor.position});
  assert.equal(result.error,null);assert.ok(result.changed>0&&result.dirty.length>0&&world.edits.size>0);
+});
+
+test('avatar size follows the chosen zoom smoothly rather than changing with collision clearance',()=>{
+ let scale=2.2;
+ for(let i=0;i<80;i++){const old=scale;scale=interiorAvatarScale(2.2,1,scale,16);assert.ok(scale>=old&&scale-old<.15);}
+ assert.ok(Math.abs(scale-3.3)<.001);
+ const prior=scale;scale=interiorAvatarScale(2.2,0,scale,16);assert.ok(prior-scale<.15&&scale>2.2);
 });
