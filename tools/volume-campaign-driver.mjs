@@ -9,8 +9,9 @@ import {dirname} from 'node:path';
 import {createMatch,addPlayer,applyCommand,stepMatch} from '../shared/simulation/match.js';
 import {parseCommand} from '../shared/protocol/index.js';
 import {parseVolumeCommand,serializeVolumeMatch} from '../shared/simulation/volume-match.js';
-import {vlength,vsub,vscale,vadd,vdot,vnorm,volumeDepth,starterGeologyBodies} from '../shared/simulation/planet-volume.js';
+import {vlength,vsub,vscale,vadd,vdot,vnorm,volumeDepth,starterGeologyBodies,volumeIceDistrict,planetSurfaceRadius,manualVolumeDigPlan,VOLUME_DIG_REACH,volumeGeology,sampleVolumeDensity,sampleVolumeDensityAfterCut} from '../shared/simulation/planet-volume.js';
 import {physicalVolumeGridGround,radialToVolumeGrid,volumePlacementLevel,volumeFootprintsOverlap} from '../shared/simulation/volume-grid.js';
+import {raycastVolume} from '../shared/simulation/planet-volume-mesh.js';
 import {lineClearVolume} from '../shared/simulation/volume-combat.js';
 const [source,dest,stage='return-surface']=process.argv.slice(2);if(!source||!dest)throw Error('Use actual checkpoint input and separate output path');
 const raw=JSON.parse(await readFile(source,'utf8'));assert.equal(raw.version,2);assert.ok(!raw.powerOverride,'ordinary save only');
@@ -19,10 +20,29 @@ let seq=player.volumeMove.seq,id=Math.max(0,player.volumeLastAction)+1,ticks=0,l
 const report=()=>({time:match.time,phase:match.phase,core:match.coreHealth,health:player.health,position:actor.position,depth:volumeDepth(world,actor.position),grid:radialToVolumeGrid(actor.position),bag:player.bag,programme:{iron:match.research.volume.ironDelivered,haul:match.research.volume.haulMaterialDelivered,auto:match.research.volume.autoHauled,autoHematite:match.research.volume.autoHematiteDelivered,autoGraphite:match.research.volume.autoGraphiteDelivered,autoIron:match.research.volume.autoIronDelivered}});
 const command=(type,fields={})=>{const data={type,id:id++,...fields},parsed=parseVolumeCommand(data)??parseCommand(data);assert.ok(parsed,'real command '+type);return applyCommand(match,player,parsed);};
 function defend(){if(match.time-lastShot<450)return;const here=vadd(actor.position,vscale(actor.frame.up,13));const enemy=[...match.volumeCombat.enemies.values()].filter(e=>e.health>0&&(e.raid||['chase','windup','attack','charge','pursuit'].includes(e.phase))&&e.kind!=='lamellid').map(e=>({e,at:vadd(e.actor.position,vscale(e.actor.frame.up,9)),d:vlength(vsub(e.actor.position,actor.position))})).filter(e=>e.d<110&&lineClearVolume(world,here,e.at)).sort((a,b)=>a.d-b.d)[0];if(enemy){const r=command('volume-fire',{direction:vnorm(vsub(enemy.at,here))});if(!r.error)lastShot=match.time;}}
-function tick(move={x:0,y:0,yaw:0,jump:false}){defend();const prior=[...actor.position];const result=applyCommand(match,player,parseVolumeCommand({type:'volume-move',seq:++seq,...move}));assert.equal(result.error,null);stepMatch(match,50);ticks++;if(match.phase==='lost')throw Error('base genuinely lost '+JSON.stringify(report()));if(vlength(vsub(actor.position,prior))>150)throw Error('actor teleported/died during ordinary traversal '+JSON.stringify(report()));if(player.health<18)throw Error('unsafe health; halt and recover '+JSON.stringify(report()));}
+function tick(move={x:0,y:0,yaw:0,jump:false}){if(player.health<=65&&player.bag.medgel>0)command('medgel-use');defend();const prior=[...actor.position];const result=applyCommand(match,player,parseVolumeCommand({type:'volume-move',seq:++seq,...move}));assert.equal(result.error,null);stepMatch(match,50);ticks++;if(match.phase==='lost')throw Error('base genuinely lost '+JSON.stringify(report()));if(vlength(vsub(actor.position,prior))>150)throw Error('actor teleported/died during ordinary traversal '+JSON.stringify(report()));if(player.health<18)throw Error('unsafe health; halt and recover '+JSON.stringify(report()));}
 function walk(goal,tol=12){let stalled=0;for(let i=0;i<420;i++){const d=vsub(goal,actor.position),flat=vsub(d,vscale(actor.frame.up,vdot(d,actor.frame.up))),distance=vlength(flat);if(distance<tol){tick();return true;}if(distance<.01)return false;const dir=vnorm(flat),yaw=Math.atan2(-vdot(dir,actor.frame.right),vdot(dir,actor.frame.forward));const before=[...actor.position],offset=stalled>=14?(Math.floor(stalled/10)%2?1:-1)*.52:0,jump=actor.grounded&&stalled>=9&&stalled%10===9;tick({x:0,y:1,yaw:yaw+offset,jump});if(vlength(vsub(actor.position,before))<1)stalled++;else stalled=Math.max(0,stalled-1);if(stalled>50)break;}return false;}
 function segment(from,to,tol=12){const n=Math.max(1,Math.ceil(vlength(vsub(to,from))/30));for(let i=1;i<=n;i++){const goal=vadd(from,vscale(vsub(to,from),i/n));assert.ok(walk(goal,tol),'physical path blocked '+JSON.stringify({goal,...report()}));}}
 const grid=(x,y)=>physicalVolumeGridGround(world,x,y,{accurate:true});
+// Local physical worksite route for the QA driver. Surface samples and
+// occupied footprints only propose waypoints; every step still goes through
+// the authoritative movement and combat clock.
+function worksiteWalk(tx,ty){
+ const size=16,blocked=new Set(),cache=new Map(),key=(x,y)=>x+','+y,goal=[Math.round(tx/size)*size,Math.round(ty/size)*size],offsets=[[1,0],[-1,0],[0,1],[0,-1],[1,1],[1,-1],[-1,1],[-1,-1]];
+ const point=(x,y)=>{const k=key(x,y);if(cache.has(k))return cache.get(k);const q=grid(x,y);cache.set(k,q);return q;};
+ const occupied=(x,y)=>match.units.some(u=>u.hp>0&&u.kind!=='belt'&&Math.hypot(Math.max(u.x-x,0,x-u.x-u.w),Math.max(u.y-y,0,y-u.y-u.h))<15);
+ for(let attempt=0;attempt<7;attempt++){
+  const here=radialToVolumeGrid(actor.position),start=[Math.round(here.x/size)*size,Math.round(here.y/size)*size],h=(x,y)=>Math.hypot(x-goal[0],y-goal[1]);const open=[{x:start[0],y:start[1],g:0,f:h(...start),path:[]}],best=new Map([[key(...start),0]]);let route=null;
+  for(let n=0;open.length&&n<18000;n++){
+   open.sort((a,b)=>a.f-b.f);const v=open.shift(),k=key(v.x,v.y);if(v.g!==best.get(k))continue;if(h(v.x,v.y)<size+1){route=v.path;break;}
+   const at=point(v.x,v.y);for(const [dx,dy] of offsets){const x=v.x+dx*size,y=v.y+dy*size,nk=key(x,y);if(x<Math.min(start[0],goal[0])-240||x>Math.max(start[0],goal[0])+240||y<Math.min(start[1],goal[1])-240||y>Math.max(start[1],goal[1])+240||blocked.has(nk)||occupied(x,y))continue;const q=point(x,y),d=vlength(vsub(q,at)),rise=Math.abs(vlength(q)-vlength(at));if(rise>size*.70||d>size*2.2)continue;const g=v.g+d+rise*2;if(g>=(best.get(nk)??Infinity))continue;best.set(nk,g);open.push({x,y,g,f:g+h(x,y),path:[...v.path,[x,y]]});}
+  }
+  if(!route)break;
+  let failed=false;for(const [x,y] of route){if(walk(point(x,y),10)){if(volumeDepth(world,actor.position)>40)throw Error('surface worksite route entered cave');continue;}blocked.add(key(x,y));failed=true;console.log('WORKSITE_REPLAN',JSON.stringify({x,y,at:radialToVolumeGrid(actor.position),tx,ty}));break;}
+  if(!failed&&walk(grid(tx,ty),18))return true;
+ }
+ return false;
+}
 const unitAt=(kind,x,y)=>match.units.find(u=>u.kind===kind&&u.x===x&&u.y===y);
 const build=(kind,x,y,dir=0)=>{const r=command('build',{kind,x,y,dir,portLane:0});assert.equal(r.error,null,JSON.stringify({kind,x,y,r,...report()}));const p=unitAt(kind,x,y);assert.ok(p);return p;};
 const unitId=p=>[...match.unitsById].find(([,u])=>u===p)?.[0];
@@ -74,6 +94,62 @@ if(stage==='return-surface'){
  const reserve=tryPads('machine',[[2816,2944],[2848,3200],[2816,3200],[2816,3232],[2816,3264],[2688,3040]]);assert.ok(reserve,'independent powered generator backup');
  for(const [x,y] of [[2944,2920],[2976,2920],[3008,2920],[3040,2920],[3088,2920],[3120,2920]])assert.ok(walk(grid(x,y),14),'return service walkway');const repair=unitAt('repairbay',3040,2976);assert.ok(repair&&repair.powered);if(player.bag.stone>=8){const result=transfer(repair,'stone','deposit',Math.min(8-(repair.stone??0),player.bag.stone));console.log('FORTIFY_MAINTENANCE',JSON.stringify({x:repair.x,y:repair.y,moved:result.moved,error:result.error}));}
  assert.ok(west.powered&&north.powered&&reserve.powered);await save();console.log('CAMPAIGN_FORTIFY_PASS',JSON.stringify({core:match.coreHealth,health:player.health,turrets:match.units.filter(p=>p.kind==='turret'&&p.hp>0).length,generators:match.units.filter(p=>p.kind==='machine'&&p.hp>0).length}));
+ }else if(stage==='water-cooling'){
+ assert.ok(match.research.volume.waterDelivered>=4&&player.bag.water>=4);
+ // A new physical regolith bore supplies enough continuous hot work to
+ // observe the water loop. Existing iron logistics remain intact.
+ assert.ok(worksiteWalk(2880,3392),'reach southern regolith shelf');
+ const drill=build('drill',2880,3296);assert.ok(drill.powered);assert.equal(command('filter',{unitId:unitId(drill),resource:'ore'}).error,null);
+ for(let i=0;i<10&&player.bag.ore<8;i++){for(let j=0;j<100&&!(drill.ore+drill.stone+drill.crystal+drill.resonite>0);j++)tick();const n=drill.ore;if(!(drill.ore+drill.stone+drill.crystal+drill.resonite))break;assert.equal(transfer(drill,'all','withdraw',null).error,null);console.log('COOLING_REGOLITH',JSON.stringify({ore:player.bag.ore,cut:n,core:match.coreHealth}));}
+ const gatherOre=()=>{const eye=vadd(actor.position,vscale(actor.frame.up,16)),choices=[];for(let i=0;i<32;i++)for(const slope of [-1.4,-1,-.65,-.4,-.2]){const direction=vnorm(vadd(vadd(vscale(actor.frame.right,Math.cos(i*Math.PI/16)),vscale(actor.frame.forward,Math.sin(i*Math.PI/16))),vscale(actor.frame.up,slope))),hit=raycastVolume(world,eye,direction,78);if(!hit||hit.material!=='ore')continue;const plan=manualVolumeDigPlan(world,hit),d=vlength(vsub(plan.center,actor.position));if(d<35||d>VOLUME_DIG_REACH)continue;let n=0;const lo=plan.center.map(x=>Math.floor((x-plan.radius)/16)),hi=plan.center.map(x=>Math.ceil((x+plan.radius)/16));for(let z=lo[2];z<hi[2];z++)for(let y=lo[1];y<hi[1];y++)for(let x=lo[0];x<hi[0];x++){const q=[(x+.5)*16,(y+.5)*16,(z+.5)*16];if(vlength(vsub(q,plan.center))<=plan.radius&&!world.mined.has([x,y,z].join(':'))&&volumeGeology(world,q)==='ore'&&sampleVolumeDensity(world,q)>0&&sampleVolumeDensityAfterCut(world,q,plan.center,plan.radius)<=0)n++;}if(n)choices.push({direction,n});}return choices.sort((a,b)=>b.n-a.n)[0];};
+ for(const [x,y] of [[2880,3488],[2944,3456],[2816,3456],[2944,3520],[3008,3488]]){if(player.bag.ore>=12)break;if(!worksiteWalk(x,y))continue;for(let i=0;i<8&&player.bag.ore<12;i++){const choice=gatherOre();if(!choice)break;const before=player.bag.ore;assert.equal(command('volume-mine',{direction:choice.direction}).error,null);for(let t=0;t<45&&player.bag.ore===before&&player.volumeMine;t++)tick();assert.equal(command('volume-mine-stop').error,null);console.log('MANUAL_REGOLITH',JSON.stringify({ore:player.bag.ore,expected:choice.n,core:match.coreHealth}));}}
+ assert.ok(player.bag.ore>=8,'finite regolith supply for cooling work');assert.ok(worksiteWalk(3008,3360),'return to physical cooling worksite');
+ const f=build('furnace',2944,3232,3);assert.ok(f.powered);assert.ok(worksiteWalk(3040,3360),'stand outside coolant footprint');
+ let c=null;for(const [x,y] of [[2944,3296],[2912,3296],[2880,3264]]){const p={...unit('cooler',x,y,0),volumeGrid:true};if(!volumePlacementLevel(world,p)||match.props.some(q=>q.kind!=='deposit'&&q.hp!==0&&volumeFootprintsOverlap(p,q)))continue;const r=command('build',{kind:'cooler',x,y,dir:0,portLane:0});console.log('COOLER_PAD',JSON.stringify({x,y,error:r.error}));if(!r.error){c=unitAt('cooler',x,y);break;}}assert.ok(c?.powered,'legal adjacent powered liquid cooler');assert.equal(transfer(c,'water','deposit',4).moved,4);
+ waitFor(()=>c.process==='standby'||c.process==='cooling',500,'actual water loop warms before heating work');
+ for(let i=0;i<1800&&match.research.volume.coolingVerified<1;i++){
+  if(i%20===0){for(const k of ['ore','hematite','resonite','cuprite','ice']){const n=Math.min(player.bag[k],8-(f[k]??0));if(n>0)transfer(f,k,'deposit',n);}
+   if(i%100===0)console.log('COOLING_PROGRESS',JSON.stringify({time:match.time,phase:match.phase,core:match.coreHealth,heat:f.thermalD,cooler:c.process,fluid:c.thermalD,work:c.coolingWorkMs,iron:f.iron,ore:f.hematite,carbon:f.resonite}));}
+  tick();
+ }
+ assert.equal(match.research.volume.coolingVerified,1,'real fluid transfer during live furnace work');
+ assert.equal(c.water,4);console.log('CAMPAIGN_COOLING_PASS',JSON.stringify({cooling:match.research.volume.coolingVerified,water:c.water,core:match.coreHealth,health:player.health,mode:c.process,iron:f.iron}));
+ }else if(stage==='expedition-medical'){
+ assert.ok(player.bag.fiber>=4&&match.coreHealth>80);const route=[[2880,2960],[2880,2920],[2912,2920],[2944,2920],[2976,2920],[3008,2920],[3040,2920],[3088,2920],[3120,2920],[3192,2920],[3216,2920],[3232,2936],[3256,2944],[3280,2944],[3296,2960],[3296,2984],[3296,3008],[3296,3032],[3296,3056],[3328,3088],[3328,3120],[3296,3168],[3264,3200],[3296,3232]];
+ for(const [x,y] of route)assert.ok(walk(grid(x,y),16),'medbay route '+JSON.stringify({x,y,at:radialToVolumeGrid(actor.position)}));
+ const med=build('medbay',3200,3200);assert.ok(med.powered);assert.equal(transfer(med,'fiber','deposit',4).moved,4);
+ waitFor(()=>med.elapsed>=4500,160,'actual medstation charge');assert.equal(command('heal',{unitId:unitId(med)}).error,null);assert.equal(player.health,100);
+ for(let i=0;i<3;i++){waitFor(()=>med.elapsed>=4500,160,'real field medgel charge');assert.equal(command('medgel-pack',{unitId:unitId(med)}).error,null);}
+ assert.equal(player.bag.medgel,3);for(const [x,y] of route.slice().reverse().slice(1))assert.ok(walk(grid(x,y),16),'return from medbay '+JSON.stringify({x,y,at:radialToVolumeGrid(actor.position)}));
+ console.log('CAMPAIGN_MEDICAL_PASS',JSON.stringify({health:player.health,medgel:player.bag.medgel,core:match.coreHealth}));
+ }else if(stage==='water-expedition'){
+ assert.ok(match.research.volume.autoIronDelivered>=30&&match.coreHealth>80);
+ const path=[[2880,2960],[2880,2920],[2912,2920],[2944,2920],[2976,2920],[3008,2920],[3040,2920],[3088,2920],[3120,2920],[3152,2912],[3192,2920]];
+ const follow=points=>{for(const [x,y] of points)assert.ok(walk(grid(x,y),16),'surface service route '+JSON.stringify({x,y,at:radialToVolumeGrid(actor.position)}));};
+ follow(path);
+ const ice=volumeIceDistrict(world),normal=vnorm(ice.center),surface=n=>vscale(n,planetSurfaceRadius(world,n)+3),from=[...actor.position],target=surface(vnorm(vadd(vadd(ice.center,vscale(ice.axes[1],120)),vscale(ice.axes[0],35))));
+ // Ground targets reproject to the actual procedural sphere, never a shortcut
+ // through the body or a manually moved player.
+ const walked=[];const traverse=(start,end)=>{let n=Math.ceil(vlength(vsub(end,start))/48);for(let i=1;i<=n;i++){const at=surface(vnorm(vadd(start,vscale(vsub(end,start),i/n))));if(walk(at,17)){walked.push([...actor.position]);continue;}let reached=false;const side=vnorm(vadd(vscale(actor.frame.right,-vdot(vsub(at,actor.position),actor.frame.forward)),vscale(actor.frame.forward,vdot(vsub(at,actor.position),actor.frame.right))));for(const offset of [48,-48,80,-80,120,-120]){const detour=surface(vnorm(vadd(at,vscale(side,offset))));if(walk(detour,16)&&walk(at,21)){reached=true;walked.push([...actor.position]);break;}if(volumeDepth(world,actor.position)>40)break;}assert.ok(reached,'surface expedition blocked '+JSON.stringify({i,n,at,actual:actor.position,depth:volumeDepth(world,actor.position)}));}};
+ const bypass=[grid(3520,2920),grid(3520,2600)];let origin=from;for(const q of [...bypass,target]){traverse(origin,q);origin=q;}
+ const seek=()=>{const eye=vadd(actor.position,vscale(actor.frame.up,16));for(const direction of [vnorm(vsub(ice.center,eye)),...Array.from({length:48},(_,i)=>[-1.4,-1,-.65,-.4,-.2,0].map(slope=>vnorm(vadd(vadd(vscale(actor.frame.right,Math.cos(i*Math.PI/24)),vscale(actor.frame.forward,Math.sin(i*Math.PI/24))),vscale(actor.frame.up,slope))))).flat()]){const hit=raycastVolume(world,eye,direction,78);if(hit?.material==='ice'&&vlength(vsub(hit.point,actor.position))<=78){const plan=manualVolumeDigPlan(world,hit),d=vlength(vsub(plan.center,actor.position));if(d>=35&&d<=VOLUME_DIG_REACH)return direction;}}return null;};
+ const old=player.bag.ice;for(let i=0;i<16&&player.bag.ice<Math.max(8,old+4);i++){let direction=seek();if(!direction){const dirs=[ice.axes[0],vscale(ice.axes[0],-1),ice.axes[1],vscale(ice.axes[1],-1)];for(const d of dirs){const goal=surface(vnorm(vadd(target,vscale(d,40))));if(walk(goal,12)&&(direction=seek()))break;}}assert.ok(direction,'real reachable ice seam');const before=player.bag.ice;assert.equal(command('volume-mine',{direction}).error,null);for(let t=0;t<45&&player.bag.ice===before&&player.volumeMine;t++)tick();assert.equal(command('volume-mine-stop').error,null);console.log('CAMPAIGN_ICE_CUT',JSON.stringify({ice:player.bag.ice,core:match.coreHealth,health:player.health,result:player.volumeMineResult?.error??null}));}
+ assert.ok(player.bag.ice>=4&&match.research.volume.catalogue.ice.manual>=4);await writeFile(dest+'.ice.json',JSON.stringify(serializeVolumeMatch(match)));await writeFile(dest+'.path.json',JSON.stringify([from,...walked]));
+ for(const q of walked.slice().reverse()){if(walk(q,22))continue;console.log('ICE_RETURN_DETOUR',JSON.stringify({at:actor.position,goal:q}));if(volumeDepth(world,actor.position)>40)throw Error('fell into cave on return');}assert.ok(walk(from,25),'return to near base');follow([[3152,2912],[3120,2920]]);
+ const furnace=unitAt('furnace',3104,2976),out=unitAt('crate',3040,2944);assert.ok(furnace&&out&&furnace.powered);
+ const qty=Math.min(player.bag.ice,8-(furnace.ice??0));assert.ok(qty>=4);assert.equal(transfer(furnace,'ice','deposit',qty).moved,qty);
+ waitFor(()=>match.research.volume.waterDelivered>=4&&out.water>=4,2400,'real freshly melted water delivered on belt');
+ assert.equal(transfer(out,'water','withdraw',4).moved,4);
+ console.log('CAMPAIGN_WATER_PASS',JSON.stringify({produced:match.research.volume.waterProduced,delivered:match.research.volume.waterDelivered,water:player.bag.water,core:match.coreHealth,health:player.health}));
+ }else if(stage==='resupply-base'){
+ const route=[[3328,3088],[3328,3120],[3296,3168],[3264,3200],[3232,3232],[3200,3264],[3168,3264],[3136,3264],[3104,3264]];
+ const follow=points=>{for(const [x,y] of points){assert.ok(walk(grid(x,y),16),'service route '+JSON.stringify({x,y,at:radialToVolumeGrid(actor.position)}));}};
+ follow(route);
+ const power=build('machine',3008,3264),repair=build('repairbay',3008,3136);assert.ok(power.powered&&repair.powered);assert.equal(transfer(repair,'stone','deposit',8).moved,8);
+ follow([[3040,3264],[2976,3232],[2944,3232],[2912,3232]]);
+ const repair2=build('repairbay',2816,3200);assert.equal(transfer(repair2,'stone','deposit',8).moved,8);assert.ok(repair2.powered);
+ follow([[2912,3232],[2944,3232],[2976,3232],[3040,3264],...route.slice().reverse(),[3296,3056],[3296,3032],[3296,3008],[3296,2984],[3296,2960],[3280,2944],[3256,2944],[3232,2936],[3216,2920],[3192,2920],[3120,2920]]);
+ console.log('CAMPAIGN_RESUPPLY_PASS',JSON.stringify({core:match.coreHealth,repair:[repair,repair2].map(p=>[p.x,p.y,p.stone,p.powered])}));
  }else if(stage==='inspect-haul'){
  for(const [x,y] of [[3152,2920],[3192,2920],[3216,2920],[3232,2936],[3256,2944],[3280,2944],[3296,2960],[3296,2984],[3296,3008],[3296,3032]])assert.ok(walk(grid(x,y),14),'approach the physical upper landing');
  assert.ok(unitAt('freight',3200,3008));
@@ -89,12 +165,19 @@ if(stage==='return-surface'){
  const rawStore=unitAt('crate',3200,2976),feeder=unitAt('feeder',3168,2976),furnace=unitAt('furnace',3104,2976),repair=unitAt('repairbay',3040,2976);assert.ok(rawStore&&feeder&&furnace&&repair&&match.volumeHaul?.head);assert.equal(feeder.filter,'auto');
  // Stand between the repair bay and raw store, keeping both transfers legal.
  if(vlength(vsub(actor.position,grid(3120,2920)))>60){const at=radialToVolumeGrid(actor.position);if(at.x>3240){for(const [x,y] of [[3296,3032],[3296,3008],[3296,2984],[3296,2960],[3280,2944],[3256,2944],[3232,2936],[3216,2920],[3192,2920]])assert.ok(walk(grid(x,y),14),'service walkway');}assert.ok(walk(grid(3120,2920),12),'service point');}
- const progress=match.research.volume;let last=[progress.autoHematiteDelivered,progress.autoGraphiteDelivered,progress.autoIronDelivered].join(':'),lastProgress=0,cleared=0,supplied=0;
+ const progress=match.research.volume;let last=[progress.autoHematiteDelivered,progress.autoGraphiteDelivered,progress.autoIronDelivered].join(':'),lastProgress=0,cleared=0,supplied=0,defendedOnSite=false;
+ const serviceRoute=[[3088,2920],[3040,2920],[3008,2920],[2976,2920],[2944,2920],[2912,2920],[2880,2920],[2880,2960],[2880,3000]];
+ const defendOnSite=()=>{for(const [x,y] of serviceRoute){if(!walk(grid(x,y),16)){console.log('DEFENCE_ROUTE_BLOCKED',JSON.stringify({x,y,at:radialToVolumeGrid(actor.position)}));break;}}defendedOnSite=true;};
+ const returnToService=()=>{for(const [x,y] of [...serviceRoute.slice().reverse(),[3120,2920]])if(!walk(grid(x,y),16)){console.log('SERVICE_RETURN_BLOCKED',JSON.stringify({x,y,at:radialToVolumeGrid(actor.position)}));break;}defendedOnSite=false;};
+
  const exhausted=()=>['vein-exhausted-or-out-of-reach','foundation-protected','foundation-lost'].includes(match.volumeHaul.head.reason)&&Object.values(match.volumeHaul.head.buffer).every(n=>!n)&&match.volumeHaul.capsule.mode==='upper'&&Object.values(match.volumeHaul.capsule.cargo).every(n=>!n);
  for(let i=0;i<12000;i++){
-  if(i%20===0){for(const k of ['stone','ore','crystal','cuprite','cassiterite','sulfur','ice'])if((rawStore[k]??0)>=12){const r=transfer(rawStore,k,'withdraw',Math.min(rawStore[k],24));cleared+=r.moved??0;}if((repair.stone??0)<3&&player.bag.stone>=3){const n=Math.min(8-(repair.stone??0),player.bag.stone),r=transfer(repair,'stone','deposit',n);supplied+=r.moved??0;}}
+  if(match.phase==='wave'&&!defendedOnSite)defendOnSite();
+  if(match.phase!=='wave'&&defendedOnSite)returnToService();
+  if(defendedOnSite&&i%60===0){const active=[...match.volumeCombat.enemies.values()].filter(e=>e.raid&&e.health>0).sort((a,b)=>vlength(vsub(a.actor.position,actor.position))-vlength(vsub(b.actor.position,actor.position)));const q=active[0];if(q&&vlength(vsub(q.actor.position,actor.position))>95){const d=vsub(q.actor.position,actor.position);const goal=vadd(actor.position,vscale(vnorm(d),Math.min(64,vlength(d)-65)));walk(goal,18);}}
+  if(!defendedOnSite&&i%20===0){for(const k of ['stone','ore','crystal','cuprite','cassiterite','sulfur','ice'])if((rawStore[k]??0)>=12){const r=transfer(rawStore,k,'withdraw',Math.min(rawStore[k],24));cleared+=r.moved??0;}if((repair.stone??0)<3&&player.bag.stone>=3){const n=Math.min(8-(repair.stone??0),player.bag.stone),r=transfer(repair,'stone','deposit',n);supplied+=r.moved??0;}}
   tick();const signature=[progress.autoHematiteDelivered,progress.autoGraphiteDelivered,progress.autoIronDelivered].join(':');if(signature!==last){last=signature;lastProgress=i;console.log('CAMPAIGN_AUTO_PROGRESS',JSON.stringify({time:match.time,hematite:progress.autoHematiteDelivered,graphite:progress.autoGraphiteDelivered,iron:progress.autoIronDelivered,core:match.coreHealth,head:match.volumeHaul.head.reason}));}
-  if(progress.autoIronDelivered>=30&&progress.autoHematiteDelivered>=60&&progress.autoGraphiteDelivered>=30||exhausted()&&i-lastProgress>1000||i-lastProgress>2800)break;
+  if(progress.autoIronDelivered>=30&&progress.autoHematiteDelivered>=60&&progress.autoGraphiteDelivered>=30&&match.phase!=='wave'&&match.coreHealth>80||exhausted()&&i-lastProgress>1000||i-lastProgress>2800)break;
  }
  console.log('CAMPAIGN_AUTO_STAGE',JSON.stringify({core:match.coreHealth,cleared,supplied,head:match.volumeHaul.head.reason,buffer:match.volumeHaul.head.buffer,capsule:match.volumeHaul.capsule.mode,hematite:progress.autoHematiteDelivered,graphite:progress.autoGraphiteDelivered,iron:progress.autoIronDelivered}));
  }else if(['remount-hematite','remount-resonite'].includes(stage)){
