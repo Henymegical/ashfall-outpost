@@ -1,3 +1,4 @@
+import {resolveVolumeHeadlamp} from './volume-cave-exposure.js';
 import {createVolumeCaveHeadShadow,createCaveHeadShadowFallback,caveHeadShadowGLSL,bindCaveHeadLighting,CAVE_HEAD_LIGHT_UNIFORMS} from './volume-cave-head-shadow.js';
 import {createVolumeStarShadowMap,starShadowGLSL,bindStarShadowUniforms} from './volume-star-shadow-map.js';
 import {volumeStarGLSL} from './volume-star-visual.js';
@@ -13,7 +14,7 @@ import {mouthAwareFarMesh} from './volume-mouth-lod.js';
 import {createVolumeClimateAtlas} from '../shared/simulation/volume-biome.js';
 import {sectionApertureVisible} from '../shared/simulation/volume-section-connectivity.js';
 import {createVolumeMaterialPixels} from './volume-material.js';
-import {VOLUME_CHUNK,VOLUME_RADIUS,planetSurfaceRadius,volumeDepth,volumeChunkKey,serializePlanetVolume,vnorm,vscale,vsub,vlength,vdot,vadd,sampleVolumeDensity} from '../shared/simulation/planet-volume.js';
+import {VOLUME_CHUNK,VOLUME_RADIUS,planetSurfaceRadius,volumeDepth,volumeChunkKey,serializePlanetVolume,vnorm,vscale,vsub,vlength,vdot} from '../shared/simulation/planet-volume.js';
 import {meshVolumeChunk,meshVolumeSection} from '../shared/simulation/planet-volume-mesh.js';
 import {PLANET_FACES,chartRadial} from '../shared/simulation/planet-sphere.js';
 const MAX_MESHES=64,DESIRED_MESHES=48;
@@ -421,14 +422,7 @@ export function createVolumeTerrainRenderer(canvas,world){
    if(lastCenter&&desired.has(lastCenter))install(lastCenter,meshVolumeChunk(world,lastCenter),true);start();
   },
   render(camera,position,lights=[],decor=[],surfaceField=null,ores=[],particles=null,water=[],casters=null){
-   if(closed)return;const depth=volumeDepth(world,position),radial=vnorm(position),headSource=vadd(position,vscale(radial,22));
-   const headActive=camera.localLights!==false&&depth>22&&(camera.cutaway??0)>.18;
-   let lightSource=headSource,sourceInAir=false;
-   if(headActive){
-    sourceInAir=sampleVolumeDensity(world,lightSource)<=0;
-    if(!sourceInAir){lightSource=vadd(position,vscale(radial,12));sourceInAir=sampleVolumeDensity(world,lightSource)<=0;}
-   }
-   const headShadowActive=headActive&&sourceInAir&&camera.caveShadows!==false&&depth>35&&(camera.cutaway??0)>.42;
+   if(closed)return;const depth=volumeDepth(world,position),lamp=camera.headlamp??resolveVolumeHeadlamp(world,position,camera,depth),lightSource=lamp.source,headActive=lamp.active,headShadowActive=lamp.shadowActive;
    caveShadow?.update(lightSource,mesh.values(),shadowRevision,headShadowActive);starShadow.update(position,camera.starDirection??VOLUME_STAR_INITIAL,mesh.values(),shadowRevision,camera.starShadows!==false&&depth<48&&(camera.cutaway??0)<.35,casters);gl.viewport(0,0,canvas.width,canvas.height);
    gl.clearColor(depth>80?.055:.115,depth>80?.052:.125,depth>80?.078:.16,1);gl.clear(gl.COLOR_BUFFER_BIT|gl.DEPTH_BUFFER_BIT);gl.disable(gl.DEPTH_TEST);gl.useProgram(sky);gl.bindBuffer(gl.ARRAY_BUFFER,skyBuffer);gl.enableVertexAttribArray(skyLoc);gl.vertexAttribPointer(skyLoc,2,gl.FLOAT,false,0,0);gl.uniform1f(skyDepth,Math.max(0,Math.min(1,depth/100)));gl.uniform1f(skyU.Fog,camera.fog===false?0:1);gl.uniform3fv(skyU.Star,camera.starDirection??VOLUME_STAR_INITIAL);gl.uniform1f(skyU.StarPhase,camera.starPhase??0);gl.uniform3fv(skyU.Air,camera.starAir??[.223,.271,.314]);gl.uniform1f(skyU.Scale,camera.scale);gl.uniform1f(skyU.Distance,camera.distance);gl.uniform1f(skyU.Perspective,camera.perspective??1);gl.uniform1f(skyU.Radius,world.radius);gl.uniform1f(skyU.Time,camera.atmosphereTime??0);gl.uniform3fv(skyU.Eye,camera.eye);gl.uniform3fv(skyU.View,camera.view);gl.uniform3fv(skyU.Right,camera.right);gl.uniform3fv(skyU.Up,camera.up);gl.uniform2f(skyU.Size,camera.width,camera.height);gl.drawArrays(gl.TRIANGLES,0,3);gl.enable(gl.DEPTH_TEST);gl.useProgram(program);
    bindStarShadowUniforms(gl,u,starShadow);bindCaveHeadLighting(gl,u,caveShadow,headActive?lightSource:null,camera.headForward);
