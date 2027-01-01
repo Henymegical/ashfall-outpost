@@ -19,3 +19,13 @@ test('power uses actual spherical distance across chart seams, not atlas coordin
  assert.ok(volumePowerInRange({...a,w:32,h:32},{...b,w:32,h:32}));
  const c=canonicalVolumeCell([-1,0,-1]);assert.equal(volumePowerInRange({...a,w:32,h:32},{...c,w:32,h:32}),false);
 });
+
+test('finite local generator capacity, stable allocation, and a second real field restore work',async()=>{
+ const {volumePowerPlan,VOLUME_GENERATOR_CAPACITY}=await import('./volume-power.js');const core=U('relay',2880,3040),gen=U('machine',3008,2944),loads=[];
+ for(let y=2880;y<=3168;y+=64)for(let x=3072;x<=3328;x+=64)loads.push(U('furnace',x,y));
+ const list=[core,gen,...loads],first=volumePowerPlan(list);assert.equal(supply(list),true);assert.ok(first.sources[0].used<=VOLUME_GENERATOR_CAPACITY&&first.sources[0].unserved>0);assert.ok(first.assignments.get(core).powered);const initial=loads.filter(p=>p.powered);assert.ok(initial.length<loads.length&&initial.length>4);assert.equal(volumePowerPlan(list),first);
+ supply([...list].reverse());assert.deepEqual(loads.filter(p=>p.powered),initial,'array order cannot alter reservation');
+ const rejected=loads.find(p=>first.assignments.get(p).state==='capacity');assert.ok(rejected);assert.equal(first.assignments.get(rejected).powered,false);
+ const extra=U('machine',3264,2944);list.push(extra);supply(list);const second=volumePowerPlan(list);assert.equal(second.sources.length,2);assert.ok(loads.filter(p=>p.powered).length>initial.length);assert.ok(second.sources.every(s=>s.used<=s.capacity));assert.equal([...second.sources].reduce((n,s)=>n+s.used,0),[...second.assignments.values()].filter(a=>a.state==='powered').reduce((n,a)=>n+a.demand,0));
+ const before=loads.filter(p=>p.powered).length;extra.enabled=false;supply(list);assert.ok(loads.filter(p=>p.powered).length<before);supply(list,true);assert.ok(loads.every(p=>p.powered));assert.equal(extra.powered,false);
+});

@@ -1,5 +1,5 @@
 import {volumeProgrammeStages} from '../shared/simulation/volume-programme.js';
-import {VOLUME_POWER_RADIUS,volumePowerInRange} from '../shared/simulation/volume-power.js';
+import {VOLUME_POWER_RADIUS,volumePowerInRange,volumePowerPlan} from '../shared/simulation/volume-power.js';
 import {DOCK_BUFFER,DOCK_CHARGE_MS,dockKey,activeDockCarrier} from '../shared/simulation/surface-transport.js';
 import {surfaceOreName,surfaceRawMaterials} from '../shared/simulation/surface-geology.js';
 import {freightReach,freightDuration,freightCargoDescription} from '../shared/simulation/freight.js';
@@ -58,10 +58,11 @@ export function recipeState(kind,quantity,bag={},stock={}){
 const clamp=v=>Math.max(0,Math.min(1,Number(v)||0));
 export function buildingStatus(p,{coreHealth,scanner,health=100,rocketModules,sampleStage,units=[],online,powerOverride,surfaceTransport=null,volumeProgramme=null,volumeHaul=null}={}){
   const connected=Boolean(p.powered),switched=Boolean(p.enabled);
-  const local=p.kind==='machine'||p.kind==='lamp';
-  const powerText=!switched?'Отключено':!connected?'Нет питания':local?'Автономно':'В сети';
+  const local=p.kind==='machine'||p.kind==='lamp',plan=p.volumeGrid&&!powerOverride&&units.includes(p)?volumePowerPlan(units):null,allocation=plan?.assignments.get(p);
+  const overloaded=allocation?.state==='capacity';
+  const powerText=!switched?'Отключено':!connected?(overloaded?'Не хватает мощности':'Нет питания'):local?'Автономно':'В сети';
   const powerTone=!switched?'offline':!connected?'warning':'positive';
-  const powerState=!switched?'Выключено вручную':!connected?(p.volumeGrid?'Нужен работающий генератор поблизости и активное ядро':'Требуется питание сети'):local?'Не требует питания сети':'Получает питание';
+  const powerState=!switched?'Выключено вручную':!connected?(overloaded?'Недостаточно '+allocation.demand+' кВт свободной мощности · добавь генератор в поле':p.volumeGrid?'Нужен работающий генератор поблизости и активное ядро':'Требуется питание сети'):local?'Не требует питания сети':allocation?.demand?'Зарезервировано '+allocation.demand+' кВт':'Получает питание';
   const hpMax=p.kind==='relay'?CORE_HEALTH:(p.maxHp??100);
   const hp=Math.max(0,Math.min(hpMax,p.kind==='relay'?(coreHealth??p.hp??hpMax):(p.hp??hpMax)));
   const cargo=totalCargo(p),resourceList=machineResources(p),sharedCargo=p.kind==='crate'||p.kind==='drill'||p.kind==='dock'||['belt','feeder'].includes(p.kind);
@@ -167,7 +168,7 @@ export function buildingStatus(p,{coreHealth,scanner,health=100,rocketModules,sa
       const n=units.filter(u=>u.powered).length;
       detail=powerOverride?'Принудительное питание включено':online?'Устройств в сети: '+n+' / '+units.length+(reserveTime(units)>0?' · резерв '+Math.ceil(reserveTime(units)/1000)+' с':''):
         'Для питания базы нужны включённые генератор и ядро';
-      if(p.volumeGrid&&!powerOverride){const local=units.filter(u=>u!==p&&u.powered&&volumePowerInRange(p,u)).length;detail='Поле питания '+VOLUME_POWER_RADIUS+' м · '+(online?local+' устройств в поле':'требуется активное ядро');}
+      if(p.volumeGrid&&!powerOverride){const source=plan?.sources.find(s=>s.unit===p),local=units.filter(u=>u!==p&&u.powered&&volumePowerInRange(p,u)).length;detail='Поле питания '+VOLUME_POWER_RADIUS+' м · '+(source&&online?source.used+'/'+source.capacity+' кВт · '+source.consumers+' устройств'+(source.unserved?' · без мощности '+source.unserved:''):online?local+' устройств в поле':'требуется активное ядро');if(source){progress=clamp(source.used/source.capacity);progressLabel='Номинальная мощность '+source.used+' / '+source.capacity+' кВт';if(source.unserved)title='Перегрузка поля питания';}}
       break;
     }
     case 'turret':

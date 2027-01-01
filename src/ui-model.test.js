@@ -133,3 +133,10 @@ test('doser inspection identifies real missing warehouse, blocked outlet and sel
  assert.equal(buildingStatus(p,{units:[p,src,dest]}).title,'Выход без питания');dest.powered=true;dest.ore=1;
  assert.equal(buildingStatus(p,{units:[p,src,dest]}).title,'Выход заполнен или не принимает груз');
 });
+
+test('planetary generator shows reserved power and an explicit capacity fault, not a vague lack of range',async()=>{
+ const {supply}=await import('../shared/simulation/factory.js');const core={...unit('relay',2880,3040),volumeGrid:true},gen={...unit('machine',3008,2944),volumeGrid:true},units=[core,gen];
+ for(let x=3072;x<=3328;x+=64)for(let y=2880;y<=3168;y+=64)units.push({...unit('furnace',x,y),volumeGrid:true});supply(units);
+ const summary=buildingStatus(gen,{units,online:true});assert.equal(summary.title,'Перегрузка поля питания');assert.match(summary.detail,/кВт/);assert.match(summary.detail,/без мощности/);assert.ok(summary.progress<=1);
+ const unpowered=units.find(p=>p.kind==='furnace'&&!p.powered);assert.ok(unpowered);const status=buildingStatus(unpowered,{units,online:true});assert.equal(status.powerText,'Не хватает мощности');assert.match(status.powerState,/30 кВт/);
+});

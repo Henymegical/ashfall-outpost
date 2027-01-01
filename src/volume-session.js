@@ -1,6 +1,7 @@
 import {volumeFogAt,applyVolumeGraphicsFog} from './volume-distance-fog.js';
 import {createVolumeSaveLifecycle} from './volume-save-lifecycle.js';
 import {createVolumeUnitMatcher,removeVolumeUnitProps} from './volume-unit-matcher.js';
+import {volumePowerSummary} from '../shared/simulation/volume-power.js';
 import {volumeProgrammeStages} from '../shared/simulation/volume-programme.js';
 import {outpostEndpoint} from '../shared/protocol/endpoint.js';
 import {invalidateVolumeSurfaceCache} from '../shared/simulation/volume-surface.js';
@@ -96,7 +97,7 @@ export function attachVolumeSession(scene,state){
    for(const stage of finished)state.programmeAnnounced.add(stage.name);
    if(!first&&finished.length)feedback('Полевые испытания: '+finished.map(stage=>stage.name).join(' · ')+' — подтверждены');
   }
-  const power=document.getElementById('power');power.textContent=(s.powerOverride?'● Тест-питание':s.online?'● Поле сети':'○ Нет питания')+'  '+next.filter(p=>p.powered).length+'/'+next.length;
+  const power=document.getElementById('power'),budget=volumePowerSummary(next);power.textContent=s.powerOverride?'● Тест-питание  '+budget.powered+'/'+budget.eligible:s.online?'● '+budget.used+'/'+budget.capacity+' кВт':'○ Нет питания';power.title=s.powerOverride?'Тестовый режим без ограничения мощности':s.online?'Зарезервировано '+budget.used+' из '+budget.capacity+' кВт · включено '+budget.powered+'/'+budget.eligible+' · местное поле проверяется в генераторе':'Нужен активный генератор и ядро';
   const ids=new Set(Object.keys(s.volumeActors));
   for(const [id,view] of peerViews)if(!ids.has(id)){view.destroy();peerViews.delete(id);}
   for(const [id,p] of Object.entries(s.volumeActors))if(id!==session.playerId){
