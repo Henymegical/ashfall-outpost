@@ -12,7 +12,9 @@ import {createPreviewAuth,localReturnPath,loginPage} from './hosted-auth.js';
 const limitAttempts=({windowMs=5*60*1000,max=8,clock=()=>Date.now()}={})=>{
  let attempts=new Map();return ip=>{const time=clock();if(attempts.size>5000)attempts=new Map([...attempts].filter(([,v])=>v.expires>time));if(attempts.size>6000)return false;let e=attempts.get(ip);if(!e||e.expires<=time){e={count:0,expires:time+windowMs};attempts.set(ip,e);}return ++e.count<=max;};
 };
-export function createHostedPreview({accessKey,secret,secure=true,dist=resolve('dist'),maxRooms=1,gracefullyShutdown=true}={}){
+const releaseVersion=JSON.parse(readFileSync(new URL('../package.json',import.meta.url),'utf8')).version;
+export function createHostedPreview({accessKey,secret,secure=true,dist=resolve('dist'),maxRooms=1,gracefullyShutdown=true,buildCommit=process.env.RENDER_GIT_COMMIT}={}){
+ const deployedCommit=/^[a-f0-9]{40}$/.test(buildCommit??'')?buildCommit:null;
  if(!existsSync(resolve(dist,'index.html')))throw Error('Hosted build missing: npm run build:hosted');
  const auth=createPreviewAuth({accessKey,secret,secure}),rate=limitAttempts(),globalRate=limitAttempts({max:100});let activeRooms=0;const hostedRooms=new Set();
  const hostAllowed=(req)=>auth.sameOrigin(req.headers.origin,req.headers.host);
@@ -34,11 +36,13 @@ export function createHostedPreview({accessKey,secret,secure=true,dist=resolve('
  }
  const server=new Server({transport,gracefullyShutdown,greet:false,express(app){
   app.disable('x-powered-by');
-  app.get('/healthz',(_req,res)=>res.status(200).type('text').send('ok'));
+  // Only immutable release identifiers are public; room and player state
+  // stay behind the existing cookie-protected preview-status endpoint.
+  app.get('/healthz',(_req,res)=>{res.set('X-Exostratum-Version',releaseVersion);if(deployedCommit)res.set('X-Exostratum-Commit',deployedCommit.slice(0,7));return res.status(200).type('text').send('ok');});
   // Authenticated, minimal health of the preview room. The owner can check
   // whether a manual deploy would interrupt a session without entering it.
   // No room IDs, player IDs, game state or credentials are returned.
-  app.get('/preview-status',(_req,res)=>{const rev=process.env.RENDER_GIT_COMMIT;return res.json({rooms:hostedRooms.size,connected:[...hostedRooms].reduce((n,r)=>n+r.clients.length,0),protocol:PROTOCOL_VERSION,...(/^[a-f0-9]{40}$/.test(rev??'')?{commit:rev}:{})});});
+  app.get('/preview-status',(_req,res)=>res.json({rooms:hostedRooms.size,connected:[...hostedRooms].reduce((n,r)=>n+r.clients.length,0),protocol:PROTOCOL_VERSION,...(deployedCommit?{commit:deployedCommit}:{})}));
   app.get('/login',(req,res)=>res.status(200).type('html').send(loginPage(String(req.query.next??'/'))));
   app.post('/login',express.urlencoded({extended:false,limit:'2kb'}),(req,res)=>{
    const next=localReturnPath(req.body?.next);const ip=req.socket.remoteAddress??'unknown';
@@ -49,7 +53,6 @@ export function createHostedPreview({accessKey,secret,secure=true,dist=resolve('
   // Render's Docker build need not receive .git or runtime env variables.
   // Bind the served HTML to this exact deployment at request time, rather
   // than ask a newer server for a hash after an older script has loaded.
-  const deployedCommit=/^[a-f0-9]{40}$/.test(process.env.RENDER_GIT_COMMIT??'')?process.env.RENDER_GIT_COMMIT:null;
   if(deployedCommit){const page=readFileSync(resolve(dist,'index.html'),'utf8').replace(/<\/head>/i,'<meta name="exostratum-build-commit" content="'+deployedCommit+'"></head>');app.get(['/','/index.html'],(_req,res)=>res.status(200).type('html').send(page));}
   app.use(express.static(dist,{index:'index.html',dotfiles:'deny',fallthrough:true}));
   app.use((_req,res)=>res.status(404).type('text').send('Not found'));

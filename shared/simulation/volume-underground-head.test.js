@@ -34,3 +34,15 @@ test('paused cutter does not cut another voxel, but drains its bounded witnessed
  for(let t=0;t<1200;t++){advanceHeadHaulCycle(world,route,capsule,head,surface,100,{powered:true,revision:world.edits.size});if(capsule.mode==='upper'&&Object.values(surface).reduce((a,b)=>a+b,0)>=Object.values(expected).reduce((a,b)=>a+b,0))break;}
  assert.equal(world.edits.size,before);for(const [k,n] of Object.entries(expected))assert.equal(surface[k],n);assert.ok(Object.values(head.buffer).every(n=>n===0));assert.equal(capsule.mode,'upper');assert.equal(head.reason,'disabled');
 });
+
+test('automatic head sends the mounted mineral ahead of waste, preserves every byproduct and verified tag',async()=>{
+ const {createVolumeHaulRoute,createVolumeHaulCapsule}=await import('./volume-haul-line.js');const {naturalMouth}=await import('./planet-volume.js');const {advanceHeadHaulCycle}=await import('./volume-head-haul-cycle.js');
+ const {world,head}=fixture(),mouth=naturalMouth(world),body=starterGeologyBodies(world)[0],route=createVolumeHaulRoute(world,[mouth.approach,...mouth.tunnel.slice(0,6),body.air]),capsule=createVolumeHaulCapsule(route,{mode:'lower'}),surface={};assert.ok(route.ok);assert.equal(head.material,'hematite');
+ // Deliberately mixed bounded test fixture, representing one completed cut.
+ head.enabled=false;head.buffer={stone:14,hematite:2};head.witness={stone:14,hematite:2};const originalEdits=world.edits.size;
+ const r=advanceHeadHaulCycle(world,route,capsule,head,surface,100);assert.equal(r.loaded,8);assert.equal(capsule.mode,'up');assert.deepEqual(capsule.cargo,{hematite:2,stone:6});assert.deepEqual(capsule.autoCargo,{hematite:2,stone:6});assert.equal(head.buffer.stone,8);assert.equal(head.buffer.hematite,0);
+ surface.stone=7;const arrive=advanceHeadHaulCycle(world,route,capsule,head,surface,30000);assert.equal(arrive.haul.unloaded,1);assert.equal(surface.hematite,1);assert.equal(arrive.haul.autoUnloaded.hematite,1);assert.equal(capsule.cargo.hematite,1);assert.equal(capsule.cargo.stone,6);
+ const collected={hematite:1,stone:0};surface.stone=0;surface.hematite=0;
+ for(let tick=0;tick<2000;tick++){advanceHeadHaulCycle(world,route,capsule,head,surface,100);for(const [k,n] of Object.entries(surface)){collected[k]=(collected[k]??0)+n;surface[k]=0;}if(collected.stone===14&&collected.hematite===2)break;}
+ assert.deepEqual(collected,{hematite:2,stone:14});assert.equal(world.edits.size,originalEdits);assert.ok(Object.values(head.buffer).every(n=>n===0));
+});

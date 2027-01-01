@@ -7,6 +7,8 @@ export const VOLUME_HAUL_RADIUS=6;
 export const VOLUME_HAUL_CAPACITY=8;
 export const VOLUME_HAUL_SPEED=38;
 export const VOLUME_HAUL_RAW=Object.freeze(['ore','stone','hematite','resonite','cuprite','crystal','cassiterite','sulfur','ice']);
+const selectiveOrders=new Map(VOLUME_HAUL_RAW.map(k=>[k,Object.freeze([k,...VOLUME_HAUL_RAW.filter(other=>other!==k)])]));
+export const volumeHaulOrder=material=>selectiveOrders.get(material)??VOLUME_HAUL_RAW;
 const valid=p=>Array.isArray(p)&&p.length===3&&p.every(Number.isFinite);
 const cross=(a,b)=>[a[1]*b[2]-a[2]*b[1],a[2]*b[0]-a[0]*b[2],a[0]*b[1]-a[1]*b[0]];
 const clamp=(v,a,b)=>Math.max(a,Math.min(b,v));
@@ -86,7 +88,7 @@ export function sendVolumeHaulUp(route,capsule,actorPosition){
  if(!route?.ok||capsule?.mode!=='lower'||!near(actorPosition,route.lower))return false;
  capsule.mode='up';return true;
 }
-export function advanceVolumeHaul(world,route,capsule,dt,{powered=true,revision=0,upperBuffer=null,bufferCapacity=8}={}){
+export function advanceVolumeHaul(world,route,capsule,dt,{powered=true,revision=0,upperBuffer=null,bufferCapacity=8,preferredMaterial=null}={}){
  if(!world||!route?.ok||!capsule||!Number.isFinite(dt)||dt<0)return {moved:0,unloaded:0};
  if(revision!==capsule.revision){const check=inspectLine(world,route.points,route.radius);capsule.revision=revision;capsule.blocked=!check.ok;capsule.reason=check.ok?null:check.reason;}
  if(capsule.blocked||!powered)return {moved:0,unloaded:0,blocked:capsule.blocked,reason:capsule.reason};
@@ -94,7 +96,7 @@ export function advanceVolumeHaul(world,route,capsule,dt,{powered=true,revision=
  if(capsule.mode==='down'){capsule.distance=Math.min(route.length,before+VOLUME_HAUL_SPEED*dt/1000);if(capsule.distance>=route.length)capsule.mode='lower';}
  else if(capsule.mode==='up'){capsule.distance=Math.max(0,before-VOLUME_HAUL_SPEED*dt/1000);if(capsule.distance<=0)capsule.mode='upper';}
  let unloaded=0;const autoUnloaded={};
- if(capsule.mode==='upper'&&upperBuffer){let free=Math.max(0,bufferCapacity-count(upperBuffer));for(const k of VOLUME_HAUL_RAW){const n=Math.min(free,capsule.cargo[k]??0);if(n>0){capsule.autoCargo??={};const witness=Math.min(n,amount(capsule.autoCargo[k]));if(witness){autoUnloaded[k]=witness;capsule.autoCargo[k]-=witness;if(!capsule.autoCargo[k])delete capsule.autoCargo[k];}capsule.cargo[k]-=n;upperBuffer[k]=(upperBuffer[k]??0)+n;free-=n;unloaded+=n;}}}
+ if(capsule.mode==='upper'&&upperBuffer){let free=Math.max(0,bufferCapacity-count(upperBuffer));for(const k of volumeHaulOrder(preferredMaterial)){const n=Math.min(free,capsule.cargo[k]??0);if(n>0){capsule.autoCargo??={};const witness=Math.min(n,amount(capsule.autoCargo[k]));if(witness){autoUnloaded[k]=witness;capsule.autoCargo[k]-=witness;if(!capsule.autoCargo[k])delete capsule.autoCargo[k];}capsule.cargo[k]-=n;upperBuffer[k]=(upperBuffer[k]??0)+n;free-=n;unloaded+=n;}}}
  return {moved:Math.abs(capsule.distance-before),unloaded,autoUnloaded,blocked:false,position:volumeHaulPosition(route,capsule.distance)};
 }
 

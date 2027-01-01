@@ -13,9 +13,10 @@ import {createPlanetVolume,naturalMouth,starterGeologyBodies,planetSurfaceRadius
 import {physicalVolumeGridGround as volumeGridGround} from '../shared/simulation/volume-grid.js';
 import {unit} from '../shared/simulation/factory.js';
 const mode=process.env.VOLUME_COOP;
-const headQA=process.env.VOLUME_HEAD_QA==='1',resumeFile=process.env.VOLUME_HAUL_RESUME,resume=resumeFile?JSON.parse(await readFile(resumeFile,'utf8')):null;
-if(resume&&(!resume.research?.volume?.ironDelivered||resume.seed!==7||resume.version!==2||(!headQA&&resume.haul)))throw Error('Resume requires genuine first-mine save');
+const headQA=process.env.VOLUME_HEAD_QA==='1',headPanelQA=process.env.VOLUME_HEAD_PANEL_QA==='1',resumeFile=process.env.VOLUME_HAUL_RESUME,resume=resumeFile?JSON.parse(await readFile(resumeFile,'utf8')):null;
+if(resume&&(!resume.research?.volume?.ironDelivered||resume.seed!==7||resume.version!==2||(!headQA&&!headPanelQA&&resume.haul)))throw Error('Resume requires genuine first-mine save');
 if(headQA)assert.ok(resume?.haul?.capsule&&resume.units.some(u=>u.kind==='freight')&&!resume.haul.head,'head starts from actual pre-head haul checkpoint');
+if(headPanelQA)assert.ok(resume?.haul?.head?.ok&&resume.haul.capsule&&resume.research.volume.autoHauled>=8,'head panel checks a genuine delivered-head save');
 const shaftQA=process.env.VOLUME_SHAFT_QA==='1';
 if(shaftQA){assert.ok(resume&&!resume.units.some(u=>u.kind==='freight'),'shaft starts with actual pre-haul checkpoint');const w=createPlanetVolume(7,resume.volumeWorld),n=vnorm(starterGeologyBodies(w)[0].air),position=vscale(n,planetSurfaceRadius(w,n)+4);
  // Explicit test-only initial exploration position. Keep the actual first-mine
@@ -51,6 +52,7 @@ qa: try{
  await call('Page.enable');await call('Runtime.enable');await call('Emulation.setDeviceMetricsOverride',{width:1280,height:800,deviceScaleFactor:1,mobile:false});let preload;if(resume)preload=await call('Page.addScriptToEvaluateOnNewDocument',{source:'if(location.origin==='+JSON.stringify(base)+')localStorage.setItem("ashfall.volume.v2.7",'+JSON.stringify(JSON.stringify(resume))+')'});await call('Page.navigate',{url:base+'/?seed=7'+(mode?'&coop='+mode:'')});
  const start=await until(async()=>{const p=await state();return p?.metrics?.chunks>=8&&await get('!!v.session&&!!s.snapshot')&&p;},'actual Planet scene and 3D terrain');
  if(preload)await call('Page.removeScriptToEvaluateOnNewDocument',{identifier:preload.identifier});assert.equal(start.mode,true);assert.ok(start.metrics.triangles>0);await shot('01-ashfall-volume');console.log('start',JSON.stringify(start));
+ if(headPanelQA){const panel=await until(()=>evaluate(`(()=>{const p=document.querySelector('#volume-haul-panel'),line=p?.querySelector('[data-head-materials]');return p&&!p.hidden&&line?.textContent.includes('Приоритет:')&&({text:line.textContent,visible:line.getBoundingClientRect().width>0});})()`),'actual physical head priority and material ledger',500);assert.ok(panel.visible&&panel.text.includes('Гематит'));await shot('head-priority-panel');assert.equal(await get('s.snapshot.volumeHaul.head.material'),'hematite');assert.deepEqual(errors,[]);console.log('VOLUME_HEAD_PANEL_PASS',JSON.stringify(panel));}else{
  if(process.env.VOLUME_MOUTH_QA==='1'){
   const ready=await until(()=>get('v.renderer.metrics.mouthCuts?.find(m=>m.cut>=180&&m.distance>180)'),'actual mouth LOD from a distance',500);
   console.log('VOLUME_MOUTH_PASS',JSON.stringify(ready));await shot('01a-mouth-at-distance');
@@ -237,4 +239,5 @@ qa: try{
   let checks=0;const unload=await until(async()=>{if(await get("s.snapshot.phase==='lost'"))throw Error('real base destroyed during haul test');if(++checks%80===0)console.log('HAUL_PROGRESS',JSON.stringify(await get("({haul:s.snapshot.volumeHaul,core:s.snapshot.coreHealth,phase:s.snapshot.phase,cargo:s.units.filter(p=>p.kind==='freight'||p.kind==='belt'||p.kind==='crate').map(p=>({kind:p.kind,x:p.x,y:p.y,dir:p.dir,inDir:p.inDir,portLane:p.portLane,powered:p.powered,hematite:p.hematite}))})")));return get("s.snapshot.volumeHaul?.mode==='upper'&&s.units.find(p=>p.kind==='crate'&&p.x===3200&&p.y===2976)?.hematite===8&&s.snapshot.volumeHaul");},'capsule arrives via two actual conveyor bends into storage while miner stays below',800);assert.ok((await state()).depth>180);await shot('10-haul-arrived');assert.deepEqual(errors,[]);console.log('VOLUME_HAUL_PASS',JSON.stringify({depth:(await state()).depth,length:unload.length,stored:await get("s.units.find(p=>p.kind==='crate'&&p.x===3200&&p.y===2976).hematite"),errors}));
  }
 
+ }
 }finally{socket?.close();browser.kill();server.close();await wait(200);await rm(profile,{recursive:true,force:true}).catch(()=>{});}

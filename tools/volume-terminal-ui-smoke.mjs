@@ -75,6 +75,8 @@ try{
  await evaluate('document.querySelector("#craft-tab").click()');await until(()=>evaluate('!document.querySelector("#craft-page").hidden&&document.querySelectorAll("#recipe-list button").length>0'),'actual recipe catalog');await shot('03-terminal-crafting');
  await evaluate('document.querySelector("#journal-tab").click()');await until(()=>evaluate('!document.querySelector("#journal-page").hidden'),'actual journal');if(process.env.VOLUME_PROGRAMME_QA==='1'){
   assert.equal(await evaluate('document.querySelectorAll("#journal-goals .journal-goal").length'),18);
+  const guidance=await evaluate(`(()=>{const card=document.querySelector('[data-journal-focus]'),focus=document.querySelector('.journal-goal.current');if(!card||!focus)return null;return {number:Number(card.dataset.journalFocus),title:card.querySelector('strong').textContent,requirement:card.querySelector('.journal-next-requirement span').textContent,action:card.querySelector('p').textContent,visible:card.getBoundingClientRect().width>0,selected:focus.querySelector('strong').textContent};})()`);
+  assert.ok(guidance?.visible&&guidance.title===guidance.selected&&guidance.action.length>15);if(process.env.VOLUME_FIELD_GEAR_QA!=='1'){assert.equal(guidance.number,1);assert.ok(guidance.action.includes('F'));}console.log('VOLUME_JOURNAL_GUIDANCE_PASS',JSON.stringify(guidance));
   assert.ok(await evaluate('document.querySelector("#journal-goals").textContent.includes("Геологоразведка")&&!document.querySelector("#journal-goals").textContent.includes("подъёмник")'));
  }await shot('04-terminal-journal');await evaluate('document.querySelector("#close").click()');
  const crate=await get('(()=>{const p=s.units.find(p=>p.kind==="crate");return {x:p.view.x,y:p.view.y};})()');let target=null;
