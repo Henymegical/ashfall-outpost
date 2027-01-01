@@ -6,14 +6,18 @@ import {VOLUME_PARTICLE_LIMIT,VOLUME_PARTICLE_STRIDE} from './volume-particle-po
 const vertex=`
 attribute vec3 aPosition,aColor;attribute vec4 aMaterial;attribute float aSeed,aLayer;
 uniform vec3 uEye,uView,uRight,uUp;
-uniform vec2 uSize;uniform float uScale,uNear,uFar,uDistance,uPerspective,uPixelRatio,uPointMax;
+uniform vec2 uSize;uniform float uScale,uNear,uFar,uDistance,uPerspective,uPixelRatio,uPointMax,uInterior;
 varying vec3 vWorld,vColor;varying vec4 vMaterial;varying float vSeed,vLayer;
 void main(){
  vec3 r=aPosition-uEye;float z=dot(r,uView),w=mix(uDistance,z,uPerspective);
  gl_Position=vec4(dot(r,uRight)*2.*uScale/uSize.x,dot(r,uUp)*2.*uScale/uSize.y,(2.*(z-uNear)/(uFar-uNear)-1.)*w,w);
  // The seed needs a resolvable core in the reduced-resolution world buffer.
  float minimum=aMaterial.z>6.5?2.1:1.;
- gl_PointSize=clamp(aMaterial.x*uScale/max(1.,w)*uPixelRatio,minimum,uPointMax);
+ // The interior lens can pass close to real floating spores. Their screen
+ // footprint stays restrained rather than becoming large luminous squares.
+ float kind=aMaterial.z,quietSeed=step(.5,kind)*(1.-step(1.5,kind))+step(5.5,kind);
+ float interiorLimit=mix(13.,6.5,clamp(quietSeed,0.,1.))*uPixelRatio;
+ gl_PointSize=clamp(aMaterial.x*uScale/max(1.,w)*uPixelRatio,minimum,mix(uPointMax,max(minimum,min(uPointMax,interiorLimit)),uInterior));
  vWorld=aPosition;vColor=aColor;vMaterial=aMaterial;vSeed=aSeed;vLayer=aLayer;
 }`;
 const fragment=`
@@ -78,14 +82,14 @@ void main(){
 function compile(gl,type,source){const sh=gl.createShader(type);gl.shaderSource(sh,source);gl.compileShader(sh);if(!gl.getShaderParameter(sh,gl.COMPILE_STATUS))throw Error(gl.getShaderInfoLog(sh));return sh;}
 export function createVolumeParticleRenderer(gl){
  const program=gl.createProgram(),vs=compile(gl,gl.VERTEX_SHADER,vertex),fs=compile(gl,gl.FRAGMENT_SHADER,fragment);gl.attachShader(program,vs);gl.attachShader(program,fs);gl.linkProgram(program);gl.deleteShader(vs);gl.deleteShader(fs);if(!gl.getProgramParameter(program,gl.LINK_STATUS))throw Error(gl.getProgramInfoLog(program));
- const attrs=['Position','Color','Material','Seed','Layer'].map(k=>gl.getAttribLocation(program,'a'+k)),uniform=Object.fromEntries([...CAVE_HEAD_LIGHT_UNIFORMS,'Eye','View','Right','Up','Size','Scale','Near','Far','Distance','Perspective','Player','Cut','Fog','Time','Star','Air','PixelRatio','PointMax','Field','FieldActive','FieldRadius','FieldSpan','FieldRadial','FieldRight','FieldForward','LightCount'].map(k=>[k,gl.getUniformLocation(program,'u'+k)]));
+ const attrs=['Position','Color','Material','Seed','Layer'].map(k=>gl.getAttribLocation(program,'a'+k)),uniform=Object.fromEntries([...CAVE_HEAD_LIGHT_UNIFORMS,'Eye','View','Right','Up','Size','Scale','Near','Far','Distance','Perspective','Player','Cut','Fog','Time','Star','Air','PixelRatio','PointMax','Interior','Field','FieldActive','FieldRadius','FieldSpan','FieldRadial','FieldRight','FieldForward','LightCount'].map(k=>[k,gl.getUniformLocation(program,'u'+k)]));
  const lightU=Object.fromEntries(['Lights','LightColor','LightRadius','LightStrength'].map(k=>[k,gl.getUniformLocation(program,'u'+k+'[0]')])),lightPositions=new Float32Array(24),lightColors=new Float32Array(24),lightRadii=new Float32Array(8),lightStrengths=new Float32Array(8);
  const buffer=gl.createBuffer(),pointMax=Math.min(48,gl.getParameter(gl.ALIASED_POINT_SIZE_RANGE)[1]);gl.bindBuffer(gl.ARRAY_BUFFER,buffer);gl.bufferData(gl.ARRAY_BUFFER,VOLUME_PARTICLE_LIMIT*VOLUME_PARTICLE_STRIDE*4,gl.DYNAMIC_DRAW);
  let metrics={drawn:0,drawCalls:0,bytes:0,submissionMs:0};
  return {
   render(camera,position,batch,pixelRatio=1,field=null,fieldTexture=null,lights=[],headSource=null,caveShadow=null){
    const started=performance.now(),count=Math.min(VOLUME_PARTICLE_LIMIT,batch?.count??0);metrics={drawn:count,caveCount:batch?.caveCount??0,surfaceCount:batch?.surfaceCount??0,drawCalls:0,bytes:count*VOLUME_PARTICLE_STRIDE*4,submissionMs:0};if(!count)return;
-   const u=uniform;gl.useProgram(program);bindCaveHeadLighting(gl,u,caveShadow,headSource,camera.headForward);gl.uniform3fv(u.Eye,camera.eye);gl.uniform3fv(u.View,camera.view);gl.uniform3fv(u.Right,camera.right);gl.uniform3fv(u.Up,camera.up);gl.uniform2f(u.Size,camera.width,camera.height);gl.uniform1f(u.Scale,camera.scale);gl.uniform1f(u.Near,camera.near);gl.uniform1f(u.Far,camera.far);gl.uniform1f(u.Distance,camera.distance);gl.uniform1f(u.Perspective,camera.perspective??1);gl.uniform3fv(u.Player,position);gl.uniform1f(u.Cut,camera.cutaway??0);gl.uniform1f(u.Fog,camera.fog===false?0:1);gl.uniform1f(u.Time,camera.atmosphereTime??0);gl.uniform3fv(u.Star,camera.starDirection??VOLUME_STAR_INITIAL);gl.uniform3fv(u.Air,camera.starAir??[.223,.271,.314]);gl.uniform1f(u.PixelRatio,pixelRatio);gl.uniform1f(u.PointMax,pointMax);
+   const u=uniform;gl.useProgram(program);bindCaveHeadLighting(gl,u,caveShadow,headSource,camera.headForward);gl.uniform3fv(u.Eye,camera.eye);gl.uniform3fv(u.View,camera.view);gl.uniform3fv(u.Right,camera.right);gl.uniform3fv(u.Up,camera.up);gl.uniform2f(u.Size,camera.width,camera.height);gl.uniform1f(u.Scale,camera.scale);gl.uniform1f(u.Near,camera.near);gl.uniform1f(u.Far,camera.far);gl.uniform1f(u.Distance,camera.distance);gl.uniform1f(u.Perspective,camera.perspective??1);gl.uniform3fv(u.Player,position);gl.uniform1f(u.Cut,camera.cutaway??0);gl.uniform1f(u.Fog,camera.fog===false?0:1);gl.uniform1f(u.Time,camera.atmosphereTime??0);gl.uniform3fv(u.Star,camera.starDirection??VOLUME_STAR_INITIAL);gl.uniform3fv(u.Air,camera.starAir??[.223,.271,.314]);gl.uniform1f(u.PixelRatio,pixelRatio);gl.uniform1f(u.PointMax,pointMax);gl.uniform1f(u.Interior,camera.interior?1:0);
    gl.uniform1i(u.Field,3);gl.uniform1f(u.FieldActive,field?.count&&fieldTexture?1:0);
    if(field?.count&&fieldTexture){const f=field.frame;gl.activeTexture(gl.TEXTURE3);gl.bindTexture(gl.TEXTURE_2D,fieldTexture);gl.uniform1f(u.FieldRadius,f.radius);gl.uniform1f(u.FieldSpan,f.span);gl.uniform3fv(u.FieldRadial,f.radial);gl.uniform3fv(u.FieldRight,f.right);gl.uniform3fv(u.FieldForward,f.forward);gl.activeTexture(gl.TEXTURE0);}
    const lc=Math.min(8,lights.length);for(let i=0;i<lc;i++){const l=lights[i];lightPositions.set(l.position,i*3);lightColors.set(l.color??[.14,.11,.08],i*3);lightRadii[i]=l.radius??45;lightStrengths[i]=l.strength??0;}

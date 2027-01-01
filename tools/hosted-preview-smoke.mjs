@@ -44,7 +44,12 @@ try{
   const ids=room.clients.map(c=>c.sessionId);assert.equal(ids.length,2);
   for(const [i,p] of [first,second].entries()){const player=room.match.players.get(ids[i]);clearVolumeActor(player);player.volumeActor=createVolumePlayer(world,{position:p,health:player.health,travel:player.volumeActor.travel});player.zone='volume';}
   await until(()=>ids.every(id=>volumeDepth(world,JSON.parse(room.state.volumeActors.get(id)).position)>100),'both actual cave actors replicated',400);
-  const deep=browser=>browser.evaluate('document.querySelector("#game-status")?.textContent.includes("глубина")&&!document.querySelector("#volume-cave-map")?.hidden');await until(async()=>room.clients.length===2&&await deep(a)&&await deep(b),'both connected browser cave views',400);const connectedAtView=room.clients.length;
+  const deep=browser=>browser.evaluate('document.querySelector("#game-status")?.textContent.includes("глубина")&&!document.querySelector("#volume-cave-map-open")?.hidden&&document.querySelector("#volume-cave-map")?.hidden&&document.querySelector("#volume-cave-camera-toggle").textContent.includes("изнутри")');
+  await until(async()=>room.clients.length===2&&await deep(a)&&await deep(b),'both connected physical cave views with optional notebook',400);const connectedAtView=room.clients.length;
+  await a.shot('desktop-cave-interior');await b.shot('mobile-cave-interior');
+  for(const client of [a,b])await client.evaluate('document.querySelector("#volume-cave-map-open").click()');
+  const opened=browser=>browser.evaluate('!document.querySelector("#volume-cave-map")?.hidden&&!document.querySelector("#volume-cave-map canvas")?.hidden');
+  await until(async()=>await opened(a)&&await opened(b),'open optional notebook on desktop and touchscreen',200);
   if(await a.evaluate('!!document.querySelector("#coop-panel-toggle")')){
    const collapsed=browser=>browser.evaluate('document.querySelector("#coop-panel").hidden&&document.querySelector("#coop-panel-toggle").getAttribute("aria-expanded")==="false"');
    await until(async()=>await collapsed(a)&&await collapsed(b),'cave notebook remains unobstructed in both browsers',200);

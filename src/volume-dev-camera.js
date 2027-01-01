@@ -1,5 +1,6 @@
 // Free orbit is the normal visual camera. Keep the old opt-in mode only
 // as an explicit developer comparison, not a required gameplay switch.
+import {INTERIOR_PITCH,INTERIOR_MIN_PITCH,INTERIOR_MAX_PITCH} from './volume-interior-camera.js';
 const clamp=(v,lo,hi)=>Math.max(lo,Math.min(hi,v));
 export function createVolumeDevCamera({normal=false}={}){return {normal,enabled:normal,dragging:false,yawOffset:0,pitchOffset:0,targetYaw:0,targetPitch:0,x:0,y:0};}
 export function setVolumeDevCamera(camera,enabled){
@@ -25,7 +26,7 @@ export function devCameraMovementYaw(camera,normalYaw){return camera?.enabled?no
 const wrap=a=>Math.atan2(Math.sin(a),Math.cos(a));
 export function dragVolumeDevCamera(camera,dx,dy,pitch){
  if(!camera.enabled||!camera.dragging||!Number.isFinite(dx)||!Number.isFinite(dy))return;
- if(camera.normal){camera.targetYaw=wrap(camera.targetYaw-dx*.006);camera.targetPitch=clamp(pitch+camera.targetPitch+dy*.004,Math.PI/36,Math.PI*17/36)-pitch;return;}
+ if(camera.normal){camera.targetYaw=wrap(camera.targetYaw-dx*.006);camera.targetPitch=clamp(pitch+camera.targetPitch+dy*.004,camera.interior?INTERIOR_MIN_PITCH:Math.PI/36,camera.interior?INTERIOR_MAX_PITCH:Math.PI*17/36)-pitch;return;}
  camera.yawOffset=(camera.yawOffset-dx*.006)%(2*Math.PI);
  camera.pitchOffset=clamp(pitch+camera.pitchOffset+dy*.004,Math.PI/36,Math.PI*17/36)-pitch;
 }
@@ -41,11 +42,11 @@ export function resetVolumeFreeCamera(camera){
 }
 export function attachVolumeDevCamera(scene,state,dock){
  const legacy=new URLSearchParams(location.search).get('cameraLegacy')==='1',dev=createVolumeDevCamera({normal:!legacy}),canvas=scene.game.canvas;state.devCamera=dev;
- const button=document.createElement('button');button.type='button';button.id=legacy?'volume-dev-camera':'volume-camera-reset';button.className='panel';button.textContent=legacy?'Камера DEV':'Сброс ракурса';button.title=legacy?'Тест: зажми колёсико и веди мышь. Выключи для обычной камеры.':'Средняя кнопка мыши — свободный ракурс. В пещере камера мягко приподнимается над срезом стен. Нажми для сброса.';if(legacy)button.setAttribute('aria-pressed','false');dock.prepend(button);
+ const button=document.createElement('button');button.type='button';button.id=legacy?'volume-dev-camera':'volume-camera-reset';button.className='panel';button.textContent=legacy?'Камера DEV':'Сброс ракурса';button.title=legacy?'Тест: зажми колёсико и веди мышь. Выключи для обычной камеры.':'Средняя кнопка мыши — свободный ракурс. В недрах можно смотреть вниз и вверх. Нажми для сброса.';if(legacy)button.setAttribute('aria-pressed','false');dock.prepend(button);
  const stop=()=>{dev.dragging=false;canvas.classList.remove('exostratum-dev-drag');};
  const toggle=()=>{stop();if(legacy){setVolumeDevCamera(dev,!dev.enabled);button.setAttribute('aria-pressed',String(dev.enabled));scene.message(dev.enabled?'DEV: зажми колёсико мыши и вращай камеру':'Обычная камера восстановлена');}else {resetVolumeFreeCamera(dev);scene.message('Стандартный ракурс камеры');}button.blur();};
  state.beginTouchOrbit=()=>{if(dev.normal&&!scene.inBag&&!state.menuOpen){dev.dragging=true;return true;}return false;};
- state.dragTouchOrbit=(dx,dy)=>dragVolumeDevCamera(dev,dx,dy,Math.PI/4+state.cutaway*Math.PI/12);
+ state.dragTouchOrbit=(dx,dy)=>dragVolumeDevCamera(dev,dx,dy,state.interiorActive?INTERIOR_PITCH:Math.PI/4+state.cutaway*Math.PI/12);
  state.endTouchOrbit=()=>{dev.dragging=false;};
  const down=e=>{
   if(e.button!==1||!dev.enabled||scene.inBag||state.menuOpen||state.touchEnabled)return;
@@ -53,7 +54,7 @@ export function attachVolumeDevCamera(scene,state,dock){
  };
  const move=e=>{
   if(!dev.dragging||state.touchEnabled)return;if(!(e.buttons&4)||!dev.enabled||scene.inBag||state.menuOpen){stop();return;}
-  e.preventDefault();dragVolumeDevCamera(dev,e.clientX-dev.x,e.clientY-dev.y,Math.PI/4+state.cutaway*Math.PI/12);dev.x=e.clientX;dev.y=e.clientY;
+  e.preventDefault();dragVolumeDevCamera(dev,e.clientX-dev.x,e.clientY-dev.y,state.interiorActive?INTERIOR_PITCH:Math.PI/4+state.cutaway*Math.PI/12);dev.x=e.clientX;dev.y=e.clientY;
  };
  const up=e=>{if(e.button===1)stop();};
  const aux=e=>{if(dev.enabled&&e.button===1)e.preventDefault();};

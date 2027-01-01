@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {recordCaveTrail,routeLength,apertureMapPoints,caveHaulNavigation,caveTrailNavigation,restoreCaveTrail} from './volume-cave-navigation.js';
+import {recordCaveTrail,routeLength,planBasis,apertureMapPoints,caveHaulNavigation,caveTrailNavigation,restoreCaveTrail} from './volume-cave-navigation.js';
 
 test('backtracking map records the physical walked path, not a straight arrow through walls',()=>{
  let t=recordCaveTrail({},[0,0,3072],0);t=recordCaveTrail(t,[30,0,3050],22);t=recordCaveTrail(t,[60,0,3030],42);t=recordCaveTrail(t,[60,35,3010],62);
@@ -58,4 +58,11 @@ test('real cave floor backfill invalidates a previously clear body link without 
  assert.ok(caveTrailCanPrune(world,from,to));assert.equal(caveTrailReturnStep(trail,from,(a,b)=>caveTrailCanPrune(world,a,b)).status,'visible');
  const fill=backfillVolumeCave(world,vadd(from,vscale(vsub(to,from),.5)),24,999);assert.ok(fill.changed>0);assert.ok(caveTrailVisibleLink(world,from,to),'a visual ray may still pass over the raised floor');assert.equal(caveTrailCanPrune(world,from,to),false,'body does not fit the old straight segment');
  const step=caveTrailReturnStep(trail,from,(a,b)=>caveTrailCanPrune(world,a,b));assert.equal(step.status,'check');assert.deepEqual(step.point,to);assert.deepEqual(trail.points,[to],'historical waypoint remains available');
+});
+
+
+test('notebook heading never reverses when the physical camera looks upward',()=>{
+ const actor={frame:{up:[0,0,1]}},base={right:[0,-1,0]};
+ const a=planBasis({...base,up:[.5,0,.8]},actor),b=planBasis({...base,up:[-.5,0,.8]},actor);
+ assert.deepEqual(a,b);assert.ok(a.up[0]>.99);
 });

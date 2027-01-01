@@ -41,7 +41,7 @@ export function attachVolumeSession(scene,state){
  const restartButton=document.getElementById('restart'),resultPanel=document.getElementById('game-result');
  const panel=document.getElementById('coop-panel'),status=document.getElementById('coop-status'),invite=document.getElementById('coop-invite'),inviteRow=document.getElementById('coop-invite-row');
  panel.hidden=solo;if(testAccess){const badge=document.createElement('span');badge.className='panel';badge.id='volume-test-badge';badge.textContent='ИСПЫТАНИЯ · КОПИЯ';badge.title='Тестовые модули разблокированы; обычное сохранение не изменяется';document.querySelector('#right').prepend(badge);scene.events.once('shutdown',()=>badge.remove());}panel.querySelector('.mode-link').href='/?seed='+scene.seed;
- let sessionStatus='connecting',panelToggle=null,reauthLink=null,rejoinLink=null,coopCave=false,inviteReady=false;
+ let sessionStatus='connecting',panelToggle=null,reauthLink=null,rejoinLink=null,coopCave=false,coopNotebook=false,inviteReady=false;
  const setCoopPanel=open=>{panel.hidden=solo||!open;panelToggle?.setAttribute('aria-expanded',String(!panel.hidden));};
  if(!solo){
   const entry=document.querySelector('.coop-entry'),wasHidden=entry.hidden;entry.hidden=true;
@@ -50,7 +50,7 @@ export function attachVolumeSession(scene,state){
   rejoinLink=document.createElement('a');rejoinLink.id='coop-rejoin';rejoinLink.className='mode-link';rejoinLink.textContent='Новая посадка в комнату';rejoinLink.hidden=true;panel.append(rejoinLink);
   panelToggle.onclick=()=>{setCoopPanel(panel.hidden);panelToggle.blur();};setCoopPanel(true);
   const outside=e=>{if(sessionStatus==='connected'&&!panel.hidden&&!panel.contains(e.target)&&e.target!==panelToggle)setCoopPanel(false);};document.addEventListener('pointerdown',outside);
-  const panelTimer=scene.time.addEvent({delay:200,loop:true,callback:()=>{const cave=(state.frameDepth??0)>22&&(state.camera?.cutaway??state.cutaway??0)>.3;if(cave&&!coopCave&&sessionStatus==='connected')setCoopPanel(false);coopCave=cave;}});
+  const panelTimer=scene.time.addEvent({delay:200,loop:true,callback:()=>{const cave=(state.frameDepth??0)>22&&(state.camera?.cutaway??state.cutaway??0)>.3,notebook=Boolean(state.caveNotebookVisible);if((cave&&!coopCave||notebook&&!coopNotebook)&&sessionStatus==='connected')setCoopPanel(false);coopCave=cave;coopNotebook=notebook;}});
   scene.events.once('shutdown',()=>{panelTimer.remove();document.removeEventListener('pointerdown',outside);panelToggle.remove();reauthLink.remove();rejoinLink.remove();entry.hidden=wasHidden;});
  }
  const setStatus=value=>{

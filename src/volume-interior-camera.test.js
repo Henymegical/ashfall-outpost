@@ -1,0 +1,62 @@
+import test from 'node:test';import assert from 'node:assert/strict';
+import {createInteriorCameraRig,interiorAirDistance,makeVolumeInteriorCamera,blendVolumeInteriorCamera,interiorCameraPreference,pickInteriorRock} from './volume-interior-camera.js';
+import {planetTangentBasis,projectPlanetPoint,makePlanetCamera} from '../shared/simulation/planet-camera.js';
+import {createPlanetVolume,naturalMouth,vnorm,vadd,vscale,sampleVolumeDensity,vsub,vlength,vdot,manualVolumeDigPlan,excavateVolume} from '../shared/simulation/planet-volume.js';
+import {createVolumePlayer,volumeCanOccupy} from '../shared/simulation/planet-volume-player.js';
+import {raycastVolume} from '../shared/simulation/planet-volume-mesh.js';
+
+test('actual interior eye contracts before a wall and extends gradually into open air',()=>{
+ const position=[0,0,2900],frame=planetTangentBasis(position),actor={position,frame},rig=createInteriorCameraRig(),density=(_w,p)=>p[0]>28?5:-20;
+ assert.ok(interiorAirDistance({},[0,0,2915],[1,0,0],100,density)<28);
+ const cam=makeVolumeInteriorCamera({},actor,rig,{yaw:Math.PI,pitch:.1,distance:100,density});assert.ok(cam.interior&&cam.perspective===1&&density({},cam.eye)<0);
+ const old=rig.distance;const wider=makeVolumeInteriorCamera({},actor,rig,{yaw:Math.PI,pitch:.1,distance:160,revision:1,density:()=>-20});assert.ok(wider.distance>=old&&wider.distance<160);
+});
+test('real cave camera can orbit in free air with actual physical mineable ceiling direction',()=>{
+ const world=createPlanetVolume(7),m=naturalMouth(world),p=m.tunnel[3],hit=raycastVolume(world,p,vscale(vnorm(p),-1),150);assert.ok(hit);
+ const actor=createVolumePlayer(world,{position:vadd(hit.point,vscale(vnorm(hit.point),1.2))});assert.ok(volumeCanOccupy(world,actor.position));
+ for(let yaw=0;yaw<Math.PI*2;yaw+=Math.PI/2)for(const pitch of [-.35,.2,.7]){
+  const cam=makeVolumeInteriorCamera(world,actor,createInteriorCameraRig(),{yaw,pitch,distance:130});assert.ok(sampleVolumeDensity(world,cam.eye)<0,'camera remains in genuine air');assert.ok(cam.distance<=130&&cam.perspective===1);
+ }
+ const cam=makeVolumeInteriorCamera(world,actor,createInteriorCameraRig(),{yaw:0,pitch:-.42,distance:85});
+ const head=vadd(actor.position,vscale(actor.frame.up,16)),roof=raycastVolume(world,head,actor.frame.up,78);
+ if(roof){const q=projectPlanetPoint(cam,roof.point);if(q&&q.x>=0&&q.x<=cam.width&&q.y>=0&&q.y<=cam.height){const target=pickInteriorRock(world,actor,cam,q);assert.ok(target&&vlength(vsub(target.point,roof.point))<12);}}
+});
+
+test('upward view rotates sight without putting the eye below the player',()=>{
+ const position=[0,0,2900],frame=planetTangentBasis(position),actor={position,frame},rig=createInteriorCameraRig();
+ const density=(_w,p)=>p[2]<2911?8:-25;
+ const normal=makeVolumeInteriorCamera({},actor,rig,{pitch:Math.PI/9,distance:85,density});
+ const up=makeVolumeInteriorCamera({},actor,rig,{pitch:-.65,distance:85,density});
+ assert.deepEqual(up.eye,normal.eye);
+ assert.ok(vdot(up.view,frame.up)>.5);
+ assert.ok(density({},up.eye)<0&&up.distance>80);
+});
+
+test('mouth handover uses a continuous optical blend but never passes through a roof',()=>{
+ const position=[0,0,2900],frame=planetTangentBasis(position),actor={position,frame};
+ const outer=makePlanetCamera(position,frame,{pitch:.8,distance:580,perspective:.16});
+ const inner=makeVolumeInteriorCamera({},actor,createInteriorCameraRig(),{pitch:.52,distance:100,density:()=>-20});
+ const a=blendVolumeInteriorCamera({},outer,inner,.4,()=>-20),b=blendVolumeInteriorCamera({},outer,inner,.6,()=>-20);
+ assert.ok(a.distance<outer.distance&&a.distance>b.distance&&b.distance>inner.distance);
+ assert.ok(a.perspective>.16&&a.perspective<b.perspective&&b.perspective<1);
+ const density=(_w,p)=>p[2]>2980&&p[2]<3200?10:-20;
+ const safe=blendVolumeInteriorCamera({},outer,inner,.4,density);
+ assert.ok(density({},safe.eye)<0&&safe.distance<230);
+});
+
+test('interior is the default, with a retained explicit comparison preference',()=>{
+ assert.equal(interiorCameraPreference(),true);
+ assert.equal(interiorCameraPreference('', 'cut'),false);
+ assert.equal(interiorCameraPreference('?caveCamera=interior','cut'),true);
+ assert.equal(interiorCameraPreference('?caveCamera=cut','interior'),false);
+});
+
+test('actual cursor selects and excavates a naturally generated downward-facing roof',()=>{
+ const world=createPlanetVolume(7),position=[550.063196543957,207.77864858297133,2869.7546241781397],frame=planetTangentBasis(position,[.9822120720756466,-.013559964081331125,-.18728473734658166]),actor={position,frame};
+ assert.ok(volumeCanOccupy(world,position));
+ const cam=makeVolumeInteriorCamera(world,actor,createInteriorCameraRig(),{pitch:-.550934,yaw:-Math.PI/6,distance:120});
+ const hit=pickInteriorRock(world,actor,cam,{x:655,y:570});
+ assert.ok(hit?.reachable&&vdot(hit.normal,frame.up)<-.5,'true roof is inside mining reach by both rays');
+ const plan=manualVolumeDigPlan(world,hit),result=excavateVolume(world,plan.center,plan.radius,{player:actor.position});
+ assert.equal(result.error,null);assert.ok(result.changed>0&&result.dirty.length>0&&world.edits.size>0);
+});

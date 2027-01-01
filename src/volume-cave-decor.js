@@ -112,7 +112,7 @@ export function attachVolumeCaveDecor(scene,state){
    const suitable=nearScreen&&!p.retiring&&d<850&&Math.abs(volumeDepth(state.world,p.point)-depth)<(shallow?155:110);
    // Reject only unrelated stacked chambers, not pieces behind walls.
    // Terrain fragments in the same pass determine the actual silhouette.
-   const aperture=state.renderer.aperture,xy=aperture?.roof&&state.camera.cutaway>WALK_MASK_START?caveSectionCoordinates(aperture,p.point):null;
+   const aperture=state.renderer.aperture,xy=!state.camera.interior&&aperture?.roof&&state.camera.cutaway>WALK_MASK_START?caveSectionCoordinates(aperture,p.point):null;
    let connected=true;
    if(xy){const ix=Math.round(xy[0]),iy=Math.round(xy[1]);connected=false;
     for(let dy=-1;dy<=1&&!connected;dy++)for(let dx=-1;dx<=1;dx++){const x=ix+dx,y=iy+dy,i=y*aperture.side+x;if(x>=0&&y>=0&&x<aperture.side&&y<aperture.side&&aperture.mask[i]&&Math.abs(aperture.floor[i]-vlength(p.point))<32){connected=true;break;}}

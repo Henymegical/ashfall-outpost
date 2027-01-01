@@ -7,10 +7,10 @@ import {join,resolve,extname,sep} from 'node:path';
 import {spawn} from 'node:child_process';
 import assert from 'node:assert/strict';
 import {projectPlanetPoint} from '../shared/simulation/planet-camera.js';
-import {createPlanetVolume,naturalMouth,vdot,vsub,vnorm,vlength,vadd,vscale} from '../shared/simulation/planet-volume.js';
+import {createPlanetVolume,naturalMouth,sampleVolumeDensity,vdot,vsub,vnorm,vlength,vadd,vscale} from '../shared/simulation/planet-volume.js';
 import {volumeGridGround} from '../shared/simulation/volume-chart.js';
 import {unit} from '../shared/simulation/factory.js';
-const mode=process.env.VOLUME_COOP;
+const mode=process.env.VOLUME_COOP,interiorQA=process.env.VOLUME_INTERIOR_QA==='1';
 const root=resolve(process.argv[2]||'dist'),label=process.argv[3]||'current',out=resolve('.dot-reports/volume-normal-camera-cave-'+label),chrome=process.env.CHROME_PATH;
 if(!chrome||!/^[-\w]+$/.test(label))throw Error('CHROME_PATH and safe label required');
 await mkdir(out,{recursive:true});const profile=await mkdtemp(join(tmpdir(),'exostratum-volume-'));
@@ -38,7 +38,7 @@ try{
  const press=async(code,down=true)=>call('Input.dispatchKeyEvent',{type:down?'keyDown':'keyUp',code:code.length===1?'Key'+code:code,key:code.length===1?code.toLowerCase():code,windowsVirtualKeyCode:code.length===1?code.charCodeAt(0):code==='Escape'?27:0});
  const tap=async(code)=>{await press(code);await press(code,false);await wait(130);};
  const pointer=async(p,type='mouseMoved',extra={})=>call('Input.dispatchMouseEvent',{type,x:p.x,y:p.y,...extra});
- await call('Page.enable');await call('Runtime.enable');await call('Emulation.setDeviceMetricsOverride',{width:1280,height:800,deviceScaleFactor:1,mobile:false});await call('Page.navigate',{url:base+'/?seed=7'+(mode?'&coop='+mode:'')});
+ await call('Page.enable');await call('Runtime.enable');await call('Emulation.setDeviceMetricsOverride',{width:1280,height:800,deviceScaleFactor:1,mobile:false});await call('Page.navigate',{url:base+'/?seed=7'+(mode?'&coop='+mode:'')+(interiorQA?'':'&caveCamera=cut')});
  const start=await until(async()=>{const p=await state();return p?.metrics?.chunks>=8&&await get('!!v.session&&!!s.snapshot')&&p;},'actual Planet scene and 3D terrain');
  assert.equal(start.mode,true);assert.ok(start.metrics.triangles>0);await shot('01-ashfall-volume');console.log('start',JSON.stringify(start));
  if(process.env.VOLUME_MOUTH_QA==='1'){
@@ -126,7 +126,7 @@ try{
    const from=mainPath[i-1],len=vlength(vsub(target,from)),steps=Math.ceil(len/44);
    for(let j=1;j<steps;j++)await walk(vadd(from,vscale(vsub(target,from),j/steps)),20);
   }
-  const p=await walk(target,18);await keys('');await wait(400);const s=await state();samples.push(s);console.log('tunnel',i,s.position,s.depth);await shot('04-tunnel-'+i);if(process.env.VOLUME_MOUTH_ORBIT_QA==='1'&&i===0){assert.ok(s.camera.cutaway<.30,'open descent should retain exterior');console.log('VOLUME_OPEN_DESCENT_PASS',s.depth,s.camera.cutaway);}if(scavengerQA&&i>=forkIndex){for(let j=0;j<3;j++){await observeScavenger();if(scavengerSeen?.phase==='forage')break;await wait(300);}}if(i===1&&stopVideo)await stopVideo();
+  const p=await walk(target,18);await keys('');await wait(400);const s=await state();samples.push(s);console.log('tunnel',i,s.position,s.depth);if(interiorQA&&s.camera.interior){assert.ok(sampleVolumeDensity(world,s.camera.eye)<0,'interior camera remains in air at waypoint');assert.equal(s.metrics.gl,0);assert.ok(!s.metrics.sectionVisualPending);console.log('INTERIOR_WAYPOINT',JSON.stringify({i,depth:s.depth,distance:s.camera.distance,pitch:s.camera.pitch}));}await shot('04-tunnel-'+i);if(process.env.VOLUME_MOUTH_ORBIT_QA==='1'&&i===0){assert.ok(s.camera.cutaway<.30,'open descent should retain exterior');console.log('VOLUME_OPEN_DESCENT_PASS',s.depth,s.camera.cutaway);}if(scavengerQA&&i>=forkIndex){for(let j=0;j<3;j++){await observeScavenger();if(scavengerSeen?.phase==='forage')break;await wait(300);}}if(i===1&&stopVideo)await stopVideo();
   if(loopBranch&&i===forkIndex){
    undergroundCheckpoint=true;
    await until(()=>get('!document.querySelector("#volume-cave-map").hidden&&v.renderer.metrics.sectionConnectivity?.walkable>0'),'real fork section');
@@ -146,7 +146,14 @@ try{
  }
  let extended=false;if(floraQA&&(await state()).depth<=120){extended=true;const from=mouth.tunnel[3],target=mouth.tunnel[4],steps=Math.ceil(vlength(vsub(target,from))/42);for(let j=1;j<=steps;j++){await walk(vadd(from,vscale(vsub(target,from),j/steps)),20);await keys('');await wait(250);}console.log('EXTENDED_PHYSICAL_ROUTE',JSON.stringify(await state()));}
  const deep=await until(async()=>{const p=await state();return p.depth>(routeBranch?405:120)&&p;},'natural descent into same physical volume',400);
- if(process.env.VOLUME_LOCAL_RETURN_QA==='1'){
+ if(interiorQA){
+  assert.ok(deep.camera.interior&&deep.depth>120&&sampleVolumeDensity(world,deep.camera.eye)<0);
+  assert.ok(await evaluate('document.querySelector("#volume-cave-map").hidden'));
+  for(let i=0;i<4;i++){const prior=await get('v.orbit.yaw');await tap('Q');await until(()=>get('v.orbit.yaw===v.orbit.target&&v.orbit.yaw!=='+prior),'physical orbit');const a=await state();assert.ok(sampleVolumeDensity(world,a.camera.eye)<0);assert.equal(a.metrics.gl,0);await shot('05-interior-angle-'+i);console.log('INTERIOR_ANGLE',i,a.camera.distance);}
+  await tap('M');await until(()=>get('!document.querySelector("#volume-cave-map").hidden&&v.caveMapMetrics?.points>0&&v.caveMapMetrics'),'optional physical notebook');await shot('05-optional-notebook');await tap('M');await until(()=>evaluate('document.querySelector("#volume-cave-map").hidden'),'close optional notebook');
+  returning=true;for(const [i,target] of [...mouth.tunnel].reverse().slice(1).entries()){const back=await walk(target,24);console.log('INTERIOR_RETURN',JSON.stringify({i,depth:back.depth,distance:back.camera.distance,interior:back.camera.interior??false}));if(back.camera.interior)assert.ok(sampleVolumeDensity(world,back.camera.eye)<0);}
+  await walk(mouth.approach,24);const end=await until(async()=>{const p=await state();return p.depth<45&&!p.camera.interior&&p.health>0&&p.core>0&&p;},'continuous camera restores exact exterior');await shot('08-return-surface');assert.deepEqual(errors,[]);console.log('VOLUME_INTERIOR_ROUTE_PASS',JSON.stringify({depth:deep.depth,returned:end.depth,health:end.health,core:end.core,errors}));
+ }else if(process.env.VOLUME_LOCAL_RETURN_QA==='1'){
   assert.ok(!mode,'local notebook QA only');const metrics=()=>get('v.caveMapMetrics?.known&&v.caveMapMetrics.points>0&&v.caveMapMetrics.trail>3&&v.caveMapMetrics.routeSegments>0&&v.caveMapMetrics.routeCrossings>0&&v.caveMapMetrics.returnStep&&v.caveMapMetrics');const map=await until(metrics,'actual local depth-filtered return path');const caption=await evaluate('document.querySelector(".volume-cave-map-caption").textContent');assert.ok(caption.includes('Обратный путь')&&caption.includes('↑ выше')&&caption.includes('След. отметка'));assert.ok(map.returnStep.distance>=12&&map.returnStep.distance<=60&&map.returnStep.known);await shot('05-local-return-path');const saved=await call('Runtime.evaluate',{expression:'window.__ashTestGame.scene.getScenes(true)[0].saveProgressAsync()',returnByValue:true,awaitPromise:true});assert.equal(saved.result.value,true);await call('Page.reload');const restored=await until(metrics,'actual local return route restored across reload');assert.ok(Math.abs(restored.length-map.length)<30&&restored.returnStep.known&&restored.returnStep.distance>=12);const back=await state();assert.ok(back.depth>120&&vlength(vsub(back.position,deep.position))<25);await shot('07-local-return-restored');assert.deepEqual(errors,[]);console.log('VOLUME_LOCAL_RETURN_PASS',JSON.stringify({map,restored,caption,depth:back.depth,errors}));
  }else{
  const freeBefore=await state();assert.ok(await get('v.devCamera.normal&&v.devCamera.enabled')&&freeBefore.camera.cutaway>.8);

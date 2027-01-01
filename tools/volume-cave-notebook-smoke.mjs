@@ -25,7 +25,7 @@ try{
 
 
  const raw=JSON.parse(await readFile(process.argv[4],'utf8'));
- await call('Page.enable');await call('Runtime.enable');await call('Emulation.setDeviceMetricsOverride',{width:1280,height:800,deviceScaleFactor:1,mobile:false});await call('Page.addScriptToEvaluateOnNewDocument',{source:`if(!sessionStorage.getItem('notesFixture')){localStorage.setItem('ashfall.volume.v2.${raw.seed}',${JSON.stringify(JSON.stringify(raw))});sessionStorage.setItem('notesFixture','1');}`});await call('Page.navigate',{url:base+'/?seed='+raw.seed});
+ await call('Page.enable');await call('Runtime.enable');await call('Emulation.setDeviceMetricsOverride',{width:1280,height:800,deviceScaleFactor:1,mobile:false});await call('Page.addScriptToEvaluateOnNewDocument',{source:`if(!sessionStorage.getItem('notesFixture')){localStorage.setItem('ashfall.volume.v2.${raw.seed}',${JSON.stringify(JSON.stringify(raw))});sessionStorage.setItem('notesFixture','1');}`});await call('Page.navigate',{url:base+'/?seed='+raw.seed+'&caveCamera=cut'});
  const get=expression=>evaluate("(()=>{const s=window.__ashTestGame?.scene.getScenes(true)[0],v=s?.volumePlanet;if(!v)return null;return "+expression+"})()");
  const metrics=()=>get('({position:[...v.actor.position],grounded:v.actor.grounded,depth:v.frameDepth,notes:v.caveMapMetrics?.notes,gl:v.renderer.metrics.gl})');
  const ready=async()=>await until(async()=>{const r=await metrics();return r?.grounded&&r.depth>100&&r.notes&&r;},'actual deep notebook and grounded actor',400);
