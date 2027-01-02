@@ -15,13 +15,9 @@ export function devCameraPose(camera,yaw,pitch,cutaway=0){
  const minimum=camera.normal?Math.PI/36+(2*Math.PI/9-Math.PI/36)*cave:Math.PI/36;
  return {yaw:yaw+camera.yawOffset,pitch:clamp(pitch+camera.pitchOffset,minimum,Math.PI*17/36)};
 }
-// Extend only the test camera clipping volume toward the hybrid projection's
-// virtual eye. Do not change the ordinary view, game camera target, or zoom.
-export function devCameraNear(camera,pitch,cutaway=0,distance=580){
- if(!camera?.enabled)return 3;
- const low=clamp((Math.PI/4-pitch)/(Math.PI/4-Math.PI/36),0,1);
- return 3-distance*3.1*low*(1-clamp(cutaway*2,0,1));
-}
+// A negative near plane exposes geometry behind the actual eye. Free
+// camera views use a positive near plane even at grazing angles.
+export function devCameraNear(){return 3;}
 export function devCameraMovementYaw(camera,normalYaw){return camera?.enabled?normalYaw+camera.yawOffset:normalYaw;}
 const wrap=a=>Math.atan2(Math.sin(a),Math.cos(a));
 export function dragVolumeDevCamera(camera,dx,dy,pitch){

@@ -1,5 +1,5 @@
 import {makePlanetCamera,planetScreenRay} from '../shared/simulation/planet-camera.js';
-import {vadd,vsub,vscale,vnorm,vlength,vdot,sampleVolumeDensity,VOLUME_DIG_REACH,VOLUME_MAX_DIG_HEAT,volumeTemperature,manualVolumeDigPlan} from '../shared/simulation/planet-volume.js';
+import {vadd,vsub,vscale,vnorm,vlength,vdot,sampleVolumeDensity,VOLUME_DIG_REACH,VOLUME_MAX_DIG_HEAT,volumeTemperature,manualVolumeDigPlan,planetSurfaceRadius} from '../shared/simulation/planet-volume.js';
 import {raycastVolume} from '../shared/simulation/planet-volume-mesh.js';
 import {riftStructureProtected} from '../shared/simulation/volume-rift-facility.js';
 
@@ -19,6 +19,40 @@ export function stabilizeVolumeCameraScale(camera,position,pixelsPerUnit){
  const w=camera.distance*(1-perspective)+depth*perspective;
  if(!Number.isFinite(w)||w<=.01||!Number.isFinite(pixelsPerUnit)||pixelsPerUnit<=0)return camera;
  return {...camera,scale:w*pixelsPerUnit};
+}
+const cross=(a,b)=>[a[1]*b[2]-a[2]*b[1],a[2]*b[0]-a[0]*b[2],a[0]*b[1]-a[1]*b[0]];
+// The normal exterior camera may look over a hill, but must never begin
+// viewing inside the planet or through an artificial negative near plane.
+// A mostly parallel top view is retained high above terrain; grazing views
+// become a true perspective camera so near rays do not start inside rock.
+export function safeVolumeExteriorCamera(world,base,position,pixelsPerUnit,density=sampleVolumeDensity){
+ const radial=vnorm(base.eye),natural=planetSurfaceRadius(world,radial);let eye=vscale(radial,Math.max(vlength(base.eye),natural+8));
+ // A hybrid lens laterally displaces near-plane rays. Actual terrain can
+ // intersect the corners even if the nominal eye is already in the air.
+ const clear=c=>{
+  if(density(world,c.eye)>-1)return false;
+  for(const x of [0,c.width/2,c.width])for(const y of [0,c.height/2,c.height]){
+   const ray=planetScreenRay(c,x,y),near=vadd(ray.origin,vscale(ray.direction,c.near/Math.max(.001,vdot(ray.direction,c.view))));if(density(world,near)>-1)return false;
+  }
+  return true;
+ };
+ let result;
+ // Increase the perspective fraction first; if even a true perspective
+ // near plane is obstructed, lift the eye above the actual edited surface.
+ for(let lift=0;lift<=40;lift++){
+  if(lift)eye=vadd(eye,vscale(radial,8));
+  if(density(world,eye)>-4)continue;
+  const view=vnorm(vsub(base.target,eye)),right=vnorm(vsub(base.right,vscale(view,vdot(base.right,view)))),up=vnorm(cross(right,view)),distance=vlength(vsub(eye,base.target));
+  const pitch=Math.asin(clamp(vdot(vnorm(base.target),vscale(view,-1)),-1,1)),low=1-smooth(clamp((pitch-.12)/.47,0,1));let perspective=lift?1:Math.max(base.perspective??1,.16+.84*low);
+  while(true){
+   result=stabilizeVolumeCameraScale({...base,eye,view,right,up,distance,perspective,near:3,pitch},position,pixelsPerUnit);
+   if(clear(result))return {...result,exteriorClear:true};
+   if(perspective>=.999)break;perspective=Math.min(1,perspective+.18);
+  }
+ }
+ // An unexpected density provider must not reintroduce a negative near
+ // plane or a parallel projection from below ground.
+ return {...(result??base),perspective:1,near:3,exteriorClear:false};
 }
 export const CAVE_CAMERA_PREF='exostratum.caveCamera.v1';
 // New players get the physical cave view. The old section remains an

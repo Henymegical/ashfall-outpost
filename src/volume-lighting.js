@@ -105,7 +105,7 @@ export function attachVolumeLighting(scene,state,anchor){
    active.add(id);let r=pool.get(id);
    if(crystal){
     let art=templates.get(v.texture.key);if(!templates.has(v.texture.key)&&newBudget>0&&maskMs<4){newBudget--;art=template(v);}if(!art)continue;
-    if(!r||r.art!==art){r?.source.destroy();r?.scatter?.destroy();const source=scene.add.image(v.x,v.y,art.key).setBlendMode(1).setName('volume-emitter-glow');applyVolumeImageFog(source,0);source.volumeEmitterId=id;source.volumeEmissionCentroid=art.centroid;r={source,art,born:time};pool.set(id,r);}
+    if(!r||r.art!==art){r?.source.destroy();r?.scatter?.destroy();const source=scene.add.image(v.x,v.y,art.key).setBlendMode(0).setName('volume-emitter-glow');applyVolumeImageFog(source,0);source.volumeEmitterId=id;source.volumeEmissionCentroid=art.centroid;r={source,art,born:time};pool.set(id,r);}
     const fade=Math.min(1,Math.max(0,(time-r.born)/180));
     // The mask is padded around the *same* authored pixels and origin, so
     // turns, zoom, asymmetric crystal clusters and even landmarks align.

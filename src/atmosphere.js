@@ -15,7 +15,11 @@ export function lightPool(scene,x,y,w,h,color,alpha=.72,depth=-1.9,profile='lega
     ctx.fillStyle=radial;ctx.fillRect(0,0,64,64);tex.refresh();tex.setFilter(0);
   }
   const view=scene.add.image(x,y,key).setDisplaySize(w,h).setDepth(depth).setAlpha(alpha);
-  if(profile!=='legacy')view.setBlendMode(1); // additive, not a colored opaque film
+  // Premultiplied over is essential on our transparent sprite canvas.
+  // Phaser ADD uses DST_ALPHA and darkens a translucent mist destination,
+  // leaving the light's silhouette as a cutout. The bright source texture
+  // supplies the soft in-scattering instead of subtracting the backdrop.
+  if(profile!=='legacy')view.setBlendMode(0);
   // Every light pool obeys the global light toggle.
   view.lightActive=true;
   const visibility=enabled=>{

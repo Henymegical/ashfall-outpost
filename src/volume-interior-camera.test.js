@@ -1,7 +1,7 @@
 import test from 'node:test';import assert from 'node:assert/strict';
-import {createInteriorCameraRig,interiorAirDistance,makeVolumeInteriorCamera,blendVolumeInteriorCamera,stabilizeVolumeCameraScale,interiorCameraPreference,pickInteriorRock} from './volume-interior-camera.js';
-import {planetTangentBasis,projectPlanetPoint,makePlanetCamera} from '../shared/simulation/planet-camera.js';
-import {createPlanetVolume,naturalMouth,vnorm,vadd,vscale,sampleVolumeDensity,vsub,vlength,vdot,manualVolumeDigPlan,excavateVolume} from '../shared/simulation/planet-volume.js';
+import {createInteriorCameraRig,interiorAirDistance,makeVolumeInteriorCamera,blendVolumeInteriorCamera,stabilizeVolumeCameraScale,safeVolumeExteriorCamera,interiorCameraPreference,pickInteriorRock} from './volume-interior-camera.js';
+import {planetTangentBasis,projectPlanetPoint,makePlanetCamera,planetScreenRay} from '../shared/simulation/planet-camera.js';
+import {createPlanetVolume,naturalMouth,vnorm,vadd,vscale,sampleVolumeDensity,vsub,vlength,vdot,manualVolumeDigPlan,excavateVolume,planetSurfaceRadius} from '../shared/simulation/planet-volume.js';
 import {createVolumePlayer,volumeCanOccupy} from '../shared/simulation/planet-volume-player.js';
 import {raycastVolume} from '../shared/simulation/planet-volume-mesh.js';
 
@@ -66,4 +66,9 @@ test('camera lens keeps the real actor plane scale at a fixed zoom, no avatar-on
  for(const limit of [24,55,115,180])for(const amount of [0,.15,.4,.7,1]){
   const density=(_w,p)=>p[0]>limit?5:-20,inner=makeVolumeInteriorCamera({},actor,createInteriorCameraRig(),{yaw:Math.PI,pitch:.45,distance:120,density}),camera=stabilizeVolumeCameraScale(blendVolumeInteriorCamera({},outer,inner,amount,density),position,target);const q=projectPlanetPoint(camera,position);assert.ok(q);assert.ok(Math.abs(q.scale-target)<1e-10);const other=projectPlanetPoint(camera,vadd(position,vscale(camera.right,18)));assert.ok(Math.abs(Math.hypot(other.x-q.x,other.y-q.y)-18*target)<1e-8);
  }
+});
+
+test('grazing camera at owner seed excavations keeps eye and near-plane rays in air with positive clipping and equal physical scale',()=>{
+ const w=createPlanetVolume(117167442),n=vnorm([-.15,-.06,1]),r=planetSurfaceRadius(w,n);for(const d of [0,26,48])assert.ok(excavateVolume(w,vscale(n,r-d),38).changed>0);const hit=raycastVolume(w,vscale(n,r+60),vscale(n,-1),250),position=vadd(hit.point,vscale(n,2)),frame=planetTangentBasis(position);
+ for(const yaw of [-Math.PI,-Math.PI/2,0,Math.PI/2,Math.PI]){const original=makePlanetCamera(position,frame,{yaw,distance:580,pitch:Math.PI/36,perspective:.16,near:-1600});const wanted=original.scale/original.distance,cam=safeVolumeExteriorCamera(w,original,position,wanted);assert.equal(cam.near,3);assert.ok(cam.exteriorClear);assert.ok(sampleVolumeDensity(w,cam.eye)<0);assert.ok(Math.abs(projectPlanetPoint(cam,position).scale-wanted)<1e-10);for(const x of [0,cam.width/2,cam.width])for(const y of [0,cam.height/2,cam.height]){const ray=planetScreenRay(cam,x,y),p=vadd(ray.origin,vscale(ray.direction,cam.near/Math.max(.001,vdot(ray.direction,cam.view))));assert.ok(sampleVolumeDensity(w,p)<0);}}
 });
