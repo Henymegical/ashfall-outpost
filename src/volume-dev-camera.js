@@ -19,6 +19,16 @@ export function devCameraPose(camera,yaw,pitch,cutaway=0){
 // camera views use a positive near plane even at grazing angles.
 export function devCameraNear(){return 3;}
 export function devCameraMovementYaw(camera,normalYaw){return camera?.enabled?normalYaw+camera.yawOffset:normalYaw;}
+// A held movement direction is a commitment by the player. Keep its basis
+// across an automatic shoulder search or entrance handover; only explicit
+// camera input or a new movement command may steer it. Otherwise a blocked
+// tunnel shoulder can reverse W while the explorer is trying to retreat.
+export function volumeMovementHeading(state,x,y){
+ const requested=devCameraMovementYaw(state.devCamera,state.yaw),visible=state.camera?.interior?state.camera.yaw:requested,angle=(a,b)=>Math.atan2(Math.sin(a-b),Math.cos(a-b)),prior=state.movementHeading;
+ if(!x&&!y){state.movementHeading=null;return visible;}
+ if(!prior){state.movementHeading={x,y,requested,yaw:visible};return visible;}
+ prior.yaw+=angle(requested,prior.requested);prior.requested=requested;prior.x=x;prior.y=y;return prior.yaw;
+}
 const wrap=a=>Math.atan2(Math.sin(a),Math.cos(a));
 export function dragVolumeDevCamera(camera,dx,dy,pitch){
  if(!camera.enabled||!camera.dragging||!Number.isFinite(dx)||!Number.isFinite(dy))return;

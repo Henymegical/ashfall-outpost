@@ -66,3 +66,10 @@ test('notebook heading never reverses when the physical camera looks upward',()=
  const a=planBasis({...base,up:[.5,0,.8]},actor),b=planBasis({...base,up:[-.5,0,.8]},actor);
  assert.deepEqual(a,b);assert.ok(a.up[0]>.99);
 });
+
+test('closed physical notebook never flashes during the entry blend; open preference survives both modes',async()=>{
+ const {caveNotebookDisplay}=await import('./volume-cave-navigation.js');
+ for(const cut of [.1,.2,.3,.45,.6,.9,1]){const display=caveNotebookDisplay({depth:42,cut,covered:cut>.3,physicalMode:true,open:false});assert.equal(display.panel,false);assert.equal(display.notebook,false);if(cut>=.3)assert.equal(display.opener,true);}
+ for(const physicalMode of [false,true]){const display=caveNotebookDisplay({depth:60,cut:.6,covered:true,physicalMode,open:true});assert.equal(display.panel,true);assert.equal(display.notebook,true);assert.equal(display.opener,false);}
+ assert.equal(caveNotebookDisplay({depth:5,cut:.1,physicalMode:true,open:true}).panel,false);
+});

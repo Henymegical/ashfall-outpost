@@ -425,8 +425,8 @@ export function createVolumeTerrainRenderer(canvas,world){
  const release=m=>{for(const b of m?.buffers??[])gl.deleteBuffer(b);};
  const draw=m=>{if(!m||!m.count)return;for(let i=0;i<3;i++){gl.bindBuffer(gl.ARRAY_BUFFER,m.buffers[i]);gl.enableVertexAttribArray(attrs[i]);gl.vertexAttribPointer(attrs[i],3,i===2?gl.UNSIGNED_BYTE:gl.FLOAT,i===2,0,0);}gl.drawArrays(gl.TRIANGLES,0,m.count);};
  gl.enable(gl.DEPTH_TEST);gl.depthFunc(gl.LEQUAL);gl.clearColor(.115,.125,.16,1);
- const far=upload(farPlanetMesh(world)),mesh=new Map(),desired=new Set();let viewPosition=null,sectionVisualPending=false,shadowRevision=0,shadowGeometry=null,shadowMeshesRevision=-1,shadowMeshes=[],activeCut=null,surfaceDepthGeometry=null;let worker=null,pending=null,token=0,epoch=0,closed=false,lastCenter='',serialized=serializePlanetVolume(world),requested=0,received=0,section=null,sectionPosition=null,sectionHeight=null,sectionEpoch=-1,sectionSlope=null,sectionRear=null,sectionPreferWalk=false,ready=new Map(),lastWorkerEpoch=-1,lastPosition=null,syncMeshes=0,uploadPeak=0,sectionWorker=null,sectionPending=null,sectionReady=null,sectionToken=0,sectionWorkerEpoch=-1,mouthPatches=[],cameraPatch=[],patchCamera=null;
- function install(id,result,instant=false){shadowRevision++;release(mesh.get(id));const start=performance.now(),m=upload(result);uploadPeak=Math.max(uploadPeak,performance.now()-start);m.installedAt=instant?-Infinity:performance.now();m.center=id.split(':').map(n=>(Number(n)+.5)*VOLUME_CHUNK);mesh.set(id,m);}
+ const far=upload(farPlanetMesh(world)),mesh=new Map(),previewMeshes=new Map(),desired=new Set();let viewPosition=null,sectionVisualPending=false,shadowRevision=0,shadowGeometry=null,shadowMeshesRevision=-1,shadowMeshes=[],activeCut=null,surfaceDepthGeometry=null;let worker=null,pending=null,token=0,epoch=0,closed=false,lastCenter='',serialized=serializePlanetVolume(world),requested=0,received=0,section=null,sectionPosition=null,sectionHeight=null,sectionEpoch=-1,sectionSlope=null,sectionRear=null,sectionPreferWalk=false,ready=new Map(),lastWorkerEpoch=-1,lastPosition=null,syncMeshes=0,uploadPeak=0,sectionWorker=null,sectionPending=null,sectionReady=null,sectionToken=0,sectionWorkerEpoch=-1,mouthPatches=[],cameraPatch=[],patchCamera=null;
+ function install(id,result,instant=false){shadowRevision++;release(previewMeshes.get(id));previewMeshes.delete(id);release(mesh.get(id));const start=performance.now(),m=upload(result);uploadPeak=Math.max(uploadPeak,performance.now()-start);m.installedAt=instant?-Infinity:performance.now();m.center=id.split(':').map(n=>(Number(n)+.5)*VOLUME_CHUNK);mesh.set(id,m);}
  function start(){
   if(closed||pending||ready.size>=3)return;const id=[...desired].find(k=>!ready.has(k)&&(!mesh.has(k)||mesh.get(k).revision!==(world.revisions.get(k)??0)));if(!id)return;
   if(typeof Worker==='undefined'){install(id,meshVolumeChunk(world,id));return;}
@@ -435,7 +435,7 @@ export function createVolumeTerrainRenderer(canvas,world){
  }
  function safeFarCut(position){const now=performance.now();return readyVolumeBackdropCut(position,id=>mesh.has(id)&&now-mesh.get(id).installedAt>400);}
  function update(position,camera=null){
-  viewPosition=[...position];const center=volumeChunkKey(position),moved=!lastPosition||vlength(vsub(lastPosition,position))>64,grazing=camera&&!camera.interior&&camera.pitch<.48&&camera.cutaway<.06&&volumeDepth(world,position)<150;
+  viewPosition=[...position];const center=volumeChunkKey(position),moved=!lastPosition||vlength(vsub(lastPosition,position))>64,grazing=camera&&!camera.interior&&camera.pitch<.48&&camera.cutaway<.06;
   const patchChanged=grazing?(!patchCamera||vlength(vsub(patchCamera.eye,camera.eye))>60||vdot(patchCamera.view,camera.view)<.984||Math.abs(patchCamera.scale-camera.scale)>80||Math.abs(patchCamera.width-camera.width)>20):Boolean(patchCamera);
   if(patchChanged){cameraPatch=grazing?volumeCameraGroundChunkIds(world,camera):[];patchCamera=grazing?{eye:[...camera.eye],view:[...camera.view],scale:camera.scale,width:camera.width}:null;}
   if(center!==lastCenter||moved||patchChanged){lastCenter=center;lastPosition=[...position];desired.clear();const budget=grazing?56:DESIRED_MESHES;
@@ -452,6 +452,12 @@ export function createVolumeTerrainRenderer(canvas,world){
    // only remote buffers beyond the hard budget, never at the cell seam.
    if(mesh.size>MAX_MESHES){const old=[...mesh.entries()].filter(([id])=>!desired.has(id)).sort((a,b)=>a[1].installedAt-b[1].installedAt);while(mesh.size>MAX_MESHES&&old.length){const [id,m]=old.shift();release(m);mesh.delete(id);shadowRevision++;}}
   }
+  // Cover newly visible surface chunks immediately using a cheap coarse
+  // density mesh while the worker builds the full lattice. Preview buffers
+  // never qualify as full readiness or cut away the coarse planet backdrop.
+  const previewWanted=new Set(cameraPatch.filter(id=>!mesh.has(id)&&desired.has(id)));
+  for(const [id,m] of previewMeshes)if(!previewWanted.has(id)){release(m);previewMeshes.delete(id);shadowRevision++;}
+  for(const id of previewWanted){if(previewMeshes.has(id))continue;const m=upload(meshVolumeChunk(world,id,{preview:true}));m.installedAt=-Infinity;m.center=id.split(':').map(n=>(Number(n)+.5)*VOLUME_CHUNK);previewMeshes.set(id,m);shadowRevision++;}
   // At most one asynchronous mesh upload per frame. The actual occupied
   // chunk is synchronously available only as a last-resort safety fallback.
   const next=ready.entries().next().value;if(next){const [id,m]=next;ready.delete(id);if(desired.has(id))install(id,m,id===center||mesh.has(id));}
@@ -468,7 +474,7 @@ export function createVolumeTerrainRenderer(canvas,world){
    // Deleting an edited adjacent chunk made a whole rectangular void during
    // each brush pulse. Rebuild the nearest changed mesh synchronously when
    // necessary; the worker prioritizes all remaining changed meshes.
-   for(const id of ids)ready.delete(id);
+   for(const id of ids){ready.delete(id);if(previewMeshes.has(id)){release(previewMeshes.get(id));previewMeshes.delete(id);}}
    const nearest=[...ids].filter(id=>desired.has(id)).sort((a,b)=>{const d=id=>vlength(vsub(id.split(':').map(n=>(Number(n)+.5)*VOLUME_CHUNK),viewPosition??lastPosition??[0,0,world.radius]));return d(a)-d(b);});
    if(nearest.length){const id=nearest[0];install(id,meshVolumeChunk(world,id),true);syncMeshes++;}
    for(const id of nearest.slice(1).reverse()){desired.delete(id);const rest=[...desired];desired.clear();desired.add(id);for(const k of rest)desired.add(k);}
@@ -516,12 +522,12 @@ export function createVolumeTerrainRenderer(canvas,world){
     gl.uniform1f(u.SectionBase,aperture.base);gl.uniform1f(u.SectionSide,aperture.side);gl.uniform1f(u.SectionStep,aperture.step);gl.uniform3fv(u.SectionRadial,aperture.radial);gl.uniform3fv(u.SectionRight,aperture.right);gl.uniform3fv(u.SectionForward,aperture.forward);}
    gl.activeTexture(gl.TEXTURE0);
    mouthCuts.fill(0);for(let i=0;i<mouthPatches.length;i++){const m=mouthPatches[i],cut=readyMouthCut(m.center,id=>mesh.has(id)&&performance.now()-mesh.get(id).installedAt>=400);m.cut=cut;mouthCuts.set([...m.center,cut],i*4);}gl.uniform4fv(mouthCutLoc,mouthCuts);
-   const actualFarCut=safeFarCut(position);if(depth<100||(camera.interior&&depth<145)){gl.uniform1f(u.Mode,1);gl.uniform1f(u.Cut,actualFarCut);gl.enable(gl.CULL_FACE);gl.cullFace(gl.BACK);
+   const actualFarCut=safeFarCut(position);if(depth<100||(camera.interior&&depth<145)||(!camera.interior&&(camera.cutaway??0)<.1)){gl.uniform1f(u.Mode,1);gl.uniform1f(u.Cut,actualFarCut);gl.enable(gl.CULL_FACE);gl.cullFace(gl.BACK);
     // Coarse backdrop remains outside the proven near-mesh ball; both
     // color and depth discard its plug above excavated local terrain.
     draw(far);depthMeshes.push({positions:far.positions,mode:1,fade:1});gl.disable(gl.CULL_FACE);}
    if(orbitOnly){surfaceDepthGeometry=null;return;}
-   gl.uniform1f(u.Mode,0);const now=performance.now(),neighborReady=id=>{const n=mesh.get(id);return n?Math.min(1,(now-n.installedAt)/400):0;};for(const [id,m] of mesh){
+   gl.uniform1f(u.Mode,0);const now=performance.now(),neighborReady=id=>{const n=mesh.get(id)??previewMeshes.get(id);return n?Math.min(1,(now-n.installedAt)/400):0;};for(const [id,m] of [...mesh,...previewMeshes]){
     const rel=vsub(m.center,camera.eye),z=vdot(rel,camera.view),r=VOLUME_CHUNK*.88,w=camera.distance*(1-(camera.perspective??1))+Math.max(camera.near,z+r)*(camera.perspective??1);
     if(z+r<camera.near||z-r>camera.far||Math.abs(vdot(rel,camera.right))>camera.width*w/(2*camera.scale)+r||Math.abs(vdot(rel,camera.up))>camera.height*w/(2*camera.scale)+r)continue;
     const fade=Math.min(1,(now-m.installedAt)/400),seam=volumeLodSeam(id,neighborReady);gl.uniform1f(u.MeshFade,fade);gl.uniform3fv(u.ChunkMin,seam.min);gl.uniform3fv(u.ChunkEdgeLow,seam.low);gl.uniform3fv(u.ChunkEdgeHigh,seam.high);draw(m);depthMeshes.push({positions:m.positions,mode:0,fade,seam});
@@ -545,7 +551,7 @@ export function createVolumeTerrainRenderer(canvas,world){
    if(caveSectionMaskMissing(cut,depth,aperture))return (!requireOpening||Boolean(activeCut?.ready))&&localSectionVisible(point);
    return cut<(aperture?.roof ? .56 : .70)||!aperture||sectionApertureVisible(aperture,camera.eye,point,requireOpening);
   },
-  get metrics(){return {sectionVisualPending,starShadow:starShadow.metrics,caveShadow:caveShadow?.metrics??null,chunks:mesh.size,foregroundChunks:cameraPatch.length,foregroundReady:cameraPatch.filter(id=>mesh.has(id)).length,requested,received,syncMeshes,uploadPeak,surfaceLightCount,surfaceLightUpload,sectionConnectivity:section?.connectivity??null,depthBillboards:billboards.metrics,ore:oreRenderer.metrics,particles:particleRenderer.metrics,water:waterRenderer?.metrics??{cells:0,triangles:0,drawCalls:0,bytes:0},mouthCuts:mouthPatches.map(p=>({distance:p.distance,cut:p.cut??0})),backdropCut:surfaceDepthGeometry?.cut??0,triangles:[...mesh.values()].reduce((n,m)=>n+m.count/3,0),bytes:[...mesh.values()].reduce((n,m)=>n+m.bytes,far.bytes),gl:gl.getError()};},
-  destroy(){closed=true;starShadow.destroy();caveShadow?.destroy();billboards.destroy();oreRenderer.destroy();particleRenderer.destroy();waterRenderer?.destroy();worker?.terminate();sectionWorker?.terminate();for(const m of mesh.values())release(m);release(far);release(section);gl.deleteTexture(materialTexture);gl.deleteTexture(climateTexture);gl.deleteTexture(roofTexture);gl.deleteTexture(surfaceLightTexture);gl.deleteBuffer(skyBuffer);gl.deleteProgram(sky);gl.deleteProgram(program);}
+  get metrics(){return {sectionVisualPending,starShadow:starShadow.metrics,caveShadow:caveShadow?.metrics??null,chunks:mesh.size,foregroundChunks:cameraPatch.length,foregroundReady:cameraPatch.filter(id=>mesh.has(id)).length,foregroundPreview:previewMeshes.size,requested,received,syncMeshes,uploadPeak,surfaceLightCount,surfaceLightUpload,sectionConnectivity:section?.connectivity??null,depthBillboards:billboards.metrics,ore:oreRenderer.metrics,particles:particleRenderer.metrics,water:waterRenderer?.metrics??{cells:0,triangles:0,drawCalls:0,bytes:0},mouthCuts:mouthPatches.map(p=>({distance:p.distance,cut:p.cut??0})),backdropCut:surfaceDepthGeometry?.cut??0,triangles:[...mesh.values()].reduce((n,m)=>n+m.count/3,0),bytes:[...mesh.values()].reduce((n,m)=>n+m.bytes,far.bytes),gl:gl.getError()};},
+  destroy(){closed=true;starShadow.destroy();caveShadow?.destroy();billboards.destroy();oreRenderer.destroy();particleRenderer.destroy();waterRenderer?.destroy();worker?.terminate();sectionWorker?.terminate();for(const m of mesh.values())release(m);for(const m of previewMeshes.values())release(m);release(far);release(section);gl.deleteTexture(materialTexture);gl.deleteTexture(climateTexture);gl.deleteTexture(roofTexture);gl.deleteTexture(surfaceLightTexture);gl.deleteBuffer(skyBuffer);gl.deleteProgram(sky);gl.deleteProgram(program);}
  };
 }

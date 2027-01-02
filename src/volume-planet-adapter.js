@@ -37,7 +37,7 @@ import {relayBeaconOn} from './relay-visual.js';
 import {smeltingJob} from '../shared/simulation/materials.js';
 import {totalCargo} from '../shared/simulation/inventory.js';
 import {VOLUME_POWER_RADIUS,volumeBatteryChargeFraction,volumeBatteryMode} from '../shared/simulation/volume-power.js';
-import {attachVolumeDevCamera,devCameraPose,devCameraNear,devCameraMovementYaw,advanceVolumeFreeCamera} from './volume-dev-camera.js';
+import {attachVolumeDevCamera,devCameraPose,devCameraNear,devCameraMovementYaw,advanceVolumeFreeCamera,volumeMovementHeading} from './volume-dev-camera.js';
 import {attachVolumePauseMenu} from './volume-pause-menu.js';
 import {attachVolumeCaveNavigation} from './volume-cave-navigation.js';
 import {pickCaveRock} from './volume-cave-picking.js';
@@ -235,7 +235,7 @@ export function attachVolumePlanet(scene,saved){
   state.camera.cutSlope=state.cutSlope;const rear=vsub(state.camera.view,vscale(actor.frame.up,vdot(state.camera.view,actor.frame.up)));state.camera.cutRear=state.cutaway>.12?vnorm(rear):[0,0,0];const orbital=state.updateOrbitalSurvey?.(orbitalDt)??0;if(orbital>0)state.camera=orbitalSurveyCamera(state.camera,actor.position,orbital);state.chartYaws=new Map();state.artGroupPoses=new Map();
   return state.camera;
  };
- const orbit=(key,sign)=>scene.input.keyboard.on('keydown-'+key,event=>{if(!event.repeat&&!scene.inBag&&!state.menuOpen)state.orbit.turn(sign);});
+ const orbit=(key,sign)=>scene.input.keyboard.on('keydown-'+key,event=>{if(scene.keyActionGate(event)&&!scene.inBag&&!state.menuOpen)state.orbit.turn(sign);});
  orbit('Q',-1);orbit('E',1);
  scene.input.on('wheel',(_pointer,_objects,_dx,dy)=>{if(scene.inBag||state.menuOpen)return;state.missionView.unitId=null;if(state.levelMode){state.adjustBrush?.(Math.sign(dy));return;}state.distance=Math.max(300,Math.min(1150,state.distance+Math.sign(dy)*65));});
  function anchor(p){
@@ -537,9 +537,9 @@ export function attachVolumePlanet(scene,saved){
  };
  state.update=(time,delta)=>{
   const dt=Math.min(delta,50),keys=scene.keys,touch=volumeTouchAxes(state.touchMove??{x:0,y:0});let x=scene.inBag||state.menuOpen?0:(Number(keys.D.isDown||keys.RIGHT.isDown)-Number(keys.A.isDown||keys.LEFT.isDown)||touch.x),y=scene.inBag||state.menuOpen?0:(Number(keys.W.isDown||keys.UP.isDown)-Number(keys.S.isDown||keys.DOWN.isDown)||-touch.y);if(state.orbitalSurvey?.active||state.orbitalSurvey?.amount>0){if(x||y||keys.F.isDown||keys.SPACE?.isDown)state.endOrbitalSurvey?.();x=0;y=0;state.jumpPending=false;}const moving=Math.hypot(x,y)>0;
-  state.missionManualMovement=moving;state.currentManualAction=Boolean(keys.F.isDown||keys.SPACE?.isDown||state.levelHeld||state.mining||time-(state.shotAt??-Infinity)<180);
+  state.movementYaw=volumeMovementHeading(state,x,y);state.missionManualMovement=moving;state.currentManualAction=Boolean(keys.F.isDown||keys.SPACE?.isDown||state.levelHeld||state.mining||time-(state.shotAt??-Infinity)<180);
   // Canonical radial actor, not a 2D map boundary or teleport.
-  const priorActor=[...actor.position];const traveled=state.sessionStep?state.sessionStep(dt,x,y):stepVolumePlayer(world,actor,{x,y,yaw:state.camera?.interior&&state.interiorBlend>.5?state.camera.yaw:devCameraMovementYaw(state.devCamera,state.yaw)},dt);scene.walking=state.sessionStep?Boolean(state.renderMoving):moving&&traveled>.1;scene.health=actor.health;
+  const priorActor=[...actor.position];const traveled=state.sessionStep?state.sessionStep(dt,x,y):stepVolumePlayer(world,actor,{x,y,yaw:state.movementYaw},dt);scene.walking=state.sessionStep?Boolean(state.renderMoving):moving&&traveled>.1;scene.health=actor.health;
   const movementDelta=vsub(actor.position,priorActor);if(vlength(movementDelta)>.05&&moving)state.moveFacingWorld=vnorm(movementDelta);const p=radialToVolumeGrid(actor.position);scene.position=p;state.syncNature();
   if(moving){state.mining=null;}
   else if(state.mining){

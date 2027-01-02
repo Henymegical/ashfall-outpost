@@ -1,4 +1,5 @@
 import {createVolumeHumanPoseView,prepareVolumeHumanPose,finishVolumeHumanPose,hideVolumeHumanPose} from './volume-player-visual.js';
+import {createDiscreteKeyGate} from './discrete-key-input.js';
 import {volumeEcologyDetails} from './volume-ecology-status.js';
 import {volumeStarTint,volumeLocalStarCut} from './volume-star-visual.js';
 import {campaignSaveStorage,loadLocalCampaignSave,commitCampaignTravel,resetCampaignWorld} from './volume-campaign-storage.js';
@@ -140,7 +141,7 @@ export function attachVolumeSession(scene,state){
   if(!connected||!initialized||scene.phase==='lost'||scene.phase==='won'||solo&&state.menuOpen)return 0;
   accumulator+=dt;let traveled=0;
   while(accumulator>=STEP_MS){accumulator-=STEP_MS;
-   const cmd={type:'volume-move',seq:++sequence,x,y,yaw:state.camera?.interior&&state.interiorBlend>.5?state.camera.yaw:devCameraMovementYaw(state.devCamera,state.yaw),jump:!!state.jumpPending};state.jumpPending=false;session.send(cmd);pending.push(cmd);
+   const cmd={type:'volume-move',seq:++sequence,x,y,yaw:state.movementYaw??devCameraMovementYaw(state.devCamera,state.yaw),jump:!!state.jumpPending};state.jumpPending=false;session.send(cmd);pending.push(cmd);
    if(pending.length>24)pending.shift();volumeMotionTick(motion,actor.position);traveled+=stepVolumePlayer(world,actor,{...(state.riftWaterInput?.(cmd,actor.position)??cmd),preserveFacing:scene.time.now-(state.shotAt??-Infinity)<VOLUME_PLAYER_AIM_HOLD},STEP_MS);
   }
   const visual=renderVolumeMotion(motion,actor.position,accumulator/STEP_MS,dt,Boolean(x||y));state.renderPosition=visual.position;state.renderGait=visual.gait;state.renderWalkPhase=visual.phase;state.visualSpeed=visual.speed;state.renderMoving=visual.moving;state.motionMetrics??=[];if(x||y){state.motionMetrics.push({dt,travel:visual.travel,gait:visual.gait});if(state.motionMetrics.length>180)state.motionMetrics.shift();}
@@ -165,7 +166,7 @@ export function attachVolumeSession(scene,state){
  const onPowerOutside=e=>{if(!powerPanel.hidden&&!powerPanel.contains(e.target)&&e.target!==power)closePowerPanel();};document.addEventListener('pointerdown',onPowerOutside);
  const powerTimer=scene.time.addEvent({delay:200,loop:true,callback:refreshPowerPanel});scene.events.once('shutdown',()=>{powerTimer.remove();document.removeEventListener('pointerdown',onPowerOutside);powerPanel.remove();});
 
- scene.keys.F.on('up',()=>state.dispatch('volume-mine-stop'));
+ const acceptKeyUp=createDiscreteKeyGate('keyup');scene.keys.F.on('up',(_,event)=>{if(acceptKeyUp(event))state.dispatch('volume-mine-stop');});
  scene.interact=key=>{
   if(scene.building&&key==='R'&&scene.ghost){const p=rotateBody(scene.ghost);scene.dir=p.dir;scene.portLane=p.portLane;return;}
   if(scene.building&&key==='Z'){const p=scene.ghost;if(p&&outputs.includes(p.kind)){p.volumeGrid=true;rotateOutput(p);scene.dir=p.dir;scene.portLane=p.portLane;scene.updateStatus();}return;}

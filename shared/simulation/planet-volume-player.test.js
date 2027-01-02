@@ -117,3 +117,10 @@ test('head-on collision does not invent sideways movement and corner cannot tunn
 test('the same tangential footprint contact works from the neighbouring canonical chart',()=>{
  const w=createPlanetVolume(7),core={...unit('relay',VOLUME_GRID_SIZE-128,VOLUME_GRID_SIZE/2-64),volumeGrid:true},x=VOLUME_GRID_SIZE+22,y=core.y+32,{p,yaw}=collisionActor(w,core,x,y,-80,80),start=[...p.position];assert.notEqual(radialToVolumeGrid(start).face,'pz');advanceRight(w,p,yaw,8);assert.ok(vlength(vsub(p.position,start))>25);assert.ok(volumeDistanceToFootprint(p.position,core,w.radius)>=8.999);
 });
+
+test('curved narrow excavated passage remains traversable both ways without shrinking the capsule',async()=>{
+ const {excavateVolume}=await import('./planet-volume.js'),{raycastVolume}=await import('./planet-volume-mesh.js');const w=createPlanetVolume(117167442),n=vnorm([-.19,.11,1]),r=planetSurfaceRadius(w,n),base=vscale(n,r),f=planetTangentBasis(n),centers=[];
+ for(let i=0;i<=12;i++){const offset=vadd(vscale(f.forward,27*i),vscale(f.right,45*Math.sin(i*.13*3.2))),nn=vnorm(vadd(base,offset)),height=planetSurfaceRadius(w,nn),center=vscale(nn,height-8-i*8);centers.push(center);assert.ok(excavateVolume(w,center,28).changed>0);}
+ const points=centers.map(c=>{const n=vnorm(c),h=raycastVolume(w,c,vscale(n,-1),80);assert.ok(h);return [2,4,6,8,10,12,16,20,24].map(z=>vadd(h.point,vscale(n,z))).find(p=>volumeCanOccupy(w,p));});assert.ok(points.every(Boolean));const a=createVolumePlayer(w,{position:points[0]});let deepest=0;
+ for(const goal of [...points.slice(1),...points.slice(0,-1).reverse()]){let arrived=false;for(let j=0;j<180;j++){const d=vsub(goal,a.position),up=a.frame.up,flat=vsub(d,vscale(up,vdot(d,up)));if(vlength(flat)<7){arrived=true;break;}const x=vdot(flat,a.frame.right),y=vdot(flat,a.frame.forward),len=Math.hypot(x,y);stepVolumePlayer(w,a,{x:x/len,y:y/len,yaw:0,jump:j>20&&j%30===0},16.67);deepest=Math.max(deepest,volumeDepth(w,a.position));assert.ok(volumeCanOccupy(w,a.position));}assert.ok(arrived,'real collision permits the complete return route');}assert.ok(deepest>100&&volumeDepth(w,a.position)<45);
+});

@@ -110,27 +110,53 @@ export function chooseInteriorShoulder(world,actor,rig,yaw,eyePitch,desired,dt,r
  if(air>-3)for(const h of [18,21,24,27,12,9]){
   const p=vadd(actor.position,vscale(actor.frame.up,h)),d=density(world,p);if(d<air){air=d;anchor=p;}
  }
- const clearance=(offset,pitch)=>{const base=makePlanetCamera(actor.position,actor.frame,{yaw:yaw+offset,pitch,distance:desired});return interiorAirDistance(world,anchor,vsub(base.eye,base.target),desired,density);};
+ // Anticipate a few metres of actual displacement rather than waiting until
+ // the current shoulder has already entered the next bend. Ignore a predicted
+ // anchor which is itself blocked (the actor may stop or turn at the wall).
+ const priorAnchor=rig.lastShoulderAnchor;rig.lastShoulderAnchor=[...anchor];
+ const deltaAnchor=priorAnchor?vsub(anchor,priorAnchor):[0,0,0],motion=vlength(deltaAnchor),ahead=motion>.05?vadd(anchor,vscale(deltaAnchor,Math.min(14/motion,100/Math.max(8,dt)))):anchor;
+ const predict=motion>.05&&density(world,ahead)<-3;
+ const axisFor=(offset,pitch)=>{const base=makePlanetCamera(actor.position,actor.frame,{yaw:yaw+offset,pitch,distance:desired});return vsub(base.eye,base.target);};
+ const clearance=(offset,pitch,anticipate=false)=>{const axis=axisFor(offset,pitch),now=interiorAirDistance(world,anchor,axis,desired,density);return anticipate&&predict?Math.min(now,interiorAirDistance(world,ahead,axis,desired,density)):now;};
  if(!old||old.revision!==revision||vlength(vsub(old.target,target))>4||vlength(vsub(old.anchor,anchor))>3||Math.abs(angleDelta(yaw,old.yaw))>.075||Math.abs(eyePitch-old.pitch)>.05||Math.abs(desired-old.desired)>3){
-  const direct=clearance(0,eyePitch),threshold=Math.min(48,desired*.66);let offset=0,selectedPitch=eyePitch,best=direct;
-  if(direct<Math.min(28,threshold*.72)){
+  const direct=clearance(0,eyePitch,true),threshold=Math.min(48,desired*.66);let offset=0,selectedPitch=eyePitch,best=direct;
+  // Retain a still-clear shoulder instead of recalculating the cheapest
+  // opposite side on every small step. Direct requested view wins only
+  // once it has enough room again; explicit yaw still changes the orbit.
+  const priorOffset=old?.offset??0,priorPitch=old?.selectedPitch??eyePitch,priorClear=old?clearance(priorOffset,priorPitch,true):0;
+  if(old&&Math.abs(priorOffset)+Math.abs(priorPitch-eyePitch)>.03&&direct<threshold&&priorClear>=Math.min(25,threshold*.6)){
+   offset=priorOffset;selectedPitch=priorPitch;best=priorClear;
+  }else if(direct<Math.min(28,threshold*.72)){
    const sign=(old?.offset??0)<0?-1:1,angles=[0,sign*Math.PI/12,-sign*Math.PI/12,sign*Math.PI/6,-sign*Math.PI/6,sign*Math.PI/3,-sign*Math.PI/3,sign*Math.PI/2,-sign*Math.PI/2,sign*2*Math.PI/3,-sign*2*Math.PI/3,Math.PI];
    // A narrow horizontal tunnel may have no safe route with the nominal
    // elevated shoulder. Both yaw AND eye height can yield a real opening.
    const pitches=[eyePitch,Math.PI/12,.05,Math.PI/3].filter((v,i,a)=>a.findIndex(x=>Math.abs(x-v)<.04)===i),options=[];
    for(const p of pitches)for(const a of angles)if(a||Math.abs(p-eyePitch)>.03)options.push({a,p,cost:Math.abs(a)+Math.abs(p-eyePitch)*1.25});
    options.sort((a,b)=>a.cost-b.cost);
-   for(const {a,p} of options){const n=clearance(a,p);if(n>best+3){best=n;offset=a;selectedPitch=p;}if(n>=threshold){best=n;offset=a;selectedPitch=p;break;}}
+   for(const {a,p} of options){const n=clearance(a,p,true);if(n>best+3){best=n;offset=a;selectedPitch=p;}if(n>=threshold){best=n;offset=a;selectedPitch=p;break;}}
    if(best<direct+12){offset=0;selectedPitch=eyePitch;}
   }
   rig.shoulderProbe={target,anchor,yaw,pitch:eyePitch,desired,revision,offset,selectedPitch,direct,best};
  }
  const wanted=rig.shoulderProbe.offset,preferredPitch=rig.shoulderProbe.selectedPitch,prior=rig.shoulderOffset;
  if(!Number.isFinite(prior)){rig.shoulderOffset=wanted;rig.shoulderPitch=preferredPitch;}
- else {const delta=angleDelta(wanted,prior),k=1-Math.exp(-clamp(dt,0,100)/100);rig.shoulderOffset=prior+delta*k;rig.shoulderPitch=(rig.shoulderPitch??eyePitch)+(preferredPitch-(rig.shoulderPitch??eyePitch))*k;if(Math.abs(delta)<.008)rig.shoulderOffset=wanted;if(Math.abs(preferredPitch-rig.shoulderPitch)<.008)rig.shoulderPitch=preferredPitch;}
- // Do not interpolate through a solid wall between two valid camera
- // shoulders. A safe switch is preferable to a one-frame fisheye.
- if(rig.shoulderProbe.best>=28&&(Math.abs(angleDelta(wanted,rig.shoulderOffset))>.02||Math.abs(preferredPitch-rig.shoulderPitch)>.02)&&clearance(rig.shoulderOffset,rig.shoulderPitch)<15&&clearance(wanted,preferredPitch)>28){rig.shoulderOffset=wanted;rig.shoulderPitch=preferredPitch;}
+ else {const delta=angleDelta(wanted,prior),near=clearance(prior,rig.shoulderPitch??eyePitch),k=1-Math.exp(-clamp(dt,0,100)/(near<15?62:112)),limit=clamp(dt,0,40)*.011;
+  rig.shoulderOffset=prior+clamp(delta*k,-limit,limit);rig.shoulderPitch=(rig.shoulderPitch??eyePitch)+clamp((preferredPitch-(rig.shoulderPitch??eyePitch))*k,-limit*.65,limit*.65);
+  if(Math.abs(delta)<.008)rig.shoulderOffset=wanted;if(Math.abs(preferredPitch-rig.shoulderPitch)<.008)rig.shoulderPitch=preferredPitch;
+  // In a sudden obstruction there may be no continuous safe eye route.
+  // Prefer a small nearby correction over an extreme lens or a hard 180°
+  // flip. Search at most 30° in yaw/pitch, then use a farther safe shoulder
+  // only if all nearby alternatives are physically blocked.
+  if(clearance(rig.shoulderOffset,rig.shoulderPitch)<12){
+   let best=12,choice=null;const angles=[0,Math.PI/12,-Math.PI/12,Math.PI/6,-Math.PI/6],pitches=[0,Math.PI/12,-Math.PI/12];
+   for(const a of angles)for(const p of pitches){const pitch=clamp(rig.shoulderPitch+p,.05,Math.PI/3),n=clearance(rig.shoulderOffset+a,pitch);if(n>best){best=n;choice={offset:rig.shoulderOffset+a,pitch};}}
+   if(choice){rig.shoulderOffset=choice.offset;rig.shoulderPitch=choice.pitch;}
+   else if(clearance(wanted,preferredPitch)>24){rig.shoulderOffset=wanted;rig.shoulderPitch=preferredPitch;}
+  }
+ }
+ // A distant safe shoulder is not a license to rotate the entire view in
+ // a single frame. Collision contracts the eye toward its safe anchor
+ // during the bounded angular transition, then extends it into free air.
  return {yaw:yaw+rig.shoulderOffset,pitch:rig.shoulderPitch,anchor};
 }
 
@@ -155,7 +181,13 @@ export function makeVolumeInteriorCamera(world,actor,rig,{yaw=0,pitch=INTERIOR_P
  if(!Number.isFinite(rig.distance)||rig.distance>limit)rig.distance=limit;
  else {if(avoidTight&&limit>=38&&rig.distance<28)rig.distance=Math.min(limit,38);rig.distance+=(limit-rig.distance)*(1-Math.exp(-clamp(dt,0,100)/130));}
  const actual=Math.max(.65,rig.distance),eye=vadd(anchor,vscale(axis,actual));
- const actualAimPitch=Math.asin(clamp(vdot(vnorm(vsub(eye,base.target)),actor.frame.up),-1,1)),lookPitch=actualAimPitch+pitch-requestedEyePitch,look=makePlanetCamera(actor.position,actor.frame,{yaw,pitch:lookPitch,distance:desired,width,height});
+ const actualAimPitch=Math.asin(clamp(vdot(vnorm(vsub(eye,base.target)),actor.frame.up),-1,1));
+ // The safe eye anchor can move up the capsule by several metres at a bend.
+ // Do not turn that positional correction into an abrupt vertical view snap.
+ // Keep the eye physically safe immediately, but ease the optical axis.
+ if(!Number.isFinite(rig.aimPitch)||!avoidTight)rig.aimPitch=actualAimPitch;
+ else {const delta=actualAimPitch-rig.aimPitch,limit=clamp(dt,0,40)*.007;rig.aimPitch+=clamp(delta*(1-Math.exp(-clamp(dt,0,100)/85)),-limit,limit);if(Math.abs(delta)<.004)rig.aimPitch=actualAimPitch;}
+ const lookPitch=rig.aimPitch+pitch-requestedEyePitch,look=makePlanetCamera(actor.position,actor.frame,{yaw,pitch:lookPitch,distance:desired,width,height});
  const tight=1-smooth(clamp((actual-20)/85,0,1)),fov=90+34*tight;
  return {...base,eye,view:look.view,up:look.up,pitch:lookPitch,eyePitch,distance:actual,scale:height/(2*Math.tan(fov*Math.PI/360)),near:Math.min(1.2,actual*.2),far:680,interior:true,clearance:limit,fov,requestedYaw,shoulderOffset:yaw-requestedYaw};
 }

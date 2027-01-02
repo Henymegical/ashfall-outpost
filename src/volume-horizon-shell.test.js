@@ -11,3 +11,7 @@ test('the real owner seed at grazing pitch requires surface chunks beyond the ac
  assert.deepEqual(volumeCameraGroundChunkIds(world,{...camera,interior:true}),[]);
  assert.deepEqual(volumeCameraGroundChunkIds(world,{...camera,pitch:.8}),[]);
 });
+
+test('temporary coarse terrain is extracted from actual density for the new visible foreground without full chunk generation',async()=>{
+ const {meshVolumeChunk}=await import('../shared/simulation/planet-volume-mesh.js');const w=createPlanetVolume(117167442),id='-1:-2:11',preview=meshVolumeChunk(w,id,{preview:true}),full=meshVolumeChunk(w,id);assert.ok(preview.triangles>10&&preview.triangles<full.triangles*.35);assert.ok([...preview.positions].every(Number.isFinite));assert.equal(preview.revision,full.revision);
+});

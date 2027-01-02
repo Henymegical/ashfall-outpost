@@ -7,17 +7,17 @@ const cube=[[0,0,0],[1,0,0],[1,1,0],[0,1,0],[0,0,1],[1,0,1],[1,1,1],[0,1,1]];
 const tetra=[[0,5,1,6],[0,1,2,6],[0,2,3,6],[0,3,7,6],[0,7,4,6],[0,4,5,6]];
 const edges=[[0,1],[0,2],[0,3],[1,2],[1,3],[2,3]];
 const cross=(a,b)=>[a[1]*b[2]-a[2]*b[1],a[2]*b[0]-a[0]*b[2],a[0]*b[1]-a[1]*b[0]];
-export function meshVolumeChunk(world,id){
- const chunk=volumeChunk(world,id),{origin,values}=chunk,positions=[],normals=[],colors=[],materials=[],gradient=new Map();
- const at=(x,y,z)=>values[(z*S+y)*S+x];
+export function meshVolumeChunk(world,id,{preview=false}={}){
+ const step=preview?4:1,chunk=preview?{origin:id.split(':').map(n=>Number(n)*C),revision:world.revisions.get(id)??0,solid:true,air:true}:volumeChunk(world,id),{origin,values}=chunk,positions=[],normals=[],colors=[],materials=[],gradient=new Map(),sampled=new Map();
+ const at=preview?(x,y,z)=>{const k=(z*S+y)*S+x;if(!sampled.has(k))sampled.set(k,densityNode(world,origin[0]+x,origin[1]+y,origin[2]+z));return sampled.get(k);}: (x,y,z)=>values[(z*S+y)*S+x];
  const grad=(x,y,z)=>{const k=x+':'+y+':'+z;if(gradient.has(k))return gradient.get(k);
   const a=origin[0]+x,b=origin[1]+y,c=origin[2]+z,n=vnorm([densityNode(world,a-1,b,c)-densityNode(world,a+1,b,c),densityNode(world,a,b-1,c)-densityNode(world,a,b+1,c),densityNode(world,a,b,c-1)-densityNode(world,a,b,c+1)]);
   gradient.set(k,n);return n;
  };
  const physical=p=>p.map((v,i)=>(origin[i]+v)*VOLUME_VOXEL);
  if(!chunk.solid||!chunk.air)return {id,revision:chunk.revision,positions:new Float32Array(),normals:new Float32Array(),colors:new Uint8Array(),materials,triangles:0};
- for(let z=0;z<C;z++)for(let y=0;y<C;y++)for(let x=0;x<C;x++){
-  const p=cube.map(v=>[x+v[0],y+v[1],z+v[2]]),d=p.map(v=>at(...v));
+ for(let z=0;z<C;z+=step)for(let y=0;y<C;y+=step)for(let x=0;x<C;x+=step){
+  const p=cube.map(v=>[x+v[0]*step,y+v[1]*step,z+v[2]*step]),d=p.map(v=>at(...v));
   if(d.every(v=>v>=0)||d.every(v=>v<0))continue;
   for(const t of tetra){
    const points=[];

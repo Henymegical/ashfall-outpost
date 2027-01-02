@@ -1,7 +1,7 @@
 import {VOLUME_RADIUS,VOLUME_VOXEL,planetSurfaceRadius,volumeDepth,sampleVolumeDensity,volumeTemperature,vdot,vsub,vadd,vscale,vnorm,vlength} from './planet-volume.js';
 import {planetTangentBasis,carryPlanetHeading} from './planet-camera.js';
 export const VOLUME_PLAYER_RADIUS=9,VOLUME_PLAYER_HEIGHT=30,VOLUME_WALK_SPEED=245;
-const GRAVITY=360,MAX_FALL=330,STEP=12,clamp=(n,a,b)=>Math.max(a,Math.min(b,n));
+const GRAVITY=360,MAX_FALL=330,STEP=12,TERRAIN_STEP=16,clamp=(n,a,b)=>Math.max(a,Math.min(b,n));
 const cross=(a,b)=>[a[1]*b[2]-a[2]*b[1],a[2]*b[0]-a[0]*b[2],a[0]*b[1]-a[1]*b[0]];
 export function volumeCanOccupy(world,feet,up=vnorm(feet),radius=VOLUME_PLAYER_RADIUS,height=VOLUME_PLAYER_HEIGHT){
  if(world.collideActor?.(feet))return false;
@@ -12,6 +12,16 @@ export function volumeCanOccupy(world,feet,up=vnorm(feet),radius=VOLUME_PLAYER_R
   for(const axis of [frame.right,frame.forward,up])for(const sign of [-1,1])if(sampleVolumeDensity(world,vadd(center,vscale(axis,r*sign)))>0)return false;
  }
  return true;
+}
+// A blocked voxel capsule needs the physical rock normal, not a split of
+// the input along arbitrary camera axes. Sample the same capsule at its
+// attempted position and select a real wall whose outward tangent opposes
+// the remaining movement. Keep the existing occupancy test and radius.
+export function volumeTerrainSlideContact(world,feet,remaining){
+ const up=vnorm(feet),frame=planetTangentBasis(up),r=VOLUME_PLAYER_RADIUS*.89,target=vadd(feet,remaining),samples=[];
+ for(const z of [VOLUME_PLAYER_RADIUS,VOLUME_PLAYER_HEIGHT-VOLUME_PLAYER_RADIUS]){const c=vadd(target,vscale(up,z));samples.push(c);for(const axis of [frame.right,frame.forward,up])for(const sign of [-1,1])samples.push(vadd(c,vscale(axis,r*sign)));}
+ let best=null,score=0;for(const p of samples){if(sampleVolumeDensity(world,p)<=0)continue;const e=2,n=vnorm([0,1,2].map(i=>{const a=[...p],b=[...p];a[i]-=e;b[i]+=e;return sampleVolumeDensity(world,a)-sampleVolumeDensity(world,b);})),horizontal=vsub(n,vscale(up,vdot(n,up)));if(vlength(horizontal)<.28)continue;const normal=vnorm(horizontal),inward=-vdot(remaining,normal);if(inward>score){best={normal};score=inward;}}
+ return best;
 }
 function sweep(world,from,to){
  const d=vsub(to,from),steps=Math.max(1,Math.ceil(vlength(d)/4));let last=from;
@@ -65,19 +75,19 @@ export function stepVolumePlayer(world,p,input,ms){
   else if(p.grounded){
    // Walk up true low ledges, never through an obstacle. Gravity settles the
    // feet again on the same density surface used for rendering.
-   const raised=sweep(world,position,vadd(position,vscale(frame.up,STEP)));
-   if(!raised.blocked){const upper=sweep(world,raised.position,vadd(raised.position,move));if(!upper.blocked){position=groundProbe(world,upper.position,STEP+7)?.position??upper.position;}else position=attempt.position;}
-   else position=attempt.position;
+   const limit=world.collideActor?.(target)?STEP:TERRAIN_STEP;let climbed=false;
+   for(const height of limit===STEP?[STEP]:[STEP,limit]){const raised=sweep(world,position,vadd(position,vscale(frame.up,height)));if(raised.blocked)continue;const upper=sweep(world,raised.position,vadd(raised.position,move));if(!upper.blocked){position=groundProbe(world,upper.position,height+7)?.position??upper.position;climbed=true;break;}}
+   if(!climbed)position=attempt.position;
   }else position=attempt.position;
   // A camera axis is not the normal of a spherical building footprint.
   // At a legal swept contact, spend only the unconsumed part of the movement
   // along its real tangent. A slight outward tolerance avoids numerical
   // adhesion on a curved boundary; never turn a head-on hit into free motion.
   let slid=false;
-  if(attempt.blocked&&position===attempt.position&&world.collideActor?.contact){
+  if(attempt.blocked&&position===attempt.position){
    let remaining=vsub(move,vsub(position,old));
    for(let i=0;i<2;i++){
-    const contact=world.collideActor.contact(position)??(world.collideActor(vadd(position,remaining))?world.collideActor.contact(position,9.4+vlength(remaining)):null),inward=contact?vdot(remaining,contact.normal):0;if(!contact||inward>=-.0001)break;slid=true;
+    const contact=world.collideActor?.contact?.(position)??(world.collideActor?.(vadd(position,remaining))?world.collideActor?.contact?.(position,9.4+vlength(remaining)):null)??volumeTerrainSlideContact(world,position,remaining),inward=contact?vdot(remaining,contact.normal):0;if(!contact||inward>=-.0001)break;slid=true;
     const up=vnorm(position),along=vsub(remaining,vscale(contact.normal,inward)),tangent=vsub(along,vscale(up,vdot(along,up))),length=vlength(tangent);if(length<.025)break;
     const displacement=vadd(tangent,vscale(contact.normal,Math.min(.12,length*.04))),before=position,next=sweep(world,position,vadd(position,displacement));
     // The tangential route may itself climb a small real terrain ledge.

@@ -12,6 +12,7 @@ import {slots,unit} from './factory.js';
 import {createProp,paintEquipment} from './primitives.js';
 import {isInspectableBuilding} from './ui-model.js';
 import {isPrimaryPress,isSecondaryPress} from './fire-input.js';
+import {createDiscreteKeyGate} from './discrete-key-input.js';
 import {cameraSettings} from './projection.js';
 import {summarizeFrames} from './frame-metrics.js';
 import './style.css';
@@ -44,8 +45,9 @@ class Planet extends Phaser.Scene {
   this.refreshPower=()=>{};this.saveProgress=()=>{};
   setupUI(this,{bag:gameState,dispatch:(type,fields,label)=>this.volumePlanet?.dispatch?.(type,fields,label)});
   this.cameras.main.setBackgroundColor('rgba(0,0,0,0)');
+  this.keyActionGate=createDiscreteKeyGate();
   const bind=(key,fn)=>this.keys[key].on('down',(_,event)=>{
-   if(event.repeat||(this.volumePlanet?.menuOpen&&key!=='ESC')||(event.target?.closest?.('input,textarea,[contenteditable=true]'))||(this.inBag&&!['I','ESC'].includes(key)&&!(this.openUnit&&['T','R','Z','C'].includes(key))))return;fn();
+   if(!this.keyActionGate(event)||(this.volumePlanet?.menuOpen&&key!=='ESC')||(event.target?.closest?.('input,textarea,[contenteditable=true]'))||(this.inBag&&!['I','ESC'].includes(key)&&!(this.openUnit&&['T','R','Z','C'].includes(key))))return;fn();
   });
   bind('I',()=>this.toggleBag());
   bind('ESC',()=>{if(this.volumePlanet?.menuOpen){this.volumePlanet.closePauseMenu?.();return;}if(this.inBag){this.toggleBag(false);return;}if(this.building||this.volumePlanet?.levelMode||this.volumePlanet?.headPlacement){this.select(false);return;}this.volumePlanet?.togglePauseMenu?.();});
