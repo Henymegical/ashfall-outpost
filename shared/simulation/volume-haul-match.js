@@ -91,7 +91,7 @@ export function commandVolumeHaul(match,player,command){
   h.trace={...trace,owner:player.id};h.relocating=true;return answer(null);
  }
  if(command.action==='install-head'){
-  const head=undergroundHeadPlacement(world,actor,{lower:route.lower,hasHead:!!h.head,stock:player.stock.drill,unlocked:volumeHeadUnlocked(match.research.volume)},command.direction);if(!head.ok)return answer(head.reason);h.head=head;player.stock.drill--;return answer(null);
+  const head=undergroundHeadPlacement(world,actor,{lower:route.lower,hasHead:!!h.head,stock:player.stock.drill,unlocked:volumeHeadUnlocked(match.research.volume)},command.direction);if(!head.ok)return answer(head.reason);const {firstCut,...installed}=head;h.head=installed;player.stock.drill--;return answer(null);
  }
  if(['head-toggle','head-take','head-remove'].includes(command.action)){
   const head=h.head;if(!head||!near(feet,head.base,40))return answer('out-of-range');

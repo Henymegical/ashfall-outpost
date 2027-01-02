@@ -12,9 +12,12 @@ const messages={
  'mount-on-sidewall':'Выбери боковую грань, не потолок или пол',
  'no-reachable-mineral-face':'Нужна видимая боковая грань в пределах резака',
  'no-stable-foundation':'Четырём опорам нужен устойчивый пол',
+ 'foundation-protected':'Первый срез повредит опоры — выбери другую грань',
+ 'foundation-lost':'Четырём опорам нужен устойчивый пол',
+ 'vein-exhausted-or-out-of-reach':'У головки нет доступного первого среза',
  'no-target':'Наведи на видимую боковую стену'
 };
-export const headPreviewMessage=p=>!p?'Наведи на видимую боковую стену':p.ok?`${MATERIALS[p.head.material]?.name??'Порода'} · 4 опоры · ЛКМ — поставить`:(messages[p.reason]??'Установка здесь недоступна');
+export const headPreviewMessage=p=>!p?'Наведи на видимую боковую стену':p.ok?`Грань: ${MATERIALS[p.head.material]?.name??'Порода'} · первый срез: ${MATERIALS[p.head.firstCut?.material]?.name??'Порода'} · 4 опоры · ЛКМ — поставить`:(messages[p.reason]??'Установка здесь недоступна');
 export function volumeHeadPreview(world,actor,haul,stock,research,hit){
  if(!hit?.fromPointer||hit.reachable===false)return {ok:false,reason:'no-target',hit:hit?.point};
  const direction=hit.direction??vnorm(vsub(hit.point,vadd(actor.position,vscale(actor.frame.up,16))));

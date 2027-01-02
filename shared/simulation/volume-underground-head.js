@@ -45,7 +45,11 @@ export function undergroundHeadPlacement(world,actor,{lower,hasHead=false,stock=
  if(!lower)return {ok:false,reason:'haul-unavailable'};
  if(hasHead||!stock||!unlocked)return {ok:false,reason:'head-unavailable'};
  if(!actor?.grounded||vlength(vsub(vadd(actor.position,vscale(vnorm(actor.position),15)),lower))>48)return {ok:false,reason:'out-of-range'};
- return createUndergroundHead(world,actor.position,direction);
+ const head=createUndergroundHead(world,actor.position,direction);if(!head.ok)return head;
+ // A visible face and four feet are necessary, but the first actual
+ // safe cutter sweep is the final placement gate. Return its material
+ // and point to the preview without promising the rest of the vein.
+ const firstCut=undergroundHeadTarget(world,head);return firstCut.error?{ok:false,reason:firstCut.error}: {...head,firstCut};
 }
 // Save geometry is explicit and finite; a depleted vein or missing support
 // must not discard the head or move its base during reload.
