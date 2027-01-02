@@ -106,10 +106,9 @@ void main(){
  // The far globe remains a continuous backdrop except where the complete
  // near mouth patch is ready. Remove its coarse plug there in both color
  // and depth, leaving the actual terrain and entrance geometry untouched.
- float mouthCoverage=volumePreparedMouthCoverage(vWorld);
- if(volumeCameraConnected(vWorld)<.5)discard;
- if(uMode<1.5&&volumeLocalCameraAperture(vWorld)>h(floor(vWorld/3.2)))discard;
- if(uMode>.5&&uMode<1.5&&mouthCoverage>.5)discard;
+ if(uCameraMask.w>=1.&&volumeCameraConnected(vWorld)<.5)discard;
+ if(uMode<1.5&&uCameraAperture.w>0.&&volumeLocalCameraAperture(vWorld)>h(floor(vWorld/3.2)))discard;
+ if(uMode>.5&&uMode<1.5){if(volumePreparedMouthCoverage(vWorld)>.5)discard;}
  if(uMode>0.5&&uMode<1.5&&uCutaway>.92)discard;
  // The distant surface darkens continuously during the transition. Do not
  // perforate the entire terrain into noisy holes while the roof is opening.
@@ -199,7 +198,7 @@ void main(){
  float speckle=smoothstep(.66,.93,h(floor(vWorld/7.0)));
  base=mix(base,vColor,(.025+.17*underground)*speckle);
  base+=underground*strata*vec3(.035,.025,.019);
- if(uMode<.5)base=caveMineralTint(base,vColor,vWorld,underground,detail.r,strata,speckle);
+ if(uMode<.5&&underground>=.015)base=caveMineralTint(base,vColor,vWorld,underground,detail.r,strata,speckle);
  // Real exposed ice cells are non-emissive, pale compact glacial slabs with
  // restrained frozen fractures. No decal or mineral glow survives a cut.
  if(uMode<.5&&caveMat(vColor,vec3(.619608,.796078,.850980))){
@@ -251,10 +250,13 @@ void main(){
  // The near lattice is a real receiver; the far proxy intentionally sits
  // slightly below the ground and may cross a coarse facet. It receives
  // object shadows, not false shadowing from its own higher-detail skin.
- float coarse=step(.5,uMode),terrainShadowWeight=(1.-coarse)*(1.-volumeLodEdgeBlend(vWorld)*.78);
- vec3 shadowReceiver=mix(vWorld,radial*max(length(vWorld),3072.+climateField.a*255.-128.),coarse*(1.-smoothstep(.43,.88,vColor.b)));
- float visibility=starShadowVisibilityFiltered(shadowReceiver,n,terrainShadowWeight);
- color=mix(color,color*starTerrainLight(radial,n,uStar,visibility)/max(.48,shade),exterior);
+ if(exterior>0.){
+  float terrainShadowWeight=0.;vec3 shadowReceiver=vWorld;
+  if(uMode<.5)terrainShadowWeight=1.-volumeLodEdgeBlend(vWorld)*.78;
+  else shadowReceiver=mix(vWorld,radial*max(length(vWorld),3072.+climateField.a*255.-128.),1.-smoothstep(.43,.88,vColor.b));
+  float visibility=starShadowVisibilityFiltered(shadowReceiver,n,terrainShadowWeight);
+  color=mix(color,color*starTerrainLight(radial,n,uStar,visibility)/max(.48,shade),exterior);
+ }
  // Coloured micro-art remains crisp, but gentle in underground stone.
  if(uMode>.5&&uMode<1.5){float inset=smoothstep(.43,.88,vColor.b);color=mix(color,color*vec3(.58,.63,.74)+vec3(.008,.009,.015),inset*.78);}
  color+=(detail-vec3(detail.r))*(.51-.25*rockMaterial)*mix(1.,.28,nearTexture);
@@ -333,7 +335,7 @@ void main(){
   // A second screen-wide dissolve would show black speckling over the slope.
  }
  // Natural low ground is still exterior, not an underground stratum.
- float atmosphere=worldAtmosphere(uPlayer,vWorld,uCutaway,uTime)*step(uMode,1.5)*uFog;
+ float atmosphere=0.;if(uMode<=1.5&&uFog>0.)atmosphere=worldAtmosphere(uPlayer,vWorld,uCutaway,uTime)*uFog;
 
  if(uMode>.5&&uMode<1.5)color=mix(color,vec3(.054,.049,.075),smoothstep(.06,.68,uCutaway));
  if(uGrade>.5){float l=dot(color,vec3(.2126,.7152,.0722));color=mix(color,mix(vec3(l),color,1.08)+vec3(-.012,.013,.024)*(1.-smoothstep(.12,.52,l))+vec3(.026,.010,-.014)*smoothstep(.32,.75,l),.85);}
@@ -362,6 +364,8 @@ vec3 distantStars(vec3 direction){
  return star*(.20+.47*bright)*mix(vec3(.69,.78,1.),vec3(1.,.88,.69),skyHash(vec3(id+vec2(31.,-16.),face)));
 }
 void main(){
+ if(uLocalView>.5){float grit=skyHash(vec3(floor(gl_FragCoord.xy*.5),0.));vec3 c=vec3(.075,.072,.089)+(grit-.5)*.015;gl_FragColor=vec4(floor(clamp(c,0.,1.)*96.)/96.,1.0);return;}
+ if(underground>=.95){gl_FragColor=vec4(floor(vec3(.054,.049,.075)*96.)/96.,1.0);return;}
  // The hybrid terrain camera supplies its actual parallax ray for the
  // atmospheric limb, while distant celestial objects have an angular FOV.
  vec3 offset=(uRight*v.x*uSize.x+uUp*v.y*uSize.y)/(2.*uScale),origin=uEye+offset*uDistance*(1.-uPerspective),ray=normalize(uView+offset*uPerspective),celestialRay=normalize(uView+offset),radial=normalize(uEye);
@@ -379,7 +383,8 @@ void main(){
  float scatter=pow(max(0.,toward),9.)*.055*day*(.2+.8*horizon)*uFog;
  c+=sunTint*(glow+disk)+vec3(.57,.40,.29)*scatter;
  float night=mix(1.-smoothstep(.04,.57,day),.85,uOrbitBlend);if(night>.004&&visible>.5)c+=distantStars(celestialRay)*night*visible*(1.-limb*.82*uFog)*(1.-horizon*.45);
- float d=smoothstep(.15,.95,underground);c=mix(c,vec3(.054,.049,.075),d);if(uLocalView>.5){float grit=skyHash(vec3(floor(gl_FragCoord.xy*.5),0.));c=vec3(.075,.072,.089)+(grit-.5)*.015;}gl_FragColor=vec4(floor(clamp(c,0.,1.)*96.)/96.,1.0);}`;
+ float d=smoothstep(.15,.95,underground);c=mix(c,vec3(.054,.049,.075),d);gl_FragColor=vec4(floor(clamp(c,0.,1.)*96.)/96.,1.0);}`;
+export function volumeTerrainShaderSources(){return {terrain:{vertex,fragment},sky:{vertex:skyVertex,fragment:skyFragment}};}
 function shader(gl,t,s){const a=gl.createShader(t);gl.shaderSource(a,s);gl.compileShader(a);if(!gl.getShaderParameter(a,gl.COMPILE_STATUS))throw Error(gl.getShaderInfoLog(a));return a;}
 export function farPlanetMesh(world,steps=56){return mouthAwareFarMesh(world,steps);}
 export function localVolumeChunkIds(position,radius=1){

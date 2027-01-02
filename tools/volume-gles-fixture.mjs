@@ -1,0 +1,43 @@
+// Optional Linux software GLES audit. Export real shaders and terrain packets
+// without starting the browser or touching a live game save.
+import {writeFile} from 'node:fs/promises';
+import {volumeTerrainShaderSources,farPlanetMesh,localVolumeChunkIds} from '../src/planet-volume-renderer.js';
+import {volumeSurfaceDepthShaderSources} from '../src/volume-surface-depth.js';
+import {createVolumeMaterialPixels} from '../src/volume-material.js';
+import {createVolumeClimateAtlas} from '../shared/simulation/volume-biome.js';
+import {starShadowFrame} from '../src/volume-star-shadow-map.js';
+import {createPlanetVolume,vnorm,vscale,vadd,vsub,vdot,planetSurfaceRadius,volumeDepth} from '../shared/simulation/planet-volume.js';
+import {meshVolumeChunk,meshVolumeSection,raycastVolume} from '../shared/simulation/planet-volume-mesh.js';
+import {makePlanetCamera,planetTangentBasis} from '../shared/simulation/planet-camera.js';
+import {createVolumeCameraMask} from '../src/volume-local-camera-aperture.js';
+import {makeVolumePhysicalDollyCamera} from '../src/volume-physical-dolly-camera.js';
+const output=process.argv[2];if(!output)throw Error('Provide separate fixture JSON path');const width=320,height=200,world=createPlanetVolume(117167442);
+const enc=a=>Buffer.from(a.buffer,a.byteOffset,a.byteLength).toString('base64'),mesh=m=>({count:m.positions.length/3,positions:enc(m.positions),normals:enc(m.normals),colors:enc(m.colors)});
+const near=p=>localVolumeChunkIds(p).map(id=>meshVolumeChunk(world,id)).filter(m=>m.positions.length).map(mesh);
+const p=world.mouth.approach,frame=planetTangentBasis(p),surface=makePlanetCamera(p,frame,{yaw:.42,pitch:.42,distance:520,width,height,perspective:.16,near:3,far:4200});
+const q=world.mouth.tunnel[4],n=vnorm(q),hit=raycastVolume(world,q,vscale(n,-1),140),floor=hit?vadd(hit.point,vscale(n,1.3)):q,actor={position:floor,frame:planetTangentBasis(floor)},cave=makeVolumePhysicalDollyCamera(world,actor,{}, {yaw:.8,pitch:.55,distance:230,width,height,pixelsPerUnit:.75});
+const overhead=makePlanetCamera(p,frame,{yaw:1.9,pitch:1.25,distance:580,width,height,perspective:.16,near:3,far:4200});
+const sectionCamera=makePlanetCamera(floor,actor.frame,{yaw:.7,pitch:.85,distance:420,width,height,perspective:.16,near:3,far:4200}),section=meshVolumeSection(world,floor,40,{radius:220,step:16}),mask=createVolumeCameraMask(world,vadd(floor,vscale(actor.frame.up,15)));
+const geometry={surface:near(p),cave:near(floor),section:[mesh(section)],far:[mesh(farPlanetMesh(world,24))],sky:[{count:3,positions:enc(new Float32Array([-1,-1,3,-1,-1,3]))}]};
+const climate=createVolumeClimateAtlas(world),material=createVolumeMaterialPixels(256,world.seed),shadow=new Uint8Array(512*512*4);
+for(let y=0;y<512;y++)for(let x=0;x<512;x++){const i=(y*512+x)*4,z=(x+y)%11<4?.42:.58,raw=z*255;shadow[i]=Math.floor(raw);shadow[i+1]=Math.round((raw-Math.floor(raw))*255);shadow[i+2]=(x%7<3?255:0);shadow[i+3]=255;}
+const tex=(unit,w,h,data,filter='nearest',wrap='clamp',cube=false)=>({unit,w,h,data:enc(data),filter,wrap,cube});
+const textures=[tex(0,256,256,material,'nearest','repeat'),tex(1,climate.width,climate.height,climate.data,'linear'),tex(2,1,1,new Uint8Array([127,255,255,255])),tex(3,1,1,new Uint8Array([24,12,7,255])),tex(4,512,512,shadow),tex(6,1,1,new Uint8Array([255,255,255,255]),'nearest','clamp',true),tex(7,mask.side,mask.side*mask.side,mask.pixels)];
+const F=value=>['1f',value],I=value=>['1i',value],V2=value=>['2fv',value],V3=value=>['3fv',value],V4=value=>['4fv',value],A=value=>['1fv',value];
+function uniforms(camera,position,mode,cut=0,depth=volumeDepth(world,position),fog=1,shadowActive=1){
+ const star=vnorm([-.3,-.4,.85]),s=starShadowFrame(position,star),relative=vsub(position,s.center),observer=[vdot(relative,s.right),vdot(relative,s.up),vdot(relative,s.star)];
+ return {uEye:V3(camera.eye),uView:V3(camera.view),uRight:V3(camera.right),uUp:V3(camera.up),uSize:V2([width,height]),uScale:F(camera.scale),uCameraDistance:F(camera.distance),uDistance:F(camera.distance),uPerspective:F(camera.perspective),uNearClip:F(camera.near),uNear:F(camera.near),uFarClip:F(camera.far),uFar:F(camera.far),uPlayer:V3(position),uDepth:F(depth),uMode:F(mode),uCut:F(0),uCutaway:F(cut),uCavePass:F(depth>35||cut>.1?1:0),uCutSlope:V3([0,0,0]),uCutRear:V3([0,0,0]),uSectionCenter:V3(position),uRoof:F(40),uWalkSection:F(0),uSectionBase:F(world.radius),uSectionSide:F(1),uSectionStep:F(16),uSectionRadial:V3(vnorm(position)),uSectionRight:V3(camera.right),uSectionForward:V3(camera.up),uMeshFade:F(1),uChunkMin:V3([-512,-512,2560]),uChunkEdgeLow:V3([.2,.7,.5]),uChunkEdgeHigh:V3([.8,.1,.4]),'uMouthCuts[0]':V4([0,0,0,0,0,0,0,0]),'uMouthVisual[0]':V4([0,0,0,0,0,0,0,0]),'uMouthDirections[0]':V4([0,0,0,0,0,0,0,0]),'uEditedChunks[0]':V4(Array(64).fill(0)),uCameraAperture:V4([0,0,0,0]),uCameraApertureAxis:V4([0,0,1,0]),uCameraMask:V4([0,0,0,0]),uCameraMaskTexture:I(7),uStar:V3(star),uAir:V3([.22,.27,.31]),uFog:F(fog),uOrbitBlend:F(0),uTime:F(123.4),uGrade:F(1),uGrain:F(1),uMaterial:I(0),uClimate:I(1),uClimateSize:F(climate.size),uSectionRoof:I(2),uSurfaceLightField:I(3),uSurfaceLightActive:F(0),uShadowActive:F(shadowActive),uStarShadow:I(4),uShadowCenter:V3(s.center),uShadowRight:V3(s.right),uShadowUp:V3(s.up),uShadowStar:V3(s.star),uShadowObserver:V3(observer),uHeadActive:F(0),uHeadForward:V3(camera.view),uHeadSource:V3(camera.eye),uCaveHeadShadow:I(6),uCaveShadowActive:F(0),uCaveShadowSource:V3(camera.eye),uLightCount:I(0),'uLights[0]':V3(Array(24).fill(0)),'uLightStrength[0]':A(Array(8).fill(0)),'uLightColor[0]':V3(Array(24).fill(0)),'uLightRadius[0]':A(Array(8).fill(1)),underground:F(Math.max(0,Math.min(1,depth/100))),uRadius:F(world.radius),uStarPhase:F(.3),uLocalView:F(0)};
+}
+const cases=[];
+function add(name,program,geometries,u){cases.push({name,program,geometry:geometries,uniforms:u});}
+for(const [name,camera] of [['surface-grazing',surface],['surface-overhead',overhead]]){const u=uniforms(camera,p,0);add(name,'terrain','surface',u);add(name+'-depth','depth','surface',u);}
+const far=uniforms(surface,p,1);add('coarse-surface','terrain','far',far);add('coarse-depth','depth','far',far);
+const bounds=[...p.map(v=>v-50),1,...p.map(v=>v+50),1,...Array(56).fill(0)],coveredFar={...far,uCut:F(90),'uMouthCuts[0]':V4([...world.mouth.tunnel[1],150,0,0,0,0]),'uEditedChunks[0]':V4(bounds)};
+add('coarse-mouth-and-edit-mask','terrain','far',coveredFar);add('coarse-mouth-edit-depth','depth','far',coveredFar);
+const lit={...uniforms(overhead,p,0),uSurfaceLightActive:F(1),uSurfaceLightRadial:V3(frame.up),uSurfaceLightRight:V3(frame.right),uSurfaceLightForward:V3(frame.forward),uSurfaceLightRadius:F(world.radius),uSurfaceLightSpan:F(800),uLightCount:I(1),'uLights[0]':V3([...vadd(p,vscale(frame.up,20)),...Array(21).fill(0)]),'uLightStrength[0]':A([.6,...Array(7).fill(0)]),'uLightColor[0]':V3([.8,.5,.3,...Array(21).fill(0)]),'uLightRadius[0]':A([90,...Array(7).fill(1)])};add('surface-local-lights','terrain','surface',lit);
+const c=uniforms(cave,floor,0,0,volumeDepth(world,floor),0,.45);add('physical-cave','terrain','cave',c);add('physical-cave-depth','depth','cave',c);
+const aperture={...c,uCameraAperture:V4([...floor,45]),uCameraApertureAxis:V4([...cave.view,80])};add('local-aperture','terrain','cave',aperture);add('local-aperture-depth','depth','cave',aperture);
+const connected={...c,uCameraMask:V4([...mask.origin,mask.side]),uHeadActive:F(1),uHeadSource:V3(vadd(floor,vscale(actor.frame.up,20))),uHeadForward:V3(cave.view),uCaveShadowActive:F(1),uCaveShadowSource:V3(vadd(floor,vscale(actor.frame.up,20)))};add('physical-connected-mask-light','terrain','cave',connected);add('physical-connected-depth','depth','cave',connected);
+const cap={...uniforms(sectionCamera,floor,2,.94,volumeDepth(world,floor),0,.2),uRoof:F(40)};add('diagnostic-section','terrain','section',cap);add('diagnostic-section-depth','depth','section',cap);
+add('sky-day','sky','sky',uniforms(surface,p,0,0,0));add('sky-night','sky','sky',{...uniforms(surface,p,0,0,0),uStar:V3(vscale(frame.up,-1))});add('sky-deep','sky','sky',uniforms(cave,floor,0,0,220,0));add('sky-local','sky','sky',{...uniforms(cave,floor,0,0,220,0),uLocalView:F(1)});
+await writeFile(output,JSON.stringify({width,height,programs:{...volumeTerrainShaderSources(),depth:volumeSurfaceDepthShaderSources()},geometry,textures,cases}));

@@ -35,10 +35,9 @@ ${volumePreparedMouthGLSL()}
 ${volumeLocalCameraApertureGLSL()}
 float h(vec3 p){p=fract(p*0.1031);p+=dot(p,p.yzx+33.33);return fract((p.x+p.y)*p.z);}
 void main(){
- float mouthCoverage=volumePreparedMouthCoverage(vWorld);
- if(volumeCameraConnected(vWorld)<.5)discard;
- if(uMode<1.5&&volumeLocalCameraAperture(vWorld)>h(floor(vWorld/3.2)))discard;
- if(uMode>.5&&uMode<1.5&&mouthCoverage>.5)discard;
+ if(uCameraMask.w>=1.&&volumeCameraConnected(vWorld)<.5)discard;
+ if(uMode<1.5&&uCameraAperture.w>0.&&volumeLocalCameraAperture(vWorld)>h(floor(vWorld/3.2)))discard;
+ if(uMode>.5&&uMode<1.5){if(volumePreparedMouthCoverage(vWorld)>.5)discard;}
  if(uMode>2.5){gl_FragColor=vec4(0.);return;} // true opaque ore packet
  if(uCavePass>.5){
   // Match the exact rock/cap visibility in the world color pass, including
@@ -65,6 +64,7 @@ void main(){
 
  gl_FragColor=vec4(0.);
 }`;
+export function volumeSurfaceDepthShaderSources(){return {vertex,fragment};}
 function compile(gl,type,src){const s=gl.createShader(type);gl.shaderSource(s,src);gl.compileShader(s);if(!gl.getShaderParameter(s,gl.COMPILE_STATUS))throw Error(gl.getShaderInfoLog(s));return s;}
 export function createVolumeSurfaceDepthPass(scene,state){
  const renderer=scene.game.renderer,gl=renderer.gl;if(!gl)return null;

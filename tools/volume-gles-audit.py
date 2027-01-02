@@ -1,0 +1,121 @@
+#!/usr/bin/env python3
+"""Optional surfaceless Mesa ES2 shader compiler/pixel regression, not browser FPS."""
+import os,sys,json,base64,ctypes as C,hashlib,time,statistics
+os.environ.setdefault('EGL_PLATFORM','surfaceless')
+os.environ.setdefault('LIBGL_ALWAYS_SOFTWARE','1')
+os.environ.setdefault('MESA_SHADER_CACHE_DISABLE','true')
+E=C.CDLL('libEGL.so.1');G=C.CDLL('libGLESv2.so.2')
+I=C.c_int;U=C.c_uint;F=C.c_float;P=C.c_void_p;S=C.c_char_p
+def bind(lib,name,result,*args):
+ fn=getattr(lib,name);fn.restype=result;fn.argtypes=args;return fn
+getdisplay=bind(E,'eglGetDisplay',P,P);initialize=bind(E,'eglInitialize',U,P,C.POINTER(I),C.POINTER(I))
+choose=bind(E,'eglChooseConfig',U,P,C.POINTER(I),C.POINTER(P),I,C.POINTER(I));bindapi=bind(E,'eglBindAPI',U,U)
+pbuffer=bind(E,'eglCreatePbufferSurface',P,P,P,C.POINTER(I));context=bind(E,'eglCreateContext',P,P,P,P,C.POINTER(I))
+makecurrent=bind(E,'eglMakeCurrent',U,P,P,P,P);terminate=bind(E,'eglTerminate',U,P)
+destroycontext=bind(E,'eglDestroyContext',U,P,P);destroysurface=bind(E,'eglDestroySurface',U,P,P)
+createshader=bind(G,'glCreateShader',U,U);source=bind(G,'glShaderSource',None,U,I,C.POINTER(S),C.POINTER(I))
+compile_shader=bind(G,'glCompileShader',None,U);shaderiv=bind(G,'glGetShaderiv',None,U,U,C.POINTER(I))
+shaderlog=bind(G,'glGetShaderInfoLog',None,U,I,C.POINTER(I),P);delete_shader=bind(G,'glDeleteShader',None,U)
+createprog=bind(G,'glCreateProgram',U);attach=bind(G,'glAttachShader',None,U,U);link=bind(G,'glLinkProgram',None,U)
+progiv=bind(G,'glGetProgramiv',None,U,U,C.POINTER(I));proglog=bind(G,'glGetProgramInfoLog',None,U,I,C.POINTER(I),P);use=bind(G,'glUseProgram',None,U);deleteprog=bind(G,'glDeleteProgram',None,U)
+attrib=bind(G,'glGetAttribLocation',I,U,S);uniform=bind(G,'glGetUniformLocation',I,U,S)
+uf=bind(G,'glUniform1f',None,I,F);ui=bind(G,'glUniform1i',None,I,I)
+uv={n:bind(G,'glUniform%dfv'%n,None,I,I,C.POINTER(F)) for n in [1,2,3,4]}
+gen=bind(G,'glGenBuffers',None,I,C.POINTER(U));bb=bind(G,'glBindBuffer',None,U,U);bd=bind(G,'glBufferData',None,U,C.c_ssize_t,P,U)
+enableattr=bind(G,'glEnableVertexAttribArray',None,U);disableattr=bind(G,'glDisableVertexAttribArray',None,U);pointer=bind(G,'glVertexAttribPointer',None,U,I,U,C.c_ubyte,I,P)
+deletebuffers=bind(G,'glDeleteBuffers',None,I,C.POINTER(U));gentex=bind(G,'glGenTextures',None,I,C.POINTER(U));activetex=bind(G,'glActiveTexture',None,U);bt=bind(G,'glBindTexture',None,U,U)
+teximage=bind(G,'glTexImage2D',None,U,I,I,I,I,I,U,U,P);texparam=bind(G,'glTexParameteri',None,U,U,I);deletetex=bind(G,'glDeleteTextures',None,I,C.POINTER(U))
+viewport=bind(G,'glViewport',None,I,I,I,I);clearcolor=bind(G,'glClearColor',None,F,F,F,F);cleardepth=bind(G,'glClearDepthf',None,F);clear=bind(G,'glClear',None,U)
+enable=bind(G,'glEnable',None,U);disable=bind(G,'glDisable',None,U);depthfunc=bind(G,'glDepthFunc',None,U)
+draw=bind(G,'glDrawArrays',None,U,I,I);finish=bind(G,'glFinish',None);readpix=bind(G,'glReadPixels',None,I,I,I,I,U,U,P)
+error=bind(G,'glGetError',U);getstring=bind(G,'glGetString',S,U)
+def arr(vals):return (I*len(vals))(*vals)
+def check(label):
+ e=error()
+ if e:raise RuntimeError('%s GL error 0x%x'%(label,e))
+def shader(stage,text):
+ sh=createshader(stage);b=text.encode();sp=(S*1)(b);ln=(I*1)(len(b));source(sh,1,sp,ln);compile_shader(sh);ok=I();shaderiv(sh,0x8B81,C.byref(ok))
+ if not ok.value:
+  l=I();shaderiv(sh,0x8B84,C.byref(l));buf=C.create_string_buffer(max(1,l.value));shaderlog(sh,len(buf),None,buf);raise RuntimeError(buf.value.decode(errors='replace'))
+ return sh
+def program(name,src):
+ p=createprog();v=shader(0x8B31,src['vertex']);f=shader(0x8B30,src['fragment']);attach(p,v);attach(p,f);link(p);delete_shader(v);delete_shader(f);ok=I();progiv(p,0x8B82,C.byref(ok))
+ if not ok.value:
+  l=I();progiv(p,0x8B84,C.byref(l));buf=C.create_string_buffer(max(1,l.value));proglog(p,len(buf),None,buf);raise RuntimeError(name+': '+buf.value.decode(errors='replace'))
+ return p
+def upload_mesh(m,name):
+ result={'count':m['count'],'attributes':[]}
+ for k,attr,dim,typ,norm in ([('positions','a',2,0x1406,0)] if name=='sky' else [('positions','aPosition',3,0x1406,0),('normals','aNormal',3,0x1406,0),('colors','aColor',3,0x1401,1)]):
+  dat=base64.b64decode(m[k]);buf=U();gen(1,C.byref(buf));bb(0x8892,buf);bd(0x8892,len(dat),C.cast(C.create_string_buffer(dat),P),0x88E4);result['attributes'].append((attr,dim,typ,norm,buf))
+ return result
+def load_texture(t):
+ h=U();gentex(1,C.byref(h));activetex(0x84C0+t['unit']);target=0x8513 if t.get('cube') else 0x0DE1;bt(target,h);data=base64.b64decode(t['data']);buf=C.create_string_buffer(data);ptr=C.cast(buf,P)
+ for face in range(6) if t.get('cube') else [None]:teximage(0x8515+face if face is not None else target,0,0x1908,t['w'],t['h'],0,0x1908,0x1401,ptr)
+ filtering=0x2601 if t['filter']=='linear' else 0x2600;wrap=0x2901 if t['wrap']=='repeat' else 0x812F
+ for key,val in [(0x2801,filtering),(0x2800,filtering),(0x2802,wrap),(0x2803,wrap)]:texparam(target,key,val)
+ return h
+def set_uniforms(p,values):
+ for key,(typ,value) in values.items():
+  loc=uniform(p,key.encode())
+  if loc<0:continue
+  if typ=='1f':uf(loc,value)
+  elif typ=='1i':ui(loc,value)
+  else:
+   n=int(typ[0]);uv[n](loc,len(value)//n,(F*len(value))(*value))
+def render(p,case,meshes,w,h,readback=True):
+ viewport(0,0,w,h);clearcolor(13/255,17/255,23/255,1);cleardepth(1);clear(0x4000|0x100);disable(0x0BE2);disable(0x0B44);disable(0x0C11)
+ if case['program']=='sky':disable(0x0B71)
+ else:enable(0x0B71);depthfunc(0x0203)
+ use(p);set_uniforms(p,case['uniforms'])
+ for m in meshes:
+  indices=[]
+  for key,dim,typ,norm,buf in m['attributes']:
+   index=attrib(p,key.encode())
+   if index<0:continue
+   bb(0x8892,buf);enableattr(index);pointer(index,dim,typ,norm,0,None);indices.append(index)
+  draw(0x0004,0,m['count'])
+  for index in indices:disableattr(index)
+ finish()
+ if not readback:return None
+ pix=(C.c_ubyte*(w*h*4))();depth=(C.c_ushort*(w*h))();readpix(0,0,w,h,0x1908,0x1401,pix);readpix(0,0,w,h,0x1902,0x1403,depth);check(case['name']);return bytes(pix),bytes(depth)
+def main():
+ if len(sys.argv)<2:raise SystemExit('usage: volume-gles-audit.py fixture.json [reference-programs.json]')
+ fixture=json.load(open(sys.argv[1]));reference=json.load(open(sys.argv[2])) if len(sys.argv)>2 else None;w,h=fixture['width'],fixture['height']
+ d=getdisplay(None);ma=I();mi=I();assert d and initialize(d,C.byref(ma),C.byref(mi));assert bindapi(0x30A0)
+ config=P();n=I();assert choose(d,arr([0x3033,1,0x3040,4,0x3024,8,0x3023,8,0x3022,8,0x3021,8,0x3025,16,0x3038]),C.byref(config),1,C.byref(n)) and n.value
+ surf=pbuffer(d,config,arr([0x3057,w,0x3056,h,0x3038]));ctx=context(d,config,None,arr([0x3098,2,0x3038]));assert surf and ctx and makecurrent(d,surf,surf,ctx)
+ print('GLES_RENDERER',getstring(0x1F01).decode(),getstring(0x1F02).decode())
+ current={k:program(k,v) for k,v in fixture['programs'].items()};prior={k:program(k+' reference',v) for k,v in reference.items()} if reference else None
+ textures=[load_texture(t) for t in fixture['textures']];geometries={k:[upload_mesh(m,k) for m in values] for k,values in fixture['geometry'].items()};check('setup')
+ clear_pixel=bytes([13,17,23,255]);results=[];depths={}
+ for case in fixture['cases']:
+  pixels,depth=render(current[case['program']],case,geometries[case['geometry']],w,h);depths[case['name']]=depth;covered=sum(pixels[i:i+4]!=clear_pixel for i in range(0,len(pixels),4))
+  assert covered>0,'empty fixture '+case['name'];changed=0
+  if prior:
+   old,old_depth=render(prior[case['program']],case,geometries[case['geometry']],w,h);changed=sum(old[i:i+4]!=pixels[i:i+4] for i in range(0,len(pixels),4))
+   changed_depth=sum(old_depth[i:i+2]!=depth[i:i+2] for i in range(0,len(depth),2))
+   if changed or changed_depth:raise AssertionError(case['name']+' changed '+str(changed)+' color / '+str(changed_depth)+' depth pixels')
+  results.append({'case':case['name'],'covered':covered,'changed':changed,'sha256':hashlib.sha256(pixels).hexdigest()[:16],'depthSha256':hashlib.sha256(depth).hexdigest()[:16]})
+ repeat=int(os.environ.get('VOLUME_GLES_REPEAT','0'));timings={}
+ if prior and repeat>0:
+  for case in fixture['cases']:
+   if case['name'] not in ['surface-grazing','surface-overhead','physical-cave','coarse-surface','sky-deep','sky-local','sky-day']:continue
+   old,new=prior[case['program']],current[case['program']];meshes=geometries[case['geometry']];a=[];b=[]
+   for i in range(repeat):
+    for prog,series in ([(old,a),(new,b)] if i%2==0 else [(new,b),(old,a)]):
+     t=time.perf_counter();render(prog,case,meshes,w,h,False);series.append((time.perf_counter()-t)*1000)
+   timings[case['name']]={'oldMedianMs':statistics.median(a),'newMedianMs':statistics.median(b)}
+ for p in list(current.values())+list((prior or {}).values()):deleteprog(p)
+ for t in textures:deletetex(1,C.byref(t))
+ for meshes in geometries.values():
+  for m in meshes:
+   for *_,buf in m['attributes']:deletebuffers(1,C.byref(buf))
+ makecurrent(d,None,None,None);destroycontext(d,ctx);destroysurface(d,surf);terminate(d)
+ pairs=[('surface-grazing','surface-grazing-depth'),('surface-overhead','surface-overhead-depth'),('coarse-surface','coarse-depth'),('coarse-mouth-and-edit-mask','coarse-mouth-edit-depth'),('physical-cave','physical-cave-depth'),('local-aperture','local-aperture-depth'),('physical-connected-mask-light','physical-connected-depth'),('diagnostic-section','diagnostic-section-depth')]
+ matched={}
+ for a,b in pairs:
+  if a in depths and b in depths:
+   count=sum(depths[a][i:i+2]!=depths[b][i:i+2] for i in range(0,len(depths[a]),2));matched[a]=count
+   if count:raise AssertionError(a+' actual color/depth pass differ at '+str(count)+' depth pixels')
+ print('GLES_AUDIT_PASS',json.dumps({'cases':results,'matchingDepthPasses':matched,'reference':bool(reference),'softwareTimings':timings}))
+if __name__=='__main__':main()
