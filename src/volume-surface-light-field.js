@@ -1,12 +1,13 @@
 import {sampleLampShadow} from './volume-lamp-shadow.js';
-import {vnorm,vdot} from '../shared/simulation/planet-volume.js';
+import {vdot} from '../shared/simulation/planet-volume.js';
+import {volumeCachedRadial} from '../shared/simulation/volume-spatial-memo.js';
 import {planetTangentBasis} from '../shared/simulation/planet-camera.js';
 // A single Gnomonic light field follows the physical planet near the actor.
 // Every visible exterior light contributes; no nearest-eight cliff. The GL
 // terrain samples the map in world coordinates, so it conforms to slopes.
 export const SURFACE_LIGHT_SIZE=512,SURFACE_LIGHT_SPAN=3200;
 export const surfaceLightFrame=(position,radius,span=SURFACE_LIGHT_SPAN)=>{const f=planetTangentBasis(position);return {radial:f.up,right:f.right,forward:f.forward,radius,span};};
-export function surfaceLightXY(frame,point){const n=vnorm(point),d=vdot(n,frame.radial);if(d<=.01)return null;return [vdot(n,frame.right)*frame.radius/d,vdot(n,frame.forward)*frame.radius/d];}
+export function surfaceLightXY(frame,point){const n=volumeCachedRadial(point),d=vdot(n,frame.radial);if(d<=.01)return null;return [vdot(n,frame.right)*frame.radius/d,vdot(n,frame.forward)*frame.radius/d];}
 const smooth=t=>{t=Math.max(0,Math.min(1,t));return t*t*(3-2*t);};
 export function surfaceLightFalloff(d){return Math.exp(-d*d*2.35)*(1-smooth((d-.7)/.6));}
 export function surfaceLightSignature(frame,lights){return [frame.radius,frame.span,...frame.radial.map(v=>Math.round(v*100000)),...frame.right.map(v=>Math.round(v*100000)),...frame.forward.map(v=>Math.round(v*100000)),...lights.map(l=>[...l.position.map(Math.round),Math.round(l.strength*512),Math.round(l.radius*4),...l.color.map(c=>Math.round(c*255)),l.occlusion?.revision??0,Math.round((l.occlusionWeight??1)*32)].join(':'))].join('|');}

@@ -1,4 +1,5 @@
 import {vnorm,vdot} from './planet-volume.js';
+import {volumeCachedRadial} from './volume-spatial-memo.js';
 
 // One compressed visual day per 24 minutes of authoritative play, never wall
 // clock or camera yaw. This is a fictional planet's presentation clock;
@@ -26,13 +27,14 @@ const smooth=(a,b,x)=>{const t=Math.max(0,Math.min(1,(x-a)/(b-a)));return t*t*(3
 // Surface daylight is radial, independent of the mesh's/camera's orientation.
 // Direct illumination disappears below the physical horizon; diffuse sky
 // light remains briefly through twilight and retains deliberately legible night.
-export function volumeStarIllumination(point,direction,normal=vnorm(point)){
- const horizon=vdot(vnorm(point),direction),day=smooth(-.19,.18,horizon),direct=smooth(-.025,.075,horizon)*Math.max(0,vdot(normal,direction));
+export function volumeStarIllumination(point,direction,normal=null){
+ const radial=volumeCachedRadial(point),horizon=vdot(radial,direction),day=smooth(-.19,.18,horizon),direct=smooth(-.025,.075,horizon)*Math.max(0,vdot(normal??radial,direction));
  const warmth=1-smooth(.06,.40,horizon);
  return {horizon,day,direct,warmth};
 }
-export function volumeStarObjectTint(point,direction,cut=0){
- const {day,warmth}=volumeStarIllumination(point,direction),cave=smooth(.08,.75,cut);
+export function volumeStarObjectTint(point,direction,cut=0){return volumeStarTintFromIllumination(volumeStarIllumination(point,direction),cut);}
+export function volumeStarTintFromIllumination({day,warmth},cut=0){
+ const cave=smooth(.08,.75,cut);
  const rgb=[.43+day*.57,.53+day*(.47-.08*warmth),.66+day*(.34-.18*warmth)];
  return rgb.map(v=>v+(1-v)*cave);
 }

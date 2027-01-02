@@ -1,6 +1,7 @@
-import {volumeDepth,vnorm,vdot} from '../shared/simulation/planet-volume.js';
+import {volumeDepth,vdot} from '../shared/simulation/planet-volume.js';
 import {sampleSurfaceLight} from './volume-surface-light-field.js';
-import {volumeStarIllumination,volumeStarObjectTint,VOLUME_STAR_INITIAL} from '../shared/simulation/volume-star-light.js';
+import {volumeCachedRadial} from '../shared/simulation/volume-spatial-memo.js';
+import {volumeStarIllumination,volumeStarTintFromIllumination,VOLUME_STAR_INITIAL} from '../shared/simulation/volume-star-light.js';
 // One world-space optical palette. Day air remains close to the existing
 // slate-blue fog; at night it is darker and cooler. Never tint emissive
 // overlays, UI or cave art with the surface light.
@@ -19,11 +20,11 @@ const ease=t=>{t=Math.max(0,Math.min(1,t));return t*t*(3-2*t);};
 // The previous GPU -0.02 and CPU +0.045 observer cutoffs produced distinct
 // visible jumps when crossing the terminator. Keep full daylight and fade
 // before retiring the map; local CPU rays separately fade at their horizon.
-export function volumeStarObserverFade(position,star=VOLUME_STAR_INITIAL){return position?ease((vdot(vnorm(position),star)+.10)/.125):1;}
-export function volumeStarLocalShadowFade(point,star=VOLUME_STAR_INITIAL){return ease((vdot(vnorm(point),star)-.035)/.04);}
+export function volumeStarObserverFade(position,star=VOLUME_STAR_INITIAL){return position?ease((vdot(volumeCachedRadial(position),star)+.10)/.125):1;}
+export function volumeStarLocalShadowFade(point,star=VOLUME_STAR_INITIAL){return ease((vdot(volumeCachedRadial(point),star)-.035)/.04);}
 export function volumeStarShadowStrength(camera,depth,position){if(camera?.starShadows===false||!Number.isFinite(depth)||depth>=180||(camera?.orbitBlend??0)>=.85)return 0;return (1-ease((depth-130)/50))*(1-ease(((camera?.orbitBlend??0)-.65)/.20))*volumeStarObserverFade(position,camera?.starDirection??VOLUME_STAR_INITIAL);}
 export function volumeStarShadowNeeded(camera,depth,position){return volumeStarShadowStrength(camera,depth,position)>0;}
-export function volumeStarTint(point,direction=VOLUME_STAR_INITIAL,cut=0,exposure=1,field=null){const tint=volumeStarObjectTint(point,direction,cut),day=volumeStarIllumination(point,direction).day,local=cut<.65&&field?.count?sampleSurfaceLight(field,point):null;return tint.map((v,i)=>{const a=v*(1-.23*(1-exposure)*day*(1-cut));return local?a+(1-a)*Math.min(.9,local[i]*2.6)*(1-cut):a;});}
+export function volumeStarTint(point,direction=VOLUME_STAR_INITIAL,cut=0,exposure=1,field=null){const illumination=volumeStarIllumination(point,direction),tint=volumeStarTintFromIllumination(illumination,cut),day=illumination.day,local=cut<.65&&field?.count?sampleSurfaceLight(field,point):null;return tint.map((v,i)=>{const a=v*(1-.23*(1-exposure)*day*(1-cut));return local?a+(1-a)*Math.min(.9,local[i]*2.6)*(1-cut):a;});}
 export const starTintHex=rgb=>(Math.round(rgb[0]*255)<<16)|(Math.round(rgb[1]*255)<<8)|Math.round(rgb[2]*255);
 export const multiplyStarColor=(color,rgb)=>rgb?((Math.round((color>>16&255)*rgb[0])<<16)|(Math.round((color>>8&255)*rgb[1])<<8)|Math.round((color&255)*rgb[2])):color;
 export const VOLUME_STAR_DIRECT_LEVELS=20,VOLUME_STAR_DIRECT_MIN=1/VOLUME_STAR_DIRECT_LEVELS-1e-5;

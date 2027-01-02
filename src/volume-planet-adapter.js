@@ -1,3 +1,4 @@
+import {volumePropHorizon,volumeDistanceMemo} from '../shared/simulation/volume-spatial-memo.js';
 import {createVolumePlacementSuggestion,UNEVEN_VOLUME_SITE} from './volume-placement-suggestion.js';
 import {makeVolumePhysicalDollyCamera} from './volume-physical-dolly-camera.js';
 import {createVolumeHumanPoseView,prepareVolumeHumanPose,finishVolumeHumanPose,hideVolumeHumanPose} from './volume-player-visual.js';
@@ -318,11 +319,11 @@ export function attachVolumePlanet(scene,saved){
   const v=p.view;if(!v?.scene)return;
   const directBelt=p.kind==='belt'&&v.gpuMesh&&state.directBeltFrame&&state.beltBatch?.enabled&&state.camera.cutaway<.35;
   const priorRigidPose=v.volumeRigidPose;v.volumeDirectRigid=false;v.volumeRigidPose=null;const approx=p.volumeApprox??=volumeUnitCenter(world,p);
-  const horizon=approx?vdot(vnorm(approx),vsub(state.camera.eye,approx)):-Infinity;
-  const surfaceAlpha=volumeExteriorFade(state.cutaway),distance=approx?vlength(vsub(approx,actor.position)):Infinity,limit=(state.natureRadius??2450)+180;
+  const horizon=approx?volumePropHorizon(approx,state.camera.eye):-Infinity;
+  const surfaceAlpha=volumeExteriorFade(state.cutaway),distance=approx?volumeDistanceMemo(approx,actor.position):Infinity,limit=(state.natureRadius??2450)+180;
   if(!approx||surfaceAlpha<.005||distance>limit||horizon< -20){v.setVisible(false);p.marker?.setVisible(false);p.portMarker?.setVisible(false);p.crystalLight?.setVisible(false);p.cargoView?.setVisible(false);return;}
   const revision=state.worldEditRevision??0,worldPose=directBelt?reusableVolumeBeltWorldPose(p,revision):null;
-  const point=p.volumeRetireAnchor??worldPose?.point??anchor(p),proj=projectPlanetPoint(state.camera,point),pointDistance=vlength(vsub(point,actor.position));p.volumeLastPoint=point;
+  const point=p.volumeRetireAnchor??worldPose?.point??anchor(p),proj=projectPlanetPoint(state.camera,point),pointDistance=volumeDistanceMemo(point,actor.position);p.volumeLastPoint=point;
   const margin=290*(proj?.scale??1)+30;
   const visible=surfaceAlpha>=.005&&p.volumeGrid&&p.kind!=='cave'&&p.hp!==0&&Boolean(proj)&&proj.x>=-margin&&proj.y>=-margin&&proj.x<=state.camera.width+margin&&proj.y<=state.camera.height+margin&&pointDistance<(state.natureRadius??1850)+180;
   if(v.visible!==visible)v.setVisible(visible);if(!visible){p.marker?.setVisible(false);p.portMarker?.setVisible(false);p.crystalLight?.setVisible(false);p.cargoView?.setVisible(false);return;}
