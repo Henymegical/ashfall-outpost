@@ -1,4 +1,5 @@
 import {VOLUME_HAUL_RAW,VOLUME_HAUL_CAPACITY} from '../shared/simulation/volume-haul-line.js';
+import {volumeFurnaceMode} from '../shared/simulation/materials.js';
 import {volumeFeederUnlocked} from '../shared/simulation/volume-programme.js';
 import {feederConnection,volumeCargoRouteTerminal,volumeOutputRouteDetails} from '../shared/simulation/factory.js';
 const amount=n=>Number.isSafeInteger(n)&&n>0?n:0;
@@ -54,7 +55,13 @@ export function volumeHaulFactoryGuidance(station,units,p){
  if(!direct.length)return 'Подключи соседнюю плавильню прямо к выходу дозатора (без ленты между ними для режима «Авто»).';
  const ready=direct.filter(a=>a.u.filter==='auto'||(['hematite','resonite'].includes(a.u.filter)&&direct.some(b=>b.destination===a.destination&&b.u.filter===(a.u.filter==='hematite'?'resonite':'hematite'))));
  if(!ready.length)return 'T на дозаторе → «Авто»: он запросит и гематит, и графит из этого склада.';
- for(const a of ready){if(!a.u.powered||!a.destination.powered)continue;const route=volumeOutputRouteDetails(a.destination,units);if(route?.receiver==='crate'&&route.belts>0&&['connected','empty','partial','full'].includes(route.status))return 'Цепочка подключена: склад сырья → дозатор → плавильня → лента → склад железа. Автоматическое сырьё не перекладывай через рюкзак.';}
+ for(const a of ready){if(!a.u.powered||!a.destination.powered)continue;const route=volumeOutputRouteDetails(a.destination,units);if(route?.receiver!=='crate'||route.belts<1||!['connected','empty','partial','full'].includes(route.status))continue;
+  const mode=volumeFurnaceMode(a.destination);if(mode!=='auto'&&mode!=='iron')return 'Цепочка подключена, но плавильня сейчас выпускает другой материал. T → «Железо».';
+  if(route.status==='full'||route.rows.some(row=>row.key==='iron'&&row.status==='full'))return 'Цепочка подключена, но выход железа заполнен. Освободи готовый склад.';
+  const chain=[...new Set([source,a.destination,...direct.filter(b=>b.destination===a.destination).map(b=>b.u)])],total=k=>chain.reduce((n,u)=>n+amount(u[k]),0),h=total('hematite'),g=total('resonite'),need=[];
+  if(h<2)need.push((2-h)+' гематита');if(g<1)need.push('1 графита');
+  return 'Цепочка подключена: склад сырья → дозатор → плавильня → лента → склад железа. '+(mode==='auto'?'T на печи → «Железо», чтобы графит не расходовался на другие операции. ':'')+`В цепочке всего: гематит ${h}, графит ${g}. `+(need.length?'Следующая порция: не хватает '+need.join(' и ')+'. ':'Сырьё для следующей порции есть. ')+'Автоматическое сырьё не перекладывай через рюкзак.';
+ }
  if(ready.every(a=>!a.u.powered||!a.destination.powered))return 'Подай питание на дозатор и плавильню.';
  return 'Проведи выход плавильни через хотя бы одну ленту в отдельный склад: прямой склад принимает железо, но не закрывает испытание.';
 }

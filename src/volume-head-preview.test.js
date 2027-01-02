@@ -9,21 +9,21 @@ test('mount preview uses same physical gate as the server and never edits terrai
  assert.equal(volumeHeadPreview(world,actor,haul,1,research,{...hit,reachable:false}).reason,'no-target');assert.equal(volumeHeadPreview(world,actor,haul,0,research,hit).reason,'head-unavailable');assert.equal(volumeHeadPreview(world,{...actor,grounded:false},haul,1,research,hit).reason,'out-of-range');assert.equal(volumeHeadPreview(world,actor,{...haul,mode:'trace'},1,research,hit).reason,'haul-unavailable');assert.equal(volumeHeadPreview(world,actor,haul,1,research,{...hit,direction:up}).reason,'mount-on-sidewall');assert.equal(world.edits.size,0);
 });
 test('the first actual safe cut is shown separately from visible face material across real seeds',async()=>{
- const {createUndergroundHead,undergroundHeadTarget}=await import('../shared/simulation/volume-underground-head.js');let tested=0,mismatches=0;
+ const {createUndergroundHead,undergroundHeadTarget}=await import('../shared/simulation/volume-underground-head.js');let tested=0,mismatches=0,previousMismatches=0;
  for(const seed of [7,512,117167442,1313]){
   const world=createPlanetVolume(seed);
   for(const body of starterGeologyBodies(world)){
    const actor=createVolumePlayer(world,{position:body.air});for(let i=0;i<100&&!actor.grounded;i++)stepVolumePlayer(world,actor,{x:0,y:0,yaw:0},50);const lower=vadd(actor.position,vscale(vnorm(actor.position),15));
    for(let i=0;i<12;i++)for(const slope of [-.3,0,.3]){
     const theta=i*Math.PI/6,direction=vnorm(vadd(vadd(vscale(actor.frame.right,Math.cos(theta)),vscale(actor.frame.forward,Math.sin(theta))),vscale(actor.frame.up,slope))),candidate=createUndergroundHead(world,actor.position,direction);if(!candidate.ok)continue;
-    const target=undergroundHeadTarget(world,candidate),p=volumeHeadPreview(world,actor,{mode:'upper',points:[body.air,lower]},1,{haulMaterialDelivered:8},{point:candidate.firstContact,direction,fromPointer:true});
+    const target=undergroundHeadTarget(world,candidate),legacy=undergroundHeadTarget(world,candidate,false),p=volumeHeadPreview(world,actor,{mode:'upper',points:[body.air,lower]},1,{haulMaterialDelivered:8},{point:candidate.firstContact,direction,fromPointer:true});
     if(target.error){assert.equal(p.ok,false);assert.equal(p.reason,target.error);continue;}
-    assert.ok(p.ok);assert.deepEqual(p.head.firstCut,target);assert.equal(p.head.material,candidate.material);assert.match(headPreviewMessage(p),/Грань: .*первый срез:/);tested++;if(candidate.material!==target.material)mismatches++;
+    assert.ok(p.ok);assert.deepEqual(p.head.firstCut,target);assert.equal(p.head.material,candidate.material);assert.match(headPreviewMessage(p),/Грань: .*первый срез:/);tested++;if(candidate.material!==target.material)mismatches++;if(candidate.material!==legacy.material)previousMismatches++;
    }
   }
   assert.equal(world.edits.size,0);
  }
- assert.ok(tested>80&&mismatches>15);console.log('SAFE_HEAD_PREVIEW_ACTUAL',JSON.stringify({tested,mismatches}));
+ assert.ok(tested>80&&previousMismatches>15&&mismatches<previousMismatches);console.log('SAFE_HEAD_PREVIEW_ACTUAL',JSON.stringify({tested,mismatches,previousMismatches}));
 });
 test('a visible tiny lip outside every safe cutter lane is rejected before the drill is spent',async()=>{
  const {applyVolumeEdits}=await import('../shared/simulation/planet-volume.js'),{createUndergroundHead,undergroundHeadTarget}=await import('../shared/simulation/volume-underground-head.js');

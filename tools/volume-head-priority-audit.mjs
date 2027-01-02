@@ -1,0 +1,6 @@
+import assert from 'node:assert/strict';import {readFile} from 'node:fs/promises';import {createPlanetVolume,excavateVolume,sampleVolumeDensity} from '../shared/simulation/planet-volume.js';import {restoreUndergroundHead,undergroundHeadTarget,HEAD_RADIUS} from '../shared/simulation/volume-underground-head.js';
+for(const path of process.argv.slice(2)){const raw=JSON.parse(await readFile(path,'utf8'));for(const prefer of [false,true]){const w=createPlanetVolume(raw.seed,raw.volumeWorld),h=restoreUndergroundHead(w,raw.haul.head),total={};let cuts=0,first5=null,first10=null,t=performance.now(),reason;
+ // Each independent world uses actual density, first safe lane, and
+ // excavation. This deliberately isolates geology from capsule timing.
+ for(let i=0;i<300;i++){const target=undergroundHeadTarget(w,h,prefer);if(target.error){reason=target.error;break;}const r=excavateVolume(w,target.point,HEAD_RADIUS);assert.ok(r.changed&&h.feet.every(p=>sampleVolumeDensity(w,p)>1));h.lane=target.lane;cuts++;for(const [k,v] of Object.entries(r.reward))total[k]=(total[k]??0)+v;if((total[h.material]??0)>=5&&first5===null)first5=cuts;if((total[h.material]??0)>=10&&first10===null)first10=cuts;}
+ assert.ok(reason);console.log(JSON.stringify({seed:w.seed,material:h.material,prefer,cuts,first5,first10,total,reason,ms:performance.now()-t}));}}

@@ -1,4 +1,4 @@
-import {vadd,vnorm,vscale,vsub,vlength,vdot,volumeDepth,volumeGeology,sampleVolumeDensity,sampleVolumeDensityAfterCut,canExcavateVolume,excavateVolume,volumeExcavationRewardBound,volumeTemperature,VOLUME_MAX_DIG_HEAT,VOLUME_CHUNK,VOLUME_VOXEL} from './planet-volume.js';
+import {vadd,vnorm,vscale,vsub,vlength,vdot,volumeDepth,volumeGeology,sampleVolumeDensity,sampleVolumeDensityAfterCut,canExcavateVolume,excavateVolume,volumeExcavationRewardBound,volumeTemperature,VOLUME_MAX_DIG_HEAT,VOLUME_CHUNK,VOLUME_VOXEL,createVolumeLocalDensitySampler} from './planet-volume.js';
 import {raycastVolume} from './planet-volume-mesh.js';
 import {planetTangentBasis} from './planet-camera.js';
 
@@ -12,7 +12,7 @@ const amount=n=>Number.isSafeInteger(n)&&n>0?n:0;
 const cross=(a,b)=>[a[1]*b[2]-a[2]*b[1],a[2]*b[0]-a[0]*b[2],a[0]*b[1]-a[1]*b[0]];
 const count=b=>Object.values(b??{}).reduce((a,b)=>a+amount(b),0);
 const valid=p=>Array.isArray(p)&&p.length===3&&p.every(Number.isFinite);
-const clear=(world,a,b)=>{const d=vsub(b,a),steps=Math.max(1,Math.ceil(vlength(d)/4));for(let i=0;i<=steps;i++)if(sampleVolumeDensity(world,vadd(a,vscale(d,i/steps)))>0)return false;return true;};
+const clear=(sample,a,b)=>{const d=vsub(b,a),steps=Math.max(1,Math.ceil(vlength(d)/4));for(let i=0;i<=steps;i++)if(sample(vadd(a,vscale(d,i/steps)))>0)return false;return true;};
 // A portable chassis has real local collision in the cave, not a projected
 // atlas footprint. It becomes solid only after the placing explorer steps clear.
 export function undergroundHeadOverlaps(head,position,clearance=21){
@@ -60,18 +60,23 @@ export function restoreUndergroundHead(world,raw){
  const witness={};for(const k of minerals){const n=Math.min(amount(raw.witness?.[k]),amount(buffer[k]));if(n)witness[k]=n;}
  return {ok:true,base:[...raw.base],origin:[...raw.origin],axis:[...raw.axis],firstContact:[...raw.firstContact],side:[...raw.side],rise:[...raw.rise],feet:raw.feet.map(p=>[...p]),material:minerals.has(raw.material)?raw.material:'stone',lane:Number.isInteger(raw.lane)?Math.max(0,Math.min(34,raw.lane)):0,buffer,witness,elapsed:Math.max(0,Math.min(HEAD_CYCLE,Number(raw.elapsed)||0)),collisionActive:raw.collisionActive===true,enabled:raw.enabled!==false,process:null,reason:null,cutDistance:Math.max(0,Math.min(HEAD_REACH+5,Number(raw.cutDistance)||0))};
 }
-export function undergroundHeadTarget(world,head){
- if(!head?.ok||!head.feet.every(p=>supported(world,p)))return {error:'foundation-lost'};
+export function undergroundHeadTarget(world,head,preferMaterial=true){
+ if(!head?.ok)return {error:'foundation-lost'};const sample=createVolumeLocalDensitySampler(world);if(!head.feet.every(p=>sample(p)>1))return {error:'foundation-lost'};
  // The anchored linear carriage translates the bit across a compact face.
  // Every lane begins at the mount, stops at its first intact rock, and
  // is cut sequentially; no isolated remote voxel is selected.
- let protectedSupport=false;const offsets=[0,-16,16,-32,32,-48,48],levels=[0,16,32,48,-16],lanes=offsets.flatMap(x=>levels.map(y=>[x,y]));
+ let protectedSupport=false,fallback=null;const offsets=[0,-16,16,-32,32,-48,48],levels=[0,16,32,48,-16],lanes=offsets.flatMap(x=>levels.map(y=>[x,y]));
  for(let k=0;k<lanes.length;k++){
   const lane=(head.lane+k)%lanes.length,[x,y]=lanes[lane],o=vadd(head.origin,vadd(vscale(head.side,x),vscale(head.rise,y)));
-  if(!clear(world,head.origin,o)||!clear(world,o,vadd(o,vscale(head.axis,16))))continue;
-  for(let d=20;d<=HEAD_REACH;d+=4){const point=vadd(o,vscale(head.axis,d));if(sampleVolumeDensity(world,point)<4)continue;const center=vadd(point,vscale(head.axis,5));if(vlength(vsub(center,head.base))<28||head.feet.some(q=>vlength(vsub(q,center))<HEAD_RADIUS+4))break;if(volumeTemperature(world,center)>VOLUME_MAX_DIG_HEAT)break;if(!canExcavateVolume(world,center,HEAD_RADIUS))continue;if(head.feet.some(q=>sampleVolumeDensityAfterCut(world,q,center,HEAD_RADIUS)<=1)){protectedSupport=true;break;}return {point:center,distance:d+5,material:volumeGeology(world,center),lane};}
+  if(!clear(sample,head.origin,o)||!clear(sample,o,vadd(o,vscale(head.axis,16))))continue;
+  for(let d=20;d<=HEAD_REACH;d+=4){const point=vadd(o,vscale(head.axis,d));if(sample(point)<4)continue;const center=vadd(point,vscale(head.axis,5));if(vlength(vsub(center,head.base))<28||head.feet.some(q=>vlength(vsub(q,center))<HEAD_RADIUS+4))break;if(volumeTemperature(world,center)>VOLUME_MAX_DIG_HEAT)break;if(!canExcavateVolume(world,center,HEAD_RADIUS))continue;if(head.feet.some(q=>sampleVolumeDensityAfterCut(world,q,center,HEAD_RADIUS)<=1)){protectedSupport=true;break;}const candidate={point:center,distance:d+5,material:volumeGeology(world,center),lane};
+   // The machine can choose another accessible carriage lane, but it
+   // never skips a solid obstruction within a lane. Prefer the selected
+   // mineral among actual first safe cuts; fall back to byproducts only
+   // when no immediate cut of the selected material is available.
+   if(!preferMaterial||candidate.material===head.material)return candidate;fallback??=candidate;break;}
  }
- return {error:protectedSupport?'foundation-protected':'vein-exhausted-or-out-of-reach'};
+ return fallback??{error:protectedSupport?'foundation-protected':'vein-exhausted-or-out-of-reach'};
 }
 // A depleted anchored cutter has no reason to scan all 35 physical lanes
 // at 20 Hz until terrain near its carriage actually changes. Keep this

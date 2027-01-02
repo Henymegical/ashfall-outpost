@@ -42,3 +42,10 @@ test('freight certification guidance uses the actual adjacent raw store, direct 
  assert.match(volumeHaulFactoryGuidance(station,[station,raw,feeder,furnace,belt,out],p),/Цепочка подключена/);
  assert.equal(volumeHaulFactoryGuidance(station,[station,raw],{...p,autoIronDelivered:30}),'');
 });
+test('a connected iron chain warns about wrong furnace recipe, exact next batch shortages and full output',()=>{
+ const make=(...a)=>Object.assign(unit(...a),{powered:true}),station=make('freight',3200,3008,0),raw=make('crate',3264,3008,0),feeder=make('feeder',3264,3040,1),furnace=make('furnace',3264,3072,1),belt=make('belt',3264,3136,1),out=make('crate',3264,3168,0),p={autoHauled:15,autoHematiteDelivered:4,autoIronDelivered:0},units=[station,raw,feeder,furnace,belt,out];feeder.filter='auto';furnace.filter='silicon';
+ assert.match(volumeHaulFactoryGuidance(station,units,p),/другой материал.*Железо/);furnace.filter='auto';assert.match(volumeHaulFactoryGuidance(station,units,p),/чтобы графит не расходовался/);
+ furnace.filter='iron';raw.hematite=1;assert.match(volumeHaulFactoryGuidance(station,units,p),/гематит 1, графит 0.*не хватает 1 гематита и 1 графита/);
+ feeder.hematite=1;furnace.resonite=1;assert.match(volumeHaulFactoryGuidance(station,units,p),/Сырьё для следующей порции есть/);
+ out.ore=120;furnace.iron=1;assert.match(volumeHaulFactoryGuidance(station,units,p),/выход железа заполнен/);
+});
