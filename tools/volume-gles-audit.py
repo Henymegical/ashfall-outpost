@@ -133,6 +133,15 @@ def main():
     for prog,series,program_set in ([(old,a,prior),(new,b,current)] if i%2==0 else [(new,b,current),(old,a,prior)]):
      t=time.perf_counter();render(prog,case,meshes,w,h,False,program_set);series.append((time.perf_counter()-t)*1000)
    timings[case['name']]={'oldMedianMs':statistics.median(a),'newMedianMs':statistics.median(b)}
+ mouth_times={}
+ for row in fixture.get('mouthProxyComparisons',[]):
+  n=int(os.environ.get('VOLUME_GLES_MOUTH_REPEAT','0'))
+  if n<=0:continue
+  by_name={c['name']:c for c in fixture['cases']};samples=[[],[]]
+  for i in range(n):
+   for j in ([0,1] if i%2==0 else [1,0]):
+    case=by_name[row[['before','after'][j]]];t=time.perf_counter();render(current[case['program']],case,geometries,w,h,False,current);samples[j].append((time.perf_counter()-t)*1000)
+  mouth_times[row['name']]={'oldMedianMs':statistics.median(samples[0]),'newMedianMs':statistics.median(samples[1])}
  for p in list(current.values())+list((prior or {}).values()):deleteprog(p)
  for t in textures:deletetex(1,C.byref(t))
  for meshes in geometries.values():
@@ -179,5 +188,16 @@ def main():
   assert max(steps)<.40*full,'shadow fade still changes too much in one step'
   assert all(depths[names[0]]==depths[k] for k in names),'fade changed physical depth'
   shadow_fades[row['view']]={'frames':len(names),'hardCutDelta':full,'peakFadeDelta':max(steps),'ratio':max(steps)/full}
- print('GLES_AUDIT_PASS',json.dumps({'cases':results,'matchingDepthPasses':matched,'reference':bool(reference),'softwareTimings':timings,'coverage':coverage,'occlusion':occlusion,'realShadowMaps':shadow_maps,'realShadowEffects':real_shadow_differences,'solarShadowFade':shadow_fades}))
+ mouth_proxy={}
+ for row in fixture.get('mouthProxyComparisons',[]):
+  from array import array
+  data=[]
+  for key in ['before','after','physical']:
+   vals=array('H');vals.frombytes(depths[row[key]]);data.append(vals)
+  x0,y0,x1,y1=row['roi'];indices=[y*w+x for y in range(y0,y1) for x in range(x0,x1) if data[2][y*w+x]!=65535]
+  assert len(indices)>10,'empty actual mouth ROI'
+  errors=[sum(abs(data[j][i]-data[2][i]) for i in indices) for j in [0,1]]
+  missing=[sum(data[j][i]==65535 for i in indices) for j in [0,1]]
+  mouth_proxy[row['name']]={'roiPixels':len(indices),'oldDepthError':errors[0],'newDepthError':errors[1],'oldMissing':missing[0],'newMissing':missing[1],**mouth_times.get(row['name'],{})}
+ print('GLES_AUDIT_PASS',json.dumps({'cases':results,'matchingDepthPasses':matched,'reference':bool(reference),'softwareTimings':timings,'coverage':coverage,'occlusion':occlusion,'realShadowMaps':shadow_maps,'realShadowEffects':real_shadow_differences,'solarShadowFade':shadow_fades,'mouthProxy':mouth_proxy}))
 if __name__=='__main__':main()

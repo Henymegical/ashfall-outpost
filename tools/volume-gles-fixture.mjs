@@ -11,7 +11,7 @@ import {createVolumeClimateAtlas} from '../shared/simulation/volume-biome.js';
 import {starShadowFrame,volumeStarShadowShaderSources} from '../src/volume-star-shadow-map.js';
 import {createPlanetVolume,vnorm,vscale,vadd,vsub,vlength,vdot,planetSurfaceRadius,volumeDepth,volumeChunkKey,VOLUME_CHUNK,excavateVolume} from '../shared/simulation/planet-volume.js';
 import {meshVolumeChunk,meshVolumeSection,raycastVolume} from '../shared/simulation/planet-volume-mesh.js';
-import {makePlanetCamera,planetTangentBasis} from '../shared/simulation/planet-camera.js';
+import {makePlanetCamera,planetTangentBasis,projectPlanetPoint} from '../shared/simulation/planet-camera.js';
 import {createVolumeCameraMask} from '../src/volume-local-camera-aperture.js';
 import {volumeBackdropDepthRange} from '../src/volume-projection-depth.js';
 import {safeVolumeExteriorCamera} from '../src/volume-interior-camera.js';
@@ -21,6 +21,7 @@ import {volumeSurfaceProps} from '../shared/simulation/volume-surface.js';
 import {volumeUnitCenter} from '../shared/simulation/volume-grid.js';
 import {volumeNaturalShadowHull} from '../src/volume-star-casters.js';
 import {volumeStarObserverFade} from '../src/volume-star-visual.js';
+import {previousMouthAwareFarMesh} from './volume-mouth-proxy-reference.mjs';
 const output=process.argv[2];if(!output)throw Error('Provide separate fixture JSON path');const width=320,height=200,world=createPlanetVolume(117167442);
 const enc=a=>Buffer.from(a.buffer,a.byteOffset,a.byteLength).toString('base64'),mesh=m=>({count:m.positions.length/3,positions:enc(m.positions),normals:enc(m.normals),colors:enc(m.colors)});
 const near=p=>localVolumeChunkIds(p).map(id=>meshVolumeChunk(world,id)).filter(m=>m.positions.length).map(mesh);
@@ -118,10 +119,24 @@ if(process.env.VOLUME_GLES_STAR==='1'){
   }
  }
 }
+const mouthProxyComparisons=[];
+if(process.env.VOLUME_GLES_MOUTH_CORE==='1'){
+ // Actual native low-detail mouth surfaces versus true density triangles,
+ // viewed at three distances and optical angles. The depth-range offset is
+ // identical (zero) here to isolate geometry approximation rather than bias.
+ geometry['mouth-proxy-before']=[mesh(previousMouthAwareFarMesh(world,56,4))];geometry['mouth-proxy-after']=[mesh(farPlanetMesh(world,56))];
+ const m=world.mouth,at=m.surface,basis=planetTangentBasis(at);geometry['mouth-physical']=near(at);
+ for(const [i,[distance,pitch,yaw]] of [[600,.35,.2],[900,.75,1.3],[1300,1.25,2.1]].entries()){
+  const camera=makePlanetCamera(at,basis,{distance,pitch,yaw,width,height,perspective:.16,near:3,far:4200}),q=projectPlanetPoint(camera,m.tunnel[1]);if(!q)throw Error('mouth target not visible');
+  const label='mouth-proxy-'+i,u={...uniforms(camera,at,0,0,0,0,0),uChunkEdgeLow:V3([0,0,0]),uChunkEdgeHigh:V3([0,0,0])},focus=Math.max(10,Math.ceil(q.scale*100)),roi=[Math.max(0,Math.floor(q.x-focus)),Math.max(0,Math.floor(height-q.y-focus)),Math.min(width,Math.ceil(q.x+focus)),Math.min(height,Math.ceil(height-q.y+focus))];
+  for(const kind of ['before','after'])cases.push({name:label+'-'+kind,program:'terrain',uniforms:u,draws:[{geometry:'mouth-proxy-'+kind,cull:true,uniforms:{uMode:F(1)}}]});
+  cases.push({name:label+'-physical',program:'terrain',uniforms:u,geometry:'mouth-physical'});mouthProxyComparisons.push({name:label,before:label+'-before',after:label+'-after',physical:label+'-physical',roi});
+ }
+}
 // Apply the same production eligibility to the exact full-chunk draw groups.
 // The reference fixture maps opaqueDepth to the old general depth shader.
 for(const c of cases){if(c.program!=='depth')continue;const u=c.uniforms,cut=u.uCutaway[1],walk=u.uWalkSection[1]>.5,aperture={center:u.uCameraAperture[1]},mask=u.uCameraMask[1][3]>=1;
  if(c.draws){for(const group of c.draws){if(volumeOpaqueDepthEligible(group.uniforms?.uMode?.[1]??u.uMode[1],cut,walk,aperture,mask))group.program='opaqueDepth';}}
  else if(volumeOpaqueDepthEligible(u.uMode[1],cut,walk,aperture,mask))c.program='opaqueDepth';
 }
-await writeFile(output,JSON.stringify({width,height,programs:{...volumeTerrainShaderSources(),depth:volumeSurfaceDepthShaderSources(),opaqueDepth:volumeOpaqueDepthShaderSources(),starShadow:volumeStarShadowShaderSources(),billboard:volumeDepthBillboardShaderSources(),rigid:volumeRigidShaderSources(),belt:volumeBeltShaderSources()},geometry,textures,cases,shadowMaps,shadowFadeSequences,depthPairs,coveragePairs,occlusionPairs,coverageMaxEnclosed:2,coverageMaxMissingFraction:.025}));
+await writeFile(output,JSON.stringify({width,height,programs:{...volumeTerrainShaderSources(),depth:volumeSurfaceDepthShaderSources(),opaqueDepth:volumeOpaqueDepthShaderSources(),starShadow:volumeStarShadowShaderSources(),billboard:volumeDepthBillboardShaderSources(),rigid:volumeRigidShaderSources(),belt:volumeBeltShaderSources()},geometry,textures,cases,shadowMaps,shadowFadeSequences,mouthProxyComparisons,depthPairs,coveragePairs,occlusionPairs,coverageMaxEnclosed:2,coverageMaxMissingFraction:.025}));
