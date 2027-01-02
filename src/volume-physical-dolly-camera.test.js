@@ -13,3 +13,21 @@ test('an actually excavated narrow bent tunnel can be walked both ways with no i
  for(let q of [...path,...path.slice().reverse(),vscale(before,planetSurfaceRadius(w,before)+1)])assert.ok(walk(q),'legal physical route through excavation');
  assert.ok(deepest>75&&volumeDepth(w,a.position)<20&&volumeCanOccupy(w,a.position));assert.ok(steps>100&&minDist<22&&minDot>.999&&maxJump<80,JSON.stringify({oyaw,steps,minDist,minDot,maxJump}));}
 });
+
+import {raycastVolume} from '../shared/simulation/planet-volume-mesh.js';
+import {safeVolumeInteriorLens} from './volume-interior-camera.js';
+test('the physical eye and look ray agree at every allowed cave pitch on genuine supported floor positions',()=>{
+ let samples=0,frames=0,maxOffset=0;
+ for(const seed of [7,512,117167442]){const w=createPlanetVolume(seed);for(const q of [...w.mouth.tunnel,...w.mouth.branches.flatMap(b=>b.path)]){
+  const n=vnorm(q),hit=raycastVolume(w,vadd(q,vscale(n,10)),vscale(n,-1),140);if(!hit)continue;const pos=vadd(hit.point,vscale(n,1.2));if(!volumeCanOccupy(w,pos)||volumeDepth(w,pos)<35)continue;
+  const a=createVolumePlayer(w,{position:pos});samples++;
+  for(const yaw of [0,.9,2,3.14,-1.7]){const rig={};for(let k=0;k<=27;k++){
+   const pitch=-.88+k*.075,c=makeVolumePhysicalDollyCamera(w,a,rig,{yaw,pitch,distance:230,dt:50});frames++;
+   assert.equal(c.eyePitch,c.pitch);assert.ok(sampleVolumeDensity(w,c.eye)<0,'actual eye remains in air');
+   const anchor=vadd(a.position,vscale(a.frame.up,rig.dollyAnchorHeight??15)),projected=projectPlanetPoint(c,anchor);assert.ok(projected,'body anchor stays in front of camera');assert.ok(vlength(vsub(anchor,c.target))<1e-8);
+   if(k%4===0)assert.ok(safeVolumeInteriorLens(w,c,a.position,projected.scale).interiorNearClear,'near-plane corners remain in real air');
+   maxOffset=Math.max(maxOffset,Math.hypot(projected.x-c.width/2,projected.y-c.height/2));assert.ok(maxOffset<.001,'body anchor remains central at extreme look angles');
+  }}
+ }}
+ assert.ok(samples>=50&&frames>=7000);console.log('CAVE_ORBIT_ANCHOR',JSON.stringify({samples,frames,maxOffset}));
+});

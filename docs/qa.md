@@ -302,3 +302,6 @@ Run the ordinary campaign driver from the actual departed seed checkpoint, with 
 
 ### Cave decor support cache 0.1.61
 The actual starter tunnel regression compares cached and uncached candidates across a walk, excavates a real support and validates the regenerated set, then changes worlds. The cache retains only immutable per-site supports and materials between geometry revisions, not physical line-of-sight decisions. A separate local comparison against 0.1.60 on 24 points of seed 117167442 produced identical candidate IDs, positions, normals, materials and order, with repeat CPU preparation 116–138 ms vs 6–8 ms. No GPU claim.
+
+### Physical cave orbit alignment 0.1.62
+The actual physical dolly uses the requested ray for both eye and view, with the legal body anchor as the camera target. A comparison over 60 supported positions in seeds 7, 512 and 117167442, five headings and 28 pitches (8400 poses), found 300 offscreen body anchors in the previous variant, zero afterward; zero solid eyes in either. Near-plane checks at representative pitches also remained in air. The older bent excavated tunnel regression still passes. The camera may naturally crop feet at very close upward angles, not a rescaled sprite.
