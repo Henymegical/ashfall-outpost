@@ -69,7 +69,7 @@ void main(){
   if(f>.01){vec2 uv=vec2(dot(n,uFieldRight),dot(n,uFieldForward))*uFieldRadius/(f*uFieldSpan)+.5;
    if(uv.x>0.&&uv.x<1.&&uv.y>0.&&uv.y<1.)localLight+=texture2D(uField,uv).rgb;}}
  for(int i=0;i<8;i++){if(i>=uLightCount)break;float d=distance(vWorld,uLights[i])/max(1.,uLightRadius[i]);localLight+=exp(-d*d*2.35)*uLightStrength[i]*uLightColor[i];}
- if(vLayer<.5&&(kind<.5||(kind>3.5&&kind<4.5)||kind>6.5))color*=starObjectTint(normalize(vWorld),uStar,uCut);
+ if(vLayer<.5&&(kind<.5||(kind>3.5&&kind<4.5)||kind>6.5))color*=starObjectTint(normalize(vWorld),uStar,0.);
  // Dust, pollen and mineral chips scatter only existing direct light.
  // Sparks and glowing spores keep their own emissions; no new emitters.
  if(vLayer>.5&&uHeadActive>.5&&(kind<.5||(kind>3.5&&kind<4.5)||kind>6.5)){

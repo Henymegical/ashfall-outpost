@@ -8,7 +8,7 @@ import {vnorm} from '../shared/simulation/planet-volume.js';
 // The explorer uses the exact same procedural pose, painted into a tiny
 // coherent texture before the terrain-depth test, not independently
 // interleaved Graphics scanlines. The physical collision is unchanged.
-export function createVolumeHumanPoseView(scene){return createVolumeFaunaPoseView(scene,'human');}
+export function createVolumeHumanPoseView(scene){const view=createVolumeFaunaPoseView(scene,'human');view.volumeHumanPose=true;return view;}
 export function prepareVolumeHumanPose(view,fog=0){applyVolumeGraphicsFog(view,fog);}
 export function finishVolumeHumanPose(view,state,position,q,depth){
  view.setVisible(true).setScale(q.scale*(view.volumeFaunaPixelStep??1)).setDepth(depth);view.volumePhysicalScale=q.scale;

@@ -10,6 +10,12 @@ export function volumeLodSeam(id,ready){
 }
 export const volumeLodSeamGLSL=()=>`
 uniform vec3 uChunkMin,uChunkEdgeLow,uChunkEdgeHigh;
+// At the horizon the two relief levels can be many screen pixels apart.
+// Keep installed near triangles opaque rather than dithering the top skin
+// into the lower shell and exposing underground geometry.
+float volumeGrazingExterior(vec3 player,vec3 view,float depth,float cutaway){
+ return step(depth,18.)*step(cutaway,.06)*(1.-smoothstep(.20,.45,-dot(normalize(player),view)));
+}
 float volumeLodEdgeBlend(vec3 point){
  vec3 local=clamp(point-uChunkMin,vec3(0.),vec3(${VOLUME_CHUNK}.));
  // Vertical chunk boundaries should not dissolve the top of a flat planet

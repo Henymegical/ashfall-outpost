@@ -50,3 +50,9 @@ test('camera-facing procedural fauna interaction respects actual raised terrain 
 test('moving fauna cosmetic support recovers shallow embedded feet without changing authoritative coordinate or defeating distant ridge',async()=>{
  const {volumeFaunaVisualSupport,createVolumeFaunaDepthProjector}=await import('./volume-surface-depth.js');const {sampleVolumeDensity}=await import('../shared/simulation/planet-volume.js');const world=createPlanetVolume(7),point=[436.6011493109116,103.13888889837314,3083.0345516365437],copy=[...point],lifted=volumeFaunaVisualSupport(world,point);assert.deepEqual(point,copy);assert.ok(sampleVolumeDensity(world,lifted)<=-2.1);assert.ok(vlength(vsub(lifted,point))<=18);const far=vadd(point,vscale(vnorm(point),40));assert.deepEqual(volumeFaunaVisualSupport(world,far),far);const c=makePlanetCamera([0,0,3072],planetTangentBasis([0,0,3072]),{yaw:Math.PI/4,pitch:.7,distance:580,perspective:.16}),normal=volumeSurfaceSupportNormal(world,lifted),q=projectPlanetPoint(c,lifted),depth=createVolumeFaunaDepthProjector(c,lifted,normal,11);for(const x of [-25,0,25])for(const y of [-30,-10,4])assert.ok(q.z-depth(x,y)<24);
 });
+
+test('explorer overhead depth follows actual body height rather than hiding the upper rows in its own support',async()=>{
+ const {createVolumeHumanDepthProjector,createVolumeFaunaDepthProjector}=await import('./volume-surface-depth.js'),p=[0,0,3072],frame=planetTangentBasis(p),c=makePlanetCamera(p,frame,{pitch:Math.PI*17/36,perspective:.16,distance:580}),q=projectPlanetPoint(c,p),old=createVolumeFaunaDepthProjector(c,p,vnorm(p),9),human=createVolumeHumanDepthProjector(c,p,vnorm(p),9,30);
+ assert.ok(human(0,-29)<old(0,-29)-15);assert.ok(Math.abs(human(0,-29)-(q.z+29*vdot(c.view,frame.up)-4.5))<1e-8);
+ assert.ok(human(0,0)<=q.z&&q.z-human(0,0)<20);assert.ok(human(0,-40)>=q.z-35);
+});

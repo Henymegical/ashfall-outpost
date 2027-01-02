@@ -1,6 +1,6 @@
 import {createVolumeHumanPoseView,prepareVolumeHumanPose,finishVolumeHumanPose,hideVolumeHumanPose} from './volume-player-visual.js';
 import {volumeEcologyDetails} from './volume-ecology-status.js';
-import {volumeStarTint} from './volume-star-visual.js';
+import {volumeStarTint,volumeLocalStarCut} from './volume-star-visual.js';
 import {campaignSaveStorage,loadLocalCampaignSave,commitCampaignTravel,resetCampaignWorld} from './volume-campaign-storage.js';
 import {campaignRiftSeed,CAMPAIGN_CARGO_LIMIT} from '../shared/simulation/volume-campaign.js';
 import {createMatch,addPlayer} from '../shared/simulation/match.js';
@@ -150,7 +150,7 @@ export function attachVolumeSession(scene,state){
   for(const view of peerViews.values()){
    const p=view.volumePeer;view.volumeRender=vadd(view.volumeRender,vscale(vsub(p.position,view.volumeRender),1-Math.exp(-Math.max(1,Math.min(60,time-(view.volumeTime??time-16)))/65)));view.volumeTime=time;const q=projectPlanetPoint(state.camera,view.volumeRender),visible=q&&vlength(vsub(p.position,actor.position))<850&&(volumeDepth(world,view.volumeRender)<40||state.renderer.isSectionVisible(vadd(view.volumeRender,vscale(vnorm(view.volumeRender),12)),state.camera));
    if(!visible){hideVolumeHumanPose(view);continue;}
-   view.volumeStarTint=volumeDepth(world,view.volumeRender)>40&&state.camera.cutaway>.25?(state.caveExposure?.sample(view,view.volumeRender,16)??[1,1,1]):volumeStarTint(view.volumeRender,state.camera.starDirection,state.camera.cutaway,state.starExposure?.sample(view,view.volumeRender,16)??1,state.surfaceLightField);view.volumeStarAir=state.camera.starAir;prepareVolumeHumanPose(view,volumeDepth(world,view.volumeRender)>40?0:volumeFogAt(state,view.volumeRender));const facing=p.facingWorld?projectPlanetFacing(state.camera,view.volumeRender,p.facingWorld):{x:p.facing[0],y:p.facing[1]};placeActor(view,{x:q.x,y:q.y},facing,false,{equipment:p.mining?'drill':'carbine',moving:p.moving,moveFacing:facing,mining:p.mining/1100,time});finishVolumeHumanPose(view,state,view.volumeRender,q,volumeRenderDepth(state.camera,q,.02));
+   view.volumeStarTint=volumeDepth(world,view.volumeRender)>40?(state.caveExposure?.sample(view,view.volumeRender,16)??[1,1,1]):volumeStarTint(view.volumeRender,state.camera.starDirection,volumeLocalStarCut(world,view.volumeRender),state.starExposure?.sample(view,view.volumeRender,16)??1,state.surfaceLightField);view.volumeStarAir=state.camera.starAir;prepareVolumeHumanPose(view,volumeDepth(world,view.volumeRender)>40?0:volumeFogAt(state,view.volumeRender));const facing=p.facingWorld?projectPlanetFacing(state.camera,view.volumeRender,p.facingWorld):{x:p.facing[0],y:p.facing[1]};placeActor(view,{x:q.x,y:q.y},facing,false,{equipment:p.mining?'drill':'carbine',moving:p.moving,moveFacing:facing,mining:p.mining/1100,time});finishVolumeHumanPose(view,state,view.volumeRender,q,volumeRenderDepth(state.camera,q,.02));
   }
  };
  scene.startWave=()=>state.dispatch('start-wave');scene.repair=()=>state.dispatch('repair',{},()=> 'Ремонт выполнен');scene.useFieldMedgel=()=>state.dispatch('medgel-use');

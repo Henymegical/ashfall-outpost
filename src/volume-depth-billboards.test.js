@@ -26,8 +26,8 @@ test('support depth follows slope across screen rays without changing outward sc
  for(const pitch of [.52,.78,1.48])for(const yaw of [0,Math.PI/2,Math.PI,3*Math.PI/2]){
   const cam=makePlanetCamera(p,frame,{yaw,pitch,perspective:.16,distance:580}),q=volumeRootedBillboard(cam,p,normal);assert.equal(q.length,24*6);
   for(let i=0;i<q.length;i+=6){const pos=Array.from(q.subarray(i,i+3)),bias=q[i+5],xy=projectPlanetPoint(cam,pos),ray=planetScreenRay(cam,xy.x,xy.y),proxy=vadd(pos,vscale(ray.direction,-bias/vdot(ray.direction,cam.view)));
-   assert.ok(bias>=0&&bias<=CAVE_SUPPORT_DEPTH_LIMIT+.001);const projected=projectPlanetPoint(cam,proxy);assert.ok(Math.abs(projected.x-xy.x)<.001&&Math.abs(projected.y-xy.y)<.001,'depth correction never slides the picture');
-   if(bias>.01&&bias<CAVE_SUPPORT_DEPTH_LIMIT-.01){corrected++;const y=CAVE_ART_BOUNDS.top+(CAVE_ART_BOUNDS.bottom-CAVE_ART_BOUNDS.top)*q[i+4],signed=vdot(vsub(proxy,p),normal);assert.ok(Math.abs(signed-(2.1+Math.max(0,-y)*.12))<.002,'depth proxy on outward side of actual floor plane');}
+   assert.ok(Math.abs(bias)<=CAVE_SUPPORT_DEPTH_LIMIT+.001);const projected=projectPlanetPoint(cam,proxy);assert.ok(Math.abs(projected.x-xy.x)<.001&&Math.abs(projected.y-xy.y)<.001,'depth correction never slides the picture');
+   {const y=CAVE_ART_BOUNDS.top+(CAVE_ART_BOUNDS.bottom-CAVE_ART_BOUNDS.top)*q[i+4],physical=-Math.min(30,Math.max(0,-y))*vdot(vnorm(p),cam.view),contact=bias-physical;assert.ok(contact>=-.002&&contact<=4.002,'only bounded root contact beyond actual physical height');if(bias>.01)corrected++;}
   }
  }
  assert.ok(corrected>35,'many actual slope-facing vertices corrected');

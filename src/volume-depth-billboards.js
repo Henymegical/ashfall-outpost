@@ -17,24 +17,20 @@ export function volumeBillboardQuad(camera,p,bounds=CAVE_ART_BOUNDS){
  const a=at(bounds.left,bounds.top),b=at(bounds.right,bounds.top),c=at(bounds.left,bounds.bottom),d=at(bounds.right,bounds.bottom);
  return new Float32Array([...a,0,0,...c,0,1,...b,1,0,...b,1,0,...c,0,1,...d,1,1]);
 }
-// Keep the artwork truly camera-facing, but use a local contact-depth
-// proxy for terrain-attached decor. A constant view depth can bury half
-// the sprite inside its own steep support. The screen position is never
-// moved: only depth along that precise hybrid perspective ray is adjusted
-// toward the outward side of the physical floor plane. Nearby independent
-// walls still win the ordinary depth test. Bound the adjustment to one
-// plant-sized footprint and decline grazing/back-facing support planes.
-export const CAVE_SUPPORT_DEPTH_LIMIT=64;
+// Keep the billboard facing the camera, but assign pixel depth to the
+// physical rooted height instead of pushing its plane up to 64 world units
+// across an unrelated cave wall. Only a tiny contact correction is allowed.
+export const CAVE_SUPPORT_DEPTH_LIMIT=38;
 export function volumeRootedBillboard(camera,p,normal,bounds=CAVE_ART_BOUNDS){
- if(!normal){const q=volumeBillboardQuad(camera,p,bounds),out=new Float32Array(36);for(let i=0;i<6;i++)out.set(q.subarray(i*5,i*5+5),i*6);return out;}
- const n=vnorm(normal),radial=vnorm(p),anchor=vadd(p,vscale(radial,1.8)),relative=vsub(anchor,camera.eye),z=vdot(relative,camera.view),w=camera.distance*(1-(camera.perspective??1))+z*(camera.perspective??1),x0=vdot(relative,camera.right),y0=vdot(relative,camera.up),rn=vdot(camera.right,n),un=vdot(camera.up,n),vn=vdot(camera.view,n),base=1.8*vdot(radial,n),blend=(camera.perspective??1)/Math.max(1,w);
+ const radial=vnorm(p),n=vnorm(normal??radial),anchor=vadd(p,vscale(radial,1.8)),relative=vsub(anchor,camera.eye),z=vdot(relative,camera.view),w=camera.distance*(1-(camera.perspective??1))+z*(camera.perspective??1),x0=vdot(relative,camera.right),y0=vdot(relative,camera.up),rn=vdot(camera.right,n),un=vdot(camera.up,n),vn=vdot(camera.view,n),base=1.8*vdot(radial,n),blend=(camera.perspective??1)/Math.max(1,w),vertical=vdot(radial,camera.view);
  const vertex=(x,y)=>{
-  const pos=vadd(anchor,vadd(vscale(camera.right,x),vscale(camera.up,-y))),signed=base+x*rn-y*un,den=vn+blend*((x0+x)*rn+(y0-y)*un),need=2.1+Math.max(0,-y)*.12-signed;
-  const bias=den<-.14&&need>0?Math.min(CAVE_SUPPORT_DEPTH_LIMIT,need/-den):0;
+  const pos=vadd(anchor,vadd(vscale(camera.right,x),vscale(camera.up,-y))),signed=base+x*rn-y*un,den=vn+blend*((x0+x)*rn+(y0-y)*un),need=2.1-signed;
+  // Only proximity to the physical support is corrected, not an arbitrary
+  // extrapolation of that plane across the whole cave.
+  const contact=den<-.14&&need>0?Math.min(4,need/-den):0,height=Math.max(0,Math.min(30,-y));
+  const bias=Math.max(-CAVE_SUPPORT_DEPTH_LIMIT,Math.min(CAVE_SUPPORT_DEPTH_LIMIT,-height*vertical+contact));
   return [...pos,(x-bounds.left)/(bounds.right-bounds.left),(y-bounds.top)/(bounds.bottom-bounds.top),bias];
  };
- // A small 2x2 grid avoids interpolating a single correction across the
- // whole silhouette. It still shares one atlas and one draw call.
  const xs=[bounds.left,(bounds.left+bounds.right)*.5,bounds.right],ys=[bounds.top,Math.max(bounds.top+1,Math.min(bounds.bottom-1,0)),bounds.bottom],nodes=ys.map(y=>xs.map(x=>vertex(x,y))),out=new Float32Array(24*6);let i=0;
  for(let y=0;y<2;y++)for(let x=0;x<2;x++){const a=nodes[y][x],b=nodes[y][x+1],c=nodes[y+1][x],d=nodes[y+1][x+1];for(const q of [a,c,b,b,c,d]){out.set(q,i);i+=6;}}
  return out;

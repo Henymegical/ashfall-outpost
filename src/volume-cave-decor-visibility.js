@@ -1,0 +1,27 @@
+import {vnorm,vadd,vscale,vsub,vlength,vdot,sampleVolumeDensity} from '../shared/simulation/planet-volume.js';
+import {volumeCameraPointVisible} from './volume-surface-depth.js';
+// Independent rock can be closer than the entire physical plant. Only
+// sample the small real rooted body, never its camera-facing screen card.
+export function caveDecorPhysicalSamples(p,camera){
+ const up=vnorm(p.point),right=vnorm(vsub(camera.right,vscale(up,vdot(camera.right,up)))),height=p.type==='prism'?27:p.type==='mat'||p.type==='shale'||p.type==='mineral'?11:20;
+ const root=vadd(p.point,vscale(p.normal??up,2.4));
+ return [vadd(root,vscale(up,height*.55)),vadd(root,vscale(up,2)),vadd(root,vscale(up,height)),vadd(vadd(root,vscale(up,height*.52)),vscale(right,10)),vadd(vadd(root,vscale(up,height*.52)),vscale(right,-10))];
+}
+export function caveDecorPhysicalVisible(world,camera,p,ray=volumeCameraPointVisible,density=sampleVolumeDensity){
+ return caveDecorPhysicalSamples(p,camera).some(point=>density(world,point)<0&&ray(world,camera,point));
+}
+// Reuse views only over a small camera movement. Unchecked new objects
+// wait one bounded frame instead of leaking through a missing depth surface.
+export function createCaveDecorVisibility(world,{maxChecks=24,ray=volumeCameraPointVisible}={}){
+ let camera=null,revision=0,now=0,budget=0,sampled=0,hidden=0,limited=0;
+ const valid=(record,p,far=false)=>record&&record.revision===revision&&vlength(vsub(record.point,p.point))<1&&vlength(vsub(record.eye,camera.eye))<(far?10:4)&&vdot(record.view,camera.view)>(far?.997:.9994)&&Math.abs(record.scale-camera.scale)<(far?18:7)&&now-record.now<(far?180:125);
+ return {begin(c,rev,time){camera=c;revision=rev;now=time;budget=maxChecks;sampled=hidden=limited=0;},
+  visible(p){
+   if(!camera?.interior)return true;
+   if(valid(p.physicalSight,p))return p.physicalSight.visible;
+   if(budget<=0){limited++;return valid(p.physicalSight,p,true)?p.physicalSight.visible:false;}
+   budget--;sampled++;const visible=caveDecorPhysicalVisible(world,camera,p,ray);if(!visible)hidden++;
+   p.physicalSight={visible,revision,now,point:[...p.point],eye:[...camera.eye],view:[...camera.view],scale:camera.scale};return visible;
+  },get metrics(){return {sampled,hidden,limited};}
+ };
+}

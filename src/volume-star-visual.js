@@ -1,3 +1,4 @@
+import {volumeDepth} from '../shared/simulation/planet-volume.js';
 import {sampleSurfaceLight} from './volume-surface-light-field.js';
 import {volumeStarIllumination,volumeStarObjectTint,VOLUME_STAR_INITIAL} from '../shared/simulation/volume-star-light.js';
 // One world-space optical palette. Day air remains close to the existing
@@ -7,6 +8,11 @@ export function volumeStarAir(point,direction=VOLUME_STAR_INITIAL){
  const {day,warmth}=volumeStarIllumination(point,direction);
  return [.072+day*(.151+.025*warmth),.092+day*.179,.145+day*(.169-.025*warmth)];
 }
+// The observer crossing an entrance does not switch off the star for
+// objects still outdoors. Use real local depth for reflected light, and
+// retain the local shadow map while the nearby surface can be visible.
+export function volumeLocalStarCut(world,point){return Math.max(0,Math.min(1,(volumeDepth(world,point)-15)/85));}
+export function volumeStarShadowNeeded(camera,depth){return camera?.starShadows!==false&&(camera?.orbitBlend??0)<.85&&depth<180;}
 export function volumeStarTint(point,direction=VOLUME_STAR_INITIAL,cut=0,exposure=1,field=null){const tint=volumeStarObjectTint(point,direction,cut),day=volumeStarIllumination(point,direction).day,local=cut<.65&&field?.count?sampleSurfaceLight(field,point):null;return tint.map((v,i)=>{const a=v*(1-.23*(1-exposure)*day*(1-cut));return local?a+(1-a)*Math.min(.9,local[i]*2.6)*(1-cut):a;});}
 export const starTintHex=rgb=>(Math.round(rgb[0]*255)<<16)|(Math.round(rgb[1]*255)<<8)|Math.round(rgb[2]*255);
 export const multiplyStarColor=(color,rgb)=>rgb?((Math.round((color>>16&255)*rgb[0])<<16)|(Math.round((color>>8&255)*rgb[1])<<8)|Math.round((color&255)*rgb[2])):color;

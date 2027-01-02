@@ -26,7 +26,7 @@ void main(){
  gl_Position=vec4(dot(r,uRight)*2.*uScale/uSize.x,dot(r,uUp)*2.*uScale/uSize.y,volumeClipZ(z,w,uNear,uFar,uDistance,uPerspective,bias),w);vWorld=aPosition;
 }`;
 const fragment=`
-precision highp float;varying vec3 vWorld;uniform vec3 uPlayer,uSectionCenter,uCutSlope,uCutRear;
+precision highp float;varying vec3 vWorld;uniform vec3 uPlayer,uSectionCenter,uCutSlope,uCutRear,uView;
 uniform float uMode,uMeshFade,uCut,uDepth,uCutaway,uRoof,uCavePass,uWalkSection,uSectionBase,uSectionSide,uSectionStep;
 uniform vec3 uSectionRadial,uSectionRight,uSectionForward;uniform sampler2D uSectionRoof;
 uniform vec4 uMouthCuts[2];
@@ -53,13 +53,13 @@ void main(){
   gl_FragColor=vec4(0.);return;
  }
 
- if(uMode<.5&&uMeshFade<.999&&distance(vWorld,uPlayer)>190.&&h(floor(vWorld/3.2))>uMeshFade)discard;
+ if(uMode<.5&&uMeshFade<.999&&distance(vWorld,uPlayer)>190.&&h(floor(vWorld/3.2))>mix(uMeshFade,1.,volumeGrazingExterior(uPlayer,uView,uDepth,uCutaway)))discard;
  float height=length(vWorld)-length(uSectionCenter)-dot(vWorld-uSectionCenter,uCutSlope)-clamp(dot(vWorld-uSectionCenter,uCutRear),0.,100.)*.26;
  float clipRoof=uRoof+300.*(1.-smoothstep(.10,.88,uCutaway));
  float fade=smoothstep(clipRoof-4.,clipRoof+5.,height)*step(.06,uCutaway);
  if(fade>h(floor(vWorld/3.2)))discard;
  float depth=max(0.,3072.-length(vWorld));
- if(uMode<.5&&uDepth<18.){float radialBlend=depth<32.?smoothstep(uCut+140.,uCut+420.,distance(vWorld,uPlayer)):0.;float seam=uCutaway<.05?volumeLodEdgeBlend(vWorld)*smoothstep(160.,230.,distance(vWorld,uPlayer)):0.;float blend=max(radialBlend,seam)*(1.-mouthCoverage);if(blend>h(floor(vWorld/3.2)))discard;}
+ if(uMode<.5&&uDepth<18.){float radialBlend=depth<32.?smoothstep(uCut+140.,uCut+420.,distance(vWorld,uPlayer)):0.;float seam=uCutaway<.05?volumeLodEdgeBlend(vWorld)*smoothstep(160.,230.,distance(vWorld,uPlayer)):0.;float blend=max(radialBlend,seam)*(1.-mouthCoverage)*(1.-volumeGrazingExterior(uPlayer,uView,uDepth,uCutaway));if(blend>h(floor(vWorld/3.2)))discard;}
  gl_FragColor=vec4(0.);
 }`;
 function compile(gl,type,src){const s=gl.createShader(type);gl.shaderSource(s,src);gl.compileShader(s);if(!gl.getShaderParameter(s,gl.COMPILE_STATUS))throw Error(gl.getShaderInfoLog(s));return s;}
@@ -134,6 +134,14 @@ export function volumeFaunaVisualSupport(world,point,maxLift=18){const up=vnorm(
 // from shearing the low torso into scanlines. The separate hillside depth
 // still wins beyond its bounded contact footprint.
 export function createVolumeFaunaDepthProjector(camera,point,normal,radius){const base=createVolumeSurfaceDepthProjector(camera,point,normal),padding=Math.max(2,Math.min(7,(radius??8)*.55));return (x,y)=>Math.max(camera.near+.01,base(x,y)-padding);}
+// A screen-facing explorer keeps the full original art even overhead, but
+// its depth follows the physical upright capsule. Treating every row as
+// the feet-plane buries the helmet/torso in the player's own hillside.
+// This is depth only: collision, art position, size and pixels stay fixed.
+export function createVolumeHumanDepthProjector(camera,point,normal,radius=9,height=30){
+ const base=createVolumeFaunaDepthProjector(camera,point,normal,radius),radial=vnorm(point),z=vdot(vsub(point,camera.eye),camera.view),vertical=vdot(camera.view,radial);
+ return (x,y)=>{const h=Math.max(0,Math.min(height,-y)),physical=z+h*vertical-Math.min(4.5,radius*.5);return Math.max(camera.near+.01,Math.min(base(x,y),physical));};
+}
 export function volumeSurfaceSpriteDepth(camera,point,normal,x,y){return createVolumeSurfaceDepthProjector(camera,point,normal)(x,y);}
 export function encodeVolumeSpriteDepth(camera,z,fog){
  // 8 bits of haze and a normalized depth fraction, independently decoded
@@ -152,7 +160,7 @@ export function bindVolumeSurfaceDepthSprite(view,state,point,normal,projection,
   if(!state.surfaceDepthReady||!input||!c||src.alpha<=0||src.pipeline?.name!=='ExostratumVolumeDistanceFog')return original.call(src,renderer,src,camera,parentMatrix);
   const texture=src.frame,originX=src.displayOriginX,originY=src.displayOriginY,width=texture.cutWidth,height=texture.cutHeight,alpha=Math.max(0,Math.min(1,src.alpha*(camera.alpha??1)));
   const tint=(((alpha*255|0)<<24)|(src.volumeStarTint?starTintHex(src.volumeStarTint):0xffffff))>>>0,m=camera.matrix,r=src.rotation??0,cos=Math.cos(r),sin=Math.sin(r),scale=Math.max(.001,input.projection.scale),ox=src.x-camera.scrollX*(src.scrollFactorX??1),oy=src.y-camera.scrollY*(src.scrollFactorY??1);
-  const depth=input.bodyRadius>0?createVolumeFaunaDepthProjector(c,input.point,input.normal,input.bodyRadius):createVolumeSurfaceDepthProjector(c,input.point,input.normal);
+  const depth=src.volumeHumanPose?createVolumeHumanDepthProjector(c,input.point,input.normal,input.bodyRadius):input.bodyRadius>0?createVolumeFaunaDepthProjector(c,input.point,input.normal,input.bodyRadius):createVolumeSurfaceDepthProjector(c,input.point,input.normal);
   const at=(u,v)=>{const dx=(u*width-originX)*src.scaleX,dy=(v*height-originY)*src.scaleY,x=dx*cos-dy*sin,y=dx*sin+dy*cos,z=depth(x/scale,y/scale);return {x:m.getX(ox+x,oy+y),y:m.getY(ox+x,oy+y),u:texture.u0+(texture.u1-texture.u0)*u,v:texture.v0+(texture.v1-texture.v0)*v,flag:encodeVolumeSpriteDepth(c,z,src.volumeFog??0)};};
   // Live animal poses have a small irregular opaque extent and a nonlinear
   // support depth. Tessellate that extent (not the transparent canvas) in
