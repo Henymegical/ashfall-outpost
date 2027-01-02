@@ -9,9 +9,16 @@ export const INTERIOR_PITCH=2*Math.PI/9;
 const MIN_EYE_PITCH=Math.PI/9,MAX_EYE_PITCH=Math.PI/3;
 export const INTERIOR_MIN_PITCH=-Math.PI*.29,INTERIOR_MAX_PITCH=Math.PI*.38;
 export const createInteriorCameraRig=()=>({distance:null,probe:null});
-export function interiorAvatarScale(outerScale,amount,current,dt=16){
- const target=outerScale*(1+(Math.min(3.3,outerScale*1.76)/Math.max(.001,outerScale)-1)*smooth(clamp(amount,0,1)));
- return Number.isFinite(current)?current+(target-current)*(1-Math.exp(-clamp(dt,0,100)/130)):target;
+// Fix the projected physical scale at the actor plane. The entire scene
+// uses this lens, not an independently rescaled sprite. Actual camera-eye
+// clearance and real occlusion are unchanged, and zoom remains user-driven.
+export function stabilizeVolumeCameraScale(camera,position,pixelsPerUnit){
+ const z=vdot(vsub(position,camera.eye),camera.view),perspective=camera.perspective??1;
+ const fallback=vdot(vsub(camera.target,camera.eye),camera.view);
+ const depth=z>camera.near?z:fallback;
+ const w=camera.distance*(1-perspective)+depth*perspective;
+ if(!Number.isFinite(w)||w<=.01||!Number.isFinite(pixelsPerUnit)||pixelsPerUnit<=0)return camera;
+ return {...camera,scale:w*pixelsPerUnit};
 }
 export const CAVE_CAMERA_PREF='exostratum.caveCamera.v1';
 // New players get the physical cave view. The old section remains an

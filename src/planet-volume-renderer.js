@@ -15,7 +15,7 @@ import {createVolumeDepthBillboards} from './volume-depth-billboards.js';
 import {mouthAwareFarMesh} from './volume-mouth-lod.js';
 import {createVolumeClimateAtlas} from '../shared/simulation/volume-biome.js';
 import {sectionApertureVisible} from '../shared/simulation/volume-section-connectivity.js';
-import {volumeLodSeam,volumeLodSeamGLSL,volumePreparedMouthGLSL} from './volume-lod-seam.js';
+import {volumeLodSeam,volumeLodSeamGLSL,volumePreparedMouthGLSL,readyVolumeBackdropCut} from './volume-lod-seam.js';
 import {createVolumeMaterialPixels} from './volume-material.js';
 import {VOLUME_CHUNK,VOLUME_RADIUS,planetSurfaceRadius,volumeDepth,volumeChunkKey,serializePlanetVolume,vnorm,vscale,vsub,vadd,vlength,vdot} from '../shared/simulation/planet-volume.js';
 import {meshVolumeChunk,meshVolumeSection} from '../shared/simulation/planet-volume-mesh.js';
@@ -44,6 +44,7 @@ void main(){
 }`;
 const fragment=`
 precision highp float;varying vec3 vWorld;varying vec3 vNormal;varying vec3 vColor;varying float vDistance;
+uniform float uScale,uCameraDistance,uPerspective;
 uniform vec3 uStar,uAir;
 uniform sampler2D uSurfaceLightField;uniform float uSurfaceLightActive,uSurfaceLightRadius,uSurfaceLightSpan;uniform vec3 uSurfaceLightRadial,uSurfaceLightRight,uSurfaceLightForward;
 uniform vec3 uPlayer;uniform float uCut;uniform float uMode;uniform float uDepth;uniform float uCutaway;uniform vec3 uView;uniform vec3 uCutSlope;uniform vec3 uCutRear;uniform vec3 uSectionCenter;uniform float uRoof;uniform vec3 uLights[8];uniform float uLightStrength[8];uniform vec3 uLightColor[8];uniform float uLightRadius[8];uniform int uLightCount;uniform float uFog;uniform float uOrbitBlend;uniform float uTime;uniform float uGrade;uniform float uGrain;uniform sampler2D uSectionRoof;uniform float uWalkSection;uniform float uSectionBase;uniform float uSectionSide;uniform float uSectionStep;uniform vec3 uSectionRadial;uniform vec3 uSectionRight;uniform vec3 uSectionForward;uniform sampler2D uMaterial;uniform sampler2D uClimate;uniform float uClimateSize;uniform float uMeshFade;uniform vec4 uMouthVisual[2];uniform vec4 uMouthDirections[2];uniform vec4 uMouthCuts[2];
@@ -144,7 +145,12 @@ void main(){
  else if(weight.y>.86)detail=texture2D(uMaterial,texPoint.xz).rgb;
  else if(weight.z>.86)detail=texture2D(uMaterial,texPoint.xy).rgb;
  else detail=texture2D(uMaterial,texPoint.yz).rgb*weight.x+texture2D(uMaterial,texPoint.xz).rgb*weight.y+texture2D(uMaterial,texPoint.xy).rgb*weight.z;
- float grain=(detail.r-.5)*.49+(h(floor(vWorld/3.2))-.5)*.013;
+ // At grazing angles a close texel can cover dozens of screen pixels.
+ // Keep world-anchored pixel coordinates but soften its contrast there;
+ // never stretch/rotate a texture in screen-space or remove the real wall.
+ float texelPixels=1.8*uScale/max(1.,mix(uCameraDistance,vDistance,uPerspective));
+ float nearTexture=smoothstep(4.,15.,texelPixels);
+ float grain=(detail.r-.5)*.49*mix(1.,.34,nearTexture)+(h(floor(vWorld/3.2))-.5)*.013;
  float nominalDepth=max(0.0,3072.0-length(vWorld));
  if(uMode<.5&&uDepth<18.0){float radialBlend=nominalDepth<32.?smoothstep(uCut+140.0,uCut+420.0,distance(vWorld,uPlayer)):0.;float seam=uCutaway<.05?volumeLodEdgeBlend(vWorld)*smoothstep(160.,230.,distance(vWorld,uPlayer)):0.;float blend=max(radialBlend,seam)*(1.-mouthCoverage);if(blend>h(floor(vWorld/3.2)))discard;}
  // The scene-depth/LOD mask above deliberately matches the Phaser depth
@@ -152,6 +158,10 @@ void main(){
  // a valley below nominal sea radius is still exterior, not a cave.
  vec4 climateField=biomeClimate(radial);float depth=max(0.,3072.+climateField.a*255.-128.-length(vWorld));
  float underground=smoothstep(35.0,190.0,depth);
+ // Freshly exposed steep rock, including open pits, is not a painted
+ // extension of the biome's topsoil. Real geometry and material remain.
+ float exposedRock=smoothstep(5.,30.,depth)*(1.-smoothstep(.38,.85,dot(n,radial)));
+ float rockMaterial=max(underground,exposedRock*.72);
  // Distinct mineral and moisture fields break the uniform purple plane.
  // Stable XYZ fields follow the actual terrain through every rotation.
  float broad=sin(dot(vWorld,vec3(.006,.004,.007)))*cos(dot(vWorld,vec3(.003,-.008,.005)));
@@ -170,7 +180,7 @@ void main(){
 
  float veins=sin(depth*.09+sin(dot(vWorld,vec3(.024,.014,.017)))*1.6);
  float strata=smoothstep(.72,.95,veins);
- vec3 base=mix(surface,rock,underground)+vec3(.028,.019,.027)*broad;
+ vec3 base=mix(surface,rock,rockMaterial)+vec3(.028,.019,.027)*broad;
  // Material accents appear as sparse embedded mineral grains, not large
  // flat triangular patches following the mesh tessellation.
  float speckle=smoothstep(.66,.93,h(floor(vWorld/7.0)));
@@ -228,7 +238,7 @@ void main(){
  color=mix(color,color*starTerrainLight(radial,n,uStar,uMode<.5?starShadowVisibility(vWorld,n):1.)/max(.48,shade),exterior);
  // Coloured micro-art remains crisp, but gentle in underground stone.
  if(uMode>.5&&uMode<1.5){float inset=smoothstep(.43,.88,vColor.b);color=mix(color,color*vec3(.58,.63,.74)+vec3(.008,.009,.015),inset*.78);}
- color+=(detail-vec3(detail.r))*(.51-.25*underground);
+ color+=(detail-vec3(detail.r))*(.51-.25*rockMaterial)*mix(1.,.28,nearTexture);
  float lowerShade=clamp((3072.0-length(vWorld))/54.0,-.8,1.0);
  color+=vec3(.016,.022,.028)*max(0.0,-lowerShade)*(1.0-underground);
  // Broad indirect cave visibility remains, but the near warm reflection
@@ -406,18 +416,7 @@ export function createVolumeTerrainRenderer(canvas,world){
   if(!worker){try{worker=new Worker(new URL('./planet-volume-worker.js',import.meta.url),{type:'module'});worker.onmessage=({data})=>{if(!pending||data.token!==pending.token)return;const old=pending;pending=null;if(data.mesh&&old.epoch===epoch&&desired.has(data.id)){data.mesh.revision=world.revisions.get(data.id)??0;ready.set(data.id,data.mesh);received++;}else if(data.error)console.warn('Volume chunk preparation',data.error);start();};worker.onerror=()=>{worker?.terminate();worker=null;pending=null;lastWorkerEpoch=-1;};}catch{install(id,meshVolumeChunk(world,id));return;}}
   pending={id,token:++token,epoch};requested++;worker.postMessage({token,epoch,id,seed:world.seed,...(lastWorkerEpoch!==epoch?{raw:serialized}:{})});lastWorkerEpoch=epoch;
  }
- function safeFarCut(position){
-  const center=position.map(v=>Math.floor(v/VOLUME_CHUNK));let radius=230;
-  // A circular hole in the far LOD was previously larger than the fully
-  // loaded near volume. Clip only inside a proven fully covered ball.
-  for(let dz=-2;dz<=2;dz++)for(let dy=-2;dy<=2;dy++)for(let dx=-2;dx<=2;dx++){
-   const cell=[center[0]+dx,center[1]+dy,center[2]+dz],id=cell.join(':');
-   if(mesh.has(id)&&performance.now()-mesh.get(id).installedAt>400)continue;
-   const d=Math.hypot(...cell.map((n,i)=>Math.max(0,n*VOLUME_CHUNK-position[i],position[i]-(n+1)*VOLUME_CHUNK)));
-   radius=Math.min(radius,Math.max(0,d-12));
-  }
-  return radius;
- }
+ function safeFarCut(position){const now=performance.now();return readyVolumeBackdropCut(position,id=>mesh.has(id)&&now-mesh.get(id).installedAt>400);}
  function update(position){
   viewPosition=[...position];const center=volumeChunkKey(position),moved=!lastPosition||vlength(vsub(lastPosition,position))>64;
   if(center!==lastCenter||moved){lastCenter=center;lastPosition=[...position];desired.clear();
@@ -491,7 +490,8 @@ export function createVolumeTerrainRenderer(canvas,world){
    gl.activeTexture(gl.TEXTURE0);
    mouthCuts.fill(0);for(let i=0;i<mouthPatches.length;i++){const m=mouthPatches[i],cut=readyMouthCut(m.center,id=>mesh.has(id)&&performance.now()-mesh.get(id).installedAt>=400);m.cut=cut;mouthCuts.set([...m.center,cut],i*4);}gl.uniform4fv(mouthCutLoc,mouthCuts);
    const actualFarCut=safeFarCut(position);if(depth<100||(camera.interior&&depth<145)){gl.uniform1f(u.Mode,1);gl.uniform1f(u.Cut,actualFarCut);gl.enable(gl.CULL_FACE);gl.cullFace(gl.BACK);
-    // Continuous coarse depth behind the near shell; no circular aperture cut.
+    // Coarse backdrop remains outside the proven near-mesh ball; both
+    // color and depth discard its plug above excavated local terrain.
     draw(far);depthMeshes.push({positions:far.positions,mode:1,fade:1});gl.disable(gl.CULL_FACE);}
    if(orbitOnly){surfaceDepthGeometry=null;return;}
    gl.uniform1f(u.Mode,0);const now=performance.now(),neighborReady=id=>{const n=mesh.get(id);return n?Math.min(1,(now-n.installedAt)/400):0;};for(const [id,m] of mesh){
@@ -518,7 +518,7 @@ export function createVolumeTerrainRenderer(canvas,world){
    if(caveSectionMaskMissing(cut,depth,aperture))return (!requireOpening||Boolean(activeCut?.ready))&&localSectionVisible(point);
    return cut<(aperture?.roof ? .56 : .70)||!aperture||sectionApertureVisible(aperture,camera.eye,point,requireOpening);
   },
-  get metrics(){return {sectionVisualPending,starShadow:starShadow.metrics,caveShadow:caveShadow?.metrics??null,chunks:mesh.size,requested,received,syncMeshes,uploadPeak,surfaceLightCount,surfaceLightUpload,sectionConnectivity:section?.connectivity??null,depthBillboards:billboards.metrics,ore:oreRenderer.metrics,particles:particleRenderer.metrics,water:waterRenderer?.metrics??{cells:0,triangles:0,drawCalls:0,bytes:0},mouthCuts:mouthPatches.map(p=>({distance:p.distance,cut:p.cut??0})),triangles:[...mesh.values()].reduce((n,m)=>n+m.count/3,0),bytes:[...mesh.values()].reduce((n,m)=>n+m.bytes,far.bytes),gl:gl.getError()};},
+  get metrics(){return {sectionVisualPending,starShadow:starShadow.metrics,caveShadow:caveShadow?.metrics??null,chunks:mesh.size,requested,received,syncMeshes,uploadPeak,surfaceLightCount,surfaceLightUpload,sectionConnectivity:section?.connectivity??null,depthBillboards:billboards.metrics,ore:oreRenderer.metrics,particles:particleRenderer.metrics,water:waterRenderer?.metrics??{cells:0,triangles:0,drawCalls:0,bytes:0},mouthCuts:mouthPatches.map(p=>({distance:p.distance,cut:p.cut??0})),backdropCut:surfaceDepthGeometry?.cut??0,triangles:[...mesh.values()].reduce((n,m)=>n+m.count/3,0),bytes:[...mesh.values()].reduce((n,m)=>n+m.bytes,far.bytes),gl:gl.getError()};},
   destroy(){closed=true;starShadow.destroy();caveShadow?.destroy();billboards.destroy();oreRenderer.destroy();particleRenderer.destroy();waterRenderer?.destroy();worker?.terminate();sectionWorker?.terminate();for(const m of mesh.values())release(m);release(far);release(section);gl.deleteTexture(materialTexture);gl.deleteTexture(climateTexture);gl.deleteTexture(roofTexture);gl.deleteTexture(surfaceLightTexture);gl.deleteBuffer(skyBuffer);gl.deleteProgram(sky);gl.deleteProgram(program);}
  };
 }

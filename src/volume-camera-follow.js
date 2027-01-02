@@ -4,22 +4,22 @@ const smooth=t=>{t=Math.max(0,Math.min(1,t));return t*t*(3-2*t);};
 // Surface-local depressions are still exterior. Only begin the cave camera
 // cut when a genuine overhang is ahead or above the player's position.
 // Sample the same physical density as collision; no camera-yaw dependence.
+export function volumeOverheadRock(world,position){
+ const up=vnorm(position),limit=Math.max(54,volumeDepth(world,position)+30);
+ let cover=0;
+ // A deep excavated open shaft still has sky. Actual solid density above
+ // the actor, not a nominal depth threshold, determines the optical mode.
+ for(let h=22;h<=limit;h+=12){cover=Math.max(cover,smooth((sampleVolumeDensity(world,vadd(position,vscale(up,h)))-1)/5));if(cover>=.999)return 1;}
+ return cover;
+}
 export function volumeEntranceCutaway(world,position,depth=volumeDepth(world,position)){
- const cut=Math.max(0,Math.min(1,(depth-12)/65));
- if(cut===0||depth>115)return cut;
+ const cut=Math.max(0,Math.min(1,(depth-12)/65));if(cut===0)return 0;
+ const own=volumeOverheadRock(world,position);if(own>=.999)return cut;
  const m=[...world.entrances,...(world.riftFacility?.entrances??[])].find(e=>e.entry&&vlength(vsub(e.surface,position))<225);
- if(!m)return cut;
- const {forward}=m.entry,roofAt=p=>{
-  const up=vnorm(p),limit=Math.max(54,volumeDepth(world,p)+25);
-  let cover=0;
-  for(let h=22;h<=limit;h+=12)cover=Math.max(cover,smooth((sampleVolumeDensity(world,vadd(p,vscale(up,h)))-2)/12));
-  return cover;
- };
- const up=vnorm(position),ahead=d=>vadd(position,vadd(vscale(forward,d),vscale(up,-d*.40)));
- const a=roofAt(position),b=roofAt(ahead(35)),c=roofAt(ahead(68));
- // Begin gently under the approaching brow, but not simply because the
- // player is walking down an open-to-sky slope.
- return cut*Math.max(a,.30*b,.12*c,smooth((depth-62)/48));
+ if(!m)return cut*own;
+ const {forward}=m.entry,up=vnorm(position),ahead=d=>vadd(position,vadd(vscale(forward,d),vscale(up,-d*.40)));
+ // Start gently only when real roof approaches, not when an open pit deepens.
+ return cut*Math.max(own,.30*volumeOverheadRock(world,ahead(35)),.12*volumeOverheadRock(world,ahead(68)));
 }
 // Anticipate the physical mouth before stepping under its roof, only near
 // the actual approach corridor. This is lens framing, not excavation.

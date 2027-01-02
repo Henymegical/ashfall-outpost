@@ -1,5 +1,5 @@
 import test from 'node:test';import assert from 'node:assert/strict';
-import {createInteriorCameraRig,interiorAirDistance,makeVolumeInteriorCamera,blendVolumeInteriorCamera,interiorAvatarScale,interiorCameraPreference,pickInteriorRock} from './volume-interior-camera.js';
+import {createInteriorCameraRig,interiorAirDistance,makeVolumeInteriorCamera,blendVolumeInteriorCamera,stabilizeVolumeCameraScale,interiorCameraPreference,pickInteriorRock} from './volume-interior-camera.js';
 import {planetTangentBasis,projectPlanetPoint,makePlanetCamera} from '../shared/simulation/planet-camera.js';
 import {createPlanetVolume,naturalMouth,vnorm,vadd,vscale,sampleVolumeDensity,vsub,vlength,vdot,manualVolumeDigPlan,excavateVolume} from '../shared/simulation/planet-volume.js';
 import {createVolumePlayer,volumeCanOccupy} from '../shared/simulation/planet-volume-player.js';
@@ -61,9 +61,9 @@ test('actual cursor selects and excavates a naturally generated downward-facing 
  assert.equal(result.error,null);assert.ok(result.changed>0&&result.dirty.length>0&&world.edits.size>0);
 });
 
-test('avatar size follows the chosen zoom smoothly rather than changing with collision clearance',()=>{
- let scale=2.2;
- for(let i=0;i<80;i++){const old=scale;scale=interiorAvatarScale(2.2,1,scale,16);assert.ok(scale>=old&&scale-old<.15);}
- assert.ok(Math.abs(scale-3.3)<.001);
- const prior=scale;scale=interiorAvatarScale(2.2,0,scale,16);assert.ok(prior-scale<.15&&scale>2.2);
+test('camera lens keeps the real actor plane scale at a fixed zoom, no avatar-only resize',()=>{
+ const position=[0,0,2900],frame=planetTangentBasis(position),actor={position,frame},outer=makePlanetCamera(position,frame,{distance:580,pitch:.8,perspective:.16,zoom:1.6});const target=outer.scale/outer.distance;
+ for(const limit of [24,55,115,180])for(const amount of [0,.15,.4,.7,1]){
+  const density=(_w,p)=>p[0]>limit?5:-20,inner=makeVolumeInteriorCamera({},actor,createInteriorCameraRig(),{yaw:Math.PI,pitch:.45,distance:120,density}),camera=stabilizeVolumeCameraScale(blendVolumeInteriorCamera({},outer,inner,amount,density),position,target);const q=projectPlanetPoint(camera,position);assert.ok(q);assert.ok(Math.abs(q.scale-target)<1e-10);const other=projectPlanetPoint(camera,vadd(position,vscale(camera.right,18)));assert.ok(Math.abs(Math.hypot(other.x-q.x,other.y-q.y)-18*target)<1e-8);
+ }
 });

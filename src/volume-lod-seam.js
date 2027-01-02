@@ -21,11 +21,24 @@ float volumeLodEdgeBlend(vec3 point){
 }
 `;
 
+// A local ball may replace the distant shell only when every intersecting
+// chunk has finished installing. A missing chunk contracts the safe radius.
+export function readyVolumeBackdropCut(position,ready){
+ const center=position.map(v=>Math.floor(v/VOLUME_CHUNK));let radius=230;
+ for(let dz=-2;dz<=2;dz++)for(let dy=-2;dy<=2;dy++)for(let dx=-2;dx<=2;dx++){
+  const cell=[center[0]+dx,center[1]+dy,center[2]+dz];if(ready(cell.join(':')))continue;
+  const d=Math.hypot(...cell.map((n,i)=>Math.max(0,n*VOLUME_CHUNK-position[i],position[i]-(n+1)*VOLUME_CHUNK)));
+  radius=Math.min(radius,Math.max(0,d-12));
+ }
+ return radius;
+}
 // A loaded physical entrance replaces the coarse globe locally. The globe
 // cannot remain as an opaque plug over a deeper, fully prepared mouth.
 export const volumePreparedMouthGLSL=()=>`
 float volumePreparedMouthCoverage(vec3 point){
- float coverage=0.;
+ // A proven, fully installed near volume must also replace the coarse
+ // globe over ordinary excavated pits, not just generated cave mouths.
+ float coverage=uCut>35.?1.-smoothstep(max(0.,uCut-30.),uCut-8.,distance(point,uPlayer)):0.;
  for(int j=0;j<2;j++){vec4 cut=uMouthCuts[j];if(cut.w>35.)coverage=max(coverage,1.-smoothstep(cut.w-30.,cut.w+12.,distance(point,cut.xyz)));}
  return coverage;
 }

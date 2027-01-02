@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {createVolumeCameraFollow,updateVolumeCameraFollow,volumeEntranceCutaway,volumeEntranceApproach} from './volume-camera-follow.js';
-import {createPlanetVolume,vadd,vscale,vnorm,planetSurfaceRadius,volumeDepth} from '../shared/simulation/planet-volume.js';
+import {createVolumeCameraFollow,updateVolumeCameraFollow,volumeEntranceCutaway,volumeEntranceApproach,volumeOverheadRock} from './volume-camera-follow.js';
+import {createPlanetVolume,vadd,vscale,vnorm,planetSurfaceRadius,volumeDepth,excavateVolume} from '../shared/simulation/planet-volume.js';
 import {raycastVolume} from '../shared/simulation/planet-volume-mesh.js';
 test('planet camera has bounded inertial follow, settles and supports exact center',()=>{
  const rig=createVolumeCameraFollow(),up=[0,0,1];assert.deepEqual(updateVolumeCameraFollow(rig,[0,0,3072],up,16,false,false),[0,0,3072]);
@@ -24,4 +24,8 @@ test('seed 151 mouth anticipates the slope without treating distant surface or r
  assert.ok(volumeEntranceApproach(w,m.approach)>.05);
  assert.ok(volumeEntranceApproach(w,m.surface)>volumeEntranceApproach(w,m.approach));
  const rift={...m,entry:{forward:m.entry.forward,lengthScale:.66}};assert.ok(Number.isFinite(volumeEntranceApproach({...w,entrances:[],riftFacility:{entrances:[rift]}},rift.surface)));
+});
+
+test('owner seed 117167442: actual manually excavated open pits at shallow and deep positions remain exterior',()=>{
+ const w=createPlanetVolume(117167442);for(const [n,levels,r] of [[vnorm([-.11,.07,1]),[6],42],[vnorm([-.15,-.06,1]),[0,26,48],38]]){const surface=planetSurfaceRadius(w,n);for(const d of levels)assert.ok(excavateVolume(w,vscale(n,surface-d),r).changed>0);const hit=raycastVolume(w,vscale(n,surface+60),vscale(n,-1),220),feet=vadd(hit.point,vscale(n,2));assert.ok(volumeDepth(w,feet)>22);assert.equal(volumeOverheadRock(w,feet),0);assert.equal(volumeEntranceCutaway(w,feet),0);assert.equal(volumeEntranceApproach(w,feet),0);}
 });
