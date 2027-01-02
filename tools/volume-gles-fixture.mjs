@@ -7,9 +7,10 @@ import {volumeRigidShaderSources} from '../src/volume-rigid-batch.js';
 import {volumeBeltShaderSources} from '../src/volume-belt-batch.js';
 import {volumeSurfaceDepthShaderSources,volumeOpaqueDepthShaderSources,volumeOpaqueDepthEligible} from '../src/volume-surface-depth.js';
 import {createVolumeMaterialPixels} from '../src/volume-material.js';
+import {createVolumeIceSurfacePatch} from '../src/volume-ice-surface.js';
 import {createVolumeClimateAtlas} from '../shared/simulation/volume-biome.js';
 import {starShadowFrame,volumeStarShadowShaderSources} from '../src/volume-star-shadow-map.js';
-import {createPlanetVolume,vnorm,vscale,vadd,vsub,vlength,vdot,planetSurfaceRadius,volumeDepth,volumeChunkKey,VOLUME_CHUNK,excavateVolume} from '../shared/simulation/planet-volume.js';
+import {createPlanetVolume,vnorm,vscale,vadd,vsub,vlength,vdot,planetSurfaceRadius,volumeDepth,volumeChunkKey,VOLUME_CHUNK,excavateVolume,terraformVolumeSurface,volumeBrushSurfaceRadius} from '../shared/simulation/planet-volume.js';
 import {meshVolumeChunk,meshVolumeSection,raycastVolume} from '../shared/simulation/planet-volume-mesh.js';
 import {makePlanetCamera,planetTangentBasis,projectPlanetPoint} from '../shared/simulation/planet-camera.js';
 import {createVolumeCameraMask} from '../src/volume-local-camera-aperture.js';
@@ -33,11 +34,12 @@ const geometry={surface:near(p),cave:near(floor),section:[mesh(section)],far:[me
 const climate=createVolumeClimateAtlas(world),material=createVolumeMaterialPixels(256,world.seed),shadow=new Uint8Array(512*512*4);
 for(let y=0;y<512;y++)for(let x=0;x<512;x++){const i=(y*512+x)*4,z=(x+y)%11<4?.42:.58,raw=z*255;shadow[i]=Math.floor(raw);shadow[i+1]=Math.round((raw-Math.floor(raw))*255);shadow[i+2]=(x%7<3?255:0);shadow[i+3]=255;}
 const tex=(unit,w,h,data,filter='nearest',wrap='clamp',cube=false)=>({unit,w,h,data:enc(data),filter,wrap,cube});
-const textures=[tex(0,256,256,material,'nearest','repeat'),tex(1,climate.width,climate.height,climate.data,'linear'),tex(2,1,1,new Uint8Array([127,255,255,255])),tex(3,1,1,new Uint8Array([24,12,7,255])),tex(4,512,512,shadow),tex(5,1,1,new Uint8Array([25,220,82,255])),tex(6,1,1,new Uint8Array([255,255,255,255]),'nearest','clamp',true),tex(7,mask.side,mask.side*mask.side,mask.pixels)];
+const icePatch=createVolumeIceSurfacePatch(world);
+const textures=[tex(8,icePatch.size,icePatch.size,icePatch.data,'linear'),tex(0,256,256,material,'nearest','repeat'),tex(1,climate.width,climate.height,climate.data,'linear'),tex(2,1,1,new Uint8Array([127,255,255,255])),tex(3,1,1,new Uint8Array([24,12,7,255])),tex(4,512,512,shadow),tex(5,1,1,new Uint8Array([25,220,82,255])),tex(6,1,1,new Uint8Array([255,255,255,255]),'nearest','clamp',true),tex(7,mask.side,mask.side*mask.side,mask.pixels)];
 const F=value=>['1f',value],I=value=>['1i',value],V2=value=>['2fv',value],V3=value=>['3fv',value],V4=value=>['4fv',value],A=value=>['1fv',value];
 function uniforms(camera,position,mode,cut=0,depth=volumeDepth(world,position),fog=1,shadowActive=1){
  const star=vnorm([-.3,-.4,.85]),s=starShadowFrame(position,star),relative=vsub(position,s.center),observer=[vdot(relative,s.right),vdot(relative,s.up),vdot(relative,s.star)];
- return {uEye:V3(camera.eye),uView:V3(camera.view),uRight:V3(camera.right),uUp:V3(camera.up),uSize:V2([width,height]),uScale:F(camera.scale),uCameraDistance:F(camera.distance),uDistance:F(camera.distance),uPerspective:F(camera.perspective),uNearClip:F(camera.near),uNear:F(camera.near),uFarClip:F(camera.far),uFar:F(camera.far),uPlayer:V3(position),uDepth:F(depth),uMode:F(mode),uCut:F(0),uCutaway:F(cut),uCavePass:F(depth>35||cut>.1?1:0),uCutSlope:V3([0,0,0]),uCutRear:V3([0,0,0]),uSectionCenter:V3(position),uRoof:F(40),uWalkSection:F(0),uSectionBase:F(world.radius),uSectionSide:F(1),uSectionStep:F(16),uSectionRadial:V3(vnorm(position)),uSectionRight:V3(camera.right),uSectionForward:V3(camera.up),uMeshFade:F(1),uChunkMin:V3([-512,-512,2560]),uChunkEdgeLow:V3([.2,.7,.5]),uChunkEdgeHigh:V3([.8,.1,.4]),'uMouthCuts[0]':V4([0,0,0,0,0,0,0,0]),'uMouthVisual[0]':V4([0,0,0,0,0,0,0,0]),'uMouthDirections[0]':V4([0,0,0,0,0,0,0,0]),'uEditedChunks[0]':V4(Array(64).fill(0)),uCameraAperture:V4([0,0,0,0]),uCameraApertureAxis:V4([0,0,1,0]),uCameraMask:V4([0,0,0,0]),uCameraMaskTexture:I(7),uStar:V3(star),uAir:V3([.22,.27,.31]),uFog:F(fog),uOrbitBlend:F(0),uTime:F(123.4),uGrade:F(1),uGrain:F(1),uMaterial:I(0),uClimate:I(1),uClimateSize:F(climate.size),uSectionRoof:I(2),uSurfaceLightField:I(3),uSurfaceLightActive:F(0),uShadowActive:F(shadowActive),uStarShadow:I(4),uShadowCenter:V3(s.center),uShadowRight:V3(s.right),uShadowUp:V3(s.up),uShadowStar:V3(s.star),uShadowObserver:V3(observer),uHeadActive:F(0),uHeadForward:V3(camera.view),uHeadSource:V3(camera.eye),uCaveHeadShadow:I(6),uCaveShadowActive:F(0),uCaveShadowSource:V3(camera.eye),uLightCount:I(0),'uLights[0]':V3(Array(24).fill(0)),'uLightStrength[0]':A(Array(8).fill(0)),'uLightColor[0]':V3(Array(24).fill(0)),'uLightRadius[0]':A(Array(8).fill(1)),underground:F(Math.max(0,Math.min(1,depth/100))),uRadius:F(world.radius),uStarPhase:F(.3),uLocalView:F(0)};
+ return {uEye:V3(camera.eye),uView:V3(camera.view),uRight:V3(camera.right),uUp:V3(camera.up),uSize:V2([width,height]),uScale:F(camera.scale),uCameraDistance:F(camera.distance),uDistance:F(camera.distance),uPerspective:F(camera.perspective),uNearClip:F(camera.near),uNear:F(camera.near),uFarClip:F(camera.far),uFar:F(camera.far),uPlayer:V3(position),uDepth:F(depth),uMode:F(mode),uCut:F(0),uCutaway:F(cut),uCavePass:F(depth>35||cut>.1?1:0),uCutSlope:V3([0,0,0]),uCutRear:V3([0,0,0]),uSectionCenter:V3(position),uRoof:F(40),uWalkSection:F(0),uSectionBase:F(world.radius),uSectionSide:F(1),uSectionStep:F(16),uSectionRadial:V3(vnorm(position)),uSectionRight:V3(camera.right),uSectionForward:V3(camera.up),uMeshFade:F(1),uChunkMin:V3([-512,-512,2560]),uChunkEdgeLow:V3([.2,.7,.5]),uChunkEdgeHigh:V3([.8,.1,.4]),'uMouthCuts[0]':V4([0,0,0,0,0,0,0,0]),'uMouthVisual[0]':V4([0,0,0,0,0,0,0,0]),'uMouthDirections[0]':V4([0,0,0,0,0,0,0,0]),'uEditedChunks[0]':V4(Array(64).fill(0)),uCameraAperture:V4([0,0,0,0]),uCameraApertureAxis:V4([0,0,1,0]),uCameraMask:V4([0,0,0,0]),uCameraMaskTexture:I(7),uStar:V3(star),uAir:V3([.22,.27,.31]),uFog:F(fog),uOrbitBlend:F(0),uTime:F(123.4),uGrade:F(1),uGrain:F(1),uMaterial:I(0),uClimate:I(1),uClimateSize:F(climate.size),uIceSurface:I(8),uIceRadial:V3(icePatch.radial),uIceRight:V3(icePatch.right),uIceForward:V3(icePatch.forward),uIceRadius:F(icePatch.radius),uIceSpan:F(icePatch.span),uIceMinDot:F(icePatch.minDot),uSectionRoof:I(2),uSurfaceLightField:I(3),uSurfaceLightActive:F(0),uShadowActive:F(shadowActive),uStarShadow:I(4),uShadowCenter:V3(s.center),uShadowRight:V3(s.right),uShadowUp:V3(s.up),uShadowStar:V3(s.star),uShadowObserver:V3(observer),uHeadActive:F(0),uHeadForward:V3(camera.view),uHeadSource:V3(camera.eye),uCaveHeadShadow:I(6),uCaveShadowActive:F(0),uCaveShadowSource:V3(camera.eye),uLightCount:I(0),'uLights[0]':V3(Array(24).fill(0)),'uLightStrength[0]':A(Array(8).fill(0)),'uLightColor[0]':V3(Array(24).fill(0)),'uLightRadius[0]':A(Array(8).fill(1)),underground:F(Math.max(0,Math.min(1,depth/100))),uRadius:F(world.radius),uStarPhase:F(.3),uLocalView:F(0)};
 }
 const cases=[];
 function add(name,program,geometries,u){const far=geometries==='far';cases.push({name,program,geometry:geometries,uniforms:u,...(far?{draws:[{geometry:geometries,cull:true,depthRange:volumeBackdropDepthRange({near:u.uNear[1],far:u.uFar[1],distance:u.uDistance[1],perspective:u.uPerspective[1]})}]}:{})});}
@@ -133,10 +135,33 @@ if(process.env.VOLUME_GLES_MOUTH_CORE==='1'){
   cases.push({name:label+'-physical',program:'terrain',uniforms:u,geometry:'mouth-physical'});mouthProxyComparisons.push({name:label,before:label+'-before',after:label+'-after',physical:label+'-physical',roi});
  }
 }
+const iceMaskComparisons=[],icePrograms={};
+if(process.env.VOLUME_GLES_ICE==='1'){
+ const terrain=volumeTerrainShaderSources().terrain;
+ icePrograms.iceMask={...terrain,fragment:terrain.fragment.replace('if(iceMaterial>.002){','gl_FragColor=vec4(vec3(iceMaterial),1.);return;\n if(iceMaterial>.002){')};
+ const at=vscale(icePatch.radial,planetSurfaceRadius(world,icePatch.radial)+2),basis=planetTangentBasis(at);geometry['ice-near']=near(at);geometry['ice-far']=[mesh(farPlanetMesh(world,56))];
+ for(const [i,pitch] of [.40,.47,.49,.65,1.1].entries()){
+  const camera=makePlanetCamera(at,basis,{distance:900,pitch,yaw:.7,width,height,perspective:.16,near:3,far:4200}),u=uniforms(camera,at,0,0,0,0,0),label='ice-'+i;
+  cases.push({name:label+'-old-far',program:'iceMask',geometry:'ice-far',uniforms:{...u,uMode:F(1),uIceSpan:F(0)}});
+  cases.push({name:label+'-far',program:'iceMask',geometry:'ice-far',uniforms:{...u,uMode:F(1)}});
+  cases.push({name:label+'-near',program:'iceMask',geometry:'ice-near',uniforms:u});
+  iceMaskComparisons.push({old:label+'-old-far',far:label+'-far',near:label+'-near'});
+ }
+ // Real paid surface fill in the cold district. Keep the original material
+ // atlas deliberately unchanged; actual edited cells must take precedence.
+ const r=volumeBrushSurfaceRadius(world,icePatch.radial),atFill=vscale(icePatch.radial,r);
+ const fill=terraformVolumeSurface(world,atFill,r+16,48,100,{regolith:true});
+ if(fill.error||!fill.filled)throw Error('real ice fill did not place material '+JSON.stringify(fill));
+ const installed=new Map(localVolumeChunkIds(atFill).map(id=>[id,meshVolumeChunk(world,id)]));geometry['ice-filled']=[...installed.values()].filter(m=>m.positions.length).map(mesh);
+ const camera=makePlanetCamera(atFill,basis,{distance:550,pitch:1.15,yaw:.7,width,height,perspective:.16,near:3,far:4200}),u=uniforms(camera,atFill,0,0,0,0,0),bounds=readyEditedVolumeChunks(world,installed,atFill),q=projectPlanetPoint(camera,vscale(icePatch.radial,r+16));
+ cases.push({name:'ice-filled-unmasked',program:'iceMask',geometry:'ice-filled',uniforms:u});
+ cases.push({name:'ice-filled-masked',program:'iceMask',geometry:'ice-filled',uniforms:{...u,'uEditedChunks[0]':V4([...bounds])}});
+ iceMaskComparisons.push({fill:true,unmasked:'ice-filled-unmasked',masked:'ice-filled-masked',roi:[Math.floor(q.x-20),Math.floor(height-q.y-20),Math.ceil(q.x+20),Math.ceil(height-q.y+20)],spent:fill.spent});
+}
 // Apply the same production eligibility to the exact full-chunk draw groups.
 // The reference fixture maps opaqueDepth to the old general depth shader.
 for(const c of cases){if(c.program!=='depth')continue;const u=c.uniforms,cut=u.uCutaway[1],walk=u.uWalkSection[1]>.5,aperture={center:u.uCameraAperture[1]},mask=u.uCameraMask[1][3]>=1;
  if(c.draws){for(const group of c.draws){if(volumeOpaqueDepthEligible(group.uniforms?.uMode?.[1]??u.uMode[1],cut,walk,aperture,mask))group.program='opaqueDepth';}}
  else if(volumeOpaqueDepthEligible(u.uMode[1],cut,walk,aperture,mask))c.program='opaqueDepth';
 }
-await writeFile(output,JSON.stringify({width,height,programs:{...volumeTerrainShaderSources(),depth:volumeSurfaceDepthShaderSources(),opaqueDepth:volumeOpaqueDepthShaderSources(),starShadow:volumeStarShadowShaderSources(),billboard:volumeDepthBillboardShaderSources(),rigid:volumeRigidShaderSources(),belt:volumeBeltShaderSources()},geometry,textures,cases,shadowMaps,shadowFadeSequences,mouthProxyComparisons,depthPairs,coveragePairs,occlusionPairs,coverageMaxEnclosed:2,coverageMaxMissingFraction:.025}));
+await writeFile(output,JSON.stringify({width,height,programs:{...volumeTerrainShaderSources(),...icePrograms,depth:volumeSurfaceDepthShaderSources(),opaqueDepth:volumeOpaqueDepthShaderSources(),starShadow:volumeStarShadowShaderSources(),billboard:volumeDepthBillboardShaderSources(),rigid:volumeRigidShaderSources(),belt:volumeBeltShaderSources()},geometry,textures,cases,shadowMaps,shadowFadeSequences,mouthProxyComparisons,iceMaskComparisons,depthPairs,coveragePairs,occlusionPairs,coverageMaxEnclosed:2,coverageMaxMissingFraction:.025}));

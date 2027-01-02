@@ -199,5 +199,18 @@ def main():
   errors=[sum(abs(data[j][i]-data[2][i]) for i in indices) for j in [0,1]]
   missing=[sum(data[j][i]==65535 for i in indices) for j in [0,1]]
   mouth_proxy[row['name']]={'roiPixels':len(indices),'oldDepthError':errors[0],'newDepthError':errors[1],'oldMissing':missing[0],'newMissing':missing[1],**mouth_times.get(row['name'],{})}
- print('GLES_AUDIT_PASS',json.dumps({'cases':results,'matchingDepthPasses':matched,'reference':bool(reference),'softwareTimings':timings,'coverage':coverage,'occlusion':occlusion,'realShadowMaps':shadow_maps,'realShadowEffects':real_shadow_differences,'solarShadowFade':shadow_fades,'mouthProxy':mouth_proxy}))
+ ice_masks={}
+ for row in fixture.get('iceMaskComparisons',[]):
+  if row.get('fill'):
+   x0,y0,x1,y1=row['roi'];roi=[(y*w+x)*4 for y in range(max(0,y0),min(h,y1)) for x in range(max(0,x0),min(w,x1))]
+   old=sum(colors[row['unmasked']][i]>127 for i in roi);new=sum(colors[row['masked']][i]>127 for i in roi)
+   assert old>new,'placed stone still painted as ice'
+   ice_masks[row['masked']]={'oldIcePixels':old,'actualIcePixels':new,'spent':row['spent']}
+   continue
+  count=lambda k:sum(colors[row[k]][i]>127 for i in range(0,len(colors[row[k]]),4))
+  old,far,near=[count(k) for k in ['old','far','near']]
+  assert old==0 and near>100 and far>100,'ice disappeared in '+row['far']
+  assert .70<far/near<1.38,'ice coverage unstable '+row['far']+' '+str([far,near])
+  ice_masks[row['far']]={'oldFarPixels':old,'farPixels':far,'nearPixels':near,'ratio':far/near}
+ print('GLES_AUDIT_PASS',json.dumps({'cases':results,'matchingDepthPasses':matched,'reference':bool(reference),'softwareTimings':timings,'coverage':coverage,'occlusion':occlusion,'realShadowMaps':shadow_maps,'realShadowEffects':real_shadow_differences,'solarShadowFade':shadow_fades,'mouthProxy':mouth_proxy,'iceMasks':ice_masks}))
 if __name__=='__main__':main()
