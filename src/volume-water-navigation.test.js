@@ -1,6 +1,6 @@
 import test from 'node:test';import assert from 'node:assert/strict';
 import {createPlanetVolume,volumeIceDistrict,vscale,vnorm,vsub,vdot} from '../shared/simulation/planet-volume.js';
-import {volumeWaterBearing,volumeFieldReadiness} from './volume-water-navigation.js';
+import {volumeWaterBearing,volumeFieldReadiness,volumeFirstEntranceBearing,volumeLeadAvailable} from './volume-water-navigation.js';
 test('field lead shows spherical distance and screen-relative direction, never a fake distance from atlas',()=>{
  const w=createPlanetVolume(7),site=volumeIceDistrict(w),position=[0,0,w.radius],forward=vnorm([site.radial[0],site.radial[1],0]),right=[forward[1],-forward[0],0];const a=volumeWaterBearing(w,position,{right,up:forward}),b=volumeWaterBearing(w,position,{right:forward,up:right});assert.ok(Math.abs(a.distance-site.distance)<.0001);assert.ok(Math.abs(a.angle)<.0001);assert.ok(Math.abs(b.angle-90)<.0001);assert.equal(volumeWaterBearing(w,site.center,{right,up:forward}).near,true);
 });
@@ -11,4 +11,10 @@ test('field readiness reports actual personal supplies and base risk, never bloc
  assert.equal(volumeFieldReadiness({health:90,medgel:3,core:65}).severity,'critical');
  assert.equal(volumeFieldReadiness({health:90,medgel:3,core:150,phase:'wave'}).severity,'critical');
  assert.equal(volumeFieldReadiness({health:35,medgel:2,core:150}).severity,'critical');
+});
+
+test('starter bearing is the physical approach rather than a marker inside the hole; no industrial gate or medical-kit requirement',()=>{
+ const w=createPlanetVolume(151),mouth=w.entrances[0],position=[0,0,w.radius],forward=vnorm([mouth.approach[0],mouth.approach[1],0]),right=[forward[1],-forward[0],0];
+ const start=volumeFirstEntranceBearing(w,position,{right,up:forward});assert.ok(start.distance>100);assert.ok(Math.abs(start.angle)<.00001);assert.equal(volumeFirstEntranceBearing(w,mouth.approach,{right,up:forward}).near,true);
+ assert.equal(volumeLeadAvailable('entrance',{}),true);assert.equal(volumeLeadAvailable('water',{}),false);assert.equal(volumeLeadAvailable('deep',{}),false);assert.equal(volumeFieldReadiness({health:100,medgel:0,requiresMedicalKit:false}).severity,'ready');
 });

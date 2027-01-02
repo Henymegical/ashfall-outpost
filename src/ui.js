@@ -5,6 +5,7 @@ import {volumeProgrammeStages,volumeSteelUnlocked} from '../shared/simulation/vo
 import {VOLUME_DRILL_MATERIALS} from '../shared/simulation/materials.js';
 import {MATERIALS,MATERIAL_GROUPS,smeltingRecipes,smeltingPlan,assemblyRecipes,VOLUME_STRUCTURAL_OPERATIONS,volumeFurnaceMode,setAssemblyProcess} from '../shared/simulation/materials.js';
 import {journalState} from './expedition-journal.js';
+import {volumeExpeditionGuidance} from './expedition-guidance.js';
 import {outputArrow} from './projection.js';
 import {items,slots,unit,createStock,outputs,rotateOutput,outputLanes,volumeBuildAvailable} from './factory.js';
 import {CELL,gameState as soloBag} from './world.js';
@@ -275,7 +276,7 @@ export function setupUI(scene,{bag=soloBag,dispatch}={}){
     if(data.guidance){const task=data.guidance,card=document.createElement('section');card.className='journal-next';card.dataset.journalFocus=String(task.number);card.setAttribute('aria-label','Следующее полезное действие');
       const meter=task.needed!==null?'<b class="journal-next-count">'+task.value+' / '+task.needed+'</b>':'';
       card.innerHTML='<header><span>РЕКОМЕНДУЕМЫЙ МАРШРУТ · '+String(task.number).padStart(2,'0')+' / '+data.stageCount+'</span><b>'+task.done+'/'+task.total+' подтверждено</b></header><strong>'+task.title+'</strong><div class="journal-next-requirement"><i>○</i><span>'+task.requirement+'</span>'+meter+'</div><p>'+task.action+'</p>'+(task.testPower?'<p class="journal-next-warning">Тестовое питание не подтверждает производственную сертификацию.</p>':'')+(task.parallel?'<small>Можно параллельно продолжить: '+task.parallel.title+'. Порядок не принудительный.</small>':'')+(task.lead?'<button type="button" class="primary" data-journal-next-lead="'+task.lead+'">Показать полевой ориентир</button>':'');
-      el('journal-summary').prepend(card);const lead=card.querySelector('button');if(lead)lead.onclick=()=>{scene.toggleBag(false);const method={water:'toggleWaterLead',copper:'toggleCopperLead',deep:'toggleIndustrialLead'}[task.lead];scene.volumePlanet?.[method]?.(true);};
+      el('journal-summary').prepend(card);const lead=card.querySelector('button');if(lead)lead.onclick=()=>{scene.toggleBag(false);const method={entrance:'toggleEntranceLead',water:'toggleWaterLead',copper:'toggleCopperLead',deep:'toggleIndustrialLead'}[task.lead];scene.volumePlanet?.[method]?.(true);};
     }
     if(data.missionLedger?.length){const ledger=document.createElement('details');ledger.className='journal-material-ledger';ledger.open=ledgerOpen;const shortages=data.missionLedger.filter(r=>r.missing>0).length;ledger.innerHTML='<summary>Сводка экспедиции <b>'+(shortages?'Не хватает позиций: '+shortages:'Партии собраны')+'</b></summary><small>Остаток всех этапов. Склады на планете, рюкзак и буфер площадки; станки и грузы в пути не учтены.</small><div class="mission-ledger-head"><span>Компонент</span><span>Нужно</span><span>Всего есть</span><span>Не хватает</span></div>'+data.missionLedger.map(r=>'<div class="mission-ledger-row '+(r.missing?'missing':'complete')+'"><span>'+MATERIALS[r.key].short+'</span><b>'+r.needed+'</b><b title="На площадке '+r.loaded+' · рюкзак '+r.carried+' · склады '+r.stored+'">'+(r.loaded+r.carried+r.stored)+'</b><b>'+r.missing+'</b></div>').join('');el('journal-summary').append(ledger);}
     if(data.volume){const lead=document.createElement('div');lead.className='journal-brief journal-water-lead';lead.innerHTML='<span>ЭКСПЕДИЦИЯ // ВОДА</span><strong>Мерзлотный район</strong><small>Светло-голубые обнажения на холодной поверхности. Подтверди состав добычей.</small><button type="button" class="primary" '+(data.waterLead?'':'disabled')+'> '+(data.waterLead?'Показать ориентир':'После первой шахты')+'</button>';el('journal-summary').append(lead);lead.querySelector('button').onclick=()=>{scene.toggleBag(false);scene.volumePlanet?.toggleWaterLead(true);};}
@@ -499,6 +500,17 @@ export function setupUI(scene,{bag=soloBag,dispatch}={}){
     scene.select(false);modalState(true);renderMachine();scene.updateStatus();
     el('close').focus({preventScroll:true});
   };
+  const journalQuick=el('journal-quick');let lastQuick=-Infinity;
+  journalQuick.onclick=()=>{tab='journal';scene.toggleBag(true);};
+  function refreshQuickJournal(now=performance.now()){
+    if(now-lastQuick<450)return;lastQuick=now;
+    const progress=programme();journalQuick.hidden=!scene.volumeMode||!progress;
+    if(journalQuick.hidden)return;
+    const stages=volumeProgrammeStages(progress,scene.units??[],{powerOverride:scene.powerOverride}),done=stages.filter(s=>s.done).length,task=volumeExpeditionGuidance(stages,progress,scene.powerOverride);
+    setText(journalQuick.querySelector('b'),`Журнал ${done}/${stages.length}`);
+    setText(journalQuick.querySelector('span'),task?task.title:'Экспедиция завершена');
+    journalQuick.title=task?task.requirement+(task.needed!==null?` ${task.value}/${task.needed}`:''):'Открыть полевые записи';
+  }
   el('bag').onclick=e=>{if(e.detail)el('bag').blur();scene.toggleBag();};
   el('close').onclick=()=>scene.toggleBag(false);
   el('shade').onclick=e=>{if(e.target===el('shade'))scene.toggleBag(false)};
@@ -525,7 +537,7 @@ export function setupUI(scene,{bag=soloBag,dispatch}={}){
     const medgelHUD=el('stats').querySelector('.vital-medgel');if(medgelHUD){medgelHUD.hidden=!(values.medgel>0);el('stats').classList.toggle('has-medgel',values.medgel>0);}
     for(const node of el('stats').querySelectorAll('[data-vital]'))setText(node,values[node.dataset.vital]??'—');
     for(const node of el('stats').querySelectorAll('[data-hud-meter]')){const max=node.dataset.hudMeter==='health'?100:150,v=values[node.dataset.hudMeter]??0;node.style.width=Math.max(0,Math.min(100,v/max*100))+'%';node.classList.toggle('critical',v/max<.3);}
-    refreshResources();
+    refreshResources();refreshQuickJournal();
     const cargo=resourceKeys.filter(k=>!['ore','metal','crystal','fiber','stone','alloy','medgel'].includes(k)&&(bag[k]??0)>0);
     const summary=el('hud-cargo-summary');summary.hidden=!cargo.length;
     setText(summary,cargo.slice(0,3).map(k=>MATERIALS[k].short+' '+bag[k]).join(' · ')+(cargo.length>3?' · +'+(cargo.length-3):''));

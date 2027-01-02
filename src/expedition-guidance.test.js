@@ -13,3 +13,7 @@ test('lead buttons respect actual unlock evidence and partial parallel work is o
  stages[9].requirements[0].done=true;assert.equal(volumeExpeditionGuidance(stages,{ironDelivered:1}).parallel.title,'Замкнутый теплоотвод');
  assert.equal(volumeExpeditionGuidance(stages,{firstDeparture:1}),null);
 });
+test('starter approach is optional and available once hand mining is complete; return instructions state the real survey conditions',()=>{
+ const p={handMined:8};let g=volumeExpeditionGuidance(volumeProgrammeStages(p,[]),p);assert.equal(g.lead,'entrance');assert.match(g.action,/120 м/);
+ p.depth=120;g=volumeExpeditionGuidance(volumeProgrammeStages(p,[]),p);assert.equal(g.lead,'entrance');assert.match(g.action,/4 единиц/);assert.match(g.action,/90 м/);assert.match(g.action,/вернись живым/);
+});
