@@ -3,7 +3,7 @@ import {volumeClipDepthGLSL} from './volume-projection-depth.js';
 import {volumeLodSeamGLSL,volumePreparedMouthGLSL} from './volume-lod-seam.js';
 import {WALK_MASK_START,WALK_MASK_FULL,WALK_ROOF_END} from './volume-section-view.js';
 import {createSurfaceLightTexture} from './volume-surface-light-field.js';
-import {createVolumeStarShadowMap} from './volume-star-shadow-map.js';
+import {createVolumeStarShadowMap,starShadowChunkIntersects} from './volume-star-shadow-map.js';
 import {starTintHex} from './volume-star-visual.js';
 import {createVolumeOreDepthPacket} from './volume-ore-depth.js';
 import {planetScreenRay,projectPlanetPoint} from '../shared/simulation/planet-camera.js';
@@ -82,7 +82,7 @@ export function createVolumeSurfaceDepthPass(scene,state){
   r.pipelines.clear();
   try{
    localField.update(state.surfaceLightField);const shadow=state.renderer.shadowGeometry;if(starShadow&&shadow){
-    const candidates=function*(){for(const m of shadow.meshes){if(!m.positions?.length)continue;let b=cache.get(m.positions);if(!b){b={buffer:gl.createBuffer(),frame};gl.bindBuffer(gl.ARRAY_BUFFER,b.buffer);gl.bufferData(gl.ARRAY_BUFFER,m.positions,gl.STATIC_DRAW);cache.set(m.positions,b);uploads++;}b.frame=frame;yield {center:m.center,count:m.positions.length/3,buffers:[b.buffer]};}};
+    const candidates=function*(){for(const m of shadow.meshes){if(!m.positions?.length||!starShadowChunkIntersects(shadow.frame,m.center))continue;let b=cache.get(m.positions);if(!b){b={buffer:gl.createBuffer(),frame};gl.bindBuffer(gl.ARRAY_BUFFER,b.buffer);gl.bufferData(gl.ARRAY_BUFFER,m.positions,gl.STATIC_DRAW);cache.set(m.positions,b);uploads++;}b.frame=frame;yield {center:m.center,count:m.positions.length/3,buffers:[b.buffer]};}};
     const target=r.currentFramebuffer;
     // Phaser knows its current render target. Avoid reading GPU state back
     // just to restore it; reset its own scissor for narrow/mobile viewports.

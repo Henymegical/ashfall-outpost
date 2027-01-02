@@ -1,4 +1,4 @@
-import {vnorm,vscale,vsub,vlength,vdot} from '../shared/simulation/planet-volume.js';
+import {VOLUME_CHUNK,vnorm,vscale,vsub,vlength,vdot} from '../shared/simulation/planet-volume.js';
 const SIZE=512,SPAN=820,DEPTH=1100;
 const cross=(a,b)=>[a[1]*b[2]-a[2]*b[1],a[2]*b[0]-a[0]*b[2],a[0]*b[1]-a[1]*b[0]];
 export function starShadowFrame(position,star){
@@ -12,6 +12,16 @@ export function starShadowFrame(position,star){
 // measured to the blocker in world space, not its receiver or camera zoom.
 export const STAR_OBJECT_SHADOW_FADE=[480,650],STAR_TERRAIN_SHADOW_FADE=[650,850];
 export function volumeShadowDistanceWeight(distance,object=true){const [start,end]=object?STAR_OBJECT_SHADOW_FADE:STAR_TERRAIN_SHADOW_FADE,t=Math.max(0,Math.min(1,(distance*distance-start*start)/(end*end-start*start)));return 1-t*t*(3-2*t);}
+// A full lattice chunk is contained in its world-axis-aligned cell.
+// The projection is linear, so its support extent on each star-frame axis
+// proves a chunk outside a clip plane without touching individual triangles.
+// This does not depend on camera visibility: behind-view shadow casters remain.
+export function starShadowChunkIntersects(frame,center,extent=VOLUME_CHUNK*.5+2){
+ if(!frame||!center)return true;
+ const r=vsub(center,frame.center),support=axis=>extent*(Math.abs(axis[0])+Math.abs(axis[1])+Math.abs(axis[2]));
+ for(const [axis,limit] of [[frame.right,SPAN],[frame.up,SPAN],[frame.star,DEPTH]])if(Math.abs(vdot(r,axis))>limit+support(axis))return false;
+ return true;
+}
 export function starShadowProject(frame,point){const r=vsub(point,frame.center);return [vdot(r,frame.right)/SPAN*.5+.5,vdot(r,frame.up)/SPAN*.5+.5,.5-vdot(r,frame.star)/(DEPTH*2)];}
 const vert=`attribute vec3 aPosition;uniform vec3 uCenter,uRight,uUp,uStar;void main(){vec3 p=aPosition-uCenter;gl_Position=vec4(dot(p,uRight)/${SPAN}.,dot(p,uUp)/${SPAN}.,-dot(p,uStar)/${DEPTH}.,1.);}`;
 const frag=`precision highp float;uniform float uCaster;void main(){float z=min(.99999,gl_FragCoord.z);vec2 p=fract(z*vec2(1.,255.));p.x-=p.y/255.;gl_FragColor=vec4(p,uCaster,1.);}`;
@@ -63,9 +73,9 @@ export function createVolumeStarShadowMap(gl,{preserveTarget=false}={}){
   observer=[...position];strength=typeof enabled==='number'?Math.max(0,Math.min(1,enabled||0)):enabled?1:0;active=supported&&strength>0&&vdot(vnorm(position),star)>-.02;if(!active)return;
   revision=revision+':'+(casters?.revision??0);const now=performance.now(),needs=!frame||revision!==key||(forcedFrame?frame!==forcedFrame:vlength(vsub(frame.center,position))>65||vdot(frame.star,star)<.99996);if(!needs||now-last<500&&frame)return;
   const started=now,savedTarget=preserveTarget?(targetState?targetState.framebuffer:gl.getParameter(gl.FRAMEBUFFER_BINDING)):null,savedViewport=preserveTarget?(targetState?targetState.viewport:gl.getParameter(gl.VIEWPORT)):null,savedScissor=preserveTarget&&!targetState?gl.isEnabled(gl.SCISSOR_TEST):false,savedStencil=preserveTarget&&!targetState?gl.isEnabled(gl.STENCIL_TEST):false;frame=forcedFrame??starShadowFrame(position,star);key=revision;last=now;gl.bindFramebuffer(gl.FRAMEBUFFER,fbo);gl.viewport(0,0,SIZE,SIZE);gl.disable(gl.SCISSOR_TEST);gl.disable(gl.STENCIL_TEST);gl.clearColor(1,1,0,1);gl.clearDepth(1);gl.depthMask(true);gl.enable(gl.DEPTH_TEST);gl.depthFunc(gl.LEQUAL);gl.disable(gl.BLEND);gl.disable(gl.CULL_FACE);gl.colorMask(true,true,true,true);gl.clear(gl.COLOR_BUFFER_BIT|gl.DEPTH_BUFFER_BIT);gl.useProgram(program);
-  for(const k of ['Center','Right','Up','Star'])gl.uniform3fv(u[k],frame[k.toLowerCase()]);let draws=0,triangles=0;gl.uniform1f(u.Caster,0);
-  for(const m of meshes){if(!m.count||vlength(vsub(m.center??position,position))>1800)continue;gl.bindBuffer(gl.ARRAY_BUFFER,m.buffers[0]);gl.enableVertexAttribArray(a);gl.vertexAttribPointer(a,3,gl.FLOAT,false,0,0);gl.drawArrays(gl.TRIANGLES,0,m.count);draws++;triangles+=m.count/3;}
+  for(const k of ['Center','Right','Up','Star'])gl.uniform3fv(u[k],frame[k.toLowerCase()]);let draws=0,triangles=0,culledChunks=0;gl.uniform1f(u.Caster,0);
+  for(const m of meshes){if(!m.count||vlength(vsub(m.center??position,position))>1800)continue;if(!starShadowChunkIntersects(frame,m.center)){culledChunks++;continue;}gl.bindBuffer(gl.ARRAY_BUFFER,m.buffers[0]);gl.enableVertexAttribArray(a);gl.vertexAttribPointer(a,3,gl.FLOAT,false,0,0);gl.drawArrays(gl.TRIANGLES,0,m.count);draws++;triangles+=m.count/3;}
   if(casters?.positions){gl.uniform1f(u.Caster,1);if(casterRevision!==casters.revision){casterRevision=casters.revision;casterCount=casters.positions.length/3;gl.bindBuffer(gl.ARRAY_BUFFER,casterBuffer);gl.bufferData(gl.ARRAY_BUFFER,casters.positions,gl.STATIC_DRAW);}if(casterCount){gl.bindBuffer(gl.ARRAY_BUFFER,casterBuffer);gl.enableVertexAttribArray(a);gl.vertexAttribPointer(a,3,gl.FLOAT,false,0,0);gl.drawArrays(gl.TRIANGLES,0,casterCount);draws++;triangles+=casterCount/3;}}
-  gl.disableVertexAttribArray(a);gl.bindFramebuffer(gl.FRAMEBUFFER,savedTarget);if(savedViewport)gl.viewport(...savedViewport);if(targetState?.restoreState)targetState.restoreState();else if(preserveTarget){if(savedScissor)gl.enable(gl.SCISSOR_TEST);if(savedStencil)gl.enable(gl.STENCIL_TEST);}metrics={...metrics,updates:metrics.updates+1,drawCalls:draws,triangles,submissionMs:performance.now()-started};
+  gl.disableVertexAttribArray(a);gl.bindFramebuffer(gl.FRAMEBUFFER,savedTarget);if(savedViewport)gl.viewport(...savedViewport);if(targetState?.restoreState)targetState.restoreState();else if(preserveTarget){if(savedScissor)gl.enable(gl.SCISSOR_TEST);if(savedStencil)gl.enable(gl.STENCIL_TEST);}metrics={...metrics,updates:metrics.updates+1,drawCalls:draws,triangles,culledChunks,submissionMs:performance.now()-started};
  },destroy(){gl.deleteBuffer(casterBuffer);gl.deleteFramebuffer(fbo);gl.deleteRenderbuffer(depth);gl.deleteTexture(texture);gl.deleteProgram(program);}};
 }

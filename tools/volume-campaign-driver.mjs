@@ -55,7 +55,7 @@ function waitFor(pred,max=3000,label='physical process'){for(let i=0;i<max;i++){
 
 async function save(){await mkdir(dirname(dest),{recursive:true});await writeFile(dest,JSON.stringify(serializeVolumeMatch(match)));}
 console.log('CAMPAIGN_DRIVER_START',JSON.stringify({stage,...report()}));
-if(stage==='fresh-first-mine'){
+if(stage==='fresh-first-mine'||stage==='fresh-first-mine-survey'){
  // A new campaign from the real spawn, not a prepared inventory or actor.
  assert.equal(match.research.volume.handMined,0);assert.equal(match.research.volume.ironDelivered,0);assert.ok(volumeDepth(world,actor.position)<25);
  const mouth=world.mouth,[iron,graphite]=starterGeologyBodies(world);assert.ok(iron&&graphite);
@@ -64,8 +64,9 @@ if(stage==='fresh-first-mine'){
  const collect=(body,qty)=>{const before=player.bag[body.material]??0;for(let i=0;i<8&&(player.bag[body.material]??0)<before+qty;i++){const h=seek(body);assert.ok(h,'actual reachable '+body.material+' body');const count=player.bag[body.material]??0;assert.equal(command('volume-mine',{direction:h.direction}).error,null);for(let t=0;t<45&&(player.bag[body.material]??0)===count&&player.volumeMine;t++)tick();assert.equal(command('volume-mine-stop').error,null);console.log('FRESH_CUT',JSON.stringify({material:body.material,count:player.bag[body.material],depth:volumeDepth(world,actor.position)}));}assert.ok((player.bag[body.material]??0)>=before+qty,'actual mined '+body.material);};
  assert.ok(walk(mouth.approach,24),'reach natural cave entrance');for(const q of mouth.tunnel.slice(1,4))route(q);route(graphite.air);collect(graphite,1);for(const q of mouth.tunnel.slice(4,6))route(q);route(iron.air);collect(iron,2);assert.ok(volumeDepth(world,actor.position)>180);console.log('FRESH_MINE_CARRIED',JSON.stringify(report()));
  for(const q of [...mouth.tunnel.slice(1,6).reverse(),mouth.approach])route(q);assert.ok(volumeDepth(world,actor.position)<25);assert.ok(match.research.volume.deepHematiteReturned>=2&&match.research.volume.deepGraphiteReturned>=1,'real returned resources');
+ if(stage==='fresh-first-mine-survey')console.log('FRESH_SEED_SURVEY_PASS',JSON.stringify(report()));else{
  assert.ok(walk(grid(3184,3088),10));const furnace=build('furnace',3104,2976);build('belt',3168,2976);const output=build('crate',3200,2976);build('machine',3072,3040);
- assert.equal(transfer(furnace,'hematite','deposit',2).moved,2);assert.equal(transfer(furnace,'resonite','deposit',1).moved,1);waitFor(()=>output.iron>=1&&match.research.volume.ironDelivered>=1,1600,'first real iron delivered by belt');assert.ok(!match.powerOverride);console.log('FRESH_FIRST_MINE_PASS',JSON.stringify(report()));
+ assert.equal(transfer(furnace,'hematite','deposit',2).moved,2);assert.equal(transfer(furnace,'resonite','deposit',1).moved,1);waitFor(()=>output.iron>=1&&match.research.volume.ironDelivered>=1,1600,'first real iron delivered by belt');assert.ok(!match.powerOverride);console.log('FRESH_FIRST_MINE_PASS',JSON.stringify(report()));}
 }else if(stage==='fresh-haul'){
  assert.ok(match.research.volume.ironDelivered>=1&&volumeDepth(world,actor.position)<25&&player.bag.hematite>=8);const mouth=world.mouth,[iron]=starterGeologyBodies(world),around=[[3312,2920],[3312,3040],[3290,3040]];
  for(const [x,y] of [[3296,3088],[3296,2912]])assert.ok(walk(grid(x,y),14)||worksiteWalk(x,y),'reach freight construction');assert.ok(walk(mouth.approach,15),'reach mouth');

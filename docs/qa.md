@@ -305,3 +305,8 @@ The actual starter tunnel regression compares cached and uncached candidates acr
 
 ### Physical cave orbit alignment 0.1.62
 The actual physical dolly uses the requested ray for both eye and view, with the legal body anchor as the camera target. A comparison over 60 supported positions in seeds 7, 512 and 117167442, five headings and 28 pitches (8400 poses), found 300 offscreen body anchors in the previous variant, zero afterward; zero solid eyes in either. Near-plane checks at representative pitches also remained in air. The older bent excavated tunnel regression still passes. The camera may naturally crop feet at very close upward angles, not a rescaled sprite.
+
+### Star shadow clip and fresh seed mining 0.1.63
+The star-frustum regression uses 52 real non-empty chunks including a retained distant neighbourhood, 12 star directions, and verifies all actual vertices of every rejected chunk lie beyond a single clip plane. This removes 50 submissions, 1,620,900 → 1,478,138 triangles across the test, not a GPU FPS claim. The Phaser shadow generator skips these buffers before upload as well.
+
+`node tools/volume-first-mining-seed-audit.mjs .dot-reports/new-first-mine-audit 512 117167442 1313 2027` starts fresh ordinary saves in a new output directory. Each walks the actual natural passage, physically mines graphite and hematite, returns them to the surface, and preserves core150. The four confirmed runs finished in 200–205 fixed ticks with HP100; this audits initial exploration, not complete 18-stage campaigns across all seeds.

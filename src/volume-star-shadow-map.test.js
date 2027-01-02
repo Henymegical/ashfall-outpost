@@ -13,3 +13,26 @@ test('both renderer contexts bind fractional shadow strength, not a boolean cuto
  let strength;const gl={TEXTURE0:0,TEXTURE_2D:1,uniform1i(){},uniform1f(_,v){strength=v;},activeTexture(){},bindTexture(){},uniform3fv(){}};const frame={center:[0,0,0],right:[1,0,0],up:[0,1,0],star:[0,0,1]};
  bindStarShadowUniforms(gl,{}, {frame,strength:.27});assert.equal(strength,.27);bindStarShadowUniforms(gl,{}, {frame:null,strength:.8});assert.equal(strength,0);
 });
+
+import {starShadowChunkIntersects} from './volume-star-shadow-map.js';
+import {createPlanetVolume,VOLUME_CHUNK,vlength,vsub} from '../shared/simulation/planet-volume.js';
+import {meshVolumeChunk} from '../shared/simulation/planet-volume-mesh.js';
+import {localVolumeChunkIds,volumeCameraGroundChunkIds} from './planet-volume-renderer.js';
+import {makePlanetCamera,planetTangentBasis} from '../shared/simulation/planet-camera.js';
+test('star clip rejection excludes only complete chunks outside the real shadow-map volume',()=>{
+ const world=createPlanetVolume(1313),p=[0,0,3071],frame=planetTangentBasis(p),ids=new Set(localVolumeChunkIds(p));
+ // A previous surface neighbourhood may remain installed as the explorer
+ // crosses a long slope; it must not be reuploaded into the shadow map.
+ const old=vscale(vnorm([.43,0,1]),3071);for(const id of localVolumeChunkIds(old))if(ids.size<48)ids.add(id);
+ for(let yaw=0;yaw<Math.PI*2;yaw+=.34)for(const id of volumeCameraGroundChunkIds(world,makePlanetCamera(p,frame,{yaw,pitch:.10,distance:580,perspective:.16})))if(ids.size<64)ids.add(id);
+ const meshes=[...ids].map(id=>({center:id.split(':').map(n=>(Number(n)+.5)*VOLUME_CHUNK),positions:meshVolumeChunk(world,id).positions})).filter(m=>m.positions.length);
+ let oldTriangles=0,newTriangles=0,culled=0;
+ for(let k=0;k<12;k++){const a=k*Math.PI/6,star=vnorm([Math.cos(a),Math.sin(a),.3+(.7*(k%3)/2)]),f=starShadowFrame(p,star);
+  for(const m of meshes){if(vlength(vsub(m.center,p))>1800)continue;oldTriangles+=m.positions.length/9;if(starShadowChunkIntersects(f,m.center)){newTriangles+=m.positions.length/9;continue;}
+   culled++;const lo=[Infinity,Infinity,Infinity],hi=[-Infinity,-Infinity,-Infinity];
+   for(let i=0;i<m.positions.length;i+=3){const q=starShadowProject(f,m.positions.subarray(i,i+3));for(let j=0;j<3;j++){lo[j]=Math.min(lo[j],q[j]);hi[j]=Math.max(hi[j],q[j]);}}
+   assert.ok(lo.some(n=>n>1)||hi.some(n=>n<0),'every actual vertex outside the same clip plane');
+  }
+ }
+ assert.ok(culled>0&&newTriangles<oldTriangles);console.log('STAR_CHUNK_CULL',JSON.stringify({seed:1313,meshes:meshes.length,culled,oldTriangles,newTriangles}));
+});
