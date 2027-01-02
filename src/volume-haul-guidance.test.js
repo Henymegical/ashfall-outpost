@@ -63,3 +63,7 @@ test('actual far warehouse coverage does not count core repairs or unloaded node
  assert.match(volumeFactoryMaintenanceWarning(chain,[output,furnace,coreRepair,near]),/склад железа.*без реголита\/камня/);near.stone=6;assert.equal(volumeFactoryMaintenanceWarning(chain,[output,furnace,coreRepair,near]),'');
  furnace.hp=60;assert.match(volumeFactoryMaintenanceWarning(chain,[output,furnace,coreRepair,near]),/плавильня 60%.*2 оплаченных циклов/);near.powered=false;assert.match(volumeFactoryMaintenanceWarning(chain,[output,furnace,coreRepair,near]),/обесточен/);near.hp=0;assert.match(volumeFactoryMaintenanceWarning(chain,[output,furnace,coreRepair,near]),/Нет ремонтного узла/);
 });
+test('completed iron objective keeps real maintenance warning for an existing active chain without repeating progression',()=>{
+ const make=(...a)=>Object.assign(unit(...a),{powered:true}),station=make('freight',3200,3008,0),raw=make('crate',3264,3008,0),feeder=make('feeder',3264,3040,1),furnace=make('furnace',3264,3072,1),belt=make('belt',3264,3136,1),out=make('crate',3264,3168,0),p={autoHauled:120,autoHematiteDelivered:60,autoGraphiteDelivered:30,autoIronDelivered:30};feeder.filter='auto';furnace.filter='iron';out.hp=35;
+ const warning=volumeHaulFactoryGuidance(station,[station,raw,feeder,furnace,belt,out],p);assert.match(warning,/склад железа 35%.*Нет ремонтного узла/);assert.doesNotMatch(warning,/Цепочка подключена|партия|гематит/);
+});

@@ -3,6 +3,7 @@ import {volumeHaulGuidance,volumeHaulCargoOffer,volumeHaulFactoryGuidance} from 
 import {caveSectionPreparing} from './volume-section-readiness.js';
 import {volumeCargoRouteStatus,items} from '../shared/simulation/factory.js';
 import {vadd,vsub,vscale,vnorm,vlength,vdot,volumeDepth} from '../shared/simulation/planet-volume.js';
+import {volumeDistanceMemo} from '../shared/simulation/volume-spatial-memo.js';
 import {volumeDistanceToFootprint} from '../shared/simulation/volume-grid.js';
 import {volumeHaulUnlocked} from '../shared/simulation/volume-haul-match.js';
 import {volumeFeederUnlocked,volumeHeadUnlocked} from '../shared/simulation/volume-programme.js';
@@ -24,11 +25,24 @@ export function volumeHaulCableMesh(points){const out=[];for(let i=1;i<points.le
 // Only render the physical parts of a cable whose sampled positions lie
 // in the actually exposed section. Never draw the whole historical path
 // across a black cutaway pocket. The installed route and cargo stay intact.
-export function volumeHaulCableVisibleSegments(points,isVisible,step=12){
- const result=[],keys=[];
- for(let i=1;i<points.length;i++){const a=points[i-1],delta=vsub(points[i],a),n=Math.max(1,Math.ceil(vlength(delta)/step));for(let j=0;j<n;j++){const from=vadd(a,vscale(delta,j/n)),to=vadd(a,vscale(delta,(j+1)/n)),middle=vadd(a,vscale(delta,(j+.5)/n));if(isVisible(middle)&&isVisible(from)&&isVisible(to)){result.push([from,to]);keys.push(i+':'+j);}}}
- return {segments:result,key:keys.join(',')};
+export function volumeHaulCableSamples(points,step=12){
+ const samples=[];
+ for(let i=1;i<points.length;i++){const a=points[i-1],delta=vsub(points[i],a),n=Math.max(1,Math.ceil(vlength(delta)/step));for(let j=0;j<n;j++){const from=vadd(a,vscale(delta,j/n)),to=vadd(a,vscale(delta,(j+1)/n)),middle=vadd(a,vscale(delta,(j+.5)/n));samples.push({from,to,middle,key:i+':'+j});}}
+ return samples;
 }
+export function volumeHaulCableVisibleSamples(samples,isVisible){const segments=[],keys=[];for(const {from,to,middle,key} of samples)if(isVisible(middle)&&isVisible(from)&&isVisible(to)){segments.push([from,to]);keys.push(key);}return {segments,key:keys.join(',')};}
+export function volumeHaulCableVisibleSegments(points,isVisible,step=12){return volumeHaulCableVisibleSamples(volumeHaulCableSamples(points,step),isVisible);}
+export function sameVolumeHaulPoints(a,b){if(!a||!b||a.length!==b.length)return false;for(let i=0;i<a.length;i++){const p=a[i],q=b[i];if(p[0]!==q[0]||p[1]!==q[1]||p[2]!==q[2])return false;}return true;}
+// Inside a physical cave, the renderer's opening test is exactly installed
+// chunk membership. Orbiting the optical eye does not change it. DEV cutaway
+// still uses the real eye/aperture. Physical actor movement and terrain
+// installations invalidate immediately, including a sub-4 m range crossing.
+export function volumeHaulSectionNeedsRefresh(prev,camera,actor,aperture,geometry){
+ if(!prev||prev.interior!==Boolean(camera.interior)||prev.geometry!==geometry)return true;
+ if(camera.interior)return actor[0]!==prev.actor[0]||actor[1]!==prev.actor[1]||actor[2]!==prev.actor[2];
+ return vlength(vsub(actor,prev.actor))>4||prev.aperture!==aperture||vlength(vsub(camera.eye,prev.eye))>3||vlength(vsub(camera.view,prev.view))>.012;
+}
+export function volumeHaulSectionSnapshot(camera,actor,aperture,geometry){return {interior:Boolean(camera.interior),actor:[...actor],aperture,geometry,eye:camera.interior?null:[...camera.eye],view:camera.interior?null:[...camera.view]};}
 export function volumeHaulCableSectionMesh(segments){const out=[];for(let i=0;i<segments.length;i++){const [a,b]=segments[i];box(out,a,b,1.2,1.2);if(i%3===0)box(out,b,vadd(b,vscale(vnorm(b),4)),1.8,1.8,amber);}return mesh(out);}
 export function volumeHaulCapsuleMesh(point,loaded){const up=vnorm(point),out=[],bottom=vadd(point,vscale(up,-6)),top=vadd(point,vscale(up,4));box(out,bottom,top,5.8,5.8);box(out,bottom,vadd(bottom,vscale(up,2)),6.1,6.1,amber);box(out,top,vadd(top,vscale(up,1.6)),4,4,amber);if(loaded)box(out,vadd(top,vscale(up,1.6)),vadd(top,vscale(up,3)),2,2,amber);return mesh(out);}
 export function volumeUndergroundHeadMesh(head){
@@ -48,7 +62,7 @@ const modes={trace:'Прокладка кабеля',upper:'На верхней 
 export function attachVolumeHaulVisual(scene,state){
  const panel=document.createElement('section');panel.id='volume-haul-panel';panel.className='volume-haul-panel';panel.hidden=true;panel.innerHTML='<header>ШАХТНАЯ ЛЕБЁДКА <span data-haul-status></span></header><div data-haul-details></div><small data-haul-route hidden></small><small data-haul-factory hidden></small><small data-head-guide hidden></small><div class="haul-actions"><button data-haul-action="place">Установить лебёдку</button><button data-haul-action="begin">Проложить кабель</button><button data-haul-action="finish">Закрепить кабель</button><button data-haul-action="begin-retarget" title="Только после подтверждённой автоматической доставки; головка снята, капсула пуста и стоит наверху">Перенести нижнюю площадку</button><button data-haul-action="finish-shaft" title="Проверка настоящего свободного ствола над нижней площадкой; лебёдка должна стоять рядом, не над отверстием">Прямой ствол</button><button data-haul-action="cancel">Смотать</button><button data-haul-action="call">Вызвать капсулу</button><button data-haul-action="send">Отправить наверх</button></div><div data-haul-load><select data-haul-resource aria-label="Сырьё">'+VOLUME_HAUL_RAW.map(k=>'<option value="'+k+'">'+MATERIALS[k].name+'</option>').join('')+'</select><select data-haul-quantity aria-label="Количество">'+Array.from({length:VOLUME_HAUL_CAPACITY},(_,i)=>'<option value="'+(i+1)+'"'+(i+1===VOLUME_HAUL_CAPACITY?' selected':'')+'>'+(i+1)+'</option>').join('')+'</select><button data-haul-action="load">Загрузить</button><button data-haul-action="unload">Забрать</button><small data-haul-amount></small></div><div class="haul-actions" data-haul-head><small data-head-status></small><small data-head-materials></small><button data-haul-action="install-head">Установить головку</button><button data-haul-action="head-toggle">Автоподача</button><button data-haul-action="head-take">Забрать сырьё</button><button data-haul-action="head-remove">Снять головку</button></div>';
  document.getElementById('game')?.append(panel);if(!panel.isConnected)document.body.append(panel);
- let lastRouteAt=-Infinity,stationId=null,oldKey='',cable=null,route=null,distance=0,last=0,mode=null,headKey='',headMesh=null,sectionCable=null,sectionCableKey='',sectionAperture=null,sectionCamera=null;
+ let lastRouteAt=-Infinity,stationId=null,cable=null,route=null,sectionSamples=[],distance=0,last=0,mode=null,headKey='',headMesh=null,sectionCable=null,sectionCableKey='',sectionCamera=null,sectionCount=0;
  const act=(action)=>{if(action==='place'){scene.select('freight',true);return;}if(action==='install-head'){scene.select(false);state.headPlacement=true;state.headPreview=null;state.headPreviewAt=-Infinity;scene.message('Выбери стену с породой · ЛКМ — поставить головку, ПКМ — отменить');return;}const resource=panel.querySelector('[data-haul-resource]').value,requested=Number(panel.querySelector('[data-haul-quantity]').value),offer=volumeHaulCargoOffer(gameState,scene.snapshot?.volumeHaul?.cargo,resource,requested),quantity=offer[action];if(['load','unload'].includes(action)&&!quantity)return;state.dispatch?.('volume-haul',{action,...(action==='begin'?{stationId}:{}),...(['load','unload'].includes(action)?{resource,quantity}:{})});};
  for(const b of panel.querySelectorAll('button'))b.onclick=()=>{act(b.dataset.haulAction);b.blur();};for(const select of panel.querySelectorAll('select'))for(const event of ['keydown','keyup'])select.addEventListener(event,e=>e.stopPropagation());
  const show=(action,yes)=>{panel.querySelector('[data-haul-action="'+action+'"]').hidden=!yes;};
@@ -76,14 +90,14 @@ export function attachVolumeHaulVisual(scene,state){
   const headCount=Object.values(head?.buffer??{}).reduce((a,b)=>a+b,0);const guide=panel.querySelector('[data-head-guide]'),guidance=volumeHaulGuidance(h,scene.snapshot?.research?.volume,{cargo,headCount,atLower,stationPresent:Boolean(station),canRetarget:!panel.querySelector('[data-haul-action=begin-retarget]').hidden});guide.hidden=!guidance;text(guide,guidance);panel.querySelector('[data-haul-action=head-remove]').disabled=headCount>0;panel.querySelector('[data-haul-action=head-remove]').title=headCount>0?'Останови резак и дождись автоматической отправки остатка':'';panel.querySelector('[data-haul-action=head-take]').disabled=headCount===0;
  };
  state.collectVolumeHaul=()=>{
-  refresh();const h=scene.snapshot?.volumeHaul;if(!h?.points?.length){oldKey='';cable=null;route=null;sectionCable=null;sectionCableKey='';return [];}
-  const points=h.mode==='trace'&&h.tip&&vlength(vsub(h.points.at(-1),h.tip))>.1?[...h.points,h.tip]:h.points,key=JSON.stringify(points);if(key!==oldKey){oldKey=key;sectionCableKey='';sectionCable=null;sectionCamera=null;cable=volumeHaulCableMesh(points);const cumulative=[0];for(let i=1;i<points.length;i++)cumulative.push(cumulative.at(-1)+vlength(vsub(points[i],points[i-1])));route={ok:true,points,cumulative,length:cumulative.at(-1),lower:points.at(-1)};}
+  refresh();const h=scene.snapshot?.volumeHaul;if(!h?.points?.length){cable=null;route=null;sectionCable=null;sectionCamera=null;sectionSamples=[];sectionCableKey='';sectionCount=0;return [];}
+  const points=h.mode==='trace'&&h.tip&&vlength(vsub(h.points.at(-1),h.tip))>.1?[...h.points,h.tip]:h.points;if(!sameVolumeHaulPoints(points,route?.points)){const stable=points.map(p=>[...p]);sectionCableKey='';sectionCable=null;sectionCamera=null;sectionSamples=volumeHaulCableSamples(stable);cable=volumeHaulCableMesh(stable);const cumulative=[0];for(let i=1;i<stable.length;i++)cumulative.push(cumulative.at(-1)+vlength(vsub(stable[i],stable[i-1])));route={ok:true,points:stable,cumulative,length:cumulative.at(-1),lower:stable.at(-1)};}
   const out=[],depth=volumeDepth(state.world,state.actor.position),cut=state.camera.cutaway??0,aperture=state.renderer.aperture,clipped=depth>45&&(state.camera.interior||cut>=.76);
   if(!state.camera.interior&&caveSectionPreparing(cut,depth,aperture,state.renderer.sectionReady)){state.haulRenderMetrics={pending:true,segments:0};return out;}
-  const visible=p=>!clipped||(vlength(vsub(p,state.actor.position))<=540&&state.renderer.isSectionVisible(p,state.camera,true));
-  if(clipped){const cam=state.camera,geometry=cam.interior?state.renderer.geometryRevision:null,changed=sectionAperture!==aperture||!sectionCamera||sectionCamera.geometry!==geometry||vlength(vsub(cam.eye,sectionCamera.eye))>3||vlength(vsub(cam.view,sectionCamera.view))>.012||vlength(vsub(state.actor.position,sectionCamera.actor))>4;
-   if(changed){sectionAperture=aperture;sectionCamera={eye:[...cam.eye],view:[...cam.view],actor:[...state.actor.position],geometry};const selected=volumeHaulCableVisibleSegments(points,visible);if(!sectionCable||selected.key!==sectionCableKey){sectionCableKey=selected.key;sectionCable=volumeHaulCableSectionMesh(selected.segments);}state.haulRenderMetrics={pending:false,segments:selected.segments.length};}
-   if(sectionCable?.vertices.length)out.push(sectionCable);
+  const visible=p=>!clipped||(volumeDistanceMemo(p,state.actor.position)<=540&&state.renderer.isSectionVisible(p,state.camera,true));
+  if(clipped){const cam=state.camera,geometry=cam.interior?state.renderer.geometryRevision:null;
+   if(volumeHaulSectionNeedsRefresh(sectionCamera,cam,state.actor.position,aperture,geometry)){sectionCamera=volumeHaulSectionSnapshot(cam,state.actor.position,aperture,geometry);const selected=volumeHaulCableVisibleSamples(sectionSamples,visible);if(!sectionCable||selected.key!==sectionCableKey){sectionCableKey=selected.key;sectionCable=volumeHaulCableSectionMesh(selected.segments);}sectionCount=selected.segments.length;}
+   state.haulRenderMetrics={pending:false,segments:sectionCount};if(sectionCable?.vertices.length)out.push(sectionCable);
   }else if(cable?.vertices.length){out.push(cable);state.haulRenderMetrics={pending:false,segments:points.length-1};}
   if(h.head){const k=JSON.stringify([h.head.base,h.head.axis,h.head.feet,h.head.visualTarget?.lane??h.head.lane,h.head.visualTarget?.distance??h.head.cutDistance]);if(k!==headKey){headKey=k;headMesh=volumeUndergroundHeadMesh(h.head);}if(headMesh&&visible(vadd(h.head.base,vscale(vnorm(h.head.base),6))))out.push(headMesh);}else{headKey='';headMesh=null;}
   if(h.position&&route?.length){const now=performance.now(),dt=Math.max(0,Math.min(100,now-last));last=now;if(mode!==h.mode||Math.abs(h.distance-distance)>15){distance=h.distance;mode=h.mode;}else distance+=(h.distance-distance)*(1-Math.exp(-dt/65));const at=volumeHaulPosition(route,distance);if(visible(at))out.push(volumeHaulCapsuleMesh(at,Object.values(h.cargo).some(n=>n>0)));}

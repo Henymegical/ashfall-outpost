@@ -59,25 +59,27 @@ export function volumeFactoryMaintenanceWarning(chain,units){
 // to the final warehouse qualifies processed iron. Inspect the actual local
 // connections instead of assuming a fixed build site or waiting for both ores.
 export function volumeHaulFactoryGuidance(station,units,p){
- if(!station||!volumeFeederUnlocked(p)||(p.autoIronDelivered??0)>=30)return '';
+ if(!station||!volumeFeederUnlocked(p))return '';const completed=(p.autoIronDelivered??0)>=30;
  const source=volumeCargoRouteTerminal(station,units);
- if(source?.kind!=='crate')return 'Для цепочки железа сначала подключи верхнюю выгрузку к складу сырья.';
+ if(source?.kind!=='crate')return completed?'':'Для цепочки железа сначала подключи верхнюю выгрузку к складу сырья.';
  const feeders=units.filter(u=>u.kind==='feeder'&&u.hp>0).map(u=>({u,...feederConnection(u,units)})).filter(a=>a.source===source);
- if(!feeders.length)return 'Поставь дозатор прямо у склада сырья, входом к складу и выходом к плавильне.';
+ if(!feeders.length)return completed?'':'Поставь дозатор прямо у склада сырья, входом к складу и выходом к плавильне.';
  const direct=feeders.filter(a=>a.destination?.kind==='furnace');
- if(!direct.length)return 'Подключи соседнюю плавильню прямо к выходу дозатора (без ленты между ними для режима «Авто»).';
+ if(!direct.length)return completed?'':'Подключи соседнюю плавильню прямо к выходу дозатора (без ленты между ними для режима «Авто»).';
  const ready=direct.filter(a=>a.u.filter==='auto'||(['hematite','resonite'].includes(a.u.filter)&&direct.some(b=>b.destination===a.destination&&b.u.filter===(a.u.filter==='hematite'?'resonite':'hematite'))));
- if(!ready.length)return 'T на дозаторе → «Авто»: он запросит и гематит, и графит из этого склада.';
+ if(!ready.length)return completed?'':'T на дозаторе → «Авто»: он запросит и гематит, и графит из этого склада.';
  for(const a of ready){if(!a.u.powered||!a.destination.powered)continue;const route=volumeOutputRouteDetails(a.destination,units);if(route?.receiver!=='crate'||route.belts<1||!['connected','empty','partial','full'].includes(route.status))continue;
+  const maintenance=volumeFactoryMaintenanceWarning([{unit:volumeCargoRouteTerminal(a.destination,units),name:'склад железа'},{unit:a.destination,name:'плавильня'},{unit:a.u,name:'дозатор'},{unit:source,name:'склад сырья'},{unit:station,name:'лебёдка'}],units);
+  if(completed)return maintenance;
   const mode=volumeFurnaceMode(a.destination);if(mode!=='auto'&&mode!=='iron')return 'Цепочка подключена, но плавильня сейчас выпускает другой материал. T → «Железо».';
   if(route.status==='full'||route.rows.some(row=>row.key==='iron'&&row.status==='full'))return 'Цепочка подключена, но выход железа заполнен. Освободи готовый склад.';
   const chain=[...new Set([source,a.destination,...direct.filter(b=>b.destination===a.destination).map(b=>b.u)])],total=k=>chain.reduce((n,u)=>n+amount(u[k]),0),h=total('hematite'),g=total('resonite'),need=[];
   if(h<2)need.push((2-h)+' гематита');if(g<1)need.push('1 графита');
   const tags=k=>{const values=chain.map(u=>displayedVolumeWitness(u,k));return values.some(v=>v===null)?null:values.reduce((n,v)=>n+v,0);},ah=tags('hematite'),ag=tags('resonite'),known=ah!==null&&ag!==null,autoNeed=[];if(known){if(ah<2)autoNeed.push((2-ah)+' автоматического гематита');if(ag<1)autoNeed.push('1 автоматического графита');}
   const actual=known?`Из них авто: ${ah}/${ag}. `:'';const shortage=need.length?'Следующая порция: не хватает '+need.join(' и ')+'. ':known&&autoNeed.length?'Для зачётной партии не хватает '+autoNeed.join(' и ')+'. ':'Сырьё для следующей порции есть. ';
-  const maintenance=volumeFactoryMaintenanceWarning([{unit:volumeCargoRouteTerminal(a.destination,units),name:'склад железа'},{unit:a.destination,name:'плавильня'},{unit:a.u,name:'дозатор'},{unit:source,name:'склад сырья'},{unit:station,name:'лебёдка'}],units);
   return 'Цепочка подключена: склад сырья → дозатор → плавильня → лента → склад железа. '+(mode==='auto'?'T на печи → «Железо», чтобы графит не расходовался на другие операции. ':'')+`В цепочке всего: гематит ${h}, графит ${g}. `+actual+shortage+'Автоматическое сырьё не перекладывай через рюкзак.'+(maintenance?' '+maintenance:'');
  }
+ if(completed)return '';
  if(ready.every(a=>!a.u.powered||!a.destination.powered))return 'Подай питание на дозатор и плавильню.';
  return 'Проведи выход плавильни через хотя бы одну ленту в отдельный склад: прямой склад принимает железо, но не закрывает испытание.';
 }
