@@ -22,8 +22,10 @@ export function makePlanetCamera(position,frame,{yaw=0,pitch=.60,distance=420,fo
  return {eye,view,right,up:cameraUp,target,width,height,scale,near,far,yaw,pitch,distance,perspective};
 }
 export function projectPlanetPoint(camera,p){
- const d=vsub(p,camera.eye),z=vdot(d,camera.view);if(z<=camera.near||z>camera.far)return null;
- const blend=camera.perspective??1,s=camera.scale/(camera.distance*(1-blend)+z*blend);return {x:camera.width/2+vdot(d,camera.right)*s,y:camera.height/2-vdot(d,camera.up)*s,z,scale:s};
+ // Same optical equation and multiplication order, without allocating a
+ // temporary relative vector for every sprite, marker and model vertex.
+ const x=p[0]-camera.eye[0],y=p[1]-camera.eye[1],z0=p[2]-camera.eye[2],v=camera.view,z=x*v[0]+y*v[1]+z0*v[2];if(z<=camera.near||z>camera.far)return null;
+ const blend=camera.perspective??1,s=camera.scale/(camera.distance*(1-blend)+z*blend),r=camera.right,u=camera.up;return {x:camera.width/2+(x*r[0]+y*r[1]+z0*r[2])*s,y:camera.height/2-(x*u[0]+y*u[1]+z0*u[2])*s,z,scale:s};
 }
 // A fresh camera object is constructed each render frame. A stationary
 // camera's exact rays are nevertheless identical, even as fog time changes.

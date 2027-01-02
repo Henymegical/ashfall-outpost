@@ -3,10 +3,13 @@ const clamp=v=>Math.max(0,Math.min(1,Number(v)||0));
 // Neighbor readiness is measured from installed geometry, not an arbitrary
 // radius around the player. The same edge descriptor is shared by the color
 // and Phaser depth passes; no extra GPU mesh, draw call or texture.
+// Cache only fixed lattice addresses, never when a neighbour is ready.
+// The live fade factors are still recalculated at each draw and their
+// arrays are not reused across the color/depth passes of different frames.
+const seamTopology=new Map();
 export function volumeLodSeam(id,ready){
- const cell=id.split(':').map(Number),min=cell.map(v=>v*VOLUME_CHUNK),low=[],high=[];
- for(let i=0;i<3;i++){const a=[...cell],b=[...cell];a[i]--;b[i]++;low.push(1-clamp(ready(a.join(':'))));high.push(1-clamp(ready(b.join(':'))));}
- return {min,low,high};
+ let c=seamTopology.get(id);if(!c){const cell=id.split(':').map(Number),min=Object.freeze(cell.map(v=>v*VOLUME_CHUNK)),lo=[],hi=[];for(let i=0;i<3;i++){const a=[...cell],b=[...cell];a[i]--;b[i]++;lo.push(a.join(':'));hi.push(b.join(':'));}c={min,lo,hi};if(seamTopology.size>=1024)seamTopology.clear();seamTopology.set(id,c);}
+ const low=[],high=[];for(let i=0;i<3;i++){low.push(1-clamp(ready(c.lo[i])));high.push(1-clamp(ready(c.hi[i])));}return {min:c.min,low,high};
 }
 export const volumeLodSeamGLSL=()=>`
 uniform vec3 uChunkMin,uChunkEdgeLow,uChunkEdgeHigh;

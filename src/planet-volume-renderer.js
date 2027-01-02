@@ -455,8 +455,8 @@ export function readyMouthCut(center,ready,radius=VOLUME_MOUTH_CUT){
  return cut;
 }
 export function volumeTerrainMeshVisible(camera,center){
- const rel=vsub(center,camera.eye),z=vdot(rel,camera.view),r=VOLUME_CHUNK*.88,w=camera.distance*(1-(camera.perspective??1))+Math.max(camera.near,z+r)*(camera.perspective??1);
- return !(z+r<camera.near||z-r>camera.far||Math.abs(vdot(rel,camera.right))>camera.width*w/(2*camera.scale)+r||Math.abs(vdot(rel,camera.up))>camera.height*w/(2*camera.scale)+r);
+ const x=center[0]-camera.eye[0],y=center[1]-camera.eye[1],z0=center[2]-camera.eye[2],v=camera.view,z=x*v[0]+y*v[1]+z0*v[2],r=VOLUME_CHUNK*.88,w=camera.distance*(1-(camera.perspective??1))+Math.max(camera.near,z+r)*(camera.perspective??1),right=camera.right,up=camera.up;
+ return !(z+r<camera.near||z-r>camera.far||Math.abs(x*right[0]+y*right[1]+z0*right[2])>camera.width*w/(2*camera.scale)+r||Math.abs(x*up[0]+y*up[1]+z0*up[2])>camera.height*w/(2*camera.scale)+r);
 }
 export function createVolumeTerrainRenderer(canvas,world){
  const gl=canvas.getContext('webgl',{alpha:false,antialias:false,powerPreference:'high-performance'});if(!gl)throw Error('Для объёмного мира нужен WebGL');

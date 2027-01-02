@@ -28,3 +28,9 @@ test('coverage cache wakes at the precise fade deadline and immediately on mesh 
  meshes.delete('a');assert.equal(cut(position,meshes,2,601),1);assert.equal(calls,4);
  const strict=createVolumeReadinessCut((p,ready)=>ready('b'),400,false);assert.equal(strict(position,meshes,2,600),false);assert.equal(strict(position,meshes,2,600.001),true);
 });
+test('fixed seam topology is reused but all six live fade values stay independent across frames and eviction',()=>{
+ let fade=.25;const calls=[];const first=volumeLodSeam('0:0:12',id=>{calls.push(id);return fade;});
+ assert.equal(calls.length,6);assert.deepEqual(first.low,[.75,.75,.75]);assert.deepEqual(first.high,[.75,.75,.75]);fade=.88;const second=volumeLodSeam('0:0:12',()=>fade);
+ assert.equal(first.min,second.min);assert.ok(Object.isFrozen(second.min));assert.deepEqual(second.low,[.12,.12,.12]);assert.deepEqual(first.low,[.75,.75,.75]);for(let i=0;i<1100;i++)volumeLodSeam(i+':1:12',()=>1);
+ assert.deepEqual(volumeLodSeam('0:0:12',()=>0),{min:[0,0,3072],low:[1,1,1],high:[1,1,1]});
+});
