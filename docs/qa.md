@@ -1,5 +1,7 @@
 # Проверки Exostratum
 
+- 0.1.71: `VOLUME_GLES_STREAMING=1 VOLUME_GLES_BIAS=1` + `VOLUME_GLES_STRICT_COVERAGE=1 VOLUME_GLES_ASSERT_OCCLUSION=1 VOLUME_GLES_REPEAT=17` в native GLES audit; предыдущий полный шейдер служит эталоном специализированного opaqueDepth. 77 случаев, 33 пары без расхождений, сохранена окклюзия стены. Медианы 17 чередующихся программных прогонов для depth-only в трёх физических ракурсах: 7,82→5,77, 15,26→10,23 и 7,08→5,63 мс. Отдельная метрика `opaqueDrawCalls` нужна при проверке на Windows.
+
 ## Обычный регресс
 
 ```powershell

@@ -60,3 +60,14 @@ test('explorer overhead depth follows actual body height rather than hiding the 
 test('rooted vegetation crown uses real vertical depth without extending below feet',async()=>{
  const {createVolumeRootedDepthProjector,createVolumeSurfaceDepthProjector}=await import('./volume-surface-depth.js');const p=[0,0,3072],frame=planetTangentBasis(p),c=makePlanetCamera(p,frame,{pitch:Math.PI*17/36,yaw:0,distance:580,perspective:.16}),base=createVolumeSurfaceDepthProjector(c,p,frame.up),rooted=createVolumeRootedDepthProjector(c,p,frame.up,38);assert.ok(rooted(0,-35)<base(0,-35)-20);assert.ok(Math.abs(rooted(0,0)-base(0,0))<3);assert.ok(rooted(0,-80)>=rooted(0,-38)-.01);
 });
+
+test('opaque depth fast path is limited to complete physical full chunks, never far shells or camera apertures',async()=>{
+ const {volumeOpaqueDepthEligible,volumeOpaqueDepthShaderSources,volumeSurfaceDepthShaderSources}=await import('./volume-surface-depth.js'),inactive={center:[0,0,0,0]};
+ for(const cut of [0,.001,.059])assert.equal(volumeOpaqueDepthEligible(0,cut,null,inactive,null),true);
+ for(const cut of [.06,.12,.94])assert.equal(volumeOpaqueDepthEligible(0,cut,null,inactive,null),false);
+ for(const mode of [1,2,3])assert.equal(volumeOpaqueDepthEligible(mode,0,null,inactive,null),false);
+ assert.equal(volumeOpaqueDepthEligible(0,0,{},inactive,null),false);
+ assert.equal(volumeOpaqueDepthEligible(0,0,null,{center:[0,0,0,40]},null),false);
+ assert.equal(volumeOpaqueDepthEligible(0,0,null,inactive,{side:19}),false);
+ const opaque=volumeOpaqueDepthShaderSources(),general=volumeSurfaceDepthShaderSources();assert.equal(opaque.vertex,general.vertex);assert.ok(!opaque.fragment.includes('discard')&&!opaque.fragment.includes('texture2D'));
+});

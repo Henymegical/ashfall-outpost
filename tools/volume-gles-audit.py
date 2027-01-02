@@ -92,6 +92,7 @@ def render(p,case,geometries,w,h,readback=True,programs=None):
 def main():
  if len(sys.argv)<2:raise SystemExit('usage: volume-gles-audit.py fixture.json [reference-programs.json]')
  fixture=json.load(open(sys.argv[1]));reference=json.load(open(sys.argv[2])) if len(sys.argv)>2 else None;w,h=fixture['width'],fixture['height']
+ if reference and 'opaqueDepth' in fixture['programs']:reference.setdefault('opaqueDepth',reference['depth'])
  d=getdisplay(None);ma=I();mi=I();assert d and initialize(d,C.byref(ma),C.byref(mi));assert bindapi(0x30A0)
  config=P();n=I();assert choose(d,arr([0x3033,1,0x3040,4,0x3024,8,0x3023,8,0x3022,8,0x3021,8,0x3025,16,0x3038]),C.byref(config),1,C.byref(n)) and n.value
  surf=pbuffer(d,config,arr([0x3057,w,0x3056,h,0x3038]));ctx=context(d,config,None,arr([0x3098,2,0x3038]));assert surf and ctx and makecurrent(d,surf,surf,ctx)
@@ -115,11 +116,11 @@ def main():
  repeat=int(os.environ.get('VOLUME_GLES_REPEAT','0'));timings={}
  if prior and repeat>0:
   for case in fixture['cases']:
-   if case['name'] not in ['surface-grazing','surface-overhead','physical-cave','coarse-surface','sky-deep','sky-local','sky-day']:continue
+   if case['name'] not in ['surface-grazing','surface-overhead','physical-cave','coarse-surface','sky-deep','sky-local','sky-day','surface-grazing-depth','surface-overhead-depth','physical-cave-depth','stream-0-full-depth']:continue
    old,new=prior[case['program']],current[case['program']];meshes=geometries;a=[];b=[]
    for i in range(repeat):
-    for prog,series in ([(old,a),(new,b)] if i%2==0 else [(new,b),(old,a)]):
-     t=time.perf_counter();render(prog,case,meshes,w,h,False);series.append((time.perf_counter()-t)*1000)
+    for prog,series,program_set in ([(old,a,prior),(new,b,current)] if i%2==0 else [(new,b,current),(old,a,prior)]):
+     t=time.perf_counter();render(prog,case,meshes,w,h,False,program_set);series.append((time.perf_counter()-t)*1000)
    timings[case['name']]={'oldMedianMs':statistics.median(a),'newMedianMs':statistics.median(b)}
  for p in list(current.values())+list((prior or {}).values()):deleteprog(p)
  for t in textures:deletetex(1,C.byref(t))

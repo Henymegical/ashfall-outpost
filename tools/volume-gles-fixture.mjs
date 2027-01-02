@@ -5,7 +5,7 @@ import {volumeTerrainShaderSources,farPlanetMesh,localVolumeChunkIds,volumeCamer
 import {volumeDepthBillboardShaderSources,volumeRootedBillboard} from '../src/volume-depth-billboards.js';
 import {volumeRigidShaderSources} from '../src/volume-rigid-batch.js';
 import {volumeBeltShaderSources} from '../src/volume-belt-batch.js';
-import {volumeSurfaceDepthShaderSources} from '../src/volume-surface-depth.js';
+import {volumeSurfaceDepthShaderSources,volumeOpaqueDepthShaderSources,volumeOpaqueDepthEligible} from '../src/volume-surface-depth.js';
 import {createVolumeMaterialPixels} from '../src/volume-material.js';
 import {createVolumeClimateAtlas} from '../shared/simulation/volume-biome.js';
 import {starShadowFrame} from '../src/volume-star-shadow-map.js';
@@ -90,4 +90,10 @@ if(process.env.VOLUME_GLES_BIAS==='1'){
  const close={...cam,eye:[0,0,3078],distance:6};card('bias-close-card',close);cases.push({name:'bias-near-valid-card',program:'billboard',geometry:'bias-close-card',uniforms:{...uniforms(close,root,0,0,0,0,0),uTexture:I(5)},allowChanged:true});
  const clipped={...cam,eye:[0,0,3075],distance:3};card('bias-behind-near',clipped);cases.push({name:'bias-near-clipped',program:'billboard',geometry:'bias-behind-near',uniforms:{...uniforms(clipped,root,0,0,0,0,0),uTexture:I(5)},allowEmpty:true});
 }
-await writeFile(output,JSON.stringify({width,height,programs:{...volumeTerrainShaderSources(),depth:volumeSurfaceDepthShaderSources(),billboard:volumeDepthBillboardShaderSources(),rigid:volumeRigidShaderSources(),belt:volumeBeltShaderSources()},geometry,textures,cases,depthPairs,coveragePairs,occlusionPairs,coverageMaxEnclosed:2,coverageMaxMissingFraction:.025}));
+// Apply the same production eligibility to the exact full-chunk draw groups.
+// The reference fixture maps opaqueDepth to the old general depth shader.
+for(const c of cases){if(c.program!=='depth')continue;const u=c.uniforms,cut=u.uCutaway[1],walk=u.uWalkSection[1]>.5,aperture={center:u.uCameraAperture[1]},mask=u.uCameraMask[1][3]>=1;
+ if(c.draws){for(const group of c.draws){if(volumeOpaqueDepthEligible(group.uniforms?.uMode?.[1]??u.uMode[1],cut,walk,aperture,mask))group.program='opaqueDepth';}}
+ else if(volumeOpaqueDepthEligible(u.uMode[1],cut,walk,aperture,mask))c.program='opaqueDepth';
+}
+await writeFile(output,JSON.stringify({width,height,programs:{...volumeTerrainShaderSources(),depth:volumeSurfaceDepthShaderSources(),opaqueDepth:volumeOpaqueDepthShaderSources(),billboard:volumeDepthBillboardShaderSources(),rigid:volumeRigidShaderSources(),belt:volumeBeltShaderSources()},geometry,textures,cases,depthPairs,coveragePairs,occlusionPairs,coverageMaxEnclosed:2,coverageMaxMissingFraction:.025}));
