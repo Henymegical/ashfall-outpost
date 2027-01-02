@@ -49,7 +49,7 @@ import {volumeBuildingProjection,volumeBeltWarp,volumeBeltSlopeBand,volumeModelR
 import {attachVolumeShadows} from './volume-shadows.js';
 import {attachVolumeTouchControls,volumeTouchAxes} from './volume-touch-controls.js';
 import {VOLUME_PLAYER_SHOT_INTERVAL,VOLUME_PLAYER_AIM_HOLD} from '../shared/simulation/volume-combat.js';
-import {volumeNatureRange,volumeNatureOpacity,volumeHorizonFade,volumeDistanceFade,volumeSurfaceFade,volumeExteriorFade,volumeRetirementOpacity,volumeEditsAffectNature,volumeUnsupportedNature,filterVolumeNature,volumeNatureRequestCurrent} from './volume-nature-stream.js';
+import {volumeNatureRange,volumeNatureOpacity,volumeHorizonFade,volumeDistanceFade,volumeSurfaceFade,volumeExteriorFade,volumeRetirementOpacity,volumeEditsAffectNature,volumeUnsupportedNature,filterVolumeNature,volumeNatureRequestCurrent,volumeNaturePreparation,sortVolumeNatureQueue,volumeNatureViewChanged,scanVolumeNatureQueue} from './volume-nature-stream.js';
 import {createVolumeCameraFollow,updateVolumeCameraFollow,volumeEntranceCutaway,advanceVolumeCaveLens} from './volume-camera-follow.js';
 import {createVolumeMissionView,beginVolumeMissionView,advanceVolumeMissionView,resetVolumeMissionView} from './volume-mission-view.js';
 import {attachVolumeLighting} from './volume-lighting.js';
@@ -153,7 +153,7 @@ export function attachVolumePlanet(scene,saved){
    if(q){Object.assign(q,p);state.natural.delete(id);}else{const retiring=state.natureRetiring.get(id);if(retiring){q=retiring.prop;Object.assign(q,p);delete q.volumeRetireAnchor;state.natureRetiring.delete(id);if(q.view?.scene)state.natureViews.add(q);}else q=p;scene.props.push(q);}next.set(id,q);
   }
   for(const p of state.natural.values())retireNature(p,key);
-  state.natural=next;state.natureInstalledRevision=state.natureGeometryRevision;state.natureQueueDrained=false;state.natureQueueAnchor=[...actor.position];state.pendingNature=[...next.values()].filter(p=>!p.view?.scene).sort((a,b)=>vlength(vsub(a.volumeApprox??=volumeUnitCenter(world,a),actor.position))-vlength(vsub(b.volumeApprox??=volumeUnitCenter(world,b),actor.position)));scene.oreCells=[...next.values()].filter(p=>p.kind==='deposit');state.rebuildCollision();
+  state.natural=next;state.natureInstalledRevision=state.natureGeometryRevision;state.natureQueueDrained=false;state.natureQueueAnchor=[...actor.position];state.natureQueueCursor=0;state.natureQueueRescan=false;state.pendingNature=sortVolumeNatureQueue([...next.values()].filter(p=>!p.view?.scene),p=>p.volumeApprox??=volumeUnitCenter(world,p),actor.position);scene.oreCells=[...next.values()].filter(p=>p.kind==='deposit');state.rebuildCollision();
  };
  state.syncNature=(raw=null)=>{
   let changed=false;
@@ -175,15 +175,15 @@ export function attachVolumePlanet(scene,saved){
   }
   installNature([...state.starterDeposits,...volumeSurfaceProps(world,actor.position,state.naturalOverrides,radius)],key);
  };
- function naturePrepareVisible(p){
-  const approx=p.volumeApprox??=volumeUnitCenter(world,p),dist=vlength(vsub(approx,actor.position));if(dist<420)return true;if(dist>(state.natureRange?.prepare??2300))return false;
-  if(!state.camera)return false;const c=state.camera,maxCamera={...c,scale:c.scale*(580/1150)/Math.max(.01,state.visualZoom)};const q=projectPlanetPoint(maxCamera,approx);return Boolean(q)&&q.x>=-210&&q.x<=c.width+210&&q.y>=-210&&q.y<=c.height+210&&vdot(vnorm(approx),vsub(c.eye,approx))>=-60;
- }
+ const naturePoint=p=>p.volumeApprox??=volumeUnitCenter(world,p);
+ let naturePreparation=null;
+ function naturePrepareVisible(p){return (naturePreparation??volumeNaturePreparation(state.camera,actor.position,state.visualZoom,state.natureRange)).visible(naturePoint(p));}
  state.streamNature=()=>{
-  const started=performance.now(),moved=!state.natureQueueAnchor||vlength(vsub(actor.position,state.natureQueueAnchor))>48,turned=Math.abs((state.natureQueueYaw??Infinity)-state.yaw)>.055;
-  if(moved||state.natureQueueSortDirty){state.natureQueueSortDirty=false;state.natureQueueAnchor=[...actor.position];state.pendingNature.sort((a,b)=>vlength(vsub(a.volumeApprox??=volumeUnitCenter(world,a),actor.position))-vlength(vsub(b.volumeApprox??=volumeUnitCenter(world,b),actor.position)));}
-  if(moved||turned){state.natureQueueYaw=state.yaw;state.natureQueueDrained=false;}
-  if(!state.natureQueueDrained){let budget=12,examined=0,i=0;while(i<state.pendingNature.length&&budget>0){const p=state.pendingNature[i];examined++;if(state.natural.get(propId(p))!==p||p.view?.scene){state.pendingNature.splice(i,1);continue;}if(vlength(vsub(p.volumeApprox??=volumeUnitCenter(world,p),actor.position))>(state.natureRange?.prepare??2300))break;if(!naturePrepareVisible(p)){i++;continue;}state.pendingNature.splice(i,1);p.volumeBorn=performance.now();p.volumeLastVisible=p.volumeBorn;scene.drawProp(p);state.natureViews.add(p);budget--;if(performance.now()-started>4)break;}state.natureQueueDrained=budget===12;}
+  const moved=!state.natureQueueAnchor||vlength(vsub(actor.position,state.natureQueueAnchor))>48,turned=volumeNatureViewChanged(state.natureQueueCamera,state.camera);
+  naturePreparation=volumeNaturePreparation(state.camera,actor.position,state.visualZoom,state.natureRange);
+  if(moved||state.natureQueueSortDirty){state.natureQueueSortDirty=false;state.natureQueueAnchor=[...actor.position];sortVolumeNatureQueue(state.pendingNature,naturePoint,actor.position);state.natureQueueCursor=0;state.natureQueueRescan=false;state.natureQueueDrained=false;}
+  if(moved||turned){const c=state.camera;state.natureQueueCamera=c?{yaw:c.yaw,pitch:c.pitch,distance:c.distance,width:c.width,height:c.height}:null;if((state.natureQueueCursor??0)>0)state.natureQueueRescan=true;state.natureQueueDrained=false;}
+  if(!state.natureQueueDrained){const result=scanVolumeNatureQueue(state.pendingNature,state.natureQueueCursor??0,{valid:p=>state.natural.get(propId(p))===p&&!p.view?.scene,point:naturePoint,preparation:naturePreparation,create:p=>{p.volumeBorn=performance.now();p.volumeLastVisible=p.volumeBorn;scene.drawProp(p);state.natureViews.add(p);}});state.natureQueueCursor=result.cursor;if(result.complete){state.natureQueueDrained=!state.natureQueueRescan;state.natureQueueRescan=false;}}
   for(const [id,{prop:p,at,alpha}] of state.natureRetiring){const progress=(performance.now()-at)/480;if(progress>=1||!p.view?.scene){p.view?.destroy();p.crystalLight?.destroy();state.natureRetiring.delete(id);continue;}positionProp(p);p.view.setAlpha(Math.min(p.view.alpha,volumeRetirementOpacity(alpha,performance.now()-at)));}
   state.natureMetrics={generated:state.natural.size,views:state.natureViews.size,pending:state.pendingNature.length,retiring:state.natureRetiring.size,prepareMs:state.naturePrepareMs,geometryRevision:state.natureGeometryRevision,installedRevision:state.natureInstalledRevision};
  };

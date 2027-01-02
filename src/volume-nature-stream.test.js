@@ -52,3 +52,26 @@ test('solid-roof transition removes exterior ghosts smoothly before the cross-se
  assert.ok(volumeExteriorFade(.35)>.5&&volumeExteriorFade(.683)<.04);
  let previous=1;for(let i=0;i<=100;i++){const value=volumeExteriorFade(i/100);assert.ok(value<=previous+1e-8&&value>=0);previous=value;}
 });
+
+import {volumeNaturePreparation,sortVolumeNatureQueue,volumeNatureViewChanged,scanVolumeNatureQueue} from './volume-nature-stream.js';
+import {makePlanetCamera,planetTangentBasis,projectPlanetPoint} from '../shared/simulation/planet-camera.js';
+import {vdot,vsub,vlength} from '../shared/simulation/planet-volume.js';
+test('prepared nature projection preserves real preload visibility at horizontal, top and hybrid views',()=>{
+ const p=[0,0,3072],frame=planetTangentBasis(p),range={prepare:2300},points=[];
+ for(let x=-2600;x<=2600;x+=130)for(let y=-2600;y<=2600;y+=170)points.push(vscale(vnorm([x,y,3072]),3072));
+ for(const pitch of [.035,.65,1.52])for(const yaw of [-2,-.4,1.9])for(const perspective of [0,.5,1]){
+  const camera=makePlanetCamera(p,frame,{pitch,yaw,perspective,distance:580,near:-1000,width:1920,height:1080}),zoom=1.6,maxCamera={...camera,scale:camera.scale*(580/1150)/zoom};const prep=volumeNaturePreparation(camera,p,zoom,range);
+  for(const q of points){const d=vlength(vsub(q,p)),proj=projectPlanetPoint(maxCamera,q),reference=d<420||d<=range.prepare&&Boolean(proj)&&proj.x>=-210&&proj.x<=camera.width+210&&proj.y>=-210&&proj.y<=camera.height+210&&vdot(vnorm(q),vsub(camera.eye,q))>=-60;assert.equal(prep.visible(q,d),reference);}
+ }
+});
+test('queue sorts by physical distance without recomputing keys and restarts for pitch changes',()=>{
+ const rows=[{q:[3,0,0]},{q:[1,0,0]},{q:[-1,0,0]},{q:[-4,0,0]}];let calls=0;
+ sortVolumeNatureQueue(rows,r=>{calls++;return r.q;},[0,0,0]);assert.deepEqual(rows.map(r=>r.q[0]),[1,-1,3,-4]);assert.equal(calls,4);
+ const a={yaw:0,pitch:.6,distance:580,width:1920,height:1080};assert.ok(!volumeNatureViewChanged(a,{...a,pitch:.62}));assert.ok(volumeNatureViewChanged(a,{...a,pitch:.7}));assert.ok(volumeNatureViewChanged(a,{...a,distance:620}));
+});
+test('invisible pending rows obey a hard scan budget and the cursor reaches later visible props',()=>{
+ const queue=Array.from({length:1200},(_,i)=>i),created=[],opts={valid:()=>true,point:p=>p,preparation:{limit:Infinity,distance:p=>p,visible:p=>p>=1000},create:p=>created.push(p),now:()=>0,maxRows:128,maxCreates:12};
+ let cursor=0,steps=0;while(true){const result=scanVolumeNatureQueue(queue,cursor,opts);assert.ok(result.examined<=128&&result.created<=12);cursor=result.cursor;steps++;if(result.complete)break;assert.ok(steps<100);}
+ assert.equal(created.length,200);assert.equal(created[0],1000);assert.equal(queue.length,1000);
+ const a=scanVolumeNatureQueue(queue,0,{...opts,now:(()=>{let t=0;return ()=>t+=5;})()});assert.equal(a.examined,32);assert.equal(a.complete,false);
+});
