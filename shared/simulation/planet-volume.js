@@ -315,6 +315,23 @@ function sampleVolumeDensityWith(p,node){
  return (node(v0)*(1-u)+node(v1)*(u-v)+node(v2)*(v-w)+node(v3)*w)/16;
 }
 export function sampleVolumeDensity(world,p){return sampleVolumeDensityWith(p,v=>densityNode(world,...v));}
+// Outside this conservative sphere every sample tetrahedron is unedited
+// air (-64), including after high backfill. Natural relief is at most 116m,
+// base density is air another 90m out, and a voxel diagonal adds <28m.
+const guaranteedAirBounds=new WeakMap();
+export function volumeGuaranteedAirRadius(world){
+ const edits=world.edits,sequence=world.editSequence??0,size=edits.size,prior=guaranteedAirBounds.get(world);if(prior?.edits===edits&&prior.sequence===sequence&&prior.size===size&&prior.baseRadius===world.radius)return prior.radius;
+ let radius=world.radius+240;for(const id of edits.keys()){const p=vec(id).map(v=>v*VOLUME_VOXEL);radius=Math.max(radius,vlength(p)+VOLUME_VOXEL*2);}
+ guaranteedAirBounds.set(world,{edits,sequence,size,baseRadius:world.radius,radius});return radius;
+}
+// Returns EXACTLY the normal density; uses the analytic air bound only where
+// all four underlying nodes are known to be -64. In-world samples are unchanged.
+export function createVolumeClearanceSampler(world,density=sampleVolumeDensity){
+ if(density!==sampleVolumeDensity||!world?.edits)return p=>density(world,p);
+ const radius=volumeGuaranteedAirRadius(world),bound=radius*radius;
+ return p=>vdot(p,p)>bound?-64:density(world,p);
+}
+
 // Non-mutating prediction of the same tetrahedral density after a spherical
 // excavation. Useful for preserving real machine supports; it never creates
 // terrain, pays rewards or modifies the edit ledger.

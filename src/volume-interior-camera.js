@@ -1,5 +1,5 @@
 import {makePlanetCamera,planetScreenRay} from '../shared/simulation/planet-camera.js';
-import {vadd,vsub,vscale,vnorm,vlength,vdot,sampleVolumeDensity,VOLUME_DIG_REACH,VOLUME_MAX_DIG_HEAT,volumeTemperature,manualVolumeDigPlan,planetSurfaceRadius} from '../shared/simulation/planet-volume.js';
+import {vadd,vsub,vscale,vnorm,vlength,vdot,sampleVolumeDensity,createVolumeClearanceSampler,VOLUME_DIG_REACH,VOLUME_MAX_DIG_HEAT,volumeTemperature,manualVolumeDigPlan,planetSurfaceRadius} from '../shared/simulation/planet-volume.js';
 import {raycastVolume} from '../shared/simulation/planet-volume-mesh.js';
 import {riftStructureProtected} from '../shared/simulation/volume-rift-facility.js';
 
@@ -30,15 +30,15 @@ export function safeVolumeExteriorCamera(world,base,position,pixelsPerUnit,densi
  // The lens depends on the requested continuous pitch, never on a discrete
  // collision retry. A near corner touching terrain should not jump the
  // perspective by .18, nor suddenly force an entirely different projection.
- const requestedPitch=base.pitch??Math.asin(clamp(vdot(vnorm(base.target),vscale(base.view,-1)),-1,1)),low=1-smooth(clamp((requestedPitch-.12)/.47,0,1)),perspective=Math.max(base.perspective??1,.16+.84*low);
+ const sample=createVolumeClearanceSampler(world,density),requestedPitch=base.pitch??Math.asin(clamp(vdot(vnorm(base.target),vscale(base.view,-1)),-1,1)),low=1-smooth(clamp((requestedPitch-.12)/.47,0,1)),perspective=Math.max(base.perspective??1,.16+.84*low);
  const candidate=lift=>{
   const eye=vscale(radial,startRadius+lift),view=vnorm(vsub(base.target,eye)),right=vnorm(vsub(base.right,vscale(view,vdot(base.right,view)))),up=vnorm(cross(right,view)),distance=vlength(vsub(eye,base.target)),pitch=Math.asin(clamp(vdot(vnorm(base.target),vscale(view,-1)),-1,1));
   return stabilizeVolumeCameraScale({...base,eye,view,right,up,distance,perspective,near:3,pitch},position,pixelsPerUnit);
  };
  const clear=c=>{
-  if(density(world,c.eye)>-4)return false;
+  if(sample(c.eye)>-4)return false;
   for(const x of [0,c.width/2,c.width])for(const y of [0,c.height/2,c.height]){
-   const ray=planetScreenRay(c,x,y),near=vadd(ray.origin,vscale(ray.direction,c.near/Math.max(.001,vdot(ray.direction,c.view))));if(density(world,near)>-3)return false;
+   const ray=planetScreenRay(c,x,y),near=vadd(ray.origin,vscale(ray.direction,c.near/Math.max(.001,vdot(ray.direction,c.view))));if(sample(near)>-3)return false;
   }
   return true;
  };
@@ -55,10 +55,10 @@ export function safeVolumeExteriorCamera(world,base,position,pixelsPerUnit,densi
 // physical scale has been stabilized; increase perspective for transitional
 // hybrid views, then shorten the near plane without changing actor scale.
 export function safeVolumeInteriorLens(world,camera,position,pixelsPerUnit,density=sampleVolumeDensity){
- const clear=c=>{
-  if(density(world,c.eye)>-1)return false;
+ const sample=createVolumeClearanceSampler(world,density),clear=c=>{
+  if(sample(c.eye)>-1)return false;
   for(const x of [0,c.width/2,c.width])for(const y of [0,c.height/2,c.height]){
-   const ray=planetScreenRay(c,x,y),p=vadd(ray.origin,vscale(ray.direction,c.near/Math.max(.001,vdot(ray.direction,c.view))));if(density(world,p)>-.25)return false;
+   const ray=planetScreenRay(c,x,y),p=vadd(ray.origin,vscale(ray.direction,c.near/Math.max(.001,vdot(ray.direction,c.view))));if(sample(p)>-.25)return false;
   }
   return true;
  };

@@ -98,3 +98,12 @@ test('one-pixel pitch step in a wide zoomed-out shallow owner pit cannot quantiz
  const a=cam(.392),b=cam(.396);assert.ok(a.exteriorClear&&b.exteriorClear);assert.ok(Math.abs(a.perspective-b.perspective)<.012);assert.ok(vlength(vsub(a.eye,b.eye))<4);
  const jumps=[];for(let x=-1000;x<=1000;x+=100)for(let y=-1000;y<=1000;y+=100){const k=vnorm(vadd(p,vadd(vscale(f.right,x),vscale(f.forward,y)))),land=vscale(k,planetSurfaceRadius(w,k)+20),u=projectPlanetPoint(a,land),v=projectPlanetPoint(b,land);if(u&&v&&[u,v].every(q=>q.x>0&&q.x<1920&&q.y>0&&q.y<800))jumps.push(Math.hypot(u.x-v.x,u.y-v.y));}assert.ok(jumps.length>100);assert.ok(Math.max(...jumps)<18,'formerly 271 px at the same one-pixel input');
 });
+
+import {createVolumeClearanceSampler,volumeGuaranteedAirRadius,applyVolumeEdits,VOLUME_VOXEL} from '../shared/simulation/planet-volume.js';
+test('conservative sky shortcut preserves the exact exterior camera throughout owner-style horizon sweeps',()=>{
+ const w=createPlanetVolume(512),n=vnorm([-.11,.07,1]),r=planetSurfaceRadius(w,n),p=vscale(n,r-12),frame=planetTangentBasis(p);excavateVolume(w,p,42);
+ // High player-modified terrain must extend the shortcut bound, never be ignored.
+ const original=volumeGuaranteedAirRadius(w),node=[200,200,0],point=node.map(v=>v*VOLUME_VOXEL);applyVolumeEdits(w,[[node.join(':'),512,99999]]);assert.ok(volumeGuaranteedAirRadius(w)>original);const fast=createVolumeClearanceSampler(w);assert.equal(fast(point),sampleVolumeDensity(w,point));assert.ok(fast([6000,0,0])< -4);
+ const exact=(world,at)=>sampleVolumeDensity(world,at);
+ for(let i=0;i<72;i++){const base=makePlanetCamera(p,frame,{yaw:i*Math.PI/18,pitch:.055+1.4*(i%12)/11,distance:580,perspective:.16,zoom:.8,width:1920,height:1080});assert.deepEqual(safeVolumeExteriorCamera(w,base,p,1.324815),safeVolumeExteriorCamera(w,base,p,1.324815,exact));}
+});
