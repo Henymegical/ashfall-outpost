@@ -31,3 +31,13 @@ export function volumeMissionProductionPlan({yard=null,units=[],bag={},stock={},
  for(const row of rows)ensure(row.key,row.missing);
  return {manufacture:[...made].map(([key,batches])=>({key,batches,quantity:batches*(recipes.get(key).qty??1)})),raw:[...raw].map(([key,quantity])=>({key,quantity}))};
 }
+
+import {volumeDistanceToFootprint} from '../shared/simulation/volume-grid.js';
+// Only real living warehouses can become a field destination. The ledger
+// still counts all shared stores; the shortcut selects the nearest one with
+// the particular component rather than suggesting a remembered empty site.
+export function volumeMissionStockLocations(rows,units,position=null,radius=3072){
+ const crates=units.filter(u=>u.kind==='crate'&&u.hp>0&&typeof u.id==='string'&&u.id.length>0),out={};
+ for(const row of rows){const options=crates.filter(u=>(u[row.key]??0)>0).map(u=>({id:u.id,x:u.x,y:u.y,quantity:Math.floor(u[row.key]),distance:position&&u.volumeGrid?volumeDistanceToFootprint(position,u,radius):Infinity}));options.sort((a,b)=>a.distance-b.distance||b.quantity-a.quantity||a.x-b.x||a.y-b.y);if(options.length)out[row.key]={...options[0],distance:Number.isFinite(options[0].distance)?Math.round(options[0].distance):null,stores:options.length};}
+ return out;
+}

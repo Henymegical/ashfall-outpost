@@ -18,3 +18,8 @@ test('starter bearing is the physical approach rather than a marker inside the h
  const start=volumeFirstEntranceBearing(w,position,{right,up:forward});assert.ok(start.distance>100);assert.ok(Math.abs(start.angle)<.00001);assert.equal(volumeFirstEntranceBearing(w,mouth.approach,{right,up:forward}).near,true);
  assert.equal(volumeLeadAvailable('entrance',{}),true);assert.equal(volumeLeadAvailable('water',{}),false);assert.equal(volumeLeadAvailable('deep',{}),false);assert.equal(volumeFieldReadiness({health:100,medgel:0,requiresMedicalKit:false}).severity,'ready');
 });
+import {volumeStockLeadTarget,volumeSiteBearing} from './volume-water-navigation.js';
+import {volumeUnitCenter} from '../shared/simulation/volume-grid.js';
+test('warehouse bearing tracks actual stock and never points at a destroyed/emptied or wrong-kind unit',()=>{
+ const w=createPlanetVolume(117167442),p={id:'actual',kind:'crate',volumeGrid:true,x:3296,y:3008,w:64,h:32,hp:100,iron:7},target=volumeStockLeadTarget([p],'actual','iron');assert.equal(target.quantity,7);assert.equal(volumeSiteBearing(w,volumeUnitCenter(w,p),{right:[1,0,0],up:[0,1,0]},target).near,true);p.iron=0;assert.equal(volumeStockLeadTarget([p],'actual','iron'),null);p.iron=9;p.hp=0;assert.equal(volumeStockLeadTarget([p],'actual','iron'),null);p.hp=100;p.kind='furnace';assert.equal(volumeStockLeadTarget([p],'actual','iron'),null);
+});

@@ -17,3 +17,9 @@ test('early expedition inventory estimate reserves direct parts before expanding
 test('yard loaded components are allocated to their own remaining steps but inaccessible surplus does not feed the workshop',()=>{
  const yard={kind:'missionyard',hp:100,missionStage:1,structuralFrame:6,mechanism:110},plan=volumeMissionProductionPlan({yard,units:[yard]});assert.equal(get(plan.manufacture,'structuralFrame'),undefined);assert.equal(get(plan.manufacture,'mechanism'),undefined);assert.ok(get(plan.manufacture,'wire').quantity>=4);assert.ok(!plan.raw.some(x=>x.key==='steel'));
 });
+import {volumeMissionStockLocations} from './volume-mission-ledger.js';
+import {createPlanetVolume} from '../shared/simulation/planet-volume.js';
+import {volumeUnitCenter} from '../shared/simulation/volume-grid.js';
+test('stock shortcut chooses the nearest live warehouse with the exact selected material',()=>{
+ const w=createPlanetVolume(7),a={id:'a',kind:'crate',volumeGrid:true,x:3104,y:3008,w:64,h:32,hp:100,steel:2},b={...a,id:'b',x:3600,steel:9},dead={...a,id:'dead',hp:0,steel:100},empty={...a,id:'empty',steel:0};const rows=[{key:'steel'}],position=volumeUnitCenter(w,a);let data=volumeMissionStockLocations(rows,[b,dead,empty,a],position,w.radius);assert.equal(data.steel.id,'a');assert.equal(data.steel.quantity,2);assert.equal(data.steel.stores,2);a.steel=0;data=volumeMissionStockLocations(rows,[a,b,dead,empty],position,w.radius);assert.equal(data.steel.id,'b');assert.equal(data.steel.quantity,9);b.hp=0;assert.deepEqual(volumeMissionStockLocations(rows,[a,b,dead,empty],position,w.radius),{});
+});
