@@ -234,7 +234,7 @@ export function attachVolumePlanet(scene,saved){
    const slope=dn>.45?vscale(tangent,-Math.min(1/dn,.58/Math.max(.001,vlength(tangent)))):[0,0,0];
    state.cutSlope=vadd(state.cutSlope,vscale(vsub(slope,state.cutSlope),1-Math.exp(-dt/240)));
   }else state.cutSlope=[0,0,0];
-  state.camera.cutSlope=state.cutSlope;const rear=vsub(state.camera.view,vscale(actor.frame.up,vdot(state.camera.view,actor.frame.up)));state.camera.cutRear=state.cutaway>.12?vnorm(rear):[0,0,0];const orbital=state.updateOrbitalSurvey?.(orbitalDt)??0;if(orbital>0)state.camera=orbitalSurveyCamera(state.camera,actor.position,orbital);state.chartYaws=new Map();state.artGroupPoses=new Map();
+  state.camera.cutSlope=state.cutSlope;const rear=vsub(state.camera.view,vscale(actor.frame.up,vdot(state.camera.view,actor.frame.up)));state.camera.cutRear=state.cutaway>.12?vnorm(rear):[0,0,0];const orbital=state.campaignLanding?.active?(state.updateCampaignLandingView?.(orbitalDt)??0):state.campaignTransitView?.active?(state.updateCampaignTransitView?.(orbitalDt)??0):(state.updateOrbitalSurvey?.(orbitalDt)??0);if(orbital>0)state.camera=orbitalSurveyCamera(state.camera,actor.position,orbital);state.chartYaws=new Map();state.artGroupPoses=new Map();
   return state.camera;
  };
  const orbit=(key,sign)=>scene.input.keyboard.on('keydown-'+key,event=>{if(scene.keyActionGate(event)&&!scene.inBag&&!state.menuOpen)state.orbit.turn(sign);});
@@ -469,7 +469,7 @@ export function attachVolumePlanet(scene,saved){
   state.headPreviewAt=now;state.headPreview=volumeHeadPreview(world,actor,scene.snapshot?.volumeHaul,scene.stock.drill,scene.snapshot?.research?.volume,scene.pointerInGame?hit:null);return state.headPreview;
  };
  state.placeHead=()=>{if(state.headPending)return;const preview=updateHeadPreview(miningTarget(),true);if(!preview?.ok){scene.message(headPreviewMessage(preview));return;}state.headPending=state.dispatch?.('volume-haul',{action:'install-head',direction:preview.direction})??null;};
- scene.mine=()=>{if(scene.inBag||scene.building||state.mining||state.levelMode||state.headPlacement||state.orbitalSurvey?.active||state.orbitalSurvey?.amount>0)return;
+ scene.mine=()=>{if(state.campaignLanding?.active||state.campaignTravelPending||state.campaignTransitView?.active||scene.inBag||scene.building||state.mining||state.levelMode||state.headPlacement||state.orbitalSurvey?.active||state.orbitalSurvey?.amount>0)return;
   const pointer=scene.input.activePointer,target=(state.cutaway<.25?[...state.natural.values()]:[]).filter(p=>p.kind!=='deposit'&&p.view?.visible&&pointer.x>p.view.x-p.halfWidth&&pointer.x<p.view.x+p.halfWidth&&pointer.y>p.top&&pointer.y<p.front&&scene.near(p,65)).sort((a,b)=>b.front-a.front)[0];
   if(target&&state.dispatch){state.dispatch('volume-mine',{targetId:propId(target),direction:vnorm(vsub(anchor(target),actor.position))});return;}
   const hit=miningTarget();if(!hit||hit.reachable===false){scene.message('Наведи на видимую породу в пределах досягаемости');return;}if(state.dispatch){state.dispatch('volume-mine',{direction:hit.direction??vnorm(vsub(hit.point,vadd(actor.position,vscale(actor.frame.up,16))))});return;}state.mining={hit,elapsed:0};};
@@ -539,7 +539,7 @@ export function attachVolumePlanet(scene,saved){
  };
  state.update=(time,delta)=>{
   const profile=state.frameProfile;let stageAt=profile?performance.now():0;const mark=profile?(name)=>{const now=performance.now(),a=profile[name]??=[];a.push(now-stageAt);if(a.length>2000)a.shift();stageAt=now;}:null;
-  const dt=Math.min(delta,50),keys=scene.keys,touch=volumeTouchAxes(state.touchMove??{x:0,y:0});let x=scene.inBag||state.menuOpen?0:(Number(keys.D.isDown||keys.RIGHT.isDown)-Number(keys.A.isDown||keys.LEFT.isDown)||touch.x),y=scene.inBag||state.menuOpen?0:(Number(keys.W.isDown||keys.UP.isDown)-Number(keys.S.isDown||keys.DOWN.isDown)||-touch.y);if(state.orbitalSurvey?.active||state.orbitalSurvey?.amount>0){if(x||y||keys.F.isDown||keys.SPACE?.isDown)state.endOrbitalSurvey?.();x=0;y=0;state.jumpPending=false;}const moving=Math.hypot(x,y)>0;
+  const dt=Math.min(delta,50),keys=scene.keys,touch=volumeTouchAxes(state.touchMove??{x:0,y:0});let x=scene.inBag||state.menuOpen?0:(Number(keys.D.isDown||keys.RIGHT.isDown)-Number(keys.A.isDown||keys.LEFT.isDown)||touch.x),y=scene.inBag||state.menuOpen?0:(Number(keys.W.isDown||keys.UP.isDown)-Number(keys.S.isDown||keys.DOWN.isDown)||-touch.y);if(state.campaignLanding?.active||state.campaignTravelPending||state.campaignTransitView?.active){x=0;y=0;state.jumpPending=false;}else if(state.orbitalSurvey?.active||state.orbitalSurvey?.amount>0){if(x||y||keys.F.isDown||keys.SPACE?.isDown)state.endOrbitalSurvey?.();x=0;y=0;state.jumpPending=false;}const moving=Math.hypot(x,y)>0;
   state.movementYaw=volumeMovementHeading(state,x,y,dt);state.missionManualMovement=moving;state.currentManualAction=Boolean(keys.F.isDown||keys.SPACE?.isDown||state.levelHeld||state.mining||time-(state.shotAt??-Infinity)<180);
   // Canonical radial actor, not a 2D map boundary or teleport.
   const priorActor=[...actor.position];const traveled=state.sessionStep?state.sessionStep(dt,x,y):stepVolumePlayer(world,actor,{x,y,yaw:state.movementYaw},dt);scene.walking=state.sessionStep?Boolean(state.renderMoving):moving&&traveled>.1;scene.health=actor.health;

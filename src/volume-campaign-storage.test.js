@@ -14,3 +14,13 @@ test('atomic campaign storage ignores stale world writers and preserves independ
  assert.throws(()=>other.setItem('ignored',JSON.stringify(current)),/Stale/);assert.equal(loadLocalCampaignSave(s,back).players.local.bag.iron,5);assert.equal(localCampaignSelection(s,7,{isolated:true}).seed,7);
  const fresh=make(7);fresh.research.volume.firstDeparture=0;fresh.units=[];assert.equal(resetCampaignWorld(s,back,fresh),true);assert.equal(getVolumeCampaign(s,7).worlds.rift.coreHealth,99);
 });
+
+import {commitCampaignTransit,commitOrbitalAction} from './volume-campaign-storage.js';
+test('orbital stop resumes from storage, freezes both worlds and cannot duplicate cargo across old tabs',()=>{
+ const s=storage(),origin=make(7),rift=make(campaignRiftSeed(7),true);s.setItem(volumeSaveKey(7),JSON.stringify(origin));const root=localCampaignSelection(s,7);
+ const start=commitCampaignTransit(s,root,origin,rift,{iron:8});assert.equal(start.error,null);const active=localCampaignSelection(s,7);assert.equal(active.transit,true);assert.equal(active.seed,7);assert.equal(loadLocalCampaignSave(s,active).players.local.bag.iron,0);
+ const old=campaignSaveStorage(s,active);assert.throws(()=>old.setItem('ignored',JSON.stringify(origin)),/Stale/);assert.equal(resetCampaignWorld(s,active,origin),false);
+ const dock=commitOrbitalAction(s,7,active.serial,'dock');assert.equal(dock.error,null);assert.equal(commitOrbitalAction(s,7,active.serial,'dock').error,'stale-transit');
+ const deposit=commitOrbitalAction(s,7,dock.campaign.serial,'deposit',{resource:'iron',quantity:2});assert.equal(deposit.error,null);const loaded=localCampaignSelection(s,7);assert.equal(loaded.transit,true);assert.equal(getVolumeCampaign(s,7).station.storage.iron,2);
+ const cleared=commitOrbitalAction(s,7,loaded.serial,'clear');assert.equal(cleared.error,null);const arrival=commitOrbitalAction(s,7,cleared.campaign.serial,'arrive');assert.equal(arrival.error,null);const final=localCampaignSelection(s,7);assert.equal(final.transit,false);assert.equal(final.active,'rift');assert.equal(loadLocalCampaignSave(s,final).players.local.bag.iron,6);assert.equal(getVolumeCampaign(s,7).station.storage.iron,2);
+});

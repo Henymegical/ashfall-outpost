@@ -1,6 +1,6 @@
 import {resourceKeys} from './inventory.js';
 import {RIFT_PROFILE} from './volume-rift-facility.js';
-export const VOLUME_CAMPAIGN_VERSION=1,CAMPAIGN_CARGO_LIMIT=8;
+export const VOLUME_CAMPAIGN_VERSION=1,CAMPAIGN_CARGO_LIMIT=8,ORBITAL_STORAGE_LIMIT=64;
 export const campaignRiftSeed=root=>(Number(root)^0x91c4bf27)>>>0;
 export const validCampaignSave=(s,seed)=>s?.version===2&&s.seed===seed&&s.volumeWorld?.seed===seed&&s.players?.local?.bag&&Array.isArray(s.units);
 const ordinaryDeparture=s=>Boolean(s?.research?.volume?.firstDeparture===1&&!s.research.volume.testAccess&&s.units.some(u=>u.kind==='missionyard'&&u.process==='departed'));
@@ -13,17 +13,18 @@ export function createVolumeCampaign(root,origin){
 export function readVolumeCampaign(raw,root){
  if(raw?.version!==1||raw.root!==root||!['origin','rift'].includes(raw.active)||!Number.isSafeInteger(raw.serial)||raw.serial<0||!validCampaignSave(raw.worlds?.origin,root)||raw.unlocked!==true)return null;
  const r=raw.worlds.rift;if(r!==null&&(!validCampaignSave(r,campaignRiftSeed(root))||r.volumeWorld.profile!==RIFT_PROFILE))return null;if(raw.active==='rift'&&!r)return null;
- if(!Array.isArray(raw.ledger)||raw.ledger.length>64)return null;return raw;
+ if(!Array.isArray(raw.ledger)||raw.ledger.length>64)return null;
+ if(raw.station!==undefined&&!validStation(raw.station))return null;if(raw.transit!==undefined&&raw.transit!==null&&!validTransit(raw))return null;return raw;
 }
 export function updateCampaignWorld(campaign,active,save){
- if(!campaign||campaign.active!==active||!validCampaignSave(save,active==='origin'?campaign.root:campaignRiftSeed(campaign.root))||active==='rift'&&save.volumeWorld.profile!==RIFT_PROFILE)return null;
+ if(!campaign||campaign.transit||campaign.active!==active||!validCampaignSave(save,active==='origin'?campaign.root:campaignRiftSeed(campaign.root))||active==='rift'&&save.volumeWorld.profile!==RIFT_PROFILE)return null;
  return {...campaign,worlds:{...campaign.worlds,[active]:copy(save)}};
 }
 // One atomic value stores both independent worlds and the transfer ledger.
 // The origin is debited before the destination is credited, on copies only.
 // Repeating a stale request cannot duplicate cargo or roll back the other world.
 export function transferCampaign(campaign,{serial,from,save,destination,cargo={}}){
- if(!campaign||campaign.serial!==serial||campaign.active!==from||!['origin','rift'].includes(from))return {error:'stale-travel'};
+ if(!campaign||campaign.serial!==serial||campaign.active!==from||!['origin','rift'].includes(from))return {error:'stale-travel'};if(campaign.transit)return {error:'transit-active'};
  const to=from==='origin'?'rift':'origin',updated=updateCampaignWorld(campaign,from,save);if(!updated)return {error:'invalid-save'};
  const next=copy(updated),target=next.worlds[to]??copy(destination);
  if(!validCampaignSave(target,to==='origin'?campaign.root:campaignRiftSeed(campaign.root))||to==='rift'&&target.volumeWorld.profile!==RIFT_PROFILE)return {error:'invalid-destination'};
@@ -36,4 +37,46 @@ export function transferCampaign(campaign,{serial,from,save,destination,cargo={}
  for(const [key,n] of Object.entries(manifest)){source[key]-=n;receiver[key]=(receiver[key]??0)+n;}
  next.worlds[to]=target;next.active=to;next.serial++;next.ledger=[...next.ledger,{id:next.serial,from,to,cargo:manifest}].slice(-64);
  return {error:null,campaign:next};
+}
+
+// Persistent orbital staging: the cargo is removed into a finite manifest
+// before any world switch. Source simulation and saves are frozen in transit.
+// This is an abstract game logistics layer; no physical flight engineering.
+const otherWorld=from=>from==='origin'?'rift':'origin';
+const cargoKeys=resourceKeys.filter(k=>k!=='medgel');
+const validManifest=(bag,limit)=>bag!==null&&typeof bag==='object'&&!Array.isArray(bag)&&Object.entries(bag).every(([k,n])=>cargoKeys.includes(k)&&Number.isSafeInteger(n)&&n>0)&&Object.values(bag).reduce((a,b)=>a+b,0)<=limit;
+const total=bag=>Object.values(bag).reduce((a,b)=>a+b,0);
+const validStation=s=>s&&validManifest(s.storage,ORBITAL_STORAGE_LIMIT)&&Number.isSafeInteger(s.visits)&&s.visits>=0;
+const validTransit=c=>{const t=c.transit;return t&&t.from===c.active&&t.to===otherWorld(t.from)&&Number.isSafeInteger(t.id)&&t.id>0&&t.id<=c.serial&&['arriving','docked','cleared'].includes(t.phase)&&validManifest(t.cargo,CAMPAIGN_CARGO_LIMIT)&&validStation(c.station)&&validCampaignSave(c.worlds[t.to],t.to==='origin'?c.root:campaignRiftSeed(c.root));};
+const stationFor=c=>c.station??{storage:{},visits:0};
+const add=(bag,k,n)=>{const amount=(bag[k]??0)+n;if(!Number.isSafeInteger(amount)||amount<0)return false;if(amount)bag[k]=amount;else delete bag[k];return true;};
+const error=reason=>({error:reason});
+export function beginCampaignTransit(campaign,{serial,from,save,destination,cargo={}}){
+ if(!campaign||campaign.serial!==serial||campaign.active!==from||!['origin','rift'].includes(from))return error('stale-travel');if(campaign.transit)return error('transit-active');
+ // Reuse the exact existing transfer validator but escrow instead of credit.
+ const checked=transferCampaign(campaign,{serial,from,save,destination,cargo});if(checked.error)return checked;
+ const to=otherWorld(from),next=checked.campaign,manifest=copy(next.ledger.at(-1).cargo);
+ next.active=from;next.ledger=copy(campaign.ledger);next.worlds[to]=copy(campaign.worlds[to]??destination);next.station=copy(stationFor(campaign));next.transit={id:next.serial,from,to,phase:'arriving',cargo:manifest};return {error:null,campaign:next};
+}
+export function orbitalCampaignAction(campaign,{serial,action,resource,quantity}){
+ if(!campaign||campaign.serial!==serial||!campaign.transit)return error('stale-transit');if(!validTransit(campaign))return error('invalid-transit');
+ const c=copy(campaign),t=c.transit,s=c.station;
+ if(action==='dock'){
+  if(t.phase!=='arriving')return error('wrong-phase');t.phase='docked';s.visits++;
+ }else if(action==='deposit'||action==='withdraw'){
+  if(t.phase!=='docked')return error('wrong-phase');if(!cargoKeys.includes(resource)||!Number.isSafeInteger(quantity)||quantity<1)return error('invalid-cargo');
+  const from=action==='deposit'?t.cargo:s.storage,to=action==='deposit'?s.storage:t.cargo,limit=action==='deposit'?ORBITAL_STORAGE_LIMIT:CAMPAIGN_CARGO_LIMIT;
+  if((from[resource]??0)<quantity)return error('insufficient-cargo');if(total(to)+quantity>limit)return error('cargo-limit');
+  if(!add(from,resource,-quantity)||!add(to,resource,quantity))return error('invalid-cargo');
+ }else if(action==='clear'){
+  if(t.phase!=='docked')return error('wrong-phase');t.phase='cleared';
+ }else if(action==='reopen'){
+  if(t.phase!=='cleared')return error('wrong-phase');t.phase='docked';
+ }else if(action==='arrive'||action==='return'){
+  if(action==='arrive'&&t.phase!=='cleared')return error('wrong-phase');
+  const target=action==='arrive'?t.to:t.from,bag=c.worlds[target].players.local.bag;
+  for(const [k,n] of Object.entries(t.cargo)){const prior=bag[k]??0;if(!Number.isSafeInteger(prior)||prior<0||!Number.isSafeInteger(prior+n))return error('invalid-cargo');bag[k]=prior+n;}
+  c.active=target;c.transit=null;c.ledger=[...c.ledger,{id:c.serial+1,from:t.from,to:target,cargo:t.cargo,station:true}].slice(-64);
+ }else return error('unavailable');
+ c.serial++;return {error:null,campaign:c};
 }

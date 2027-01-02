@@ -1,8 +1,9 @@
+import {attachOrbitalStation,attachOrbitalLanding} from './volume-orbital-station.js';
 import {createVolumeHumanPoseView,prepareVolumeHumanPose,finishVolumeHumanPose,hideVolumeHumanPose} from './volume-player-visual.js';
 import {createDiscreteKeyGate} from './discrete-key-input.js';
 import {volumeEcologyDetails} from './volume-ecology-status.js';
 import {volumeStarTint,volumeLocalStarCut} from './volume-star-visual.js';
-import {campaignSaveStorage,loadLocalCampaignSave,commitCampaignTravel,resetCampaignWorld} from './volume-campaign-storage.js';
+import {campaignSaveStorage,loadLocalCampaignSave,commitCampaignTransit,commitOrbitalAction,getVolumeCampaign,resetCampaignWorld} from './volume-campaign-storage.js';
 import {campaignRiftSeed,CAMPAIGN_CARGO_LIMIT} from '../shared/simulation/volume-campaign.js';
 import {createMatch,addPlayer} from '../shared/simulation/match.js';
 import {serializeVolumeMatch} from '../shared/simulation/volume-match.js';
@@ -65,8 +66,8 @@ export function attachVolumeSession(scene,state){
   restartButton.disabled=!solo&&(!connected||restartPending);
  };
  const feedback=message=>{if(scene.inBag)document.getElementById('modal-feedback').textContent=message;else scene.message(message);};
- state.dispatch=(type,fields={},label)=>{if(state.menuOpen||scene.phase==='lost'||scene.phase==='won'||state.orbitalSurvey?.active||state.orbitalSurvey?.amount>0)return;if(!connected||!session){feedback(sessionStatus==='reauth-required'?'Сначала восстанови доступ к кооперативу':'Подключение к миру…');return;}const id=++action;commands.set(id,{type,label,action:fields.action});session.send({type,id,...fields});return id;};
- state.setMenuPause=value=>{if(solo){pending=[];accumulator=0;session?.setPaused?.(value);if(value)scene.saveProgressAsync?.();}else if(value&&connected&&session){session.send({type:'volume-mine-cancel',id:++action});}};
+ state.dispatch=(type,fields={},label)=>{if(state.campaignLanding?.active||state.campaignTravelPending||state.campaignTransitView?.active||state.menuOpen||scene.phase==='lost'||scene.phase==='won'||state.orbitalSurvey?.active||state.orbitalSurvey?.amount>0)return;if(!connected||!session){feedback(sessionStatus==='reauth-required'?'Сначала восстанови доступ к кооперативу':'Подключение к миру…');return;}const id=++action;commands.set(id,{type,label,action:fields.action});session.send({type,id,...fields});return id;};
+ state.setMenuPause=value=>{if(state.campaignLanding?.active||state.campaignTravelPending||state.campaignTransitView?.active)return;if(solo){pending=[];accumulator=0;session?.setPaused?.(value);if(value)scene.saveProgressAsync?.();}else if(value&&connected&&session){session.send({type:'volume-mine-cancel',id:++action});}};
  function acceptEpoch(next){
   if(!Number.isSafeInteger(next)||next<epoch)return false;
   if(epoch!==-1&&next!==epoch){
@@ -138,7 +139,7 @@ export function attachVolumeSession(scene,state){
   }
  }
  state.sessionStep=(dt,x,y)=>{
-  if(!connected||!initialized||scene.phase==='lost'||scene.phase==='won'||solo&&state.menuOpen)return 0;
+  if(state.campaignLanding?.active||state.campaignTravelPending||state.campaignTransitView?.active||!connected||!initialized||scene.phase==='lost'||scene.phase==='won'||solo&&state.menuOpen)return 0;
   accumulator+=dt;let traveled=0;
   while(accumulator>=STEP_MS){accumulator-=STEP_MS;
    const cmd={type:'volume-move',seq:++sequence,x,y,yaw:state.movementYaw??devCameraMovementYaw(state.devCamera,state.yaw),jump:!!state.jumpPending};state.jumpPending=false;session.send(cmd);pending.push(cmd);
@@ -182,26 +183,30 @@ export function attachVolumeSession(scene,state){
  scene.saveProgress=save;
  scene.saveProgressAsync=async()=>{if(!solo)return false;try{return await persistence.saveAsync();}catch{return false;}};
  state.switchVolumeTest=async()=>{if(!solo||selection.serial!==null)return false;const url=volumeTestURL(location.href,!testAccess);if(!url||!await scene.saveProgressAsync())return false;try{if(!testAccess)seedVolumeTestCopy(localStorage,scene.seed);}catch{return false;}location.href=url;return true;};
+ const landingKey='ashfall.volume.landing.'+selection.root;let station=null;const startStation=(campaign,resume=false)=>{persistence.retire();session?.setPaused?.(true);state.campaignTravelPending=false;station.start(campaign,{resume});};
  if(solo&&!testAccess){
+  try{const landing=JSON.parse(sessionStorage.getItem(landingKey));sessionStorage.removeItem(landingKey);if(!selection.transit&&landing?.serial===selection.serial&&landing?.active===selection.active)attachOrbitalLanding(scene,state,{destination:selection.active,onFinish:()=>{if(!state.menuOpen)session?.setPaused?.(false);}});}catch{}
+  station=attachOrbitalStation(scene,state,{onAction:(serial,action,fields)=>commitOrbitalAction(localStorage,selection.root,serial,action,fields),onArrival:campaign=>{persistence.retire();session?.close();try{sessionStorage.setItem(landingKey,JSON.stringify({serial:campaign.serial,active:campaign.active}));}catch{}location.reload();}});
   const travel=document.createElement('section');travel.id='volume-campaign-travel';travel.className='volume-haul-panel';travel.hidden=true;
   const labels=resourceKeys.filter(k=>k!=='medgel').map(k=>'<option value="'+k+'">'+resources[k]+'</option>').join('');
   travel.innerHTML='<header>ЭКСПЕДИЦИЯ <span data-campaign-destination></span></header><div data-campaign-text></div><div class="haul-actions"><select aria-label="Груз">'+labels+'</select><input aria-label="Количество груза" type="number" min="0" max="'+CAMPAIGN_CARGO_LIMIT+'" value="0" style="width:48px"><button type="button" data-campaign-depart>Перелёт</button></div><button type="button" data-orbital-survey>Орбитальный обзор</button>';
   document.getElementById('game')?.append(travel);const select=travel.querySelector('select'),amount=travel.querySelector('input'),depart=travel.querySelector('[data-campaign-depart]'),survey=travel.querySelector('[data-orbital-survey]');survey.onclick=()=>state.beginOrbitalSurvey?.();
   const from=selection.active,nearDeparture=()=>{const p=actor.position;if(volumeDepth(world,p)>26)return false;const pad=from==='origin'?scene.units.find(u=>u.kind==='missionyard'&&u.process==='departed'&&u.hp>0):scene.units.find(u=>u.kind==='relay'&&u.hp>0);return Boolean(pad&&volumeDistanceToFootprint(p,pad,world.radius)<=105);};
-  const canTravel=()=>selection.serial!==null||Boolean(scene.snapshot?.research?.volume?.firstDeparture===1&&scene.units.some(u=>u.kind==='missionyard'&&u.process==='departed'));
-  let traveling=false;const refresh=()=>{const unlocked=canTravel(),near=nearDeparture();travel.hidden=!unlocked||!near||scene.inBag||state.menuOpen||scene.phase==='lost'||state.orbitalSurvey?.active||state.orbitalSurvey?.amount>0;survey.hidden=from!=='origin';if(travel.hidden)return;travel.querySelector('[data-campaign-destination]').textContent=from==='origin'?'→ РАЗЛОМ':'→ БАЗОВЫЙ МИР';travel.querySelector('[data-campaign-text]').textContent='Последующая экспедиция · груз до 8 ед. Остальное остаётся на этой базе.';depart.disabled=traveling;};
+  const canTravel=()=>Boolean(scene.snapshot&&scene.snapshot.phase!=='wave'&&scene.snapshot.phase!=='lost'&&actor.health>0&&(selection.serial!==null||scene.snapshot.research?.volume?.firstDeparture===1&&scene.units.some(u=>u.kind==='missionyard'&&u.process==='departed')));
+  let traveling=false;const refresh=()=>{const unlocked=canTravel(),near=nearDeparture();travel.hidden=Boolean(state.campaignLanding?.active||state.campaignTransitView?.active)||selection.transit||!unlocked||!near||scene.inBag||state.menuOpen||scene.phase==='lost'||state.orbitalSurvey?.active||state.orbitalSurvey?.amount>0;survey.hidden=from!=='origin';if(travel.hidden)return;travel.querySelector('[data-campaign-destination]').textContent=from==='origin'?'→ РАЗЛОМ':'→ БАЗОВЫЙ МИР';travel.querySelector('[data-campaign-text]').textContent='Через орбитальный узел · груз до 8 ед. Остальное остаётся на этой базе.';depart.disabled=traveling;};
   const timer=scene.time.addEvent({delay:250,loop:true,callback:refresh});scene.events.once('shutdown',()=>{timer.remove();travel.remove();});
-  depart.onclick=async()=>{if(traveling||!canTravel()||!nearDeparture()||!session)return;const n=Number(amount.value),k=select.value;if(!Number.isSafeInteger(n)||n<0||n>CAMPAIGN_CARGO_LIMIT||n>(scene.snapshot?.bag?.[k]??0)){feedback('Проверь груз: максимум 8 единиц из рюкзака');return;}traveling=true;depart.disabled=true;
-   session.setPaused?.(true);
+  depart.onclick=async()=>{if(traveling||selection.transit||state.campaignLanding?.active||state.campaignTransitView?.active||!canTravel()||!nearDeparture()||!session)return;const n=Number(amount.value),k=select.value;if(!Number.isSafeInteger(n)||n<0||n>CAMPAIGN_CARGO_LIMIT||n>(scene.snapshot?.bag?.[k]??0)){feedback('Проверь груз: максимум 8 единиц из рюкзака');return;}traveling=true;depart.disabled=true;state.campaignTravelPending=true;
+   session.setPaused?.(true);let committed=false;
    try{const save=await (session.saveAsync?.()??session.save());if(!save)throw Error('Сохранение недоступно');let destination=null;if(selection.serial===null){const seed=campaignRiftSeed(selection.root),next=createMatch(0,seed,{volume:true,raw:{volumeWorld:{profile:RIFT_PROFILE}}});addPlayer(next,'local');destination=serializeVolumeMatch(next);}
-    const result=commitCampaignTravel(localStorage,selection,save,destination,n?{[k]:n}:{});if(result.error)throw Error(result.error);
-    persistence.retire();session.close();const url=new URL(location.href);url.searchParams.set('seed',String(selection.root));location.assign(url);
-   }catch(e){feedback('Перелёт не выполнен: '+e.message);traveling=false;depart.disabled=false;session.setPaused?.(false);}
+    const result=commitCampaignTransit(localStorage,selection,save,destination,n?{[k]:n}:{});if(result.error)throw Error(result.error);committed=true;
+    startStation(result.campaign);
+   }catch(e){if(committed){persistence.retire();session?.setPaused?.(true);location.reload();return;}feedback('Перелёт не выполнен: '+e.message);state.campaignTravelPending=false;traveling=false;depart.disabled=false;session.setPaused?.(false);}
   };
  }
 
  if(solo){scene.time.addEvent({delay:5000,loop:true,callback:save});window.addEventListener('pagehide',save);}
  restartButton.onclick=()=>{
+  if(state.campaignLanding?.active||state.campaignTravelPending||state.campaignTransitView?.active)return;
   if(scene.phase!=='lost'&&scene.phase!=='won'||restartPending||state.restarting)return;
   if(!solo){if(!connected||!session)return;restartPending=true;restartButton.disabled=true;const id=++action;commands.set(id,{type:'restart'});session.send({type:'restart',id});return;}
   // Retire every writer before deleting this seed. In-flight worker saves
@@ -217,7 +222,7 @@ export function attachVolumeSession(scene,state){
     catch(e){console.warn('Local worker fallback',e);session=(await import('./session/local-session.js')).connectLocal({...handlers,volume:true,seed:scene.seed,raw,volumeTestAccess:testAccess});}
    }else session=await(await import('./session/colyseus-session.js')).connectColyseus({...handlers,volume:true,seed:scene.seed,roomId:params.get('room'),endpoint:outpostEndpoint(import.meta.env.VITE_OUTPOST_SERVER)});
    if(ended){session.close();return;}
-   state.session=session;setStatus('connected');if(latest)applySnapshot(latest);if(state.menuOpen&&solo)session.setPaused?.(true);
+   state.session=session;setStatus('connected');if(latest)applySnapshot(latest);if(solo&&selection.transit){const c=getVolumeCampaign(localStorage,selection.root);if(c?.transit)startStation(c,true);}else if(solo&&(state.menuOpen||state.campaignLanding?.active))session.setPaused?.(true);
    if(session.roomId){const url=new URL(location.href);url.searchParams.set('seed',scene.seed);url.searchParams.set('room',session.roomId);invite.value=url.href;inviteRow.hidden=false;invite.onclick=()=>invite.select();inviteReady=true;if(rejoinLink){rejoinLink.href=url.href;rejoinLink.hidden=sessionStatus!=='closed';}}
   }catch(e){setStatus('closed');status.textContent='Не удалось подключиться: '+e.message;console.warn('Volume session',e);}
  })();

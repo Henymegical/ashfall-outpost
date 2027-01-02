@@ -1,4 +1,4 @@
-import {campaignRiftSeed,readVolumeCampaign,updateCampaignWorld,createVolumeCampaign,transferCampaign} from '../shared/simulation/volume-campaign.js';
+import {campaignRiftSeed,readVolumeCampaign,updateCampaignWorld,createVolumeCampaign,transferCampaign,beginCampaignTransit,orbitalCampaignAction} from '../shared/simulation/volume-campaign.js';
 import {volumeSaveKey} from './volume-test-access.js';
 export const volumeCampaignKey=root=>'ashfall.volume.campaign.v1.'+root;
 export function getVolumeCampaign(storage,root){
@@ -6,7 +6,7 @@ export function getVolumeCampaign(storage,root){
 }
 export function localCampaignSelection(storage,root,{isolated=false}={}){
  const campaign=isolated?null:getVolumeCampaign(storage,root),active=campaign?.active??'origin';
- return {root,active,seed:active==='rift'?campaignRiftSeed(root):root,serial:campaign?.serial??null};
+ return {root,active,seed:active==='rift'?campaignRiftSeed(root):root,serial:campaign?.serial??null,transit:Boolean(campaign?.transit)};
 }
 export function loadLocalCampaignSave(storage,selection,test=false){
  if(selection?.serial!==null&&!test){const c=getVolumeCampaign(storage,selection.root);if(c&&c.serial===selection.serial&&c.active===selection.active)return c.worlds[c.active];return null;}
@@ -34,3 +34,14 @@ export function commitCampaignTravel(storage,selection,save,destination,cargo){
 }
 
 export function resetCampaignWorld(storage,selection,fresh){const c=getVolumeCampaign(storage,selection.root);if(!c||c.serial!==selection.serial||c.active!==selection.active)return false;const updated=updateCampaignWorld(c,selection.active,fresh);if(!updated)return false;updated.serial++;storage.setItem(volumeCampaignKey(selection.root),JSON.stringify(updated));return true;}
+
+export function commitCampaignTransit(storage,selection,save,destination,cargo){
+ const existing=getVolumeCampaign(storage,selection.root);if(selection.serial===null&&existing)return {error:'stale-travel'};
+ const c=existing??createVolumeCampaign(selection.root,save);if(!c)return {error:'departure-required'};
+ const result=beginCampaignTransit(c,{serial:selection.serial??0,from:selection.active,save,destination,cargo});if(result.error)return result;
+ storage.setItem(volumeCampaignKey(selection.root),JSON.stringify(result.campaign));return result;
+}
+export function commitOrbitalAction(storage,root,serial,action,fields={}){
+ const campaign=getVolumeCampaign(storage,root),result=orbitalCampaignAction(campaign,{...fields,serial,action});if(result.error)return result;
+ storage.setItem(volumeCampaignKey(root),JSON.stringify(result.campaign));return result;
+}

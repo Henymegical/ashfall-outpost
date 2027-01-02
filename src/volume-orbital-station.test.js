@@ -1,0 +1,20 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {createOrbitalWalker,stepOrbitalWalker,orbitalTerminalNear,orbitalStationActionAllowed,advanceOrbitalLanding} from './volume-orbital-station.js';
+const travel=(p,x,y,n)=>{for(let i=0;i<n;i++)stepOrbitalWalker(p,x,y,50);};
+test('station deck connects dock, cargo and navigation with physical walking, not a teleport',()=>{
+ const p=createOrbitalWalker();assert.equal(orbitalTerminalNear(p),'dock');assert.ok(orbitalStationActionAllowed('arriving','dock','dock'));assert.ok(!orbitalStationActionAllowed('arriving','dock','arrive'));
+ travel(p,1,0,22);travel(p,0,-1,3);travel(p,1,0,22);travel(p,0,-1,8);assert.equal(orbitalTerminalNear(p),'cargo');assert.ok(orbitalStationActionAllowed('docked','cargo','deposit'));assert.ok(!orbitalStationActionAllowed('arriving','cargo','deposit'));
+ travel(p,0,1,10);travel(p,1,0,29);assert.equal(orbitalTerminalNear(p),'nav');assert.ok(orbitalStationActionAllowed('docked','nav','clear'));assert.ok(orbitalStationActionAllowed('cleared','nav','arrive'));assert.ok(!orbitalStationActionAllowed('docked','nav','arrive'));
+});
+test('walking never leaves the hull or steps through dock furniture',()=>{
+ const p=createOrbitalWalker();travel(p,-1,0,100);assert.ok(p.x>=41&&p.x<46);travel(p,0,1,100);assert.ok(p.y<=169);travel(p,1,0,100);assert.ok(p.x<=133);assert.ok(!orbitalStationActionAllowed('cleared',null,'arrive'));
+});
+test('landing is a bounded visual descent after arrival, with no simulation or cargo effect',()=>{
+ const landing={amount:1};const values=[];for(let i=0;i<48;i++)values.push(advanceOrbitalLanding(landing,50));assert.ok(values.every((v,i)=>!i||v<=values[i-1]));assert.ok(values[0]<1&&values[0]>.99);assert.ok(landing.amount<1e-10);for(let i=0;i<2;i++)advanceOrbitalLanding(landing,50);assert.equal(landing.amount,0);
+});
+
+import {orbitalWalkRoute,stepOrbitalRoute,ORBITAL_TERMINALS} from './volume-orbital-station.js';
+test('click-to-walk reaches cargo and navigation along the same collision floor',()=>{
+ const p=createOrbitalWalker();for(const id of ['cargo','nav','dock']){const t=ORBITAL_TERMINALS.find(x=>x.id===id),route=orbitalWalkRoute(p,t);assert.ok(route.length>0);for(let i=0;i<1000&&route.length;i++)stepOrbitalRoute(p,route,16);assert.equal(route.length,0);assert.equal(orbitalTerminalNear(p),id);}
+});
