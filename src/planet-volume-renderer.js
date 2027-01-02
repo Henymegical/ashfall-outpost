@@ -570,6 +570,7 @@ export function createVolumeTerrainRenderer(canvas,world){
  const localSectionVisible=point=>caveSectionLocalFallback(point,viewPosition,{loaded:p=>mesh.has(volumeChunkKey(p)),visible:(a,b)=>lineClearVolume(world,vadd(a,vscale(vnorm(a),16)),b)});
  return {
   update,
+  terrainPacket(from){return {epoch,...terrainSync.payload(from)};},
   excavated(ids,{reset=false}={}){
    epoch++;terrainSync.note(epoch,ids,{reset});patchCamera=null;scanQueued=null;scanReady=null;
    // Preserve the installed complete shell until a replacement is ready.

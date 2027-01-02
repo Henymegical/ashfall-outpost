@@ -128,7 +128,7 @@ export function attachVolumePlanet(scene,saved){
  state.resetMissionView=()=>{resetVolumeMissionView(state.missionView);state.missionViewControls=null;};
  scene.events.once('shutdown',()=>{if(fogButton)document.body.append(fogButton);dock.remove();});
  const coopLink=document.querySelector('.coop-entry');if(coopLink){coopLink.hidden=scene.campaignSelection?.serial!=null;coopLink.href='?coop=online&seed='+scene.seed;coopLink.textContent='Кооп';}scene.journey={view:null,trackSurface:o=>o,save:()=>null};
- state.starExposure=createVolumeStarExposure(world);state.caveExposure=createVolumeCaveExposure(world);state.starterDeposits=createVolumeStarterDeposits(world);state.natural=new Map();state.naturalOverrides=new Map();state.natureRegion='';state.natureAnchor=null;state.pendingNature=[];state.natureWorker=null;state.natureToken=0;state.naturePrepareMs=0;state.natureRetiring=new Map();state.natureViews=new Set();state.natureQueueDrained=false;state.natureBusy=false;state.natureDirty=false;state.natureGeometryRevision=0;state.natureInstalledRevision=-1;
+ state.starExposure=createVolumeStarExposure(world);state.caveExposure=createVolumeCaveExposure(world);state.starterDeposits=createVolumeStarterDeposits(world);state.natural=new Map();state.naturalOverrides=new Map();state.natureRegion='';state.natureAnchor=null;state.pendingNature=[];state.natureWorker=null;state.natureWorkerEpoch=-1;state.natureToken=0;state.naturePrepareMs=0;state.natureRetiring=new Map();state.natureViews=new Set();state.natureQueueDrained=false;state.natureBusy=false;state.natureDirty=false;state.natureGeometryRevision=0;state.natureInstalledRevision=-1;
  state.rebuildCollision=()=>{state.buildSiteSearch?.reset();state.placementIndex=null;state.levelGuardCache=null;state.placementLevelCache?.clear();const pos=actor.position;world.collideActor=withUndergroundHeadCollision(createVolumeCollisionIndex(world,scene.props.filter(p=>!p.volumeNatural||vlength(vsub(p.volumeApprox??=volumeUnitCenter(world,p),pos))<850)),()=>scene.snapshot?.volumeHaul?.head);};state.rebuildCollision();
  // Collision ends at the physical support change; the obsolete visual
  // fades at its last actual world anchor rather than jumping into the hole.
@@ -146,7 +146,7 @@ export function attachVolumePlanet(scene,saved){
  };
  state.resetNatureGeometry=()=>{
   state.natureToken++;state.natureGeometryRevision++;state.natureDirty=true;state.natureAnchor=null;
-  state.naturalOverrides.clear();state.natureBusy=false;state.natureWorker?.terminate();state.natureWorker=null;
+  state.naturalOverrides.clear();state.natureBusy=false;state.natureWorker?.terminate();state.natureWorker=null;state.natureWorkerEpoch=-1;
  };
  const installNature=(props,key)=>{
   const next=new Map();
@@ -166,13 +166,16 @@ export function attachVolumePlanet(scene,saved){
   if(key==='underground'){installNature([],key);return;}
   if(typeof Worker!=='undefined'){
    if(!state.natureWorker)try{
-    const worker=state.natureWorker=new Worker(new URL('./volume-prop-worker.js',import.meta.url),{type:'module'});
-    worker.onmessage=({data})=>{if(state.natureWorker!==worker)return;state.natureBusy=false;if(!volumeNatureRequestCurrent(state,data)){state.natureAnchor=null;return;}
-     if(data.error){console.warn('Volume nature preparation',data.error);state.natureWorker?.terminate();state.natureWorker=null;state.natureAnchor=null;return;}
+    const worker=state.natureWorker=new Worker(new URL('./volume-prop-worker.js',import.meta.url),{type:'module'});state.natureWorkerEpoch=-1;
+    worker.onmessage=({data})=>{if(state.natureWorker!==worker)return;state.natureBusy=false;
+     if(data.error){console.warn('Volume nature preparation',data.error);worker.terminate();state.natureWorker=null;state.natureWorkerEpoch=-1;state.natureAnchor=null;return;}
+     // Even an obsolete view response confirms the worker's terrain mirror.
+     // A newer surface request still uses the normal token/revision gate.
+     state.natureWorkerEpoch=data.epoch;if(!volumeNatureRequestCurrent(state,data)){state.natureAnchor=null;return;}
      state.naturePrepareMs=data.ms;installNature([...state.starterDeposits,...data.props],'surface');};
-    worker.onerror=()=>{if(state.natureWorker!==worker)return;worker.terminate();state.natureWorker=null;state.natureAnchor=null;state.natureBusy=false;};
+    worker.onerror=()=>{if(state.natureWorker!==worker)return;worker.terminate();state.natureWorker=null;state.natureWorkerEpoch=-1;state.natureAnchor=null;state.natureBusy=false;};
    }catch{}
-   if(state.natureWorker){state.natureBusy=true;state.natureWorker.postMessage({token,seed:world.seed,position:actor.position,revision:state.natureGeometryRevision,raw:serializePlanetVolume(world),overrides:[...state.naturalOverrides],radius});return;}
+   if(state.natureWorker){state.natureBusy=true;state.natureWorker.postMessage({token,seed:world.seed,position:actor.position,revision:state.natureGeometryRevision,...renderer.terrainPacket(state.natureWorkerEpoch),overrides:[...state.naturalOverrides],radius});return;}
   }
   installNature([...state.starterDeposits,...volumeSurfaceProps(world,actor.position,state.naturalOverrides,radius)],key);
  };
@@ -186,7 +189,7 @@ export function attachVolumePlanet(scene,saved){
   if(moved||turned){const c=state.camera;state.natureQueueCamera=c?{yaw:c.yaw,pitch:c.pitch,distance:c.distance,width:c.width,height:c.height}:null;if((state.natureQueueCursor??0)>0)state.natureQueueRescan=true;state.natureQueueDrained=false;}
   if(!state.natureQueueDrained){const result=scanVolumeNatureQueue(state.pendingNature,state.natureQueueCursor??0,{valid:p=>state.natural.get(propId(p))===p&&!p.view?.scene,point:naturePoint,preparation:naturePreparation,create:p=>{p.volumeBorn=performance.now();p.volumeLastVisible=p.volumeBorn;scene.drawProp(p);state.natureViews.add(p);}});state.natureQueueCursor=result.cursor;if(result.complete){state.natureQueueDrained=!state.natureQueueRescan;state.natureQueueRescan=false;}}
   for(const [id,{prop:p,at,alpha}] of state.natureRetiring){const progress=(performance.now()-at)/480;if(progress>=1||!p.view?.scene){p.view?.destroy();p.crystalLight?.destroy();state.natureRetiring.delete(id);continue;}positionProp(p);p.view.setAlpha(Math.min(p.view.alpha,volumeRetirementOpacity(alpha,performance.now()-at)));}
-  state.natureMetrics={generated:state.natural.size,views:state.natureViews.size,pending:state.pendingNature.length,retiring:state.natureRetiring.size,prepareMs:state.naturePrepareMs,geometryRevision:state.natureGeometryRevision,installedRevision:state.natureInstalledRevision};
+  state.natureMetrics={generated:state.natural.size,views:state.natureViews.size,pending:state.pendingNature.length,retiring:state.natureRetiring.size,prepareMs:state.naturePrepareMs,mirrorEpoch:state.natureWorkerEpoch,geometryRevision:state.natureGeometryRevision,installedRevision:state.natureInstalledRevision};
  };
  function size(){const w=scene.scale.width,h=scene.scale.height;state.logicalWidth=w;state.logicalHeight=h;
   // The terrain itself is pixel art. Render it at 65% with nearest sampling,

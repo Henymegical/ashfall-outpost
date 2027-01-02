@@ -16,6 +16,7 @@ test('surface layers disappear continuously before the underground data is retir
 import {volumeEditsAffectNature,volumeUnsupportedNature,filterVolumeNature,volumeNatureRequestCurrent,volumeRetirementOpacity} from './volume-nature-stream.js';
 import {createPlanetVolume,serializePlanetVolume,excavateVolume,applyVolumeEdits,volumeDepth,VOLUME_VOXEL,planetSurfaceRadius,vnorm,vscale} from '../shared/simulation/planet-volume.js';
 import {volumeSurfaceProps,volumeSurfaceSupportPoint} from '../shared/simulation/volume-surface.js';
+import {createVolumeTerrainSyncPublisher} from './volume-terrain-sync.js';
 import {unit} from '../shared/simulation/factory.js';
 import {propId} from '../shared/simulation/world.js';
 
@@ -34,14 +35,17 @@ test('client keeps current hp and construction priority even when an old worker 
  const state={natureToken:4,natureGeometryRevision:2,natureRegion:'surface'};
  assert.equal(volumeNatureRequestCurrent(state,{token:4,revision:1}),false);assert.equal(volumeNatureRequestCurrent(state,{token:3,revision:2}),false);assert.equal(volumeNatureRequestCurrent(state,{token:4,revision:2}),true);state.natureRegion='underground';assert.equal(volumeNatureRequestCurrent(state,{token:4,revision:2}),false);
 });
-test('actual prop worker incorporates new versioned shallow edits without regenerating the immutable region',async()=>{
+test('actual prop worker accepts exact terrain patches, no-op movement and same-seed reset',async()=>{
  const savedSelf=globalThis.self,results=[];globalThis.self={postMessage:r=>results.push(r)};
  try{
-  await import('./volume-prop-worker.js');const w=createPlanetVolume(7),n=vnorm([.25,.25,1]),position=vscale(n,planetSurfaceRadius(w,n));
-  const send=(token,revision)=>self.onmessage({data:{token,revision,seed:7,raw:serializePlanetVolume(w),overrides:[],position,radius:550}});
-  send(1,0);const first=results.at(-1),target=first.props.find(p=>p.kind!=='deposit');assert.ok(target);
-  assert.equal(excavateVolume(w,volumeSurfaceSupportPoint(w,target),26).error,null);send(2,1);const next=results.at(-1);
-  assert.equal(next.revision,1);assert.deepEqual(next.props,volumeSurfaceProps(w,position,new Map(),550));assert.ok(!next.props.some(p=>propId(p)===propId(target)));
+  await import('./volume-prop-worker.js');const w=createPlanetVolume(7),n=vnorm([.25,.25,1]),position=vscale(n,planetSurfaceRadius(w,n)),pub=createVolumeTerrainSyncPublisher(w);
+  const send=(token,revision,epoch,from,overrides=[])=>self.onmessage({data:{token,revision,epoch,seed:7,...pub.payload(from),overrides,position,radius:550}});
+  send(1,0,0,-1);const first=results.at(-1),target=first.props.find(p=>p.kind!=='deposit');assert.ok(target);assert.equal(first.epoch,0);
+  const cut=excavateVolume(w,volumeSurfaceSupportPoint(w,target),26);assert.equal(cut.error,null);pub.note(1,cut.dirty);send(2,1,1,0);const next=results.at(-1);
+  assert.equal(next.revision,1);assert.equal(next.epoch,1);assert.deepEqual(next.props,volumeSurfaceProps(w,position,new Map(),550));assert.ok(!next.props.some(p=>propId(p)===propId(target)));
+  const other=next.props.find(p=>p.kind!=='deposit'),overrides=[[propId(other),0]];assert.deepEqual(pub.payload(1),{});send(3,1,1,1,overrides);assert.deepEqual(results.at(-1).props,volumeSurfaceProps(w,position,new Map(overrides),550));
+  self.onmessage({data:{token:4,revision:2,epoch:2,seed:7,position,radius:550,overrides:[],patch:{from:0,edits:[],mined:[],filled:[]}}});assert.match(results.at(-1).error,/terrain-sync-required/);
+  w.edits.clear();w.nodeVersions.clear();w.editSequence=0;w.mined.clear();w.filled.clear();w.editChunks.clear();w.chunks.clear();w.revisions.clear();w.baseNodes.clear();pub.note(2,cut.dirty,{reset:true});assert.ok(pub.payload(1).raw);send(5,2,2,1);assert.deepEqual(results.at(-1).props,first.props);
  }finally{if(savedSelf===undefined)delete globalThis.self;else globalThis.self=savedSelf;}
 });
 
