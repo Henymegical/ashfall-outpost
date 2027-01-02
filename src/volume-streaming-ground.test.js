@@ -26,3 +26,27 @@ test('conservative air skip preserves the exact streaming grid for distant, edit
  }
  assert.ok(cells>100);
 });
+import {volumeCameraCaveChunkIds,volumeCaveScanRelevant} from './volume-streaming-ground.js';
+import {volumeCaveStreamingPlan,localVolumeChunkIds} from './planet-volume-renderer.js';
+import {volumeChunkKey,vnorm,vscale,vadd,volumeDepth} from '../shared/simulation/planet-volume.js';
+import {raycastVolume} from '../shared/simulation/planet-volume-mesh.js';
+import {createVolumePlayer,volumeCanOccupy} from '../shared/simulation/planet-volume-player.js';
+import {makeVolumePhysicalDollyCamera} from './volume-physical-dolly-camera.js';
+test('physical cave scan reserves real chamber and eye before distant surface, invalidates a stale orbit',()=>{
+ let checked=0;
+ for(const seed of [7,512,2027]){
+  const world=createPlanetVolume(seed);
+  for(const q of world.mouth.branches.find(b=>b.id==='deep').path){
+   const n=vnorm(q),hit=raycastVolume(world,vadd(q,vscale(n,10)),vscale(n,-1),140);if(!hit)continue;const pos=vadd(hit.point,vscale(n,1.2));if(!volumeCanOccupy(world,pos)||volumeDepth(world,pos)<150)continue;
+   const actor=createVolumePlayer(world,{position:pos});
+   for(const yaw of [0,.9,2,3.8,5]){
+    const c=makeVolumePhysicalDollyCamera(world,actor,{}, {yaw,pitch:.6,distance:230,width:960,height:540,pixelsPerUnit:.66}),ids=volumeCameraCaveChunkIds(world,c),plan=volumeCaveStreamingPlan(actor.position,c,ids);
+    assert.ok(ids.length&&ids.length<=24);assert.equal(ids[0],volumeChunkKey(c.eye));assert.equal(plan[0],volumeChunkKey(actor.position));assert.ok(plan.length<=64);
+    assert.ok(ids.every(id=>plan.includes(id))&&localVolumeChunkIds(actor.position).every(id=>plan.includes(id)));
+    assert.deepEqual(volumeCameraGroundChunkIds(world,c),[]);assert.ok(volumeCaveScanRelevant(c,c));assert.equal(volumeCaveScanRelevant(c,{...c,view:c.view.map(x=>-x)}),false);assert.equal(volumeCaveScanRelevant(c,{...c,interior:false}),false);
+    checked++;
+   }
+  }
+ }
+ assert.ok(checked>=30);
+});

@@ -212,5 +212,13 @@ def main():
   assert old==0 and near>100 and far>100,'ice disappeared in '+row['far']
   assert .70<far/near<1.38,'ice coverage unstable '+row['far']+' '+str([far,near])
   ice_masks[row['far']]={'oldFarPixels':old,'farPixels':far,'nearPixels':near,'ratio':far/near}
- print('GLES_AUDIT_PASS',json.dumps({'cases':results,'matchingDepthPasses':matched,'reference':bool(reference),'softwareTimings':timings,'coverage':coverage,'occlusion':occlusion,'realShadowMaps':shadow_maps,'realShadowEffects':real_shadow_differences,'solarShadowFade':shadow_fades,'mouthProxy':mouth_proxy,'iceMasks':ice_masks}))
+ cave_stream={}
+ for row in fixture.get('caveStreamComparisons',[]):
+  from array import array
+  a=array('H');a.frombytes(depths[row['old']]);b=array('H');b.frombytes(depths[row['new']])
+  old_missing=sum(x==65535 for x in a);new_missing=sum(x==65535 for x in b)
+  restored=sum(x==65535 and y!=65535 for x,y in zip(a,b));lost=sum(x!=65535 and y==65535 for x,y in zip(a,b))
+  cave_stream[row['new']]={'oldMissing':old_missing,'newMissing':new_missing,'restored':restored,'lost':lost}
+ if cave_stream:assert sum(x['restored'] for x in cave_stream.values())>sum(x['lost'] for x in cave_stream.values()),'cave streaming did not improve real coverage'
+ print('GLES_AUDIT_PASS',json.dumps({'cases':results,'matchingDepthPasses':matched,'reference':bool(reference),'softwareTimings':timings,'coverage':coverage,'occlusion':occlusion,'realShadowMaps':shadow_maps,'realShadowEffects':real_shadow_differences,'solarShadowFade':shadow_fades,'mouthProxy':mouth_proxy,'iceMasks':ice_masks,'caveStream':cave_stream}))
 if __name__=='__main__':main()

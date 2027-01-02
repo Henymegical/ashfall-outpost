@@ -1,7 +1,7 @@
 // Optional Linux software GLES audit. Export real shaders and terrain packets
 // without starting the browser or touching a live game save.
 import {writeFile} from 'node:fs/promises';
-import {volumeTerrainShaderSources,farPlanetMesh,localVolumeChunkIds,volumeCameraGroundChunkIds,volumeVisibleEditedChunks,volumeMouthPatchIds,readyMouthCut} from '../src/planet-volume-renderer.js';
+import {volumeTerrainShaderSources,farPlanetMesh,localVolumeChunkIds,volumeCameraGroundChunkIds,volumeVisibleEditedChunks,volumeMouthPatchIds,readyMouthCut,volumeCaveStreamingPlan,volumeTerrainMeshVisible} from '../src/planet-volume-renderer.js';
 import {volumeDepthBillboardShaderSources,volumeRootedBillboard} from '../src/volume-depth-billboards.js';
 import {volumeRigidShaderSources} from '../src/volume-rigid-batch.js';
 import {volumeBeltShaderSources} from '../src/volume-belt-batch.js';
@@ -18,12 +18,15 @@ import {volumeBackdropDepthRange} from '../src/volume-projection-depth.js';
 import {safeVolumeExteriorCamera} from '../src/volume-interior-camera.js';
 import {readyVolumeBackdropCut,readyEditedVolumeChunks,volumeLodSeam} from '../src/volume-lod-seam.js';
 import {makeVolumePhysicalDollyCamera} from '../src/volume-physical-dolly-camera.js';
+import {safeVolumeInteriorLens} from '../src/volume-interior-camera.js';
+import {volumeCameraCaveChunkIds} from '../src/volume-streaming-ground.js';
+import {createVolumePlayer,volumeCanOccupy} from '../shared/simulation/planet-volume-player.js';
 import {volumeSurfaceProps} from '../shared/simulation/volume-surface.js';
 import {volumeUnitCenter} from '../shared/simulation/volume-grid.js';
 import {volumeNaturalShadowHull} from '../src/volume-star-casters.js';
 import {volumeStarObserverFade} from '../src/volume-star-visual.js';
 import {previousMouthAwareFarMesh} from './volume-mouth-proxy-reference.mjs';
-const output=process.argv[2];if(!output)throw Error('Provide separate fixture JSON path');const width=320,height=200,world=createPlanetVolume(117167442);
+const output=process.argv[2];if(!output)throw Error('Provide separate fixture JSON path');const width=320,height=200,world=createPlanetVolume(Number(process.env.VOLUME_GLES_SEED||117167442));
 const enc=a=>Buffer.from(a.buffer,a.byteOffset,a.byteLength).toString('base64'),mesh=m=>({count:m.positions.length/3,positions:enc(m.positions),normals:enc(m.normals),colors:enc(m.colors)});
 const near=p=>localVolumeChunkIds(p).map(id=>meshVolumeChunk(world,id)).filter(m=>m.positions.length).map(mesh);
 const p=world.mouth.approach,frame=planetTangentBasis(p),surface=makePlanetCamera(p,frame,{yaw:.42,pitch:.42,distance:520,width,height,perspective:.16,near:3,far:4200});
@@ -158,10 +161,35 @@ if(process.env.VOLUME_GLES_ICE==='1'){
  cases.push({name:'ice-filled-masked',program:'iceMask',geometry:'ice-filled',uniforms:{...u,'uEditedChunks[0]':V4([...bounds])}});
  iceMaskComparisons.push({fill:true,unmasked:'ice-filled-unmasked',masked:'ice-filled-masked',roi:[Math.floor(q.x-20),Math.floor(height-q.y-20),Math.ceil(q.x+20),Math.ceil(height-q.y+20)],spent:fill.spent});
 }
+const caveStreamComparisons=[];
+if(process.env.VOLUME_GLES_CAVE_STREAM==='1'){
+ const supported=[];
+ for(const q of [...world.mouth.tunnel,...world.mouth.branches.flatMap(b=>b.path)]){
+  const n=vnorm(q),hit=raycastVolume(world,vadd(q,vscale(n,10)),vscale(n,-1),140);if(!hit)continue;const pos=vadd(hit.point,vscale(n,1.2));
+  if(volumeCanOccupy(world,pos)&&volumeDepth(world,pos)>120)supported.push(createVolumePlayer(world,{position:pos}));
+ }
+ const selection=[{depth:221,yaw:3.9269908169872414,pitch:1},{depth:204,yaw:0,pitch:.1},{depth:365,yaw:2.356194490192345,pitch:.6}];
+ const packets=new Map();
+ for(const [i,opt] of selection.entries()){
+  const actor=supported.slice().sort((a,b)=>Math.abs(volumeDepth(world,a.position)-opt.depth)-Math.abs(volumeDepth(world,b.position)-opt.depth))[0];if(!actor)throw Error('missing supported cave');
+  const p=actor.position,c=safeVolumeInteriorLens(world,makeVolumePhysicalDollyCamera(world,actor,{}, {...opt,distance:230,width,height,pixelsPerUnit:width/960*.66}),p,width/960*.66);
+  const old=new Set(localVolumeChunkIds(p));const mouths=world.entrances.map(m=>({center:m.tunnel[1],distance:vlength(vsub(m.surface,p))})).filter(m=>m.distance<2200).sort((a,b)=>a.distance-b.distance).slice(0,2);
+  for(const m of mouths)for(const id of volumeMouthPatchIds(m.center))if(old.size<48||old.has(id))old.add(id);
+  for(const id of localVolumeChunkIds(p,2))if(old.size<48)old.add(id);
+  const candidate=new Set(volumeCaveStreamingPlan(p,c,volumeCameraCaveChunkIds(world,c)));for(const m of mouths)for(const id of volumeMouthPatchIds(m.center))if(candidate.size<64)candidate.add(id);const next=[...candidate],label='cave-stream-'+i,u=uniforms(c,p,0,0,volumeDepth(world,p),0,0);
+  for(const [kind,ids] of [['old',[...old]],['new',next]]){
+   const draws=[];for(const id of ids){const center=id.split(':').map(n=>(Number(n)+.5)*256);if(!volumeTerrainMeshVisible(c,center))continue;if(!packets.has(id)){const m=meshVolumeChunk(world,id),name='cave-stream:'+id;geometry[name]=m.positions.length?[mesh(m)]:[];packets.set(id,name);}draws.push({geometry:packets.get(id),uniforms:{uMode:F(0)}});}
+   cases.push({name:label+'-'+kind,program:'terrain',uniforms:u,draws});
+   cases.push({name:label+'-'+kind+'-depth',program:'depth',uniforms:u,draws:draws.map(x=>({...x}))});
+   depthPairs.push([label+'-'+kind,label+'-'+kind+'-depth']);
+  }
+  caveStreamComparisons.push({old:label+'-old',new:label+'-new'});
+ }
+}
 // Apply the same production eligibility to the exact full-chunk draw groups.
 // The reference fixture maps opaqueDepth to the old general depth shader.
 for(const c of cases){if(c.program!=='depth')continue;const u=c.uniforms,cut=u.uCutaway[1],walk=u.uWalkSection[1]>.5,aperture={center:u.uCameraAperture[1]},mask=u.uCameraMask[1][3]>=1;
  if(c.draws){for(const group of c.draws){if(volumeOpaqueDepthEligible(group.uniforms?.uMode?.[1]??u.uMode[1],cut,walk,aperture,mask))group.program='opaqueDepth';}}
  else if(volumeOpaqueDepthEligible(u.uMode[1],cut,walk,aperture,mask))c.program='opaqueDepth';
 }
-await writeFile(output,JSON.stringify({width,height,programs:{...volumeTerrainShaderSources(),...icePrograms,depth:volumeSurfaceDepthShaderSources(),opaqueDepth:volumeOpaqueDepthShaderSources(),starShadow:volumeStarShadowShaderSources(),billboard:volumeDepthBillboardShaderSources(),rigid:volumeRigidShaderSources(),belt:volumeBeltShaderSources()},geometry,textures,cases,shadowMaps,shadowFadeSequences,mouthProxyComparisons,iceMaskComparisons,depthPairs,coveragePairs,occlusionPairs,coverageMaxEnclosed:2,coverageMaxMissingFraction:.025}));
+await writeFile(output,JSON.stringify({width,height,programs:{...volumeTerrainShaderSources(),...icePrograms,depth:volumeSurfaceDepthShaderSources(),opaqueDepth:volumeOpaqueDepthShaderSources(),starShadow:volumeStarShadowShaderSources(),billboard:volumeDepthBillboardShaderSources(),rigid:volumeRigidShaderSources(),belt:volumeBeltShaderSources()},geometry,textures,cases,shadowMaps,shadowFadeSequences,mouthProxyComparisons,iceMaskComparisons,caveStreamComparisons,depthPairs,coveragePairs,occlusionPairs,coverageMaxEnclosed:2,coverageMaxMissingFraction:.025}));
