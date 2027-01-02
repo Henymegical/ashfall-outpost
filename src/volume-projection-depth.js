@@ -22,3 +22,16 @@ export function volumeClipZ(camera,z,bias=0){
 export function volumeMappedDepth(camera,t){
  const [wn,wf]=volumeDepthLens(camera);return t*wf/(wn+(wf-wn)*t);
 }
+
+// A positive constant added to clip Z is not a world-space depth shift:
+// at a fully perspective lens it exceeded clip W for every distant vertex
+// (15 m bias versus a 3 m near plane), erasing the entire fallback planet.
+// Apply the intended offset after clipping, through the hardware depth
+// range. Match the 15 m displacement at the camera's focus distance and
+// taper naturally toward the far plane without changing geometry clipping.
+export function volumeBackdropDepthRange(camera,bias=15){
+ const {near,far,distance}=camera;if(!(far>near&&distance>0&&bias>0))return [0,1];
+ const z=Math.max(near,Math.min(far-BACKDROP_EPS,distance)),a=volumeMappedDepth(camera,(z-near)/(far-near)),b=volumeMappedDepth(camera,(Math.min(far,z+bias)-near)/(far-near));
+ return [Math.max(0,Math.min(.2,(b-a)/Math.max(BACKDROP_EPS,1-a))),1];
+}
+const BACKDROP_EPS=1e-6;

@@ -1,15 +1,18 @@
 // Optional Linux software GLES audit. Export real shaders and terrain packets
 // without starting the browser or touching a live game save.
 import {writeFile} from 'node:fs/promises';
-import {volumeTerrainShaderSources,farPlanetMesh,localVolumeChunkIds} from '../src/planet-volume-renderer.js';
+import {volumeTerrainShaderSources,farPlanetMesh,localVolumeChunkIds,volumeCameraGroundChunkIds,volumeVisibleEditedChunks,volumeMouthPatchIds,readyMouthCut} from '../src/planet-volume-renderer.js';
 import {volumeSurfaceDepthShaderSources} from '../src/volume-surface-depth.js';
 import {createVolumeMaterialPixels} from '../src/volume-material.js';
 import {createVolumeClimateAtlas} from '../shared/simulation/volume-biome.js';
 import {starShadowFrame} from '../src/volume-star-shadow-map.js';
-import {createPlanetVolume,vnorm,vscale,vadd,vsub,vdot,planetSurfaceRadius,volumeDepth} from '../shared/simulation/planet-volume.js';
+import {createPlanetVolume,vnorm,vscale,vadd,vsub,vlength,vdot,planetSurfaceRadius,volumeDepth,volumeChunkKey,VOLUME_CHUNK,excavateVolume} from '../shared/simulation/planet-volume.js';
 import {meshVolumeChunk,meshVolumeSection,raycastVolume} from '../shared/simulation/planet-volume-mesh.js';
 import {makePlanetCamera,planetTangentBasis} from '../shared/simulation/planet-camera.js';
 import {createVolumeCameraMask} from '../src/volume-local-camera-aperture.js';
+import {volumeBackdropDepthRange} from '../src/volume-projection-depth.js';
+import {safeVolumeExteriorCamera} from '../src/volume-interior-camera.js';
+import {readyVolumeBackdropCut,readyEditedVolumeChunks,volumeLodSeam} from '../src/volume-lod-seam.js';
 import {makeVolumePhysicalDollyCamera} from '../src/volume-physical-dolly-camera.js';
 const output=process.argv[2];if(!output)throw Error('Provide separate fixture JSON path');const width=320,height=200,world=createPlanetVolume(117167442);
 const enc=a=>Buffer.from(a.buffer,a.byteOffset,a.byteLength).toString('base64'),mesh=m=>({count:m.positions.length/3,positions:enc(m.positions),normals:enc(m.normals),colors:enc(m.colors)});
@@ -29,7 +32,7 @@ function uniforms(camera,position,mode,cut=0,depth=volumeDepth(world,position),f
  return {uEye:V3(camera.eye),uView:V3(camera.view),uRight:V3(camera.right),uUp:V3(camera.up),uSize:V2([width,height]),uScale:F(camera.scale),uCameraDistance:F(camera.distance),uDistance:F(camera.distance),uPerspective:F(camera.perspective),uNearClip:F(camera.near),uNear:F(camera.near),uFarClip:F(camera.far),uFar:F(camera.far),uPlayer:V3(position),uDepth:F(depth),uMode:F(mode),uCut:F(0),uCutaway:F(cut),uCavePass:F(depth>35||cut>.1?1:0),uCutSlope:V3([0,0,0]),uCutRear:V3([0,0,0]),uSectionCenter:V3(position),uRoof:F(40),uWalkSection:F(0),uSectionBase:F(world.radius),uSectionSide:F(1),uSectionStep:F(16),uSectionRadial:V3(vnorm(position)),uSectionRight:V3(camera.right),uSectionForward:V3(camera.up),uMeshFade:F(1),uChunkMin:V3([-512,-512,2560]),uChunkEdgeLow:V3([.2,.7,.5]),uChunkEdgeHigh:V3([.8,.1,.4]),'uMouthCuts[0]':V4([0,0,0,0,0,0,0,0]),'uMouthVisual[0]':V4([0,0,0,0,0,0,0,0]),'uMouthDirections[0]':V4([0,0,0,0,0,0,0,0]),'uEditedChunks[0]':V4(Array(64).fill(0)),uCameraAperture:V4([0,0,0,0]),uCameraApertureAxis:V4([0,0,1,0]),uCameraMask:V4([0,0,0,0]),uCameraMaskTexture:I(7),uStar:V3(star),uAir:V3([.22,.27,.31]),uFog:F(fog),uOrbitBlend:F(0),uTime:F(123.4),uGrade:F(1),uGrain:F(1),uMaterial:I(0),uClimate:I(1),uClimateSize:F(climate.size),uSectionRoof:I(2),uSurfaceLightField:I(3),uSurfaceLightActive:F(0),uShadowActive:F(shadowActive),uStarShadow:I(4),uShadowCenter:V3(s.center),uShadowRight:V3(s.right),uShadowUp:V3(s.up),uShadowStar:V3(s.star),uShadowObserver:V3(observer),uHeadActive:F(0),uHeadForward:V3(camera.view),uHeadSource:V3(camera.eye),uCaveHeadShadow:I(6),uCaveShadowActive:F(0),uCaveShadowSource:V3(camera.eye),uLightCount:I(0),'uLights[0]':V3(Array(24).fill(0)),'uLightStrength[0]':A(Array(8).fill(0)),'uLightColor[0]':V3(Array(24).fill(0)),'uLightRadius[0]':A(Array(8).fill(1)),underground:F(Math.max(0,Math.min(1,depth/100))),uRadius:F(world.radius),uStarPhase:F(.3),uLocalView:F(0)};
 }
 const cases=[];
-function add(name,program,geometries,u){cases.push({name,program,geometry:geometries,uniforms:u});}
+function add(name,program,geometries,u){const far=geometries==='far';cases.push({name,program,geometry:geometries,uniforms:u,...(far?{draws:[{geometry:geometries,cull:true,depthRange:volumeBackdropDepthRange({near:u.uNear[1],far:u.uFar[1],distance:u.uDistance[1],perspective:u.uPerspective[1]})}]}:{})});}
 for(const [name,camera] of [['surface-grazing',surface],['surface-overhead',overhead]]){const u=uniforms(camera,p,0);add(name,'terrain','surface',u);add(name+'-depth','depth','surface',u);}
 const far=uniforms(surface,p,1);add('coarse-surface','terrain','far',far);add('coarse-depth','depth','far',far);
 const bounds=[...p.map(v=>v-50),1,...p.map(v=>v+50),1,...Array(56).fill(0)],coveredFar={...far,uCut:F(90),'uMouthCuts[0]':V4([...world.mouth.tunnel[1],150,0,0,0,0]),'uEditedChunks[0]':V4(bounds)};
@@ -40,4 +43,32 @@ const aperture={...c,uCameraAperture:V4([...floor,45]),uCameraApertureAxis:V4([.
 const connected={...c,uCameraMask:V4([...mask.origin,mask.side]),uHeadActive:F(1),uHeadSource:V3(vadd(floor,vscale(actor.frame.up,20))),uHeadForward:V3(cave.view),uCaveShadowActive:F(1),uCaveShadowSource:V3(vadd(floor,vscale(actor.frame.up,20)))};add('physical-connected-mask-light','terrain','cave',connected);add('physical-connected-depth','depth','cave',connected);
 const cap={...uniforms(sectionCamera,floor,2,.94,volumeDepth(world,floor),0,.2),uRoof:F(40)};add('diagnostic-section','terrain','section',cap);add('diagnostic-section-depth','depth','section',cap);
 add('sky-day','sky','sky',uniforms(surface,p,0,0,0));add('sky-night','sky','sky',{...uniforms(surface,p,0,0,0),uStar:V3(vscale(frame.up,-1))});add('sky-deep','sky','sky',uniforms(cave,floor,0,0,220,0));add('sky-local','sky','sky',{...uniforms(cave,floor,0,0,220,0),uLocalView:F(1)});
-await writeFile(output,JSON.stringify({width,height,programs:{...volumeTerrainShaderSources(),depth:volumeSurfaceDepthShaderSources()},geometry,textures,cases}));
+const depthPairs=[],coveragePairs=[];
+if(process.env.VOLUME_GLES_STREAMING==='1'){
+ // The immutable coarse shell is generated before the real excavation,
+ // just like the renderer. Then prepare different actual worker-ready sets.
+ geometry['stream-far']=[mesh(farPlanetMesh(world,56))];
+ const pitNormal=vnorm([-.15,-.06,1]),pitRadius=planetSurfaceRadius(world,pitNormal),pit=vscale(pitNormal,pitRadius),pitFrame=planetTangentBasis(pit);
+ for(const depth of [0,26,48]){const cut=excavateVolume(world,vscale(pitNormal,pitRadius-depth),38);if(!cut.changed)throw Error('real pit fixture did not excavate');}
+ const radial=vnorm(vadd(pit,vscale(pitFrame.right,410))),position=vscale(radial,planetSurfaceRadius(world,radial)+2),basis=planetTangentBasis(position),delta=vsub(pit,position),heading=vnorm(vsub(delta,vscale(basis.up,vdot(delta,basis.up)))),yaw=Math.atan2(-vdot(heading,basis.right),vdot(heading,basis.forward)),chunks=new Map(),local=localVolumeChunkIds(position);
+ const get=id=>{if(!chunks.has(id)){const m=meshVolumeChunk(world,id),name='stream:'+id;geometry[name]=m.positions.length?[mesh(m)]:[];chunks.set(id,{name,revision:world.revisions.get(id)??0});}return chunks.get(id);};
+ const mouths=[...world.entrances,...(world.riftFacility?.entrances??[])].map(m=>({center:m.tunnel[1],distance:vlength(vsub(m.surface,position))})).filter(m=>m.distance<2200).sort((a,b)=>a.distance-b.distance).slice(0,2);
+ for(const [index,[pitch,angle]] of [[.087,0],[.087,.65],[.087,-.65],[.25,0],[.43,.2],[.70,-.2],[1.20,0],[1.48,1.1]].entries()){
+  const nominal=makePlanetCamera(position,basis,{yaw:yaw+angle,pitch,distance:580,width,height,perspective:.16,near:3,far:4200}),camera=safeVolumeExteriorCamera(world,nominal,position,nominal.scale/nominal.distance);
+  const patches=volumeVisibleEditedChunks(world,camera,position),ground=volumeCameraGroundChunkIds(world,camera),desired=new Set(local),budget=camera.pitch<.48?56:48;
+  const addIds=ids=>{for(const id of ids)if(desired.size<budget||desired.has(id))desired.add(id);};
+  addIds(patches);addIds(ground);for(const m of mouths)addIds(volumeMouthPatchIds(m.center));addIds(localVolumeChunkIds(position,2));
+  for(const [kind,ids] of [['full',[...desired]],['partial',[...new Set([...local,...patches.slice(0,1)])]],['cold',local.slice(0,7)]]){
+   const installed=new Map(ids.map(id=>[id,get(id)])),ready=id=>installed.has(id),u=uniforms(camera,position,0,0,volumeDepth(world,position),1,0),cuts=Array(8).fill(0);
+   mouths.forEach((m,i)=>cuts.splice(i*4,4,...m.center,readyMouthCut(m.center,ready)));
+   u.uCut=F(readyVolumeBackdropCut(position,ready));u['uMouthCuts[0]']=V4(cuts);u['uEditedChunks[0]']=V4([...readyEditedVolumeChunks(world,installed,position,8,patches)]);
+   const draws=[{geometry:'stream-far',cull:true,depthRange:volumeBackdropDepthRange(camera),uniforms:{uMode:F(1),uMeshFade:F(1)}}];
+   for(const [id,m] of installed){if(!geometry[m.name].length)continue;const seam=volumeLodSeam(id,key=>ready(key)?1:0);draws.push({geometry:m.name,cull:false,uniforms:{uMode:F(0),uMeshFade:F(1),uChunkMin:V3(seam.min),uChunkEdgeLow:V3(seam.low),uChunkEdgeHigh:V3(seam.high)}});}
+   const name='stream-'+index+'-'+kind;
+   if(index===0&&kind==='cold'){cases.push({name:'stream-0-fallback-only',program:'terrain',draws:draws.slice(0,1),uniforms:u,minCovered:15000});cases.push({name:'stream-0-fallback-only-depth',program:'depth',draws:draws.slice(0,1),uniforms:u,minCovered:15000});depthPairs.push(['stream-0-fallback-only','stream-0-fallback-only-depth']);}
+   cases.push({name,program:'terrain',draws,uniforms:u});cases.push({name:name+'-depth',program:'depth',draws,uniforms:u});depthPairs.push([name,name+'-depth']);
+   if(kind!=='full')coveragePairs.push(['stream-'+index+'-full',name]);
+  }
+ }
+}
+await writeFile(output,JSON.stringify({width,height,programs:{...volumeTerrainShaderSources(),depth:volumeSurfaceDepthShaderSources()},geometry,textures,cases,depthPairs,coveragePairs,coverageMaxEnclosed:2,coverageMaxMissingFraction:.025}));

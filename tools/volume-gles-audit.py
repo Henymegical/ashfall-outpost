@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """Optional surfaceless Mesa ES2 shader compiler/pixel regression, not browser FPS."""
-import os,sys,json,base64,ctypes as C,hashlib,time,statistics
+import os,sys,json,base64,ctypes as C,hashlib,time,statistics,struct,zlib
 os.environ.setdefault('EGL_PLATFORM','surfaceless')
 os.environ.setdefault('LIBGL_ALWAYS_SOFTWARE','1')
 os.environ.setdefault('MESA_SHADER_CACHE_DISABLE','true')
@@ -26,7 +26,7 @@ enableattr=bind(G,'glEnableVertexAttribArray',None,U);disableattr=bind(G,'glDisa
 deletebuffers=bind(G,'glDeleteBuffers',None,I,C.POINTER(U));gentex=bind(G,'glGenTextures',None,I,C.POINTER(U));activetex=bind(G,'glActiveTexture',None,U);bt=bind(G,'glBindTexture',None,U,U)
 teximage=bind(G,'glTexImage2D',None,U,I,I,I,I,I,U,U,P);texparam=bind(G,'glTexParameteri',None,U,U,I);deletetex=bind(G,'glDeleteTextures',None,I,C.POINTER(U))
 viewport=bind(G,'glViewport',None,I,I,I,I);clearcolor=bind(G,'glClearColor',None,F,F,F,F);cleardepth=bind(G,'glClearDepthf',None,F);clear=bind(G,'glClear',None,U)
-enable=bind(G,'glEnable',None,U);disable=bind(G,'glDisable',None,U);depthfunc=bind(G,'glDepthFunc',None,U)
+enable=bind(G,'glEnable',None,U);disable=bind(G,'glDisable',None,U);depthfunc=bind(G,'glDepthFunc',None,U);depthrange=bind(G,'glDepthRangef',None,F,F);cullface=bind(G,'glCullFace',None,U)
 draw=bind(G,'glDrawArrays',None,U,I,I);finish=bind(G,'glFinish',None);readpix=bind(G,'glReadPixels',None,I,I,I,I,U,U,P)
 error=bind(G,'glGetError',U);getstring=bind(G,'glGetString',S,U)
 def arr(vals):return (I*len(vals))(*vals)
@@ -62,20 +62,24 @@ def set_uniforms(p,values):
   elif typ=='1i':ui(loc,value)
   else:
    n=int(typ[0]);uv[n](loc,len(value)//n,(F*len(value))(*value))
-def render(p,case,meshes,w,h,readback=True):
- viewport(0,0,w,h);clearcolor(13/255,17/255,23/255,1);cleardepth(1);clear(0x4000|0x100);disable(0x0BE2);disable(0x0B44);disable(0x0C11)
+def render(p,case,geometries,w,h,readback=True):
+ viewport(0,0,w,h);depthrange(0,1);clearcolor(13/255,17/255,23/255,1);cleardepth(1);clear(0x4000|0x100);disable(0x0BE2);disable(0x0B44);disable(0x0C11)
  if case['program']=='sky':disable(0x0B71)
  else:enable(0x0B71);depthfunc(0x0203)
  use(p);set_uniforms(p,case['uniforms'])
- for m in meshes:
-  indices=[]
-  for key,dim,typ,norm,buf in m['attributes']:
-   index=attrib(p,key.encode())
-   if index<0:continue
-   bb(0x8892,buf);enableattr(index);pointer(index,dim,typ,norm,0,None);indices.append(index)
-  draw(0x0004,0,m['count'])
-  for index in indices:disableattr(index)
- finish()
+ for group in case.get('draws',[{'geometry':case.get('geometry'),'uniforms':{},'cull':False}]):
+  set_uniforms(p,group.get('uniforms',{}));depthrange(*group.get('depthRange',[0,1]))
+  if group.get('cull'):enable(0x0B44);cullface(0x0405)
+  else:disable(0x0B44)
+  for m in geometries[group['geometry']]:
+   indices=[]
+   for key,dim,typ,norm,buf in m['attributes']:
+    index=attrib(p,key.encode())
+    if index<0:continue
+    bb(0x8892,buf);enableattr(index);pointer(index,dim,typ,norm,0,None);indices.append(index)
+   draw(0x0004,0,m['count'])
+   for index in indices:disableattr(index)
+ depthrange(0,1);finish()
  if not readback:return None
  pix=(C.c_ubyte*(w*h*4))();depth=(C.c_ushort*(w*h))();readpix(0,0,w,h,0x1908,0x1401,pix);readpix(0,0,w,h,0x1902,0x1403,depth);check(case['name']);return bytes(pix),bytes(depth)
 def main():
@@ -87,12 +91,17 @@ def main():
  print('GLES_RENDERER',getstring(0x1F01).decode(),getstring(0x1F02).decode())
  current={k:program(k,v) for k,v in fixture['programs'].items()};prior={k:program(k+' reference',v) for k,v in reference.items()} if reference else None
  textures=[load_texture(t) for t in fixture['textures']];geometries={k:[upload_mesh(m,k) for m in values] for k,values in fixture['geometry'].items()};check('setup')
- clear_pixel=bytes([13,17,23,255]);results=[];depths={}
+ clear_pixel=bytes([13,17,23,255]);results=[];depths={};dump=os.environ.get('VOLUME_GLES_DUMP_DIR');
+ if dump:os.makedirs(dump,exist_ok=True)
  for case in fixture['cases']:
-  pixels,depth=render(current[case['program']],case,geometries[case['geometry']],w,h);depths[case['name']]=depth;covered=sum(pixels[i:i+4]!=clear_pixel for i in range(0,len(pixels),4))
-  assert covered>0,'empty fixture '+case['name'];changed=0
+  pixels,depth=render(current[case['program']],case,geometries,w,h);depths[case['name']]=depth;covered=sum(pixels[i:i+4]!=clear_pixel for i in range(0,len(pixels),4))
+  assert covered>=case.get('minCovered',1) or case.get('allowEmpty'),'insufficient coverage '+case['name'];changed=0
+  if dump:
+   def chunk(tag,data):return struct.pack('>I',len(data))+tag+data+struct.pack('>I',zlib.crc32(tag+data)&0xffffffff)
+   raw=b''.join(b'\0'+pixels[y*w*4:(y+1)*w*4] for y in range(h-1,-1,-1))
+   with open(os.path.join(dump,case['name']+'.png'),'wb') as out:out.write(b'\x89PNG\r\n\x1a\n'+chunk(b'IHDR',struct.pack('>IIBBBBB',w,h,8,6,0,0,0))+chunk(b'IDAT',zlib.compress(raw))+chunk(b'IEND',b''))
   if prior:
-   old,old_depth=render(prior[case['program']],case,geometries[case['geometry']],w,h);changed=sum(old[i:i+4]!=pixels[i:i+4] for i in range(0,len(pixels),4))
+   old,old_depth=render(prior[case['program']],case,geometries,w,h);changed=sum(old[i:i+4]!=pixels[i:i+4] for i in range(0,len(pixels),4))
    changed_depth=sum(old_depth[i:i+2]!=depth[i:i+2] for i in range(0,len(depth),2))
    if changed or changed_depth:raise AssertionError(case['name']+' changed '+str(changed)+' color / '+str(changed_depth)+' depth pixels')
   results.append({'case':case['name'],'covered':covered,'changed':changed,'sha256':hashlib.sha256(pixels).hexdigest()[:16],'depthSha256':hashlib.sha256(depth).hexdigest()[:16]})
@@ -100,7 +109,7 @@ def main():
  if prior and repeat>0:
   for case in fixture['cases']:
    if case['name'] not in ['surface-grazing','surface-overhead','physical-cave','coarse-surface','sky-deep','sky-local','sky-day']:continue
-   old,new=prior[case['program']],current[case['program']];meshes=geometries[case['geometry']];a=[];b=[]
+   old,new=prior[case['program']],current[case['program']];meshes=geometries;a=[];b=[]
    for i in range(repeat):
     for prog,series in ([(old,a),(new,b)] if i%2==0 else [(new,b),(old,a)]):
      t=time.perf_counter();render(prog,case,meshes,w,h,False);series.append((time.perf_counter()-t)*1000)
@@ -111,11 +120,27 @@ def main():
   for m in meshes:
    for *_,buf in m['attributes']:deletebuffers(1,C.byref(buf))
  makecurrent(d,None,None,None);destroycontext(d,ctx);destroysurface(d,surf);terminate(d)
- pairs=[('surface-grazing','surface-grazing-depth'),('surface-overhead','surface-overhead-depth'),('coarse-surface','coarse-depth'),('coarse-mouth-and-edit-mask','coarse-mouth-edit-depth'),('physical-cave','physical-cave-depth'),('local-aperture','local-aperture-depth'),('physical-connected-mask-light','physical-connected-depth'),('diagnostic-section','diagnostic-section-depth')]
+ pairs=fixture.get('depthPairs',[])+[('surface-grazing','surface-grazing-depth'),('surface-overhead','surface-overhead-depth'),('coarse-surface','coarse-depth'),('coarse-mouth-and-edit-mask','coarse-mouth-edit-depth'),('physical-cave','physical-cave-depth'),('local-aperture','local-aperture-depth'),('physical-connected-mask-light','physical-connected-depth'),('diagnostic-section','diagnostic-section-depth')]
  matched={}
  for a,b in pairs:
   if a in depths and b in depths:
    count=sum(depths[a][i:i+2]!=depths[b][i:i+2] for i in range(0,len(depths[a]),2));matched[a]=count
    if count:raise AssertionError(a+' actual color/depth pass differ at '+str(count)+' depth pixels')
- print('GLES_AUDIT_PASS',json.dumps({'cases':results,'matchingDepthPasses':matched,'reference':bool(reference),'softwareTimings':timings}))
+ coverage={}
+ for reference_name,partial_name in fixture.get('coveragePairs',[]):
+  from array import array
+  from collections import deque
+  reference=array('H');reference.frombytes(depths[reference_name]);partial=array('H');partial.frombytes(depths[partial_name]);seen=bytearray(w*h);queue=deque()
+  for i in [*range(w),*range((h-1)*w,h*w),*(y*w for y in range(h)),*(y*w+w-1 for y in range(h))]:
+   if partial[i]==65535 and not seen[i]:seen[i]=1;queue.append(i)
+  while queue:
+   i=queue.popleft();x=i%w;y=i//w
+   for j in ([i-1] if x>0 else [])+([i+1] if x<w-1 else [])+([i-w] if y>0 else [])+([i+w] if y<h-1 else []):
+    if partial[j]==65535 and not seen[j]:seen[j]=1;queue.append(j)
+  missing=sum(a!=65535 and b==65535 for a,b in zip(reference,partial))
+  interior=sum(a!=65535 and b==65535 and not seen[i] for i,(a,b) in enumerate(zip(reference,partial)))
+  expected=sum(a!=65535 for a in reference);fraction=missing/max(1,expected)
+  coverage[partial_name]={'missing':missing,'enclosed':interior,'fraction':fraction}
+  if os.environ.get('VOLUME_GLES_STRICT_COVERAGE')=='1' and (interior>fixture.get('coverageMaxEnclosed',0) or fraction>fixture.get('coverageMaxMissingFraction',1)):raise AssertionError(partial_name+' exposed '+str(interior)+' enclosed pixels, missing '+str(fraction))
+ print('GLES_AUDIT_PASS',json.dumps({'cases':results,'matchingDepthPasses':matched,'reference':bool(reference),'softwareTimings':timings,'coverage':coverage}))
 if __name__=='__main__':main()

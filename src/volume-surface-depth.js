@@ -1,5 +1,5 @@
 import {volumeLocalCameraApertureGLSL,volumeLocalCameraApertureUniforms,createVolumeCameraMaskTexture} from './volume-local-camera-aperture.js';
-import {volumeClipDepthGLSL} from './volume-projection-depth.js';
+import {volumeClipDepthGLSL,volumeBackdropDepthRange} from './volume-projection-depth.js';
 import {volumeLodSeamGLSL,volumePreparedMouthGLSL} from './volume-lod-seam.js';
 import {WALK_MASK_START,WALK_MASK_FULL,WALK_ROOF_END} from './volume-section-view.js';
 import {createSurfaceLightTexture} from './volume-surface-light-field.js';
@@ -21,9 +21,8 @@ uniform vec4 uMouthCuts[2];
 varying vec3 vWorld;
 ${volumeClipDepthGLSL}
 void main(){
- vec3 r=aPosition-uEye;float z=dot(r,uView),w=mix(uDistance,z,uPerspective),bias=0.;
- if(uMode>.5&&uMode<1.5){bias=15.;for(int i=0;i<2;i++){vec4 cut=uMouthCuts[i];if(cut.w>35.)bias=max(bias,15.+24.*(1.-smoothstep(cut.w*.45,cut.w+35.,distance(aPosition,cut.xyz))));}}
- gl_Position=vec4(dot(r,uRight)*2.*uScale/uSize.x,dot(r,uUp)*2.*uScale/uSize.y,volumeClipZ(z,w,uNear,uFar,uDistance,uPerspective,bias),w);vWorld=aPosition;
+ vec3 r=aPosition-uEye;float z=dot(r,uView),w=mix(uDistance,z,uPerspective);
+ gl_Position=vec4(dot(r,uRight)*2.*uScale/uSize.x,dot(r,uUp)*2.*uScale/uSize.y,volumeClipZ(z,w,uNear,uFar,uDistance,uPerspective,0.),w);vWorld=aPosition;
 }`;
 const fragment=`
 precision highp float;varying vec3 vWorld;uniform vec3 uPlayer,uSectionCenter,uCutSlope,uCutRear,uView;
@@ -81,7 +80,7 @@ export function createVolumeSurfaceDepthPass(scene,state){
   // or before Phaser binds the camera's post-processing framebuffer.
   r.pipelines.clear();
   try{
-   localField.update(state.surfaceLightField);const shadow=state.renderer.shadowGeometry;if(starShadow&&shadow){
+   gl.depthRange(0,1);localField.update(state.surfaceLightField);const shadow=state.renderer.shadowGeometry;if(starShadow&&shadow){
     const candidates=function*(){for(const m of shadow.meshes){if(!m.positions?.length||!starShadowChunkIntersects(shadow.frame,m.center))continue;let b=cache.get(m.positions);if(!b){b={buffer:gl.createBuffer(),frame};gl.bindBuffer(gl.ARRAY_BUFFER,b.buffer);gl.bufferData(gl.ARRAY_BUFFER,m.positions,gl.STATIC_DRAW);cache.set(m.positions,b);uploads++;}b.frame=frame;yield {center:m.center,count:m.positions.length/3,buffers:[b.buffer]};}};
     const target=r.currentFramebuffer;
     // Phaser knows its current render target. Avoid reading GPU state back
@@ -96,8 +95,7 @@ export function createVolumeSurfaceDepthPass(scene,state){
    for(const m of g.meshes){
     if(!m.positions?.length)continue;let b=cache.get(m.positions);if(!b){b={buffer:gl.createBuffer(),frame};gl.bindBuffer(gl.ARRAY_BUFFER,b.buffer);gl.bufferData(gl.ARRAY_BUFFER,m.positions,gl.STATIC_DRAW);cache.set(m.positions,b);uploads++;}b.frame=frame;
     gl.bindBuffer(gl.ARRAY_BUFFER,b.buffer);gl.enableVertexAttribArray(attr);gl.vertexAttribPointer(attr,3,gl.FLOAT,false,0,0);gl.uniform1f(u.Mode,m.mode);gl.uniform1f(u.MeshFade,m.fade);if(m.seam){gl.uniform3fv(u.ChunkMin,m.seam.min);gl.uniform3fv(u.ChunkEdgeLow,m.seam.low);gl.uniform3fv(u.ChunkEdgeHigh,m.seam.high);}
-    if(m.mode>.5&&m.mode<1.5){gl.enable(gl.CULL_FACE);gl.cullFace(gl.BACK);}else gl.disable(gl.CULL_FACE);
-    gl.drawArrays(gl.TRIANGLES,0,m.positions.length/3);triangles+=m.positions.length/9;drawCalls++;
+    if(m.mode>.5&&m.mode<1.5){gl.enable(gl.CULL_FACE);gl.cullFace(gl.BACK);gl.depthRange(...volumeBackdropDepthRange(c));try{gl.drawArrays(gl.TRIANGLES,0,m.positions.length/3);}finally{gl.depthRange(0,1);}}else{gl.disable(gl.CULL_FACE);gl.drawArrays(gl.TRIANGLES,0,m.positions.length/3);}triangles+=m.positions.length/9;drawCalls++;
    }
    const ore=orePacket(g.ores);oreTriangles=ore.positions.length/9;
    if(oreTriangles){
@@ -106,7 +104,7 @@ export function createVolumeSurfaceDepthPass(scene,state){
    }
    for(const [data,b] of cache)if(frame-b.frame>180){gl.deleteBuffer(b.buffer);cache.delete(data);}
    state.surfaceDepthReady=drawCalls>0;if(state.surfaceDepthPipeline){state.surfaceDepthPipeline.surfaceDepthEnabled=state.surfaceDepthReady;state.surfaceDepthPipeline.volumeDepthCamera=c;}
-  }finally{gl.disableVertexAttribArray(attr);gl.disable(gl.CULL_FACE);gl.colorMask(true,true,true,true);gl.depthMask(false);gl.disable(gl.DEPTH_TEST);gl.enable(gl.BLEND);r.pipelines.rebind();gl.depthMask(true);}
+  }finally{gl.depthRange(0,1);gl.disableVertexAttribArray(attr);gl.disable(gl.CULL_FACE);gl.colorMask(true,true,true,true);gl.depthMask(false);gl.disable(gl.DEPTH_TEST);gl.enable(gl.BLEND);r.pipelines.rebind();gl.depthMask(true);}
   state.surfaceDepthMetrics={active:state.surfaceDepthReady,cave:Boolean(g.cave),triangles,uploads,drawCalls,oreTriangles,buffers:cache.size,starShadow:starShadow?.metrics??null,localField:localField.metrics,ms:performance.now()-start};
  };
  scene.events.once('shutdown',()=>{starShadow?.destroy();localField.destroy();cameraMaskTexture.destroy();state.phaserStarShadow=null;state.phaserSurfaceLight=null;pre.destroy();for(const b of cache.values())gl.deleteBuffer(b.buffer);cache.clear();gl.deleteBuffer(oreBuffer);gl.deleteTexture(roofTexture);gl.deleteProgram(program);});

@@ -1,6 +1,6 @@
 import {VOLUME_PARTICLE_STRIDE} from './volume-particle-pool.js';
 import {volumeLocalCameraApertureGLSL,volumeLocalCameraApertureUniforms,createVolumeCameraMaskTexture,createVolumeCameraMask,volumeCameraMaskContains} from './volume-local-camera-aperture.js';
-import {volumeClipDepthGLSL} from './volume-projection-depth.js';
+import {volumeClipDepthGLSL,volumeBackdropDepthRange} from './volume-projection-depth.js';
 import {caveSectionPreparing,caveSectionMaskMissing,caveSectionLocalFallback} from './volume-section-readiness.js';
 import {lineClearVolume} from '../shared/simulation/volume-combat.js';
 import {resolveVolumeHeadlamp} from './volume-cave-exposure.js';
@@ -36,16 +36,9 @@ ${volumeClipDepthGLSL}
 void main(){
  vec3 rel=aPosition-uEye;float z=dot(rel,uView),near=uNearClip;
  float w=mix(uCameraDistance,z,uPerspective);
- float layerBias=0.;
- if(uMode>.5&&uMode<1.5){
-  // Keep the coarse backdrop's depth slightly behind the genuine terrain.
-  // Near prepared mouths, allow their physical inset floor/walls to win
-  // without cutting the background into a black circle or revealing unrelated
-  // deep geometry on the far side of the planet.
-  layerBias=15.;
-  for(int j=0;j<2;j++){vec4 cut=uMouthCuts[j];if(cut.w>35.)layerBias=max(layerBias,15.+24.*(1.-smoothstep(cut.w*.45,cut.w+35.,distance(aPosition,cut.xyz))));}
- }
- float depth=volumeClipZ(z,w,near,uFarClip,uCameraDistance,uPerspective,layerBias);
+ // The coarse backing's depth preference is applied after clipping with
+ // a hardware depth range, not a positive clip-space Z displacement.
+ float depth=volumeClipZ(z,w,near,uFarClip,uCameraDistance,uPerspective,0.);
  gl_Position=vec4(dot(rel,uRight)*2.0*uScale/uSize.x,dot(rel,uUp)*2.0*uScale/uSize.y,depth,w);
  vWorld=aPosition;vNormal=aNormal;vColor=aColor;vDistance=z;
 }`;
@@ -583,7 +576,7 @@ export function createVolumeTerrainRenderer(canvas,world){
   },
   render(camera,position,lights=[],decor=[],surfaceField=null,ores=[],particles=null,water=[],casters=null){
    if(closed)return;viewPosition=[...position];const orbit=camera.orbitBlend??0,orbitOnly=orbit>=.85,depth=volumeDepth(world,position),lamp=camera.headlamp??resolveVolumeHeadlamp(world,position,camera,depth),lightSource=lamp.source,headActive=lamp.active,headShadowActive=lamp.shadowActive;
-   caveShadow?.update(lightSource,mesh.values(),shadowRevision,headShadowActive&&!orbitOnly);starShadow.update(position,camera.starDirection??VOLUME_STAR_INITIAL,mesh.values(),shadowRevision,volumeStarShadowStrength(camera,depth),casters);gl.viewport(0,0,canvas.width,canvas.height);
+   gl.depthRange(0,1);caveShadow?.update(lightSource,mesh.values(),shadowRevision,headShadowActive&&!orbitOnly);starShadow.update(position,camera.starDirection??VOLUME_STAR_INITIAL,mesh.values(),shadowRevision,volumeStarShadowStrength(camera,depth),casters);gl.viewport(0,0,canvas.width,canvas.height);
    gl.clearColor(depth>80?.055:.115,depth>80?.052:.125,depth>80?.078:.16,1);gl.clear(gl.COLOR_BUFFER_BIT|gl.DEPTH_BUFFER_BIT);gl.disable(gl.DEPTH_TEST);gl.useProgram(sky);gl.bindBuffer(gl.ARRAY_BUFFER,skyBuffer);gl.enableVertexAttribArray(skyLoc);gl.vertexAttribPointer(skyLoc,2,gl.FLOAT,false,0,0);gl.uniform1f(skyDepth,Math.max(0,Math.min(1,depth/100)));gl.uniform1f(skyU.Fog,camera.fog===false?0:1);gl.uniform1f(skyU.OrbitBlend,orbit);gl.uniform1f(skyU.LocalView,camera.localAperture?.radius>0?1:0);gl.uniform3fv(skyU.Star,camera.starDirection??VOLUME_STAR_INITIAL);gl.uniform1f(skyU.StarPhase,camera.starPhase??0);gl.uniform3fv(skyU.Air,camera.starAir??[.223,.271,.314]);gl.uniform1f(skyU.Scale,camera.scale);gl.uniform1f(skyU.Distance,camera.distance);gl.uniform1f(skyU.Perspective,camera.perspective??1);gl.uniform1f(skyU.Radius,world.radius);gl.uniform1f(skyU.Time,camera.atmosphereTime??0);gl.uniform3fv(skyU.Eye,camera.eye);gl.uniform3fv(skyU.View,camera.view);gl.uniform3fv(skyU.Right,camera.right);gl.uniform3fv(skyU.Up,camera.up);gl.uniform2f(skyU.Size,camera.width,camera.height);gl.drawArrays(gl.TRIANGLES,0,3);gl.enable(gl.DEPTH_TEST);gl.useProgram(program);
    bindStarShadowUniforms(gl,u,starShadow);bindCaveHeadLighting(gl,u,caveShadow,headActive?lightSource:null,camera.headForward);
    gl.uniform3fv(u.Star,camera.starDirection??VOLUME_STAR_INITIAL);gl.uniform3fv(u.Air,camera.starAir??[.223,.271,.314]);
@@ -629,7 +622,7 @@ export function createVolumeTerrainRenderer(canvas,world){
    const actualFarCut=safeFarCut(position);if(depth<100||(camera.interior&&depth<145)||(!camera.interior&&(camera.cutaway??0)<.1)){gl.uniform1f(u.Mode,1);gl.uniform1f(u.Cut,actualFarCut);gl.enable(gl.CULL_FACE);gl.cullFace(gl.BACK);
     // Coarse backdrop remains outside the proven near-mesh ball; both
     // color and depth discard its plug above excavated local terrain.
-    draw(far);depthMeshes.push({positions:far.positions,mode:1,fade:1});gl.disable(gl.CULL_FACE);}
+    gl.depthRange(...volumeBackdropDepthRange(camera));try{draw(far);}finally{gl.depthRange(0,1);}depthMeshes.push({positions:far.positions,mode:1,fade:1});gl.disable(gl.CULL_FACE);}
    if(orbitOnly){surfaceDepthGeometry=null;return;}
    gl.uniform1f(u.Mode,0);const now=performance.now(),showPreview=Boolean(cameraPatch.length&&!camera.interior&&camera.pitch<.48&&camera.cutaway<.06),neighborReady=id=>{const n=mesh.get(id)??(showPreview?previewMeshes.get(id):null);return n?Math.min(1,(now-n.installedAt)/400):0;};for(const [id,m] of [...mesh,...(showPreview?previewMeshes:[])]){
     const rel=vsub(m.center,camera.eye),z=vdot(rel,camera.view),r=VOLUME_CHUNK*.88,w=camera.distance*(1-(camera.perspective??1))+Math.max(camera.near,z+r)*(camera.perspective??1);
