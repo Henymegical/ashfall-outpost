@@ -81,3 +81,12 @@ test('the actual actor cannot advance beyond safe wading depth until the archive
  const before=walk();assert.equal(before.reached,false);assert.ok(before.max>7&&before.max<=9.12);
  setBasinPump(h.system,'archive-drain',true);stepRiftHydrology(h,65000);const after=walk();assert.ok(after.reached&&after.max===0);assert.ok(riftRouteStatus(h).find(r=>r.basin==='gallery').unsafe);
 });
+
+test('Rift survey requires local real terminals, a safe archive and two readings before one durable completion',async()=>{
+ const {commandRiftPump,commandRiftSurvey,riftSurveyStages,riftSurveyGuidance,projectRiftHydrology,RIFT_WADE_DEPTH}=await import('./volume-rift-facility.js');
+ const w=createPlanetVolume(2445590304,{profile:RIFT_PROFILE}),f=w.riftFacility,h=createRiftHydrology(f,p=>sampleVolumeDensity(w,p)),initial=totalBasinWater(h.system);
+ assert.equal(commandRiftSurvey(h,f.archiveEntry,'archive'),'out-of-range');assert.equal(commandRiftSurvey(h,f.surveyStations.archive,'archive',()=>false),'blocked');assert.ok(['archive-flooded','water-unsafe'].includes(commandRiftSurvey(h,f.surveyStations.archive,'archive')));assert.equal(commandRiftSurvey(h,f.pumpPanel,'panel'),'survey-incomplete');
+ assert.equal(riftSurveyGuidance(projectRiftHydrology(h)).number,1);assert.equal(commandRiftPump(h,f.pumpPanel,true),null);for(let i=0;i<1200&&!h.progress.archiveCleared;i++)stepRiftHydrology(h,50);assert.ok(h.progress.archiveCleared);assert.equal(commandRiftPump(h,f.pumpPanel,false),null);const route=riftRouteStatus(h).find(r=>r.basin==='archive');assert.ok(route.depth<=RIFT_WADE_DEPTH-1.5);
+ assert.equal(commandRiftSurvey(h,f.surveyStations.archive,'archive'),null);assert.equal(commandRiftSurvey(h,f.surveyStations.archive,'archive'),'already-surveyed');assert.equal(commandRiftSurvey(h,f.surveyStations.gallery,'gallery'),null);assert.equal(commandRiftSurvey(h,f.pumpPanel,'panel'),null);assert.equal(commandRiftSurvey(h,f.pumpPanel,'panel'),'already-surveyed');
+ assert.ok(riftSurveyStages(projectRiftHydrology(h)).every(s=>s.done));assert.equal(riftSurveyGuidance(projectRiftHydrology(h)),null);assert.ok(Math.abs(totalBasinWater(h.system)-initial)<1e-4);const saved=serializeRiftHydrology(h),restored=createRiftHydrology(f,p=>sampleVolumeDensity(w,p),saved);assert.deepEqual(restored.progress,h.progress);
+});

@@ -1,8 +1,8 @@
 // Authored geometry of the first Rift water-service facility. It is not a
 // second scene or a painted dungeon: a single radial density field supplies
 // the passages, floors, roofs and structural barrier for the basin survey.
-// This profile is explicitly isolated to the development fixture until the
-// campaign has a real second-world transport and authority model.
+// The independent Rift campaign world uses this compact authored facility;
+// it remains a technical chapter rather than a complete second planet.
 import {compileFloodBasin,createBasinSystem,basinVolumeAt,sampleFloodColumns,floodHeight,floodDepth,serializeBasinSystem,advanceBasinSystem,setBasinPump} from './volume-hydrology.js';
 const clamp=(v,a,b)=>Math.max(a,Math.min(b,v)),mix=(a,b,t)=>a+(b-a)*clamp(t,0,1);
 export const RIFT_PROFILE='rift-prototype';
@@ -39,6 +39,10 @@ export function createRiftFacility(radius,surfaceAt){
  // utility following the two chambers and their real upper connection.
  definition.pipePath=[point(-550,-56,z(-153)),point(-550,65,z(-106)),point(-452,65,z(-106)),point(-452,150,z(-67)),point(-812,172,z(-67)),point(-812,85,z(-111)),point(-812,55,z(-143))];
  definition.routes=[{id:'archive-shelf',basin:'archive',x:-460,y:0,floor:archiveFloor(-460)},{id:'gallery-shelf',basin:'gallery',x:-812,y:0,floor:galleryFloor(-812)}];
+ // Survey stations are real accessible points in the existing facility. The
+ // gallery reader sits above both basins on the physical service bridge.
+ definition.surveyStations={archive:point(-460,0,archiveFloor(-460)+10),gallery:point(-812,172,z(-84)+10),panel:definition.pumpPanel};
+ definition.surveyWaypoints={archiveRamp:point(-450,120,aUpper(-450,120)+4),archiveRampBottom:point(-450,85,z(-132)+4),bridge:point(-450,172,z(-84)+4),galleryBridge:point(-812,172,z(-84)+4),galleryRamp:point(-812,120,bUpper(-812,120)+4)};
  return definition;
 }
 export function riftFacilityDensity(f,p,shell){if(!f)return null;const q=riftCoordinates(f.radius,p),b=f.bounds;if(!q||q.x<b.x0||q.x>b.x1||q.y<b.y0||q.y>b.y1||q.h<b.lo||q.h>b.hi)return null;
@@ -67,9 +71,9 @@ export function createRiftHydrology(f,density,raw={}){const survey=surveyRiftBas
  // The survey columns use different x origins; direct rectangle indexing is
  // constant time and retains the actual floor found in the collision field.
  const grids=new Map();for(const [id,cols] of survey.columns){const b=f.basinSurveys[id],cells=new Map(cols.map(c=>[`${Math.floor((c.x-b.x0)/8)}:${Math.floor((c.y-b.y0)/8)}`,c]));grids.set(id,{...b,cells});}
- return {facility:f,survey,system,grids,energyKJ:clamp(Number.isFinite(raw?.energyKJ)?raw.energyKJ:2400,0,2400)};
+ const prior=raw?.progress??{},progress={pumpUsed:prior.pumpUsed===true,archiveCleared:prior.archiveCleared===true,archive:prior.archive===true,gallery:prior.gallery===true,complete:prior.complete===true&&prior.archive===true&&prior.gallery===true};return {facility:f,survey,system,grids,progress,energyKJ:clamp(Number.isFinite(raw?.energyKJ)?raw.energyKJ:2400,0,2400)};
 }
-export const serializeRiftHydrology=h=>h?{basins:serializeBasinSystem(h.system),energyKJ:h.energyKJ}:null;
+export const serializeRiftHydrology=h=>h?{basins:serializeBasinSystem(h.system),energyKJ:h.energyKJ,progress:{...h.progress}}:null;
 export function stepRiftHydrology(h,dt){
  if(!h||!Number.isFinite(dt)||dt<=0)return;
  const s=h.system;
@@ -83,15 +87,42 @@ export function stepRiftHydrology(h,dt){
   if(step-poweredMs>1e-8)advanceBasinSystem(s,step-poweredMs,{powered:()=>false});
   left-=step;
  }
+ if(h.progress.pumpUsed&&!h.progress.archiveCleared){const route=riftRouteStatus(h).find(r=>r.basin==='archive');if(route&&!route.unsafe)h.progress.archiveCleared=true;}
 }
 export function commandRiftPump(h,position,enabled,visible=()=>true){
  if(!h||!Array.isArray(position)||position.length!==3||!position.every(Number.isFinite)||typeof enabled!=='boolean')return 'invalid';
  const panel=h.facility.pumpPanel;
  if(Math.hypot(...position.map((v,i)=>v-panel[i]))>48)return 'out-of-range';
  if(!visible(position,panel))return 'blocked';
- return setBasinPump(h.system,'archive-drain',enabled)?null:'invalid';
+ if(!setBasinPump(h.system,'archive-drain',enabled))return 'invalid';if(enabled)h.progress.pumpUsed=true;return null;
 }
 export function riftWaterAt(h,p){if(!h)return null;const q=riftCoordinates(h.facility.radius,p);if(!q)return null;for(const [id,b] of h.grids){if(q.x<b.x0||q.x>=b.x1||q.y<b.y0||q.y>=b.y1)continue;const c=b.cells.get(`${Math.floor((q.x-b.x0)/8)}:${Math.floor((q.y-b.y0)/8)}`);if(!c||q.h<c.floor-6||q.h>c.roof+3)continue;const level=floodHeight(h.system,id);if(level<=c.floor)return null;return {basin:id,level,floor:c.floor,depth:Math.max(0,level-q.h),submerged:q.h<level};}return null;}
-export function riftRouteStatus(h){return h.facility.routes.map(r=>({...r,depth:floodDepth(h.system,r.basin,r.floor),unsafe:floodDepth(h.system,r.basin,r.floor)>RIFT_WADE_DEPTH}));}
+export function riftRouteStatus(h){return h.facility.routes.map(r=>{
+ const grid=h.grids.get(r.basin),sample=grid?.cells.get(`${Math.floor((r.x-grid.x0)/8)}:${Math.floor((r.y-grid.y0)/8)}`),floor=sample?.floor??r.floor,depth=floodDepth(h.system,r.basin,floor);
+ // The authored shelf and sampled lattice can differ slightly. Leave a
+ // small wading margin so a route marked accessible is usable by the real actor.
+ return {...r,floor,depth,unsafe:depth>RIFT_WADE_DEPTH-1.5};
+});}
 
-export function projectRiftHydrology(h){return h?{profile:RIFT_PROFILE,levels:Object.fromEntries([...h.system.basins.keys()].map(id=>[id,Math.round(floodHeight(h.system,id)*100)/100])),energyKJ:Math.round(h.energyKJ),enabled:h.system.switches.get('archive-drain'),status:h.system.status.get('archive-drain')??'off',routes:riftRouteStatus(h).map(r=>({id:r.id,basin:r.basin,depth:Math.round(r.depth*100)/100,unsafe:r.unsafe}))}:null;}
+// Readings require an actual reachable terminal and actual safe water. A
+// UI click cannot manufacture survey evidence or recover it from afar.
+export function commandRiftSurvey(h,position,site,visible=()=>true){
+ if(!h||!Array.isArray(position)||position.length!==3||!position.every(Number.isFinite)||!['archive','gallery','panel'].includes(site))return 'invalid';
+ const progress=h.progress,target=h.facility.surveyStations[site];if(Math.hypot(...position.map((v,i)=>v-target[i]))>42)return 'out-of-range';if(!visible(position,target))return 'blocked';
+ if((riftWaterAt(h,position)?.depth??0)>RIFT_WADE_DEPTH)return 'water-unsafe';
+ if(site==='archive'){if(progress.archive)return 'already-surveyed';if(!progress.archiveCleared||riftRouteStatus(h).some(r=>r.basin==='archive'&&r.unsafe))return 'archive-flooded';progress.archive=true;}
+ else if(site==='gallery'){if(progress.gallery)return 'already-surveyed';progress.gallery=true;}
+ else {if(progress.complete)return 'already-surveyed';if(!progress.archive||!progress.gallery)return 'survey-incomplete';progress.complete=true;}
+ return null;
+}
+export function projectRiftHydrology(h){return h?{profile:RIFT_PROFILE,levels:Object.fromEntries([...h.system.basins.keys()].map(id=>[id,Math.round(floodHeight(h.system,id)*100)/100])),energyKJ:Math.round(h.energyKJ),enabled:h.system.switches.get('archive-drain'),progress:{...h.progress},status:h.system.status.get('archive-drain')??'off',routes:riftRouteStatus(h).map(r=>({id:r.id,basin:r.basin,depth:Math.round(r.depth*100)/100,unsafe:r.unsafe}))}:null;}
+
+const RIFT_SURVEY_STEPS=Object.freeze([
+ ['pumpUsed','Управление водосбором','Запусти местный насос','Найди вход водосбора и подойди к пульту.'],
+ ['archiveCleared','Безопасный архив','Физически перекачана вода до безопасного уровня','Следи за уровнями двух бассейнов и остатком энергии. Останови насос после открытия прохода.'],
+ ['archive','Архив водосбора','Считаны данные с терминала архива','Пройди к архиву по дну доступного бассейна и считай данные.'],
+ ['gallery','Верхняя галерея','Обследован терминал на верхнем переходе','Поднимись на сухой верхний переход к галерее.'],
+ ['complete','Сводка обследования','Переданы оба показания на местный пульт','Вернись к пульту, передай данные и выйди на поверхность.']
+]);
+export function riftSurveyStages(r){const progress=r?.progress??{};return RIFT_SURVEY_STEPS.map(([key,name,label])=>({name,requirements:[{label,done:progress[key]===true}],done:progress[key]===true}));}
+export function riftSurveyGuidance(r){const stages=riftSurveyStages(r),index=stages.findIndex(s=>!s.done);if(index<0)return null;return {index,number:index+1,title:stages[index].name,requirement:stages[index].requirements[0].label,action:RIFT_SURVEY_STEPS[index][3],value:0,needed:null,done:0,total:1,lead:null,testPower:false};}

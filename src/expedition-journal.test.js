@@ -22,3 +22,8 @@ test('field guide follows real missing milestones and does not invent a mandator
  scene.powerOverride=true;v=journalState(scene);assert.equal(v.guidance.testPower,true);assert.equal(v.guidance.number,2);
  scene.snapshot.research.volume.firstDeparture=1;assert.equal(journalState(scene).guidance,null,'historic departure is not replaced by a missing live structure');
 });
+
+test('Rift journal shows its own actual five survey steps, not the first-world rocket programme',()=>{
+ const scene={snapshot:{research:{volume:{firstDeparture:0}},volumeRift:{progress:{pumpUsed:true,archiveCleared:true,archive:true,gallery:false,complete:false}}},units:[]};let data=journalState(scene);assert.equal(data.rift,true);assert.equal(data.stageCount,5);assert.equal(data.stagesDone,3);assert.equal(data.guidance.title,'Верхняя галерея');assert.equal(data.missionLedger.length,0);assert.ok(!data.finished);
+ scene.snapshot.volumeRift.progress.gallery=true;scene.snapshot.volumeRift.progress.complete=true;data=journalState(scene);assert.ok(data.finished);assert.equal(data.stagesDone,5);assert.equal(data.guidance,null);
+});

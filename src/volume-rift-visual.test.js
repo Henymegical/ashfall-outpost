@@ -10,3 +10,10 @@ test('water triangles follow surveyed radial geometry at the requested level, pa
  for(let i=0;i<m.vertices.length;i+=6)assert.ok(Math.abs(Math.hypot(...m.vertices.slice(i,i+3))-(w.radius-115+f.offset))<.01);
  const a=riftPanelMesh(f.pumpPanel),b=riftPanelMesh(f.pumpPanel,true);assert.ok(a.vertices.length>0&&a.vertices.every(Number.isFinite));assert.notDeepEqual(a.vertices,b.vertices);const pipes=riftPipeMesh(f,p=>sampleVolumeDensity(w,p));assert.ok(pipes.vertices.length>0&&pipes.vertices.every(Number.isFinite));
 });
+
+import {riftSurveyObjective} from './volume-rift-visual.js';
+test('Rift route guidance advances across the actual archive ramp, dry bridge and return',()=>{
+ const world=createPlanetVolume(7,{profile:RIFT_PROFILE}),f=world.riftFacility,progress={pumpUsed:true,archiveCleared:true,archive:true};
+ assert.deepEqual(riftSurveyObjective(f,progress,f.surveyStations.archive).point,f.surveyWaypoints.archiveRampBottom);assert.deepEqual(riftSurveyObjective(f,progress,f.surveyWaypoints.archiveRamp).point,f.surveyWaypoints.bridge);assert.deepEqual(riftSurveyObjective(f,progress,f.surveyWaypoints.bridge).point,f.surveyStations.gallery);
+ progress.gallery=true;assert.deepEqual(riftSurveyObjective(f,progress,f.surveyStations.gallery).point,f.surveyWaypoints.bridge);assert.deepEqual(riftSurveyObjective(f,progress,f.surveyWaypoints.bridge).point,f.surveyWaypoints.archiveRampBottom);assert.deepEqual(riftSurveyObjective(f,progress,f.surveyWaypoints.archiveRampBottom).point,f.pumpPanel);
+});
