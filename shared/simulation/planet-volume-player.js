@@ -77,6 +77,14 @@ export function stepVolumePlayer(world,p,input,ms){
    // feet again on the same density surface used for rendering.
    const limit=world.collideActor?.(target)?STEP:TERRAIN_STEP;let climbed=false;
    for(const height of limit===STEP?[STEP]:[STEP,limit]){const raised=sweep(world,position,vadd(position,vscale(frame.up,height)));if(raised.blocked)continue;const upper=sweep(world,raised.position,vadd(raised.position,move));if(!upper.blocked){position=groundProbe(world,upper.position,height+7)?.position??upper.position;climbed=true;break;}}
+   // Under a close ceiling, lifting vertically in place can hit the roof
+   // although the same full capsule fits along the rising passage. Try a
+   // real swept diagonal step with the original horizontal displacement,
+   // only for terrain and with solid support at the final point.
+   if(!climbed&&limit===TERRAIN_STEP)for(const height of [4,8,12,16]){
+    const upper=sweep(world,position,vadd(target,vscale(frame.up,height)));if(upper.blocked)continue;
+    const support=groundProbe(world,upper.position,height+5);if(support&&vdot(vsub(support.position,position),frame.up)>-.1){position=support.position;climbed=true;break;}
+   }
    if(!climbed)position=attempt.position;
   }else position=attempt.position;
   // A camera axis is not the normal of a spherical building footprint.

@@ -23,11 +23,15 @@ export function devCameraMovementYaw(camera,normalYaw){return camera?.enabled?no
 // across an automatic shoulder search or entrance handover; only explicit
 // camera input or a new movement command may steer it. Otherwise a blocked
 // tunnel shoulder can reverse W while the explorer is trying to retreat.
-export function volumeMovementHeading(state,x,y){
+export function volumeMovementHeading(state,x,y,dt=16){
  const requested=devCameraMovementYaw(state.devCamera,state.yaw),visible=state.camera?.interior?state.camera.yaw:requested,angle=(a,b)=>Math.atan2(Math.sin(a-b),Math.cos(a-b)),prior=state.movementHeading;
- if(!x&&!y){state.movementHeading=null;return visible;}
- if(!prior){state.movementHeading={x,y,requested,yaw:visible};return visible;}
- prior.yaw+=angle(requested,prior.requested);prior.requested=requested;prior.x=x;prior.y=y;return prior.yaw;
+ // Short releases between keys are part of the same manoeuvre: do not
+ // replace the basis with an automatic shoulder that just moved behind us.
+ // After a deliberate pause, the visible camera becomes the fresh basis.
+ if(prior){prior.yaw+=angle(requested,prior.requested);prior.requested=requested;}
+ if(!x&&!y){if(prior&&state.camera?.interior){prior.idle=(prior.idle??0)+Math.max(0,dt);if(prior.idle<300)return prior.yaw;}state.movementHeading=null;return visible;}
+ if(!prior){state.movementHeading={x,y,requested,yaw:visible,idle:0};return visible;}
+ prior.x=x;prior.y=y;prior.idle=0;return prior.yaw;
 }
 const wrap=a=>Math.atan2(Math.sin(a),Math.cos(a));
 export function dragVolumeDevCamera(camera,dx,dy,pitch){

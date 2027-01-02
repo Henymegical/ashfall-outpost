@@ -40,12 +40,22 @@ export function readyVolumeBackdropCut(position,ready){
 }
 // A loaded physical entrance replaces the coarse globe locally. The globe
 // cannot remain as an opaque plug over a deeper, fully prepared mouth.
+export function readyEditedVolumeChunks(world,meshes,position,limit=8){
+ // Only complete matching geometry may suppress the old unedited globe.
+ // Exact cell coordinates avoid cutting an unloaded neighbouring chunk.
+ const ids=[...meshes.keys()].filter(id=>world.editChunks.has(id)&&meshes.get(id)?.revision===(world.revisions.get(id)??0));
+ ids.sort((a,b)=>{const d=id=>Math.hypot(...id.split(':').map((v,i)=>(Number(v)+.5)*VOLUME_CHUNK-position[i]));return d(a)-d(b);});
+ const value=new Float32Array(4*limit);for(let i=0;i<Math.min(limit,ids.length);i++)value.set([...ids[i].split(':').map(Number),1],i*4);return value;
+}
 export const volumePreparedMouthGLSL=()=>`
+uniform vec4 uEditedChunks[8];
 float volumePreparedMouthCoverage(vec3 point){
  // A proven, fully installed near volume must also replace the coarse
  // globe over ordinary excavated pits, not just generated cave mouths.
  float coverage=uCut>35.?1.-smoothstep(max(0.,uCut-30.),uCut-8.,distance(point,uPlayer)):0.;
  for(int j=0;j<2;j++){vec4 cut=uMouthCuts[j];if(cut.w>35.)coverage=max(coverage,1.-smoothstep(cut.w-30.,cut.w+12.,distance(point,cut.xyz)));}
+ vec3 cell=floor(point/${VOLUME_CHUNK}.);
+ for(int j=0;j<8;j++){vec4 edited=uEditedChunks[j];if(edited.w>.5&&all(equal(cell,edited.xyz)))coverage=1.;}
  return coverage;
 }
 `;

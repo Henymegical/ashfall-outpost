@@ -34,7 +34,7 @@ export function attachVolumeCombatVisual(scene,state){
   }
   for(const id of state.turretVisuals.keys())if(!s.units?.[id])state.turretVisuals.delete(id);
   for(const [id,v] of enemyViews)if(!latest[id])v.retiredAt??=scene.time.now;
-  for(const [id,e] of Object.entries(latest)){let v=enemyViews.get(id);if(!v){v=e.cave?scene.add.graphics():createVolumeFaunaPoseView(scene,e.kind);v.volumePosition=[...e.position];v.volumeWalkPhase=e.walkPhase??0;v.volumeVisibilityAlpha=0;v.setVisible(false);enemyViews.set(id,v);}v.volumeLast=e;delete v.retiredAt;}
+  for(const [id,e] of Object.entries(latest)){let v=enemyViews.get(id);if(!v){v=createVolumeFaunaPoseView(scene,e.kind);v.volumePosition=[...e.position];v.volumeWalkPhase=e.walkPhase??0;v.volumeVisibilityAlpha=0;v.setVisible(false);enemyViews.set(id,v);}v.volumeLast=e;delete v.retiredAt;}
  };
  const project=p=>projectPlanetPoint(state.camera,p);
  const screenDirection=(pos,d)=>{const a=project(pos),b=project(vadd(pos,vscale(d,25)));return a&&b?{x:b.x-a.x,y:b.y-a.y}:{x:1,y:0};};
@@ -142,10 +142,12 @@ export function attachVolumeCombatVisual(scene,state){
     if(!v.volumeSupportPoint||v.volumeSupportRevision!==(state.worldEditRevision??0)||vlength(vsub(v.volumeSupportPoint,position))>5){v.volumeSupportPoint=[...position];v.volumeSupportRevision=state.worldEditRevision??0;v.volumeSupportNormal=volumeSurfaceSupportNormal(world,position);}
     if(v.uploadFaunaPose)bindVolumeSurfaceDepthSprite(v,state,position,v.volumeSupportNormal,q,surfaceProfile(e.kind).bodyRadius);else bindVolumeSurfaceDepthGraphics(v,state,position,q,v.volumeSupportNormal,surfaceProfile(e.kind).bodyRadius);if(v.volumeDepthGraphicsBound||v.volumeSurfaceDepthBound)surfaceDepthActors++;
    }else if((state.camera.interior||state.camera.cutaway>.48)&&state.renderer.surfaceDepthGeometry?.cave){
-    // Existing live cave graphics now test the same prepared physical
-    // rock/cut-cap depth as other world geometry. Never move the actor.
-    bindVolumeSurfaceDepthGraphics(v,state,position,q,vnorm(position),CAVE_CREATURES[e.kind]?.radius??10);
-   }else if(v.volumeDepthGraphicsInput)v.volumeDepthGraphicsInput=null;
+    // Cave fauna must composite the same live procedural pixel pose before
+    // the terrain-depth pass, just like exterior fauna and the explorer.
+    // Independent Graphics scanlines can fragment in the depth pipeline.
+    const radius=CAVE_CREATURES[e.kind]?.radius??10;
+    if(v.uploadFaunaPose)bindVolumeSurfaceDepthSprite(v,state,position,vnorm(position),q,radius);else bindVolumeSurfaceDepthGraphics(v,state,position,q,vnorm(position),radius);
+   }else {if(v.volumeDepthGraphicsInput)v.volumeDepthGraphicsInput=null;if(v.volumeSurfaceDepthInput)v.volumeSurfaceDepthInput=null;}
    if(v.visible&&!e.cave){surfaceVisible++;farVisible=Math.max(farVisible,distance);farFog=Math.max(farFog,fog);}if(v.visible&&v.volumeVisibilityAlpha>.015&&v.volumeVisibilityAlpha<.985)transitioning++;
    if(!retired&&v.volumeVisibilityAlpha>.4)drawTell(v,e,position,clock);
    const pointer=scene.input.activePointer,targeted=e.cave&&scene.pointerInGame&&pointer&&Math.hypot(pointer.x-q.x,pointer.y-(q.y-12*q.scale))<23*q.scale;
@@ -156,7 +158,7 @@ export function attachVolumeCombatVisual(scene,state){
     if(targeted){const x=q.x,y0=q.y-15*q.scale,r=Math.max(8,12*q.scale),k=Math.max(3,r*.4);fx.lineStyle(1.5,0xf4d9aa,.9);for(const sx of [-1,1])for(const sy of [-1,1]){fx.lineBetween(x+sx*r,y0+sy*r,x+sx*(r-k),y0+sy*r);fx.lineBetween(x+sx*r,y0+sy*r,x+sx*r,y0+sy*(r-k));}}
    }
   }
-  state.combatMetrics={caveDepthActors:[...enemyViews.values()].filter(v=>v.visible&&v.volumeLast?.cave&&v.volumeDepthGraphicsInput).length,caveLight:state.caveExposure?.metrics,loaded:enemyViews.size,surfaceVisible,farVisible,farFog,transitioning,surfaceDepthActors,poseUploads,poseUploadBytes,poseUploadMs,livePoseTextures:[...enemyViews.values()].filter(v=>v.uploadFaunaPose&&v.visible).length,drawn:[...enemyViews.values()].filter(v=>v.visible).length};
+  state.combatMetrics={caveDepthActors:[...enemyViews.values()].filter(v=>v.visible&&v.volumeLast?.cave&&(v.volumeDepthGraphicsInput||v.volumeSurfaceDepthInput)).length,caveLight:state.caveExposure?.metrics,loaded:enemyViews.size,surfaceVisible,farVisible,farFog,transitioning,surfaceDepthActors,poseUploads,poseUploadBytes,poseUploadMs,livePoseTextures:[...enemyViews.values()].filter(v=>v.uploadFaunaPose&&v.visible).length,drawn:[...enemyViews.values()].filter(v=>v.visible).length};
   for(const [id,p] of Object.entries(shots)){
    const m=projectileMotion.get(id),head=m?sampleVolumeProjectile(m,performance.now()):p.position,tail=vsub(head,vscale(p.direction,(p.kind==='spore'||p.kind==='prism-spore')?7:14));
    let a=project(tail);const b=project(head);if(!b||vlength(vsub(p.position,actor.position))>800||!state.renderer.isSectionVisible(head,state.camera)||!overlaySight.visible(head))continue;

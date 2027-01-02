@@ -1,9 +1,9 @@
 import {PIXEL_SIZE} from './pixel-brush.js';
-// One live, tiny raster per visible surface creature. This is not a rotation
+// One live, tiny raster per visible creature. This is not a rotation
 // atlas: the existing procedural PixelBrush authoring still computes every
 // pose, but its overlapping colored scanlines are composited exactly once
 // before fog/alpha/depth in WebGL. It avoids partial batches of a moving body.
-export function volumeFaunaPoseSize(kind){if(kind==='human')return {w:96,h:96,ox:48,oy:60};return ['mimic','roottrap'].includes(kind)?{w:160,h:144,ox:80,oy:88}:{w:64,h:64,ox:32,oy:40};}
+export function volumeFaunaPoseSize(kind){if(kind==='human')return {w:96,h:96,ox:48,oy:60};return ['mimic','roottrap','warden','prism','crusher'].includes(kind)?{w:160,h:144,ox:80,oy:88}:{w:64,h:64,ox:32,oy:40};}
 export function createFaunaPosePainter(ctx,size){const {w,h,ox,oy}=size;let bounds=null,count=0,dirty=false;
  return {get bounds(){return bounds;},get count(){return count;},get dirty(){return dirty;},markUploaded(){dirty=false;},
   clear(){ctx.globalAlpha=1;ctx.clearRect(0,0,w,h);bounds=null;count=0;dirty=true;return this;},
