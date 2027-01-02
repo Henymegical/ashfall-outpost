@@ -14,7 +14,7 @@ import {CELL,gameState as soloBag} from './world.js';
 import {equipmentIcon} from './primitives.js';
 import {resources,resourceKeys,recipeFor,craftLimit,craft,machineResources,capacity,freeCapacity,acceptsDeposit,
   depositResource,withdrawResource,withdrawAll,FIELD_MEDGEL_LIMIT,conveyorResources} from './inventory.js';
-import {buildingProfile,buildingStatus,isInspectableBuilding,recipeState,cargoRouteDiagnostic} from './ui-model.js';
+import {buildingProfile,buildingStatus,isInspectableBuilding,recipeState,cargoRouteDiagnostic,coreRepairNotice} from './ui-model.js';
 
 const el=id=>document.getElementById(id);
 const setText=(node,value)=>{const text=String(value);if(node&&node.textContent!==text)node.textContent=text;};
@@ -159,7 +159,7 @@ export function setupUI(scene,{bag=soloBag,dispatch}={}){
   if(scene.volumeMode){el('build-kit').open=!matchMedia('(pointer:coarse)').matches;el('build-kit').querySelector('summary span').textContent='1–9/0/P/O';}
   const vital=(key,label,max)=>'<span class="vital vital-'+key+'"><span>'+label+'</span><strong data-vital="'+key+'">—</strong><i class="hud-meter"><b data-hud-meter="'+key+'"></b></i></span>';
   el('stats').innerHTML=vital('health','ЗДОРОВЬЕ',100)+vital('coreHealth','ЯДРО',150)
-    +['ore','metal','crystal','fiber','stone','alloy','medgel'].map(k=>'<span class="vital vital-'+k+' hud-resource" '+(k==='medgel'?'hidden title="K — использовать биогель"':'title="'+resources[k]+'"')+'>'+image(resourceIcons[k])+'<strong data-vital="'+k+'">0</strong></span>').join('')+'<div id="hud-cargo-summary" hidden></div>';
+    +['ore','metal','crystal','fiber','stone','alloy','medgel'].map(k=>'<span class="vital vital-'+k+' hud-resource" '+(k==='medgel'?'hidden title="K — использовать биогель"':'title="'+resources[k]+'"')+'>'+image(resourceIcons[k])+'<strong data-vital="'+k+'">0</strong></span>').join('')+'<div id="hud-cargo-summary" hidden></div><div id="hud-maintenance" hidden></div>';
   const displaySlots=scene.volumeMode?[...slots.filter(k=>!['battery','cooler'].includes(k)&&present(k)),'battery','cooler']:slots;
   for(const kind of displaySlots){
     const i=slots.indexOf(kind);if(!present(kind))continue;
@@ -545,6 +545,7 @@ export function setupUI(scene,{bag=soloBag,dispatch}={}){
     const medgelHUD=el('stats').querySelector('.vital-medgel');if(medgelHUD){medgelHUD.hidden=!(values.medgel>0);el('stats').classList.toggle('has-medgel',values.medgel>0);}
     for(const node of el('stats').querySelectorAll('[data-vital]'))setText(node,values[node.dataset.vital]??'—');
     for(const node of el('stats').querySelectorAll('[data-hud-meter]')){const max=node.dataset.hudMeter==='health'?100:150,v=values[node.dataset.hudMeter]??0;node.style.width=Math.max(0,Math.min(100,v/max*100))+'%';node.classList.toggle('critical',v/max<.3);}
+    const repair=el('hud-maintenance'),notice=scene.volumeMode?coreRepairNotice(scene.units??[],bag.coreHealth,programme(),{phase:scene.snapshot?.phase??scene.phase,exposure:scene.snapshot?.volumeEcology?.exposure??0,powerOverride:scene.powerOverride}):'';if(repair){repair.hidden=!notice;setText(repair,notice);}
     refreshResources();refreshQuickJournal();
     const cargo=resourceKeys.filter(k=>!['ore','metal','crystal','fiber','stone','alloy','medgel'].includes(k)&&(bag[k]??0)>0);
     const summary=el('hud-cargo-summary');summary.hidden=!cargo.length;

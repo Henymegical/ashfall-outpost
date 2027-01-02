@@ -1,9 +1,10 @@
 import {VOLUME_HAUL_RAW,VOLUME_HAUL_CAPACITY} from '../shared/simulation/volume-haul-line.js';
 import {unit,outputCell,feederConnection,volumeOutputRouteDetails,volumeCargoRouteTerminal} from '../shared/simulation/factory.js';
 import {volumeBuildSuggestionCells} from '../src/volume-placement-suggestion.js';
-import {volumePowerPlan,volumePowerInRange} from '../shared/simulation/volume-power.js';
+import {volumePowerPlan,volumePowerInRange,volumePowerDistance} from '../shared/simulation/volume-power.js';
 import {volumeHaulFactoryGuidance} from '../src/volume-haul-guidance.js';
 import {volumeTerraformGuard} from '../shared/simulation/volume-leveling.js';
+import {volumeCoreRepairStatus,REPAIR_RANGE} from '../shared/simulation/base-services.js';
 import {createUndergroundHead,undergroundHeadTarget} from '../shared/simulation/volume-underground-head.js';
 // Continue a genuine solo save using the same fixed-tick authoritative
 // commands as the worker/server. No invented stock, materials, evidence,
@@ -187,20 +188,30 @@ if(stage==='fresh-first-mine'||stage==='fresh-first-mine-survey'){
   if(last>=60||i-staleAt>2600&&['vein-exhausted-or-out-of-reach','foundation-protected','foundation-lost'].includes(h.head.reason)&&h.capsule.mode==='upper')break;
  }
  assert.ok(progress.autoHematiteDelivered>prior,'real tagged hematite continues');console.log('FLEX_AUTO_HEMATITE_PASS',JSON.stringify({hematite:progress.autoHematiteDelivered,head:h.head.reason,store:rawStore.hematite,cleared,core:match.coreHealth,health:player.health,ticks}));
+ }else if(stage==='fresh-core-maintenance-flex'){
+ assert.ok(volumeDepth(world,actor.position)<25&&match.coreHealth>0);const core=match.units.find(p=>p.kind==='relay'),rawStore=actualHaulStore();assert.ok(core&&rawStore);const before=volumeCoreRepairStatus(core,match.units),hpBefore=match.coreHealth;
+ const service=p=>{if(volumeDistanceToFootprint(actor.position,p,world.radius)<=105&&volumeDepth(world,actor.position)<25)return true;for(const [x,y] of [[p.x+p.w/2,p.y-40],[p.x+p.w/2,p.y+p.h+40],[p.x-40,p.y+p.h/2],[p.x+p.w+40,p.y+p.h/2]])if(worksiteWalk(x,y)&&volumeDistanceToFootprint(actor.position,p,world.radius)<=105)return true;return false;};
+ assert.ok(service(core),'reach core before next ecological attack');
+ while(match.coreHealth<150&&(player.bag.stone>=6||player.bag.ore>=2)){const r=command('repair');assert.equal(r.error,null);if(match.coreHealth===150)break;}
+ const pick=(kind,anchor,max,coreRange=Infinity)=>{const pads=[];for(let dx=-max;dx<=max;dx++)for(let dy=-max;dy<=max;dy++){const p=unit(kind,anchor.x+dx*32,anchor.y+dy*32,0);if(!validVolumeFootprint(p)||volumePowerDistance(core,p)>coreRange||!match.units.some(u=>u.kind==='machine'&&u.hp>0&&u.enabled&&volumePowerInRange(u,p)))continue;if(match.props.some(q=>q.kind!=='deposit'&&q.kind!=='cave'&&q.hp!==0&&volumeFootprintsOverlap(q,p)))continue;pads.push({p,d:Math.hypot(dx,dy)});}pads.sort((a,b)=>a.d-b.d);for(const {p} of pads){if(!volumePlacementLevel(world,p))continue;const q=volumeUnitCenter(world,p,{accurate:true});if(vlength(vsub(actor.position,q))>150&&!service(p))continue;const r=command('build',{kind,x:p.x,y:p.y,dir:p.dir,portLane:0});if(!r.error){const u=unitAt(kind,p.x,p.y);if(u?.powered)return u;}}return null;};
+ for(const anchor of [{x:2816,y:2944},{x:2848,y:3200}]){if(volumeCoreRepairStatus(core,match.units).powered>=2)break;const node=pick('repairbay',anchor,5,REPAIR_RANGE);assert.ok(node,'legal powered repair node physically covering core');}
+ for(const node of match.units.filter(u=>u.kind==='repairbay'&&u.powered&&volumePowerDistance(core,u)<=REPAIR_RANGE)){assert.ok(service(node));if(player.bag.stone>0)transfer(node,'stone','deposit',Math.min(player.bag.stone,8-(node.stone??0)));if(player.bag.ore>0)transfer(node,'ore','deposit',Math.min(player.bag.ore,8-(node.ore??0)));}
+ if(player.stock.turret>0){const u=pick('turret',{x:2752,y:3040},5,280);assert.ok(u,'legal powered core defense');}
+ assert.ok(service(core));const after=volumeCoreRepairStatus(core,match.units);assert.ok(after.loaded>=2&&after.cycles>=4&&match.coreHealth===150);console.log('FLEX_CORE_REPAIR_READY',JSON.stringify({before,after,hpBefore,hpAfter:match.coreHealth,turrets:match.units.filter(p=>p.kind==='turret'&&p.powered&&p.hp>0).length,ticks}));
  }else if(stage==='fresh-auto-drain-flex'){
  assert.ok(volumeDepth(world,actor.position)<25&&match.volumeHaul?.head);const rawStore=actualHaulStore(),h=match.volumeHaul,station=unitAt('freight',h.x,h.y),feeder=match.units.find(p=>p.kind==='feeder'&&p.filter==='auto'&&feederConnection(p,match.units).source===rawStore),furnace=feederConnection(feeder,match.units).destination,output=volumeCargoRouteTerminal(furnace,match.units);assert.ok(rawStore&&station&&feeder&&furnace&&output?.kind==='crate'&&volumeOutputRouteDetails(furnace,match.units).belts>0);
  const service=p=>{if(volumeDistanceToFootprint(actor.position,p,world.radius)<=105&&volumeDepth(world,actor.position)<25)return true;for(const [x,y] of [[p.x+p.w/2,p.y-40],[p.x+p.w/2,p.y+p.h+40],[p.x-40,p.y+p.h/2],[p.x+p.w+40,p.y+p.h/2]])if(worksiteWalk(x,y)&&volumeDistanceToFootprint(actor.position,p,world.radius)<=105)return true;return false;};
  assert.ok(service(furnace),'reach actual furnace');assert.equal(command('filter',{unitId:unitId(furnace),resource:'iron'}).error,null);assert.equal(furnace.filter,'iron');assert.ok(service(rawStore),'reach actual raw warehouse');const progress=match.research.volume,key=h.head.material==='hematite'?'autoHematiteDelivered':'autoGraphiteDelivered',desired=key==='autoHematiteDelivered'?60:30,prior=progress[key],priorIron=progress.autoIronDelivered;let last=[progress[key],progress.autoIronDelivered].join(':'),lastAt=0,cleared=0;
  for(let i=0;i<15000;i++){
   if(i%20===0){
-   if(match.phase==='wave'){const active=[...match.volumeCombat.enemies.values()].filter(e=>e.raid&&e.health>0).sort((a,b)=>vlength(vsub(a.actor.position,actor.position))-vlength(vsub(b.actor.position,actor.position)));const q=active[0];if(q&&vlength(vsub(q.actor.position,actor.position))>95){const d=vsub(q.actor.position,actor.position);walk(vadd(actor.position,vscale(vnorm(d),Math.min(60,vlength(d)-65))),20);}if(match.coreHealth<140&&player.bag.stone>=6)command('repair');}
+   if(match.phase==='wave'){const core=match.units.find(p=>p.kind==='relay');if(!match.volumeCombat.raidFocus?.remote||match.coreHealth<130){if(volumeDistanceToFootprint(actor.position,core,world.radius)>105)assert.ok(service(core),'reach actual core under attack');if(match.coreHealth<145&&player.bag.stone>=6)command('repair');}else if(volumeDistanceToFootprint(actor.position,rawStore,world.radius)>105)assert.ok(service(rawStore),'protect actual remote worksite');}
    else if(volumeDistanceToFootprint(actor.position,rawStore,world.radius)>110)assert.ok(service(rawStore),'return to raw store after defense');
    for(const k of ['stone','ore','crystal','cuprite','cassiterite','sulfur','ice'])if((rawStore[k]??0)>=8){const r=transfer(rawStore,k,'withdraw',Math.min(rawStore[k],24));cleared+=r.moved??0;}
    for(const p of match.units.filter(p=>p.kind==='repairbay'&&p.hp>0&&p.powered))if(volumeDistanceToFootprint(actor.position,p,world.radius)<=110&&p.stone<3&&player.bag.stone>=3)transfer(p,'stone','deposit',Math.min(8-p.stone,player.bag.stone));
   }
   tick();assert.ok([rawStore,station,feeder,furnace,output].every(p=>match.units.includes(p)&&p.hp>0),'industry survives');
   const signature=[progress[key],progress.autoIronDelivered].join(':');if(signature!==last){last=signature;lastAt=i;console.log('FLEX_AUTO_DRAIN_PROGRESS',JSON.stringify({ticks,hematite:progress.autoHematiteDelivered,graphite:progress.autoGraphiteDelivered,iron:progress.autoIronDelivered,head:h.head.reason,core:match.coreHealth}));}
-  const exhausted=['vein-exhausted-or-out-of-reach','foundation-protected','foundation-lost'].includes(h.head.reason)&&h.capsule.mode==='upper'&&VOLUME_HAUL_RAW.every(k=>!(h.head.buffer[k]??0)&&!(h.capsule.cargo[k]??0));if(exhausted&&i-lastAt>400||progress[key]>=desired&&progress.autoIronDelivered>=30)break;
+  const exhausted=['vein-exhausted-or-out-of-reach','foundation-protected','foundation-lost'].includes(h.head.reason)&&h.capsule.mode==='upper'&&VOLUME_HAUL_RAW.every(k=>!(h.head.buffer[k]??0)&&!(h.capsule.cargo[k]??0));if(match.phase!=='wave'&&(exhausted&&i-lastAt>400||progress[key]>=desired&&progress.autoIronDelivered>=30))break;
  }
  assert.ok(progress[key]>prior||progress.autoIronDelivered>priorIron,'real automatic production continues');console.log('FLEX_AUTO_DRAIN_PASS',JSON.stringify({material:h.head.material,hematite:progress.autoHematiteDelivered,graphite:progress.autoGraphiteDelivered,iron:progress.autoIronDelivered,head:h.head.reason,raw:{hematite:rawStore.hematite,resonite:rawStore.resonite},cleared,core:match.coreHealth,health:player.health,ticks}));
  }else if(stage==='fresh-remount-graphite'){

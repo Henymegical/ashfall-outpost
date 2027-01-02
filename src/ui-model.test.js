@@ -94,3 +94,9 @@ test('a direct furnace-to-crate route warns before certified output is lost',asy
  assert.match(cargoRouteDiagnostic(furnace,[furnace,direct]).detail,/для зачёта.*лента/);
  assert.doesNotMatch(cargoRouteDiagnostic(furnace,[furnace,belt,out]).detail,/для зачёта.*лента/);
 });
+test('core repair notice uses the physical coverage, live power and paid cycles, not distant buildings',async()=>{
+ const {coreRepairDiagnostic,coreRepairNotice}=await import('./ui-model.js'),core=unit('relay',2880,3040,2),near=Object.assign(unit('repairbay',2816,2944,0),{powered:true}),far=Object.assign(unit('repairbay',3264,3072,0),{powered:true,stone:8}),programme={ironDelivered:1};
+ assert.match(coreRepairNotice([core,far],144,programme),/Нет ремонта ядра/);assert.equal(coreRepairNotice([core,far],150,programme),'' );
+ near.powered=false;assert.match(coreRepairNotice([core,near,far],150,programme,{exposure:80}),/без питания/);near.powered=true;assert.match(coreRepairNotice([core,near,far],144,programme),/без запаса/);
+ near.stone=3;assert.match(coreRepairNotice([core,near,far],144,programme),/Последний цикл/);near.stone=6;near.ore=1;assert.equal(coreRepairDiagnostic(core,[core,near,far]).cycles,3);assert.equal(coreRepairNotice([core,near,far],144,programme),'');assert.equal(coreRepairDiagnostic(core,[core,near,far]).nearby,1);
+});

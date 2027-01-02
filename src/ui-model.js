@@ -1,9 +1,9 @@
 import {VOLUME_MISSION_STAGES,VOLUME_MISSION_QUALIFICATION_MS,VOLUME_MISSION_DEPARTURE_MS,missionStateOf,volumeMissionStageStatus,volumeMissionReadiness} from '../shared/simulation/volume-mission-yard.js';
 import {volumeFurnaceTemperature,volumeFurnaceRate,volumeFurnaceCooling,volumeCoolerStatus,VOLUME_COOLANT_CAPACITY} from '../shared/simulation/volume-thermal.js';
-import {volumeProgrammeStages} from '../shared/simulation/volume-programme.js';
+import {volumeProgrammeStages,volumeMedbayUnlocked} from '../shared/simulation/volume-programme.js';
 import {VOLUME_POWER_RADIUS,volumePowerDistance,volumePowerInRange,volumePowerPlan,volumeBatteryEnergy,volumeBatteryChargeFraction,volumeBatteryMode,VOLUME_BATTERY_ENERGY_KJ,VOLUME_BATTERY_CHARGE_KW,VOLUME_BATTERY_EFFICIENCY,VOLUME_RESERVE_CAPACITY_KW} from '../shared/simulation/volume-power.js';
 import {smeltingPlan,smeltingDescription,volumeFurnaceMode,volumeSmeltingSelected,assemblyState,assemblyDescription} from '../shared/simulation/materials.js';
-import {REPAIR_AMOUNT,REPAIR_TIME,REPAIR_RANGE,repairStationTarget,repairStationSupply} from '../shared/simulation/base-services.js';
+import {REPAIR_AMOUNT,REPAIR_TIME,REPAIR_RANGE,repairStationTarget,repairStationSupply,volumeCoreRepairStatus} from '../shared/simulation/base-services.js';
 import {items,footprints,outputs,feederConnection,feederRequest,volumeOutputRouteDetails} from '../shared/simulation/factory.js';
 import {resources,capacity,craftLimit,machineResources,recipeFor,resourceKeys,STORAGE_CAPACITY,BUFFER_CAPACITY,totalCargo,freeCapacity,acceptsDeposit} from '../shared/simulation/inventory.js';
 import {CORE_HEALTH} from '../shared/simulation/world.js';
@@ -90,6 +90,17 @@ export function volumeConsumerPowerDiagnostic(p,units,plan,override=false){
  }
  if(allocation.state==='powered'&&allocation.source){const source=plan.sources.find(s=>s.unit===allocation.source),distance=Math.round(volumePowerDistance(p,allocation.source));return {status:'powered',tone:'positive',title:`${kw} зарезервировано`,detail:`${source?.reserve?'Резерв':'Генератор'} · ${distance} м · его нагрузка ${Math.round((source?.used??0)*10)/10}/${Math.round((source?.capacity??0)*10)/10} кВт.`};}
  return null;
+}
+export function coreRepairDiagnostic(core,units,options={}){
+ const status=volumeCoreRepairStatus(core,units,options);
+ const title=!status.nearby?'Нет ремонта ядра':!status.powered?'Ремонт ядра без питания':!status.loaded?'Ремонт ядра без запаса':status.cycles===1?'Последний цикл ремонта':'Ремонт ядра обеспечен';
+ const detail=`Узлы в ${REPAIR_RANGE} м: ${status.nearby} · с питанием: ${status.powered} · заряжено: ${status.loaded} · циклов: ${status.cycles}.`;
+ return {...status,title,detail,warning:status.cycles<=1};
+}
+export function coreRepairNotice(units,coreHealth,programme,{phase,exposure=0,powerOverride=false}={}){
+ if(!volumeMedbayUnlocked(programme)||!Number.isFinite(coreHealth)||coreHealth<=0||coreHealth>=CORE_HEALTH&&phase!=='wave'&&exposure<75)return '';
+ const core=units.find(u=>u.kind==='relay'&&u.hp>0);if(!core)return '';
+ const d=coreRepairDiagnostic(core,units,{powerOverride});return d.warning?d.title:'';
 }
 export function buildingStatus(p,{coreHealth,health=100,units=[],online,powerOverride,phase,volumeProgramme=null,volumeHaul=null}={}){
   const connected=Boolean(p.powered),switched=Boolean(p.enabled);
@@ -180,7 +191,7 @@ export function buildingStatus(p,{coreHealth,health=100,units=[],online,powerOve
       break;
     case 'relay':
       title='Управление аванпостом';
-      {const stages=volumeProgrammeStages(volumeProgramme,units,{powerOverride}),done=stages.filter(s=>s.done).length;detail='Подтверждённые полевые испытания · '+done+' / '+stages.length;progress=clamp(done/stages.length);progressLabel='Готовность аванпоста';break;}
+      {const stages=volumeProgrammeStages(volumeProgramme,units,{powerOverride}),done=stages.filter(s=>s.done).length;detail='Подтверждённые полевые испытания · '+done+' / '+stages.length;if(p.volumeGrid&&volumeMedbayUnlocked(volumeProgramme)){const d=coreRepairDiagnostic(p,units,{powerOverride});detail+=' · '+d.title+'. '+d.detail;}progress=clamp(done/stages.length);progressLabel='Готовность аванпоста';break;}
     case 'lamp':
       title=connected?'Местность освещена':'Свет отключён';detail='Кристаллический свет · без топлива';
       break;

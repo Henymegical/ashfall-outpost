@@ -30,6 +30,14 @@ export function repairStationTarget(station,units,base){
 // Raw mineral aggregate is the game's consumable patching stock. It repairs
 // integrity points only; no real material/engineering recipe is simulated.
 export const repairStationSupply=p=>p?.ore>=1?{key:'ore',amount:1}:p?.volumeGrid&&p.stone>=3?{key:'stone',amount:3}:null;
+// Read-only core service coverage uses exactly the station's real repair
+// distance and consumables. A distant or empty station is not core protection.
+export function volumeCoreRepairStatus(core,units,{powerOverride=false}={}){
+ if(!core||core.kind!=='relay'||core.hp<=0)return {nearby:0,powered:0,loaded:0,cycles:0};
+ const near=units.filter(u=>u.kind==='repairbay'&&u.hp>0&&repairDistance(u,core)<=REPAIR_RANGE),active=near.filter(u=>u.enabled!==false&&u.powered&&!powerOverride);
+ const stock=p=>Math.max(0,Math.floor(p.ore??0))+(p.volumeGrid?Math.max(0,Math.floor((p.stone??0)/3)):0);
+ return {nearby:near.length,powered:active.length,loaded:active.filter(u=>stock(u)>0).length,cycles:active.reduce((n,u)=>n+stock(u),0)};
+}
 export function advanceRepairStation(station,units,dt,base){
   if(!station.powered||station.hp<=0||!base||station.volumeGrid&&base.powerOverride)return false;
   const supply=repairStationSupply(station),target=repairStationTarget(station,units,base);if(!target){station.elapsed=0;return false;}if(!supply)return false;
