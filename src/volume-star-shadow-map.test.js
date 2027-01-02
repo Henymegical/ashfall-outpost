@@ -36,3 +36,14 @@ test('star clip rejection excludes only complete chunks outside the real shadow-
  }
  assert.ok(culled>0&&newTriangles<oldTriangles);console.log('STAR_CHUNK_CULL',JSON.stringify({seed:1313,meshes:meshes.length,culled,oldTriangles,newTriangles}));
 });
+
+test('second GL context uses the actual primary shadow frame immediately even within its old throttle window',async()=>{
+ const {createVolumeStarShadowMap}=await import('./volume-star-shadow-map.js');let time=0,serial=0;const gl=new Proxy({
+  createProgram:()=>++serial,createShader:()=>++serial,createTexture:()=>++serial,createFramebuffer:()=>++serial,createRenderbuffer:()=>++serial,createBuffer:()=>++serial,getShaderParameter:()=>true,getProgramParameter:()=>true,getAttribLocation:()=>0,getUniformLocation:()=>0,FRAMEBUFFER_COMPLETE:1,checkFramebufferStatus:()=>1
+ },{get:(target,key)=>key in target?target[key]:typeof key==='string'&&key===key.toUpperCase()?0:()=>{}});
+ const p=[0,0,3072],star=vnorm([1,0,-.02]),first=starShadowFrame(p,star),next=starShadowFrame([80,0,3072],star),map=createVolumeStarShadowMap(gl,{clock:()=>time});
+ map.update(p,star,[],0,.5,null,first);assert.equal(map.frame,first);assert.equal(map.metrics.updates,1);
+ time=16;map.update(p,star,[],1,.4,null,next);assert.equal(map.frame,next);assert.equal(map.strength,.4);assert.equal(map.metrics.updates,2);
+ time=32;map.update(p,star,[],1,.3,null,next);assert.equal(map.metrics.updates,2);map.update(p,star,[],1,0,null,next);assert.equal(map.frame,null);
+ time=48;map.update(p,star,[],2,.2,null,first);assert.equal(map.frame,first);assert.equal(map.metrics.updates,3);map.destroy();
+});

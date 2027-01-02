@@ -15,3 +15,7 @@ test('CPU receiver exposure uses the same gradual global shadow strength without
  const p=[0,0,3072],star=[0,0,1],key={},c=createVolumeStarExposure({}, {trace:()=>0,clock:()=>0});for(let i=0;i<20;i++){c.begin(p,star,0,1,100);c.sample(key,p);}
  c.begin(p,star,0,.4,16);assert.ok(Math.abs(c.sample(key,p)-.6)<.06);assert.equal(c.sample(key,p),c.sample(key,p));c.begin(p,star,0,0,16);assert.equal(c.sample(key,p),1);
 });
+test('CPU terrain exposure fades continuously across its local ray horizon',()=>{
+ const p=[0,0,3072],star=h=>[Math.sqrt(1-h*h),0,h],key={},c=createVolumeStarExposure({}, {trace:()=>0,clock:()=>0});for(let i=0;i<20;i++){c.begin(p,star(.08),0,1,100);c.sample(key,p);}
+ let prior=0;for(let i=80;i>=30;i--){const s=star(i/1000);c.begin(p,s,0,1,16);const a=c.sample(key,p);assert.ok(a>=prior-1e-10&&a-prior<.05);assert.equal(c.sample(key,p),a);if(i<35)assert.equal(c.metrics.sampled,0);prior=a;}assert.equal(prior,1);
+});

@@ -1,5 +1,6 @@
 import {vnorm,vadd,vscale,vdot,vsub,vlength,sampleVolumeDensity,createVolumeClearanceSampler} from '../shared/simulation/planet-volume.js';
 import {volumeShadowDistanceWeight} from './volume-star-shadow-map.js';
+import {volumeStarLocalShadowFade} from './volume-star-visual.js';
 // CPU counterpart for the separate Phaser render context. Only true rock
 // is queried; no visibility test uses the camera. A bounded budget avoids
 // raycasting once per sprite each frame. Surface art fades to the cached
@@ -15,8 +16,8 @@ export function volumeTerrainStarExposure(world,point,star,height=12,density=sam
 }
 export function createVolumeStarExposure(world,{trace=volumeTerrainStarExposure,clock=()=>performance.now()}={}){
  const cache=new WeakMap();let budget=0,star=null,revision=0,active=false,strength=0,origin=null,start=0,frame=0,dt=16,metrics={sampled:0,used:0};
- return {begin(position,direction,worldRevision,enabled,delta=16){origin=position;star=direction;revision=worldRevision;strength=typeof enabled==='number'?Math.max(0,Math.min(1,enabled||0)):enabled?1:0;active=strength>0&&vdot(vnorm(position),direction)>.045;budget=10;start=clock();frame++;dt=Math.max(0,Math.min(100,Number.isFinite(delta)?delta:16));metrics={sampled:0,used:0};},get metrics(){return metrics;},sample(key,point,height=12){
-  const distance=origin?vlength(vsub(point,origin)):Infinity,fade=volumeShadowDistanceWeight(distance,true)*strength;if(!active||!key||fade<=0)return 1;
+ return {begin(position,direction,worldRevision,enabled,delta=16){origin=position;star=direction;revision=worldRevision;strength=typeof enabled==='number'?Math.max(0,Math.min(1,enabled||0)):enabled?1:0;active=strength>0;budget=10;start=clock();frame++;dt=Math.max(0,Math.min(100,Number.isFinite(delta)?delta:16));metrics={sampled:0,used:0};},get metrics(){return metrics;},sample(key,point,height=12){
+  const distance=origin?vlength(vsub(point,origin)):Infinity,fade=active?volumeShadowDistanceWeight(distance,true)*strength*volumeStarLocalShadowFade(point,star):0;if(!active||!key||fade<=0)return 1;
   let e=cache.get(key);if(e?.frame===frame)return fade===1?e.quantized:1-(1-e.quantized)*fade; // same object can be presented by two render paths
   let changed=!e||e.revision!==revision||vlength(vsub(e.point,point))>15||vdot(e.star,star)<.9994||Math.abs(e.height-height)>2;
   if(changed&&budget>0&&clock()-start<1.4){budget--;metrics.sampled++;const target=trace(world,point,star,height);e={point:[...point],star:[...star],height,revision,target,value:e?.value??1,frame:-1,quantized:1};cache.set(key,e);changed=false;}

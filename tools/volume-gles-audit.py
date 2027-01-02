@@ -170,5 +170,14 @@ def main():
   name=case['name']
   if case.get('shadowMap') and not name.endswith('-map-off') and name+'-map-off' in colors:
    changed=sum(colors[name][i:i+4]!=colors[name+'-map-off'][i:i+4] for i in range(0,len(colors[name]),4));assert changed>0,'actual shadow map had no visible effect in '+name;real_shadow_differences[name]=changed
- print('GLES_AUDIT_PASS',json.dumps({'cases':results,'matchingDepthPasses':matched,'reference':bool(reference),'softwareTimings':timings,'coverage':coverage,'occlusion':occlusion,'realShadowMaps':shadow_maps,'realShadowEffects':real_shadow_differences}))
+ shadow_fades={}
+ for row in fixture.get('shadowFadeSequences',[]):
+  names=row['list'];base=colors[names[0]];end=colors[names[-1]]
+  delta=lambda a,b:sum(abs(x-y) for x,y in zip(a,b))
+  full=delta(base,end);steps=[delta(colors[a],colors[b]) for a,b in zip(names,names[1:])]
+  assert full>0,'actual terminator map has no effect'
+  assert max(steps)<.40*full,'shadow fade still changes too much in one step'
+  assert all(depths[names[0]]==depths[k] for k in names),'fade changed physical depth'
+  shadow_fades[row['view']]={'frames':len(names),'hardCutDelta':full,'peakFadeDelta':max(steps),'ratio':max(steps)/full}
+ print('GLES_AUDIT_PASS',json.dumps({'cases':results,'matchingDepthPasses':matched,'reference':bool(reference),'softwareTimings':timings,'coverage':coverage,'occlusion':occlusion,'realShadowMaps':shadow_maps,'realShadowEffects':real_shadow_differences,'solarShadowFade':shadow_fades}))
 if __name__=='__main__':main()

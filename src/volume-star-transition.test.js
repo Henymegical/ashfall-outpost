@@ -29,3 +29,8 @@ test('sub-quantum direct stellar contribution can skip shadow lookup without cha
  for(let i=0;i<1000;i++)for(const visible of [0,.001,.1,.25,.5,.75,.99,1])assert.equal(quantize(min*i/1000,visible),quantize(min*i/1000,1));
  assert.notEqual(quantize(1/levels,1),quantize(1/levels,0));assert.ok(volumeStarGLSL().includes(`floor(direct*${levels}.)/${levels}.`));
 });
+test('the actual solar horizon uses one continuous observer strength instead of two hard thresholds',async()=>{
+ const {volumeStarObserverFade,volumeStarLocalShadowFade}=await import('./volume-star-visual.js'),p=[0,0,3072],direction=h=>[Math.sqrt(1-h*h),0,h];let prev=0,maxChange=0;
+ for(let i=-150;i<=80;i++){const h=i/1000,star=direction(h),camera={starDirection:star},value=volumeStarShadowStrength(camera,0,p);assert.equal(value,volumeStarObserverFade(p,star));assert.ok(value>=prev);maxChange=Math.max(maxChange,value-prev);prev=value;}
+ assert.equal(volumeStarObserverFade(p,direction(-.1)),0);assert.equal(volumeStarObserverFade(p,direction(.026)),1);assert.ok(maxChange<.013);assert.ok(volumeStarObserverFade(p,direction(-.02))>0);assert.equal(volumeStarLocalShadowFade(p,direction(.034)),0);assert.equal(volumeStarLocalShadowFade(p,direction(.076)),1);
+});
