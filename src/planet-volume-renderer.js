@@ -498,8 +498,13 @@ export function createVolumeTerrainRenderer(canvas,world){
   // density mesh while the worker builds the full lattice. Preview buffers
   // never qualify as full readiness or cut away the coarse planet backdrop.
   const previewWanted=new Set(cameraPatch.filter(id=>!mesh.has(id)&&desired.has(id)));
-  for(const [id,m] of previewMeshes)if(!previewWanted.has(id)){release(m);previewMeshes.delete(id);shadowRevision++;}
+  // Keep recent previews across rapid orbit changes instead of destroying
+  // and synchronously rebuilding the same foreground cells every turn.
+  for(const [id,m] of previewMeshes)if(m.revision!==(world.revisions.get(id)??0)){release(m);previewMeshes.delete(id);shadowRevision++;}
+  for(const id of previewWanted){const cached=previewMeshes.get(id);if(cached){previewMeshes.delete(id);previewMeshes.set(id,cached);}}
+  for(const [id,m] of previewMeshes){if(previewMeshes.size<=32)break;if(!previewWanted.has(id)){release(m);previewMeshes.delete(id);shadowRevision++;}}
   for(const id of previewWanted){if(previewMeshes.has(id))continue;const m=upload(meshVolumeChunk(world,id,{preview:true}));m.installedAt=-Infinity;m.center=id.split(':').map(n=>(Number(n)+.5)*VOLUME_CHUNK);previewMeshes.set(id,m);shadowRevision++;}
+  for(const [id,m] of previewMeshes){if(previewMeshes.size<=32)break;if(!previewWanted.has(id)){release(m);previewMeshes.delete(id);shadowRevision++;}}
   // At most one asynchronous mesh upload per frame. The actual occupied
   // chunk is synchronously available only as a last-resort safety fallback.
   const next=ready.entries().next().value;if(next){const [id,m]=next;ready.delete(id);if(desired.has(id))install(id,m,id===center||mesh.has(id));}
@@ -577,7 +582,7 @@ export function createVolumeTerrainRenderer(canvas,world){
     // color and depth discard its plug above excavated local terrain.
     draw(far);depthMeshes.push({positions:far.positions,mode:1,fade:1});gl.disable(gl.CULL_FACE);}
    if(orbitOnly){surfaceDepthGeometry=null;return;}
-   gl.uniform1f(u.Mode,0);const now=performance.now(),neighborReady=id=>{const n=mesh.get(id)??previewMeshes.get(id);return n?Math.min(1,(now-n.installedAt)/400):0;};for(const [id,m] of [...mesh,...previewMeshes]){
+   gl.uniform1f(u.Mode,0);const now=performance.now(),neighborReady=id=>{const n=mesh.get(id)??(cameraPatch.length?previewMeshes.get(id):null);return n?Math.min(1,(now-n.installedAt)/400):0;};for(const [id,m] of [...mesh,...(cameraPatch.length?previewMeshes:[])]){
     const rel=vsub(m.center,camera.eye),z=vdot(rel,camera.view),r=VOLUME_CHUNK*.88,w=camera.distance*(1-(camera.perspective??1))+Math.max(camera.near,z+r)*(camera.perspective??1);
     if(z+r<camera.near||z-r>camera.far||Math.abs(vdot(rel,camera.right))>camera.width*w/(2*camera.scale)+r||Math.abs(vdot(rel,camera.up))>camera.height*w/(2*camera.scale)+r)continue;
     const fade=Math.min(1,(now-m.installedAt)/400),seam=volumeLodSeam(id,neighborReady);gl.uniform1f(u.MeshFade,fade);gl.uniform3fv(u.ChunkMin,seam.min);gl.uniform3fv(u.ChunkEdgeLow,seam.low);gl.uniform3fv(u.ChunkEdgeHigh,seam.high);draw(m);depthMeshes.push({positions:m.positions,mode:0,fade,seam});
