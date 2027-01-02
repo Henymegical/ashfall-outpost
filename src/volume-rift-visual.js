@@ -1,3 +1,5 @@
+import {gameState} from './world.js';
+import {RIFT_RESERVE_KJ,RIFT_SERVICE_CELL_KJ} from '../shared/simulation/volume-rift-facility.js';
 import {sampleVolumeDensity,vnorm,vscale,vadd,vsub,vlength} from '../shared/simulation/planet-volume.js';
 import {surveyRiftBasins,riftCoordinates} from '../shared/simulation/volume-rift-facility.js';
 import {planetTangentBasis} from '../shared/simulation/planet-camera.js';
@@ -84,10 +86,11 @@ export function attachVolumeRiftVisual(scene,state){
   if(!snapshot)return input;const d=localWaterDepth(position,snapshot);return {...input,...(d>0?{jump:false,speedScale:Math.max(.15,1-d/22)}:{}),waterDepthAt:p=>localWaterDepth(p,snapshot)};
  };
  const panel=document.createElement('section');panel.id='volume-rift-panel';panel.className='volume-haul-panel';panel.hidden=true;
- panel.innerHTML='<header>ВОДОСБОР РАЗЛОМА <span data-rift-power></span></header><div data-rift-routes></div><small data-rift-progress></small><div class="haul-actions"><button type="button" data-rift-toggle>Запустить насос</button><button type="button" data-rift-reverse>Вода → архив</button><button type="button" data-rift-survey>Считать данные</button></div>';
+ panel.innerHTML='<header>ВОДОСБОР РАЗЛОМА <span data-rift-power></span></header><div data-rift-routes></div><small data-rift-progress></small><div class="haul-actions"><button type="button" data-rift-toggle>Запустить насос</button><button type="button" data-rift-recharge>Пополнить энергию</button><button type="button" data-rift-reverse>Вода → архив</button><button type="button" data-rift-survey>Считать данные</button></div>';
  document.getElementById('game')?.append(panel);if(!panel.isConnected)document.body.append(panel);
  const guide=document.createElement('span');guide.className='panel';guide.style.cssText='position:absolute;top:104px;right:12px;padding:8px;pointer-events:none;z-index:6;color:#adc9c6;font-size:11px';guide.hidden=true;document.getElementById('game')?.append(guide);
- const button=panel.querySelector('[data-rift-toggle]'),reverse=panel.querySelector('[data-rift-reverse]'),inspect=panel.querySelector('[data-rift-survey]');let activeSite=null;const text=(node,value)=>{if(node.textContent!==value)node.textContent=value;};
+ const button=panel.querySelector('[data-rift-toggle]'),recharge=panel.querySelector('[data-rift-recharge]'),reverse=panel.querySelector('[data-rift-reverse]'),inspect=panel.querySelector('[data-rift-survey]');let activeSite=null;const text=(node,value)=>{if(node.textContent!==value)node.textContent=value;};
+ recharge.onclick=()=>{state.dispatch?.('volume-rift-recharge',{},m=>`Резерв пополнен на ${m} кДж`);recharge.blur();};
  button.onclick=()=>{const r=scene.snapshot?.volumeRift;if(r)state.dispatch?.('volume-rift-pump',{enabled:!r.enabled});button.blur();};reverse.onclick=()=>{const r=scene.snapshot?.volumeRift;if(r)state.dispatch?.('volume-rift-pump',{enabled:!r.galleryEnabled,direction:'gallery'});reverse.blur();};inspect.onclick=()=>{const site=activeSite;if(site)state.dispatch?.('volume-rift-survey',{site},()=>site==='panel'?'Обследование водосбора завершено':site==='gallery-report'?'Дополнительное обследование завершено':'Данные записаны');inspect.blur();};
  const waterMeshes=createRiftWaterMeshCache(f,survey),hardware=[riftPanelMesh(f.pumpPanel,false),riftPanelMesh(f.pumpPanel,true)],surveyHardware=Object.fromEntries(['archive','gallery','gallery-lower'].map(k=>[k,[riftPanelMesh(f.surveyStations[k],false),riftPanelMesh(f.surveyStations[k],true)]])),pipes=riftPipeMesh(f,p=>sampleVolumeDensity(state.world,p));
  state.collectRiftHardware=()=>{const r=scene.snapshot?.volumeRift,p=state.actor.position,visible=vlength(vsub(p,f.pumpPanel))<600?[hardware[r?.enabled||r?.galleryEnabled?1:0],pipes]:[];for(const k of ['archive','gallery','gallery-lower'])if((k!=='gallery-lower'||r?.progress?.complete)&&vlength(vsub(p,f.surveyStations[k]))<400)visible.push(surveyHardware[k][(k==='gallery-lower'?r?.extension?.sample:r?.progress?.[k])?1:0]);return visible;};
@@ -98,10 +101,11 @@ export function attachVolumeRiftVisual(scene,state){
   if(!guide.hidden){const delta=vsub(objective.point,p),heading=state.camera&&Math.atan2(delta.reduce((n,v,i)=>n+v*state.camera.right[i],0),delta.reduce((n,v,i)=>n+v*state.camera.up[i],0)),arrows=['↑','↗','→','↘','↓','↙','←','↖'];text(guide,objective.label+' '+arrows[((Math.round((heading||0)/(Math.PI/4))%8)+8)%8]+' '+Math.round(distance)+' м');}
   if(!panel.hidden){
    const running=r.galleryEnabled||r.enabled,status=r.galleryEnabled?r.galleryStatus:r.status;
-   text(panel.querySelector('[data-rift-power]'),Math.round(r.energyKJ/2400*100)+'% · '+(status==='flowing'?'● ПЕРЕКАЧКА':running?'○ ОЖИДАНИЕ':'○ ВЫКЛ'));
+   text(panel.querySelector('[data-rift-power]'),Math.round(r.energyKJ/RIFT_RESERVE_KJ*100)+'% · '+(status==='flowing'?'● ПЕРЕКАЧКА':running?'○ ОЖИДАНИЕ':'○ ВЫКЛ'));
    const routeText=x=>x.depth.toFixed(1)+' м'+(x.unsafe?' · опасно':' · доступно');
    text(panel.querySelector('[data-rift-routes]'),r.routes.map(x=>(x.basin==='archive'?'Архив':'Галерея')+': '+routeText(x)).join(' / ')+(progress.complete&&extension.route?' / Нижняя: '+routeText(extension.route):''));
    text(panel.querySelector('[data-rift-progress]'),progress.complete?(extension.complete?'Доп. обследование завершено':extension.started?'Доп. обследование · '+objective.label:'Данные сохранены · доступны обратная перекачка и второй вход'):`Обследование ${Number(!!progress.archive)+Number(!!progress.gallery)+Number(!!progress.complete)}/3 · ${objective.label}`);
+   recharge.hidden=!near;recharge.disabled=running||!r.roomForCell||(gameState.cell??0)<1;recharge.textContent=running?'Останови насос для сервиса':!r.roomForCell?'Резерв почти полный':(gameState.cell??0)<1?`Нужна ячейка (+${RIFT_SERVICE_CELL_KJ} кДж)`:`+${RIFT_SERVICE_CELL_KJ} кДж · ячейки ${gameState.cell??0}`;
    button.hidden=!near;button.textContent=r.enabled?'Остановить насос':progress.complete?'Вода → галерея':'Запустить насос';
    reverse.hidden=!near||!progress.complete;reverse.textContent=r.galleryEnabled?'Остановить обратный насос':'Вода → архив';
    inspect.hidden=!activeSite;inspect.disabled=activeSite==='archive'&&(!progress.archiveCleared||progress.archive)||activeSite==='gallery'&&progress.gallery||activeSite==='panel'&&(!progress.archive||!progress.gallery||progress.complete)||activeSite==='gallery-lower'&&(!extension.started||!extension.cleared||extension.route?.unsafe||extension.sample);

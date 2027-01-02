@@ -8,6 +8,7 @@ const clamp=(v,a,b)=>Math.max(a,Math.min(b,v)),mix=(a,b,t)=>a+(b-a)*clamp(t,0,1)
 export const RIFT_PROFILE='rift-prototype';
 export const RIFT_WADE_DEPTH=9;
 export const RIFT_PUMP_KW=24;
+export const RIFT_RESERVE_KJ=2400,RIFT_SERVICE_CELL_KJ=600;
 export function riftPoint(radius,x,y,h){const d=[x/radius,y/radius,1],n=Math.hypot(...d);return d.map(v=>v/n*(radius+h));}
 export function riftCoordinates(radius,p){if(p[2]<=radius*.65)return null;return {x:p[0]*radius/p[2],y:p[1]*radius/p[2],h:Math.hypot(...p)-radius};}
 const rect=(x0,x1,y0,y1,floor,roof)=>({x0,x1,y0,y1,floor,roof});
@@ -77,9 +78,9 @@ export function createRiftHydrology(f,density,raw={}){const survey=surveyRiftBas
  const grids=new Map();for(const [id,cols] of survey.columns){const b=f.basinSurveys[id],cells=new Map(cols.map(c=>[`${Math.floor((c.x-b.x0)/8)}:${Math.floor((c.y-b.y0)/8)}`,c]));grids.set(id,{...b,cells});}
  const prior=raw?.progress??{},progress={pumpUsed:prior.pumpUsed===true,archiveCleared:prior.archiveCleared===true,archive:prior.archive===true,gallery:prior.gallery===true,complete:prior.complete===true&&prior.archive===true&&prior.gallery===true};const ext=raw?.extension??{},extension={started:progress.complete&&ext.started===true,cleared:progress.complete&&ext.started===true&&ext.cleared===true,sample:progress.complete&&ext.started===true&&ext.cleared===true&&ext.sample===true,complete:progress.complete&&ext.started===true&&ext.cleared===true&&ext.sample===true&&ext.complete===true};
  if(!extension.started||system.switches.get('archive-drain'))setBasinPump(system,'gallery-drain',false);
- return {facility:f,survey,system,grids,progress,extension,energyKJ:clamp(Number.isFinite(raw?.energyKJ)?raw.energyKJ:2400,0,2400)};
+ return {facility:f,survey,system,grids,progress,extension,energyKJ:clamp(Number.isFinite(raw?.energyKJ)?raw.energyKJ:RIFT_RESERVE_KJ,0,RIFT_RESERVE_KJ),serviceCells:Number.isSafeInteger(raw?.serviceCells)&&raw.serviceCells>=0?raw.serviceCells:0};
 }
-export const serializeRiftHydrology=h=>h?{basins:serializeBasinSystem(h.system),energyKJ:h.energyKJ,progress:{...h.progress},extension:{...h.extension}}:null;
+export const serializeRiftHydrology=h=>h?{basins:serializeBasinSystem(h.system),energyKJ:h.energyKJ,serviceCells:h.serviceCells??0,progress:{...h.progress},extension:{...h.extension}}:null;
 export function stepRiftHydrology(h,dt){
  if(!h||!Number.isFinite(dt)||dt<=0)return;
  const s=h.system;
@@ -104,6 +105,15 @@ export function commandRiftPump(h,position,enabled,visible=()=>true,direction='a
  if(direction==='gallery'&&!h.progress.complete)return 'survey-incomplete';const id=direction+'-drain';
  if(!setBasinPump(h.system,id,enabled))return 'invalid';
  if(enabled){setBasinPump(h.system,direction==='archive'?'gallery-drain':'archive-drain',false);if(direction==='archive')h.progress.pumpUsed=true;else h.extension.started=true;}return null;
+}
+// A field service cell is paid from the explorer's real carried inventory.
+// This restores only the finite game reserve, never water or survey flags.
+export function commandRiftRecharge(h,position,bag,visible=()=>true){
+ if(!h||!Array.isArray(position)||position.length!==3||!position.every(Number.isFinite)||!bag||!Number.isFinite(h.energyKJ)||h.energyKJ<0||h.energyKJ>RIFT_RESERVE_KJ)return 'invalid';const panel=h.facility.pumpPanel;
+ if(Math.hypot(...position.map((v,i)=>v-panel[i]))>48)return 'out-of-range';if(!visible(position,panel))return 'blocked';if((riftWaterAt(h,position)?.depth??0)>RIFT_WADE_DEPTH)return 'water-unsafe';
+ if(h.system.switches.get('archive-drain')||h.system.switches.get('gallery-drain'))return 'pump-running';
+ if(h.energyKJ>RIFT_RESERVE_KJ-RIFT_SERVICE_CELL_KJ+1e-6)return 'reserve-too-full';if(!Number.isSafeInteger(bag.cell)||bag.cell<1)return 'cell-required';
+ const count=h.serviceCells??0;if(!Number.isSafeInteger(count+1))return 'invalid';bag.cell--;h.energyKJ=Math.min(RIFT_RESERVE_KJ,h.energyKJ+RIFT_SERVICE_CELL_KJ);h.serviceCells=count+1;return null;
 }
 export function riftWaterAt(h,p){if(!h)return null;const q=riftCoordinates(h.facility.radius,p);if(!q)return null;for(const [id,b] of h.grids){if(q.x<b.x0||q.x>=b.x1||q.y<b.y0||q.y>=b.y1)continue;const c=b.cells.get(`${Math.floor((q.x-b.x0)/8)}:${Math.floor((q.y-b.y0)/8)}`);if(!c||q.h<c.floor-6||q.h>c.roof+3)continue;const level=floodHeight(h.system,id);if(level<=c.floor)return null;return {basin:id,level,floor:c.floor,depth:Math.max(0,level-q.h),submerged:q.h<level};}return null;}
 function routeAt(h,r){
@@ -131,7 +141,7 @@ export function commandRiftSurvey(h,position,site,visible=()=>true){
  else {if(progress.complete)return 'already-surveyed';if(!progress.archive||!progress.gallery)return 'survey-incomplete';progress.complete=true;}
  return null;
 }
-export function projectRiftHydrology(h){return h?{profile:RIFT_PROFILE,levels:Object.fromEntries([...h.system.basins.keys()].map(id=>[id,Math.round(floodHeight(h.system,id)*100)/100])),energyKJ:Math.round(h.energyKJ),enabled:h.system.switches.get('archive-drain'),progress:{...h.progress},status:h.system.status.get('archive-drain')??'off',galleryEnabled:h.system.switches.get('gallery-drain'),galleryStatus:h.system.status.get('gallery-drain')??'off',extension:{...h.extension,route:{depth:Math.round(riftLowerRouteStatus(h).depth*100)/100,unsafe:riftLowerRouteStatus(h).unsafe}},routes:riftRouteStatus(h).map(r=>({id:r.id,basin:r.basin,depth:Math.round(r.depth*100)/100,unsafe:r.unsafe}))}:null;}
+export function projectRiftHydrology(h){return h?{profile:RIFT_PROFILE,levels:Object.fromEntries([...h.system.basins.keys()].map(id=>[id,Math.round(floodHeight(h.system,id)*100)/100])),energyKJ:Math.round(h.energyKJ),reserveKJ:RIFT_RESERVE_KJ,serviceCellKJ:RIFT_SERVICE_CELL_KJ,serviceCells:h.serviceCells??0,roomForCell:h.energyKJ<=RIFT_RESERVE_KJ-RIFT_SERVICE_CELL_KJ+1e-6,enabled:h.system.switches.get('archive-drain'),progress:{...h.progress},status:h.system.status.get('archive-drain')??'off',galleryEnabled:h.system.switches.get('gallery-drain'),galleryStatus:h.system.status.get('gallery-drain')??'off',extension:{...h.extension,route:{depth:Math.round(riftLowerRouteStatus(h).depth*100)/100,unsafe:riftLowerRouteStatus(h).unsafe}},routes:riftRouteStatus(h).map(r=>({id:r.id,basin:r.basin,depth:Math.round(r.depth*100)/100,unsafe:r.unsafe}))}:null;}
 
 const RIFT_SURVEY_STEPS=Object.freeze([
  ['pumpUsed','Управление водосбором','Запусти местный насос','Найди вход водосбора и подойди к пульту.'],
