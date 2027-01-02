@@ -2,6 +2,7 @@ import {gridFaceAt} from '../simulation/volume-grid.js';
 import {assemblyRecipe} from '../simulation/materials.js';
 import { slots } from '../simulation/factory.js';
 import { resourceKeys,conveyorResources } from '../simulation/inventory.js';
+import {VOLUME_AUTO_WITNESS_FIELDS} from '../simulation/volume-auto-witness.js';
 
 // Exostratum 0.1.0: the wire format contains only the spherical world.
 export const PROTOCOL_VERSION = 63;
@@ -59,7 +60,7 @@ export const playerFields = [
 ];
 export const unitFields = [
   'kind', 'volumeGrid', 'x', 'y', 'w', 'h', 'dir', 'portLane', 'inDir', 'powered', 'enabled', 'industryHeld', 'elapsed',
-  'hp', 'maxHp', 'thermalD', 'flashUntil', 'aimAngle', 'filter', 'process','missionStage', ...resourceKeys,
+  'hp', 'maxHp', 'thermalD', 'flashUntil', 'aimAngle', 'filter', 'process','missionStage', ...resourceKeys,...Object.values(VOLUME_AUTO_WITNESS_FIELDS),
 ];
 export const naturalFields = ['hp', 'flashUntil'];
 export const matchFields = ['epoch', 'time', 'solarClock', 'phase', 'wave', 'nextWaveAt', 'coreHealth', 'online', 'powerOverride', 'hasCore', 'threatLevel'];

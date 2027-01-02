@@ -1,5 +1,6 @@
 import {riftSurveyStages,riftSurveyGuidance} from '../shared/simulation/volume-rift-facility.js';
 import {VOLUME_MISSION_STAGES,VOLUME_MISSION_COUNTDOWN_MS,missionStateOf,volumeMissionStageStatus,volumeMissionYardUnlocked,volumeMissionReadiness} from '../shared/simulation/volume-mission-yard.js';
+import {displayedVolumeWitness,VOLUME_AUTO_WITNESS_FIELDS} from '../shared/simulation/volume-auto-witness.js';
 import {volumeHaulUnlocked} from '../shared/simulation/volume-haul-match.js';
 import {VOLUME_FIELD_GEAR,volumeFieldGearState} from '../shared/simulation/volume-field-gear.js';
 import {volumeProgrammeStages,volumeSteelUnlocked} from '../shared/simulation/volume-programme.js';
@@ -487,8 +488,10 @@ export function setupUI(scene,{bag=soloBag,dispatch}={}){
       const k=row.dataset.resource,accepts=acceptsDeposit(p,k);
       setText(row.querySelector('[data-player]'),bag[k]??0);
       setText(row.querySelector('[data-machine]'),(p[k]??0)+(s.sharedCargo?'':' / '+capacity(p,k)));
-      setText(row.querySelector('[data-role]'),p.kind==='crate'?'Хранение':p.kind==='belt'?'Перенос':p.kind==='cooler'?'Теплоноситель':accepts?'Вход':p.kind==='assembler'?'Буфер / выход':'Выход');
-      row.querySelector('[data-take]').disabled=!(p[k]>0)||(k==='medgel'&&(bag.medgel??0)>=FIELD_MEDGEL_LIMIT);
+      const tagged=displayedVolumeWitness(p,k),role=p.kind==='crate'?'Хранение':p.kind==='belt'?'Перенос':p.kind==='cooler'?'Теплоноситель':accepts?'Вход':p.kind==='assembler'?'Буфер / выход':'Выход';
+      setText(row.querySelector('[data-role]'),role+(tagged!==null&&(k!=='iron'&&p[k]>0||tagged>0)?' · Авто '+tagged+'/'+(p[k]??0):''));
+      const take=row.querySelector('[data-take]');take.title=tagged>0?'Изъятый материал потеряет автоматическое происхождение. В буфере авто: '+tagged+' ед.':'Забрать в рюкзак';
+      take.disabled=!(p[k]>0)||(k==='medgel'&&(bag.medgel??0)>=FIELD_MEDGEL_LIMIT);
       row.querySelector('[data-put]').hidden=!accepts;
       row.querySelector('[data-put]').disabled=!(bag[k]>0&&freeCapacity(p,k)>0);
     }
@@ -496,6 +499,7 @@ export function setupUI(scene,{bag=soloBag,dispatch}={}){
       const selected=button.dataset.count===(transferAmount===Infinity?'all':String(transferAmount));
       button.classList.toggle('selected',selected);button.setAttribute('aria-pressed',String(selected));
     }
+    el('take-all').title=Object.keys(VOLUME_AUTO_WITNESS_FIELDS).some(k=>(displayedVolumeWitness(p,k)??0)>0)?'Ручное изъятие снимет автоматическое происхождение сырья.':'Забрать всё в рюкзак';
     el('take-all').disabled=!machineResources(p).some(k=>p[k]>0&&(k!=='medgel'||(bag.medgel??0)<FIELD_MEDGEL_LIMIT));
   }
   scene.openMachine=p=>{

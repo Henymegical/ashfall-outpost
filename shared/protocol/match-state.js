@@ -2,6 +2,7 @@ import {projectRiftHydrology} from '../simulation/volume-rift-facility.js';
 import {projectVolumeHaul} from '../simulation/volume-haul-match.js';
 import {projectVolumeEnemy,projectVolumeShot,projectVolumeEcology} from '../simulation/volume-combat.js';
 import {isVolumeIndustryHeld} from '../simulation/volume-industry-hold.js';
+import {volumeAutoWitnessAmount} from '../simulation/volume-auto-witness.js';
 import {projectVolumeActor} from '../simulation/volume-match.js';
 import { PROTOCOL_VERSION } from './index.js';
 import { naturalResources, propId } from '../simulation/world.js';
@@ -19,6 +20,9 @@ export function projectedUnitValue(unit,key){
   case 'aimAngle':return unit.aimAngle??0;
   case 'filter':return unit.filter??'ore';
   case 'process':return unit.process??'';
+  case 'witnessHematite':return volumeAutoWitnessAmount(unit,'hematite');
+  case 'witnessGraphite':return volumeAutoWitnessAmount(unit,'resonite');
+  case 'witnessIron':return volumeAutoWitnessAmount(unit,'iron');
   default:return unit[key];
  }
 }
@@ -60,6 +64,7 @@ export function projectMatch(match,{includeUnits=true}={}) {
     units: includeUnits?Object.fromEntries([...match.unitsById].map(([id,unit])=>[id,{
       ...unit,industryHeld:projectedUnitValue(unit,'industryHeld'),elapsed:projectedUnitValue(unit,'elapsed'),thermalD:projectedUnitValue(unit,'thermalD'),volumeGrid:projectedUnitValue(unit,'volumeGrid'),inDir:projectedUnitValue(unit,'inDir'),
       flashUntil:projectedUnitValue(unit,'flashUntil'),aimAngle:projectedUnitValue(unit,'aimAngle'),filter:projectedUnitValue(unit,'filter'),process:projectedUnitValue(unit,'process'),
+      witnessHematite:projectedUnitValue(unit,'witnessHematite'),witnessGraphite:projectedUnitValue(unit,'witnessGraphite'),witnessIron:projectedUnitValue(unit,'witnessIron'),
     }])):null,
     natural: {...Object.fromEntries([...(match.volumeNaturalOverrides??[])].map(([id,hp])=>[id,{hp,flashUntil:0}])),...Object.fromEntries([...match.natureById].filter(([, prop]) => prop.hp !== (naturalResources[prop.kind]?.hp??prop.hp)).map(([id, prop]) => [id, { hp: prop.hp, flashUntil: prop.flashUntil ?? 0 }]))},
     reserves: {...Object.fromEntries(match.oreCells.map(cell => [propId(cell), cell.reserve]))},

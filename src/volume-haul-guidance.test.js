@@ -49,3 +49,10 @@ test('a connected iron chain warns about wrong furnace recipe, exact next batch 
  feeder.hematite=1;furnace.resonite=1;assert.match(volumeHaulFactoryGuidance(station,units,p),/Сырьё для следующей порции есть/);
  out.ore=120;furnace.iron=1;assert.match(volumeHaulFactoryGuidance(station,units,p),/выход железа заполнен/);
 });
+test('certified ingredients are distinguished from manual stock and older snapshots do not invent provenance',()=>{
+ const make=(...a)=>Object.assign(unit(...a),{powered:true}),station=make('freight',3200,3008,0),raw=make('crate',3264,3008,0),feeder=make('feeder',3264,3040,1),furnace=make('furnace',3264,3072,1),belt=make('belt',3264,3136,1),out=make('crate',3264,3168,0),p={autoHauled:15,autoHematiteDelivered:4,autoIronDelivered:0},units=[station,raw,feeder,furnace,belt,out];feeder.filter='auto';furnace.filter='iron';raw.hematite=2;raw.resonite=1;
+ assert.doesNotMatch(volumeHaulFactoryGuidance(station,units,p),/Из них авто/);
+ for(const u of [raw,feeder,furnace])Object.assign(u,{witnessHematite:0,witnessGraphite:0});raw.witnessHematite=1;raw.witnessGraphite=1;
+ assert.match(volumeHaulFactoryGuidance(station,units,p),/Из них авто: 1\/1.*не хватает 1 автоматического гематита/);
+ raw.witnessHematite=2;assert.match(volumeHaulFactoryGuidance(station,units,p),/Из них авто: 2\/1.*Сырьё для следующей порции есть/);
+});
