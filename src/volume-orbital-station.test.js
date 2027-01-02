@@ -30,3 +30,13 @@ test('medical service and installation are physical engineering-terminal actions
 test('scientific archive transmission is available only at the physical navigation terminal while docked',()=>{
  assert.equal(orbitalStationActionAllowed('docked','nav','archive'),true);for(const terminal of ['cargo','engineering','dock',null])assert.equal(orbitalStationActionAllowed('docked',terminal,'archive'),false);for(const phase of ['arriving','cleared'])assert.equal(orbitalStationActionAllowed(phase,'nav','archive'),false);
 });
+test('undeployed capsule cannot use or walk into free station, and deployment opens the deck',()=>{
+ const p=createOrbitalWalker(),cargo=ORBITAL_TERMINALS.find(x=>x.id==='cargo');
+ assert.equal(orbitalStationActionAllowed('arriving','dock','deploy',false),true);
+ assert.equal(orbitalStationActionAllowed('arriving','dock','dock',false),false);
+ assert.equal(orbitalStationActionAllowed('docked','cargo','deposit',false),false);
+ assert.deepEqual(orbitalWalkRoute(p,cargo,false),[]);
+ for(let i=0;i<1000;i++)stepOrbitalWalker(p,1,0,16,false);
+ assert.ok(p.x<=133);
+ assert.ok(orbitalWalkRoute(p,cargo,true).length>0);
+});

@@ -10,7 +10,7 @@ import {totalBasinWater} from '../shared/simulation/volume-hydrology.js';
 import {volumeDistanceToFootprint} from '../shared/simulation/volume-grid.js';
 import {vlength,vsub,vscale,vnorm,vadd,vdot,volumeDepth} from '../shared/simulation/planet-volume.js';
 const [source,dest]=process.argv.slice(2);if(!source||!dest)throw Error('Provide actual completed source save and separate destination path');
-const origin=JSON.parse(await readFile(source,'utf8'));assert.ok(!origin.powerOverride&&!origin.research.volume.testAccess);const root=origin.seed,seed=campaignRiftSeed(root),c=createVolumeCampaign(root,origin);assert.ok(c);
+const origin=JSON.parse(await readFile(source,'utf8'));assert.ok(!origin.powerOverride&&!origin.research.volume.testAccess);const root=origin.seed,seed=campaignRiftSeed(root),c=createVolumeCampaign(root,origin);assert.ok(c);c.station={storage:{},visits:0}; // legacy pre-starter station regression
 const fresh=createMatch(0,seed,{volume:true,raw:{volumeWorld:{profile:RIFT_PROFILE}}});addPlayer(fresh,'local');let campaign=beginCampaignTransit(c,{serial:0,from:'origin',save:origin,destination:serializeVolumeMatch(fresh),cargo:{}}).campaign;
 for(const action of ['dock','clear','arrive']){const result=orbitalCampaignAction(campaign,{serial:campaign.serial,action});assert.equal(result.error,null);campaign=result.campaign;}assert.equal(campaign.active,'rift');
 const match=createMatch(0,seed,{volume:true,raw:campaign.worlds.rift}),player=addPlayer(match,'local'),a=player.volumeActor,w=match.volumeWorld,f=w.riftFacility,h=match.riftHydrology;let seq=player.volumeMove.seq,id=Math.max(0,player.volumeLastAction)+1,ticks=0;

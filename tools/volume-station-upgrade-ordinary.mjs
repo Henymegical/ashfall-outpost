@@ -10,7 +10,7 @@ import {createOrbitalWalker,orbitalWalkRoute,stepOrbitalRoute,orbitalTerminalNea
 const [file,output]=process.argv.slice(2);if(!file||!output)throw Error('Provide actual station-components save and separate output');
 const source=JSON.parse(await readFile(file,'utf8')),root=source.seed;assert.ok(!source.powerOverride&&!source.research.volume.testAccess);
 const m=createMatch(0,campaignRiftSeed(root),{volume:true,raw:{volumeWorld:{profile:RIFT_PROFILE}}});addPlayer(m,'local');const dest=serializeVolumeMatch(m);
-let c=createVolumeCampaign(root,source),p;assert.ok(c);
+let c=createVolumeCampaign(root,source),p;assert.ok(c);c.station={storage:{},visits:0}; // legacy pre-starter station regression
 const reload=()=>{c=readVolumeCampaign(JSON.parse(JSON.stringify(c)),root);assert.ok(c);};
 const walk=id=>{const route=orbitalWalkRoute(p,ORBITAL_TERMINALS.find(t=>t.id===id));assert.ok(route.length);for(let n=0;n<1200&&route.length;n++)stepOrbitalRoute(p,route,16);assert.equal(route.length,0);assert.equal(orbitalTerminalNear(p),id);};
 const act=(action,fields={})=>{assert.ok(orbitalStationActionAllowed(c.transit.phase,orbitalTerminalNear(p),action==='upgrade'?'upgrade-'+fields.module:action));const r=orbitalCampaignAction(c,{serial:c.serial,action,...fields});assert.equal(r.error,null);c=r.campaign;reload();};

@@ -7,9 +7,11 @@ export const ORBITAL_MODULES=Object.freeze({
  carrier:Object.freeze({name:'Грузовой модуль',cost:Object.freeze({mechanism:2,cell:1}),requires:'warehouse'}),
  medical:Object.freeze({name:'Медицинский модуль',cost:Object.freeze({iron:2,metal:2,cell:1}),requires:null})
 });
+export const ORBITAL_STARTER_COST=Object.freeze({structuralFrame:1,metal:2,mechanism:1,cell:1});
+export const campaignNeedsStarter=c=>c?.station?.built===false||(!c?.station&&!c?.ledger?.length);
 export const ORBITAL_MEDICAL_COST=Object.freeze({fiber:1,water:1}),ORBITAL_HEAL=25;
 export const campaignCargoCapacity=c=>c?.station?.modules?.carrier===true?12:CAMPAIGN_CARGO_LIMIT;
-export const orbitalStorageCapacity=s=>s?.modules?.warehouse===true?96:ORBITAL_STORAGE_LIMIT;
+export const orbitalStorageCapacity=s=>s?.modules?.warehouse===true?96:s?.built===false?0:s?.starter===true?24:ORBITAL_STORAGE_LIMIT;
 export const campaignRiftSeed=root=>(Number(root)^0x91c4bf27)>>>0;
 export const validCampaignSave=(s,seed)=>s?.version===2&&s.seed===seed&&s.volumeWorld?.seed===seed&&s.players?.local?.bag&&Array.isArray(s.units);
 const ordinaryDeparture=s=>Boolean(s?.research?.volume?.firstDeparture===1&&!s.research.volume.testAccess&&s.units.some(u=>u.kind==='missionyard'&&u.process==='departed'));
@@ -71,7 +73,7 @@ const validManifest=(bag,limit)=>bag!==null&&typeof bag==='object'&&!Array.isArr
 const total=bag=>Object.values(bag).reduce((a,b)=>a+b,0);
 const validModules=m=>m===undefined||m!==null&&typeof m==='object'&&!Array.isArray(m)&&Object.entries(m).every(([k,v])=>Object.hasOwn(ORBITAL_MODULES,k)&&typeof v==='boolean')&&(!m.carrier||m.warehouse===true);
 const validArchive=a=>a===undefined||a!==null&&typeof a==='object'&&!Array.isArray(a)&&Object.keys(a).every(k=>['survey','lower'].includes(k))&&typeof a.survey==='boolean'&&typeof a.lower==='boolean'&&(!a.lower||a.survey);
-const validStation=s=>s&&validModules(s.modules)&&validArchive(s.archive)&&validManifest(s.storage,orbitalStorageCapacity(s))&&Number.isSafeInteger(s.visits)&&s.visits>=0;
+const validStation=s=>s&&(s.built===undefined||typeof s.built==='boolean')&&(s.starter===undefined||s.starter===true&&s.built===true)&&(s.built!==false||!Object.values(s.modules??{}).some(Boolean)&&!s.archive&&!s.visits)&&validModules(s.modules)&&validArchive(s.archive)&&validManifest(s.storage,orbitalStorageCapacity(s))&&Number.isSafeInteger(s.visits)&&s.visits>=0;
 // Survey data can be brought from the actual completed local Rift mission,
 // including by explorers who already flew home before this station feature.
 // A report is an independent persistent archive, not a duplicated reward.
@@ -81,8 +83,8 @@ export function campaignRiftArchiveStatus(c){
  const availableLower=Boolean(availableSurvey&&['started','cleared','sample','complete'].every(k=>r?.extension?.[k]===true));
  return {survey:archive.survey,lower:archive.lower,availableSurvey,availableLower,pending:availableSurvey&&!archive.survey||availableLower&&!archive.lower};
 }
-const validTransit=c=>{const t=c.transit;return t&&t.from===c.active&&t.to===otherWorld(t.from)&&Number.isSafeInteger(t.id)&&t.id>0&&t.id<=c.serial&&['arriving','docked','cleared'].includes(t.phase)&&validManifest(t.cargo,campaignCargoCapacity(c))&&(t.traveler===undefined||validTraveler(t.traveler))&&validStation(c.station)&&validCampaignSave(c.worlds[t.to],t.to==='origin'?c.root:campaignRiftSeed(c.root));};
-const stationFor=c=>c.station??{storage:{},visits:0};
+const validTransit=c=>{const t=c.transit;return t&&t.from===c.active&&t.to===otherWorld(t.from)&&Number.isSafeInteger(t.id)&&t.id>0&&t.id<=c.serial&&['arriving','docked','cleared'].includes(t.phase)&&validManifest(t.cargo,campaignCargoCapacity(c))&&(t.traveler===undefined||validTraveler(t.traveler))&&validStation(c.station)&&(c.station.built===false?t.starterModule===true&&t.from==='origin'&&t.phase==='arriving':t.starterModule===undefined)&&validCampaignSave(c.worlds[t.to],t.to==='origin'?c.root:campaignRiftSeed(c.root));};
+const stationFor=c=>c.station??{storage:{},visits:0,...(campaignNeedsStarter(c)?{built:false}:{})};
 const add=(bag,k,n)=>{const amount=(bag[k]??0)+n;if(!Number.isSafeInteger(amount)||amount<0)return false;if(amount)bag[k]=amount;else delete bag[k];return true;};
 const error=reason=>({error:reason});
 export function beginCampaignTransit(campaign,{serial,from,save,destination,cargo={}}){
@@ -90,12 +92,23 @@ export function beginCampaignTransit(campaign,{serial,from,save,destination,carg
  // Reuse the exact existing transfer validator but escrow instead of credit.
  const checked=transferCampaign(campaign,{serial,from,save,destination,cargo});if(checked.error)return checked;
  const to=otherWorld(from),next=checked.campaign,manifest=copy(next.ledger.at(-1).cargo);
- next.active=from;next.ledger=copy(campaign.ledger);next.worlds[to]=copy(campaign.worlds[to]??destination);next.station=copy(stationFor(campaign));next.transit={id:next.serial,from,to,phase:'arriving',cargo:manifest,traveler:travelerFromSave(next.worlds[from])};return {error:null,campaign:next};
+ next.active=from;next.ledger=copy(campaign.ledger);next.worlds[to]=copy(campaign.worlds[to]??destination);next.station=copy(stationFor(campaign));next.transit={id:next.serial,from,to,phase:'arriving',cargo:manifest,traveler:travelerFromSave(next.worlds[from])};
+ if(next.station.built===false){
+  if(from!=='origin')return error('starter-required');
+  const bag=next.worlds[from].players.local.bag;
+  if(Object.entries(ORBITAL_STARTER_COST).some(([k,n])=>!Number.isSafeInteger(bag[k])||bag[k]<n))return error('starter-components');
+  for(const [k,n] of Object.entries(ORBITAL_STARTER_COST))bag[k]-=n;
+  next.transit.starterModule=true;
+ }return {error:null,campaign:next};
 }
 export function orbitalCampaignAction(campaign,{serial,action,resource,quantity,module}){
  if(!campaign||campaign.serial!==serial||!campaign.transit)return error('stale-transit');if(!validTransit(campaign))return error('invalid-transit');
  const c=copy(campaign),t=c.transit,s=c.station;t.traveler??=travelerFromSave(c.worlds[t.from]);if(!validTraveler(t.traveler))return error('traveler-incapacitated');
- if(action==='dock'){
+ if(s.built===false&&!['deploy','return'].includes(action))return error('starter-required');
+ if(action==='deploy'){
+  if(s.built!==false||t.phase!=='arriving'||t.starterModule!==true)return error('wrong-phase');
+  s.built=true;s.starter=true;delete t.starterModule;t.phase='docked';s.visits++;
+ }else if(action==='dock'){
   if(t.phase!=='arriving')return error('wrong-phase');t.phase='docked';s.visits++;
  }else if(action==='deposit'||action==='withdraw'){
   if(t.phase!=='docked')return error('wrong-phase');if(!cargoKeys.includes(resource)||!Number.isSafeInteger(quantity)||quantity<1)return error('invalid-cargo');
@@ -125,6 +138,9 @@ export function orbitalCampaignAction(campaign,{serial,action,resource,quantity,
   if(action==='arrive'&&t.phase!=='cleared')return error('wrong-phase');
   const target=action==='arrive'?t.to:t.from,bag=c.worlds[target].players.local.bag;
   for(const [k,n] of Object.entries(t.cargo)){const prior=bag[k]??0;if(!Number.isSafeInteger(prior)||prior<0||!Number.isSafeInteger(prior+n))return error('invalid-cargo');bag[k]=prior+n;}
+  if(action==='return'&&t.starterModule===true){
+   for(const [k,n] of Object.entries(ORBITAL_STARTER_COST)){const prior=bag[k]??0;if(!Number.isSafeInteger(prior)||prior<0||!Number.isSafeInteger(prior+n))return error('invalid-cargo');bag[k]=prior+n;}
+  }
   carryTraveler(c.worlds[target],t.traveler);c.active=target;c.transit=null;c.ledger=[...c.ledger,{id:c.serial+1,from:t.from,to:target,cargo:t.cargo,station:true}].slice(-64);
  }else return error('unavailable');
  c.serial++;return {error:null,campaign:c};

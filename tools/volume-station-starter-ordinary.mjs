@@ -1,0 +1,26 @@
+// Use the real ordinary station-starter-kit campaign checkpoint, not a fixture.
+import assert from 'node:assert/strict';
+import {readFile,writeFile} from 'node:fs/promises';
+import {createVolumeCampaign,campaignRiftSeed,beginCampaignTransit,orbitalCampaignAction,readVolumeCampaign,ORBITAL_STARTER_COST,orbitalStorageCapacity} from '../shared/simulation/volume-campaign.js';
+import {createMatch,addPlayer} from '../shared/simulation/match.js';
+import {serializeVolumeMatch} from '../shared/simulation/volume-match.js';
+import {RIFT_PROFILE} from '../shared/simulation/volume-rift-facility.js';
+import {createOrbitalWalker,orbitalStationActionAllowed,orbitalTerminalNear,orbitalWalkRoute,stepOrbitalRoute,ORBITAL_TERMINALS} from '../src/volume-orbital-station.js';
+const [file,output]=process.argv.slice(2);if(!file||!output)throw Error('Provide actual station-starter-kit save and separate output');
+const source=JSON.parse(await readFile(file,'utf8')),root=source.seed;assert.ok(!source.powerOverride&&!source.research.volume.testAccess);
+const fresh=createMatch(0,campaignRiftSeed(root),{volume:true,raw:{volumeWorld:{profile:RIFT_PROFILE}}});addPlayer(fresh,'local');const dest=serializeVolumeMatch(fresh);
+let c=createVolumeCampaign(root,source),p,steps=0;assert.ok(c);
+const reload=()=>{c=readVolumeCampaign(JSON.parse(JSON.stringify(c)),root);assert.ok(c);};
+const begin=cargo=>{const r=beginCampaignTransit(c,{serial:c.serial,from:c.active,save:c.worlds[c.active],destination:dest,cargo});assert.equal(r.error,null);c=r.campaign;reload();p=createOrbitalWalker();};
+const walk=id=>{const built=c.station.built!==false,route=orbitalWalkRoute(p,ORBITAL_TERMINALS.find(t=>t.id===id),built);assert.ok(route.length);for(let n=0;n<1500&&route.length;n++){stepOrbitalRoute(p,route,16,built);steps++;}assert.equal(route.length,0);assert.equal(orbitalTerminalNear(p),id);};
+const act=(action,fields={})=>{assert.ok(orbitalStationActionAllowed(c.transit.phase,orbitalTerminalNear(p),action,c.station.built!==false));const r=orbitalCampaignAction(c,{serial:c.serial,action,...fields});assert.equal(r.error,null);c=r.campaign;reload();};
+const prior=source.players.local.bag,manifest={stone:8};
+for(const [k,n] of Object.entries(ORBITAL_STARTER_COST))assert.ok(prior[k]>=n);
+begin(manifest);assert.equal(c.station.built,false);assert.equal(orbitalStorageCapacity(c.station),0);
+assert.deepEqual(orbitalWalkRoute(p,ORBITAL_TERMINALS.find(t=>t.id==='cargo'),false),[]);
+for(const action of ['dock','clear','arrive'])assert.equal(orbitalCampaignAction(c,{serial:c.serial,action}).error,'starter-required');
+act('return');for(const [k,n] of Object.entries(ORBITAL_STARTER_COST))assert.equal(c.worlds.origin.players.local.bag[k],prior[k]);
+begin(manifest);act('deploy');assert.equal(orbitalStorageCapacity(c.station),24);for(const [k,n] of Object.entries(ORBITAL_STARTER_COST))assert.equal(c.worlds.origin.players.local.bag[k],prior[k]-n);
+walk('cargo');act('deposit',{resource:'stone',quantity:3});walk('nav');act('clear');act('arrive');assert.equal(c.active,'rift');assert.equal(c.worlds.rift.players.local.bag.stone,dest.players.local.bag.stone+5);
+begin({stone:2});act('dock');walk('cargo');act('withdraw',{resource:'stone',quantity:3});walk('nav');act('clear');act('arrive');assert.equal(c.active,'origin');assert.equal(c.worlds.origin.players.local.bag.stone,prior.stone-3);assert.equal(c.worlds.rift.players.local.bag.stone,dest.players.local.bag.stone+3);assert.deepEqual(c.station.storage,{});assert.deepEqual(c.worlds.origin.units,source.units);assert.deepEqual(c.worlds.origin.volumeWorld,source.volumeWorld);
+await writeFile(output,JSON.stringify(c));console.log('ORDINARY_STARTER_PASS',JSON.stringify({root,steps,cost:ORBITAL_STARTER_COST,visits:c.station.visits,storageCapacity:orbitalStorageCapacity(c.station),originCore:c.worlds.origin.coreHealth,health:c.worlds.origin.players.local.actor.health,ledger:c.ledger.length}));
