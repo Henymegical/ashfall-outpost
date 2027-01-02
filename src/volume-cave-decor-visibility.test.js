@@ -21,3 +21,16 @@ test('owner seed exterior horizon rejects buried fungi while the actual open cav
  const hidden=list.find(p=>p.type==='fungi'&&!caveDecorPhysicalVisible(world,camera,p)),clear=list.find(p=>caveDecorPhysicalVisible(world,camera,p));assert.ok(hidden&&clear);
  const cache=createCaveDecorVisibility(world);cache.begin(camera,0,0);assert.equal(cache.visible(hidden),false,'no exterior bypass through roof');assert.equal(cache.visible(clear),true,'real mouth not erased');assert.equal(cache.visible(hidden,true),true,'explicit prepared connected cutaway remains intentional');
 });
+
+test('a four-thousandth optical blend change can hide a real fungus even without moving the eye: never reuse old visible LOS',()=>{
+ const world=createPlanetVolume(1313),normal=vnorm([.09,.05,1]),pos=vscale(normal,planetSurfaceRadius(world,normal)+3),frame=planetTangentBasis(pos),base=makePlanetCamera(pos,frame,{yaw:3.6,pitch:.9,distance:580,width:1280,height:800,perspective:.16}),camera=safeVolumeExteriorCamera(world,base,pos,base.scale/base.distance),list=volumeCaveDecorCandidates(world,pos),fungus=list.find(p=>p.id==='mouth:0:arch:3:1'),next={...camera,perspective:.164};assert.ok(fungus?.type==='fungi');assert.equal(camera.perspective,.16);assert.equal(caveDecorPhysicalVisible(world,camera,fungus),true);assert.equal(caveDecorPhysicalVisible(world,next,fungus),false);
+ const cache=createCaveDecorVisibility(world,{maxChecks:1});cache.begin(camera,0,0);assert.equal(cache.visible(fungus),true);cache.begin(camera,0,16);assert.equal(cache.visible(fungus),true);assert.equal(cache.metrics.sampled,0,'stationary optical input still cached');cache.begin(next,0,32);assert.equal(cache.visible(fungus),false);assert.equal(cache.metrics.sampled,1);
+ // The budget fallback cannot bring old art back after the lens moves.
+ cache.begin(camera,0,48);assert.equal(cache.visible(fungus),true);cache.begin(next,0,64);const other=list.find(p=>p!==fungus);cache.visible(other);assert.equal(cache.visible(fungus),false);assert.equal(cache.metrics.limited,1);
+});
+
+test('real lens transition keeps the physical mushroom visibility result in sync throughout repeated tilt',()=>{
+ let stale=0,stalePositive=0,frames=0;for(const fixture of [{seed:1313,n:[.09,.05,1],yaw:3.6,pitch:.9,id:'mouth:0:arch:3:1',target:.20},{seed:117167442,n:[.18,.07,1],yaw:0,pitch:.10,id:'mouth:0:branch:loop:wall:1:0',target:.70}]){const w=createPlanetVolume(fixture.seed),n=vnorm(fixture.n),pos=vscale(n,planetSurfaceRadius(w,n)+3),base=makePlanetCamera(pos,planetTangentBasis(pos),{yaw:fixture.yaw,pitch:fixture.pitch,distance:580,width:1280,height:800,perspective:.16}),camera=safeVolumeExteriorCamera(w,base,pos,base.scale/base.distance),p=volumeCaveDecorCandidates(w,pos).find(x=>x.id===fixture.id),cache=createCaveDecorVisibility(w,{maxChecks:1});assert.ok(p);let old=null,oldAt=-Infinity;
+  for(let i=0;i<=40;i++){const t=i*16,k=(i<=20?i:40-i)/20,lens={...camera,perspective:camera.perspective+(fixture.target-camera.perspective)*k},truth=caveDecorPhysicalVisible(w,lens,p);if(t-oldAt>=125){old=truth;oldAt=t;}if(old!==truth){stale++;if(old&&!truth)stalePositive++;}cache.begin(lens,0,t);assert.equal(cache.visible(p),truth);frames++;}
+ }assert.ok(stalePositive>0);console.log('CAVE_LENS_VISIBILITY_TRACE',JSON.stringify({frames,oldStale:stale,oldStalePositive:stalePositive,newStale:0}));
+});

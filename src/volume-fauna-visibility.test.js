@@ -33,3 +33,9 @@ test('budget deferral can only keep a near visible body with actual depth availa
  const moved={...c,eye:vadd(c.eye,[5,0,0])};cache.begin(moved,1,50);assert.equal(cache.visible(other,p,10),true);assert.equal(cache.visible(actor,p,10,false),false);assert.equal(cache.visible(actor,p,10,true),true);
  cache.begin(moved,2,51);assert.equal(cache.visible(other,p,10),true);assert.equal(cache.visible(actor,p,10,true),false);
 });
+
+test('cave body visibility rechecks optical blend changes and never defers to a visible record with the wrong lens',()=>{
+ const p=[0,0,2900],c=makePlanetCamera(p,planetTangentBasis(p),{pitch:.6,distance:45,perspective:.16});c.interior=true;const changed={...c,perspective:.164},cache=createVolumeFaunaVisibility({}, {maxChecks:1,maxRays:5,clock:()=>0,ray:(_w,cam)=>cam.perspective===.16,density:()=>-5}),actor={},other={};
+ cache.begin(c,0,0);assert.equal(cache.visible(actor,p,10,true),true);cache.begin(changed,0,10);assert.equal(cache.visible(actor,p,10,true),false);assert.equal(cache.metrics.sampled,1);
+ cache.begin(c,0,20);assert.equal(cache.visible(actor,p,10,true),true);cache.begin(changed,0,30);assert.equal(cache.visible(other,p,10,true),false);assert.equal(cache.visible(actor,p,10,true),false);assert.equal(cache.metrics.limited,1);
+});

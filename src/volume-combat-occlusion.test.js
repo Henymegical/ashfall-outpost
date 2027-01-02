@@ -26,3 +26,8 @@ test('a point in a real nearby air pocket cannot expose combat UI through interv
  assert.equal(visibility.visible(open),true);assert.equal(visibility.visible(hidden),false);
  assert.equal(visibility.segment(open,hidden),false);
 });
+
+test('combat overlay rays cannot be reused after near clipping, blend or parallel origin changes',()=>{
+ let calls=0;const q=createVolumeCombatOcclusion({}, {ray:()=>{calls++;return true;}}),c={...cam,perspective:.16,distance:50,near:.2,far:680,right:[0,1,0],up:[0,0,1]};const p=[0,0,2900];q.begin(c,0,0);assert.ok(q.visible(p));q.begin(c,0,1);assert.ok(q.visible(p));assert.equal(calls,1);
+ q.begin({...c,perspective:.164},0,2);assert.ok(q.visible(p));assert.equal(calls,2);q.begin({...c,near:.01},0,3);assert.ok(q.visible(p));assert.equal(calls,3);q.begin({...c,distance:55},0,4);assert.ok(q.visible(p));assert.equal(calls,4);q.begin({...c,far:500},0,5);assert.ok(q.visible(p));assert.equal(calls,5);
+});
