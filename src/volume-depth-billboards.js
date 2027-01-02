@@ -1,6 +1,6 @@
 import {volumeClipDepthGLSL} from './volume-projection-depth.js';
 import {caveHeadShadowGLSL,bindCaveHeadLighting,CAVE_HEAD_LIGHT_UNIFORMS} from './volume-cave-head-shadow.js';
-import {vnorm,vscale,vadd,vsub,vdot} from '../shared/simulation/planet-volume.js';
+import {vnorm,vscale,vadd,vsub,vdot,vlength} from '../shared/simulation/planet-volume.js';
 import {projectPlanetPoint} from '../shared/simulation/planet-camera.js';
 
 // Every flora pixel uses the same depth buffer as the actual stone, including
@@ -21,7 +21,35 @@ export function volumeBillboardQuad(camera,p,bounds=CAVE_ART_BOUNDS){
 // physical rooted height instead of pushing its plane up to 64 world units
 // across an unrelated cave wall. Only a tiny contact correction is allowed.
 export const CAVE_SUPPORT_DEPTH_LIMIT=38;
+// In a real close third-person cave view the plant is upright in the world:
+// only its azimuth follows the eye. A spherical screen-facing card would
+// otherwise slide across the eye plane as a giant flat foreground sheet.
+export function volumePhysicalCaveBillboard(camera,p,bounds=CAVE_ART_BOUNDS){
+ const radial=vnorm(p),anchor=vadd(p,vscale(radial,1.8));
+ const towardsEye=vsub(camera.eye,p);
+ let lateral=[radial[1]*towardsEye[2]-radial[2]*towardsEye[1],radial[2]*towardsEye[0]-radial[0]*towardsEye[2],radial[0]*towardsEye[1]-radial[1]*towardsEye[0]];
+ if(vlength(lateral)<1e-5)lateral=vsub(camera.right,vscale(radial,vdot(camera.right,radial)));
+ if(vlength(lateral)<1e-5){const axis=Math.abs(radial[2])<.9?[0,0,1]:[1,0,0];lateral=vsub(axis,vscale(radial,vdot(axis,radial)));}
+ const right=vscale(vnorm(lateral),vdot(lateral,camera.right)<0?-1:1);
+ const at=(x,y)=>[...vadd(anchor,vadd(vscale(right,x),vscale(radial,-y))),(x-bounds.left)/(bounds.right-bounds.left),(y-bounds.top)/(bounds.bottom-bounds.top),0];
+ const xs=[bounds.left,(bounds.left+bounds.right)*.5,bounds.right],ys=[bounds.top,Math.max(bounds.top+1,Math.min(bounds.bottom-1,0)),bounds.bottom],nodes=ys.map(y=>xs.map(x=>at(x,y))),out=new Float32Array(24*6);let i=0;
+ for(let y=0;y<2;y++)for(let x=0;x<2;x++){const a=nodes[y][x],b=nodes[y][x+1],c=nodes[y+1][x],d=nodes[y+1][x+1];for(const q of [a,c,b,b,c,d]){out.set(q,i);i+=6;}}
+ return out;
+}
+// Fade only the decorative body when the tiny physical eye approaches it.
+// A true nearby wall remains solid and participates in the terrain depth.
+export function volumeCaveBillboardEyeFade(camera,p){
+ if(!camera?.physicalDolly)return 1;
+ const up=vnorm(p),delta=vsub(camera.eye,p),height=Math.max(0,Math.min(30,vdot(delta,up))),d=Math.hypot(...vsub(delta,vscale(up,height)));
+ const f=Math.max(0,Math.min(1,(d-12)/32));return f*f*(3-2*f);
+}
+export function volumeCaveBillboardProjection(camera,p){
+ if(!camera.physicalDolly)return projectPlanetPoint(camera,p);
+ return projectPlanetPoint(camera,vadd(p,vscale(vnorm(p),14)))??projectPlanetPoint(camera,p);
+}
+
 export function volumeRootedBillboard(camera,p,normal,bounds=CAVE_ART_BOUNDS){
+ if(camera.physicalDolly)return volumePhysicalCaveBillboard(camera,p,bounds);
  const radial=vnorm(p),n=vnorm(normal??radial),anchor=vadd(p,vscale(radial,1.8)),relative=vsub(anchor,camera.eye),z=vdot(relative,camera.view),w=camera.distance*(1-(camera.perspective??1))+z*(camera.perspective??1),x0=vdot(relative,camera.right),y0=vdot(relative,camera.up),rn=vdot(camera.right,n),un=vdot(camera.up,n),vn=vdot(camera.view,n),base=1.8*vdot(radial,n),blend=(camera.perspective??1)/Math.max(1,w),vertical=vdot(radial,camera.view);
  const vertex=(x,y)=>{
   const pos=vadd(anchor,vadd(vscale(camera.right,x),vscale(camera.up,-y))),signed=base+x*rn-y*un,den=vn+blend*((x0+x)*rn+(y0-y)*un),need=2.1-signed;
@@ -93,15 +121,15 @@ export function createVolumeDepthBillboards(gl){
  return {
   render(camera,billboards=[],headSource=null,caveShadow=null){
    frame++;let drawn=0,uploads=0,drawCalls=0,verticesUsed=0,grounded=0,maxSupportBias=0;
-   const visible=billboards.map(p=>({p,q:projectPlanetPoint(camera,p.point)})).filter(({p,q})=>q&&p.opacity>.012).sort((a,b)=>b.q.z-a.q.z).slice(0,ATLAS_SLOTS),keys=new Set(visible.map(v=>v.p.artKey));
+   const visible=billboards.map(p=>({p,q:volumeCaveBillboardProjection(camera,p.point),opacity:p.opacity*volumeCaveBillboardEyeFade(camera,p.point)})).filter(({q,opacity})=>q&&opacity>.012).sort((a,b)=>b.q.z-a.q.z).slice(0,ATLAS_SLOTS),keys=new Set(visible.map(v=>v.p.artKey));
    for(const [key,r] of textures)if(!keys.has(key)&&(frame-r.last>180||textures.size>160&&frame-r.last>1))evict(key,r);
    if(visible.length){
     initAtlas();gl.activeTexture(gl.TEXTURE0);gl.bindTexture(gl.TEXTURE_2D,atlas);
-    for(const {p} of visible){
+    for(const {p,opacity} of visible){
      const {record,uploaded}=tileFor(p,keys);if(!record)continue;record.last=frame;if(uploaded)uploads++;
      const quad=volumeRootedBillboard(camera,p.point,p.normal,p.bounds);let adjusted=false;
      for(let j=0;j<quad.length;j+=6){const k=verticesUsed++*7;vertices[k]=quad[j];vertices[k+1]=quad[j+1];vertices[k+2]=quad[j+2];
-      vertices[k+3]=(record.x+quad[j+3]*record.width)/ATLAS_SIZE;vertices[k+4]=(record.y+quad[j+4]*record.height)/ATLAS_SIZE;vertices[k+5]=p.opacity;vertices[k+6]=quad[j+5];if(quad[j+5]>.01)adjusted=true;maxSupportBias=Math.max(maxSupportBias,quad[j+5]);}
+      vertices[k+3]=(record.x+quad[j+3]*record.width)/ATLAS_SIZE;vertices[k+4]=(record.y+quad[j+4]*record.height)/ATLAS_SIZE;vertices[k+5]=opacity;vertices[k+6]=quad[j+5];if(quad[j+5]>.01)adjusted=true;maxSupportBias=Math.max(maxSupportBias,quad[j+5]);}
      if(adjusted)grounded++;drawn++;
     }
     if(drawn){

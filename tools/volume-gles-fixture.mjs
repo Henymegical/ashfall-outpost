@@ -100,6 +100,25 @@ if(process.env.VOLUME_GLES_BIAS==='1'){
  const close={...cam,eye:[0,0,3078],distance:6};card('bias-close-card',close);cases.push({name:'bias-near-valid-card',program:'billboard',geometry:'bias-close-card',uniforms:{...uniforms(close,root,0,0,0,0,0),uTexture:I(5)},allowChanged:true});
  const clipped={...cam,eye:[0,0,3075],distance:3};card('bias-behind-near',clipped);cases.push({name:'bias-near-clipped',program:'billboard',geometry:'bias-behind-near',uniforms:{...uniforms(clipped,root,0,0,0,0,0),uTexture:I(5)},allowEmpty:true});
 }
+if(process.env.VOLUME_GLES_PHYSICAL_FLORA==='1'){
+ // The physical camera is horizontally level with the plant, so a real
+ // upright card fits behind a complete wall and in front of a rear wall.
+ const root=[0,0,3072],cam={eye:[0,-100,3088],view:[0,1,0],right:[1,0,0],up:[0,0,1],distance:100,perspective:1,physicalDolly:true,near:3,far:680,width,height,scale:192};
+ const q=volumeRootedBillboard(cam,root,[0,0,1]),pos=[],uv=[],op=[],bias=[];
+ for(let i=0;i<q.length;i+=6){pos.push(...q.subarray(i,i+3));uv.push(...q.subarray(i+3,i+5));op.push(1);bias.push(q[i+5]);}
+ const attr=(name,size,data)=>({name,size,data:enc(Float32Array.from(data))});
+ geometry['physical-flora-card']=[{count:op.length,attributes:[attr('aPosition',3,pos),attr('aUV',2,uv),attr('aOpacity',1,op),attr('aSupportBias',1,bias)]}];
+ const u={...uniforms(cam,root,0,0,100,0,0),uTexture:I(5),uHeadActive:F(0)};
+ const art={geometry:'physical-flora-card',program:'billboard',depthWrite:false,blend:true,uniforms:{uTexture:I(5),uHeadActive:F(0)}};
+ for(const [label,y] of [['front',-30],['rear',30]]){
+  const name='physical-flora-wall-'+label,a=[-75,y,2992],b=[75,y,2992],c=[75,y,3168],e=[-75,y,3168];
+  geometry[name]=[mesh({positions:Float32Array.from([...a,...b,...c,...a,...c,...e]),normals:Float32Array.from(Array(6).fill([0,-1,0]).flat()),colors:Uint8Array.from(Array(6).fill([105,95,85]).flat())})];
+  const wall={geometry:name,program:'terrain',uniforms:{uMode:F(0)}};
+  cases.push({name:name+'-only',program:'terrain',uniforms:u,draws:[wall]});
+  cases.push({name:name+'-with-card',program:'terrain',uniforms:u,draws:[wall,art],allowChanged:true});
+  occlusionPairs.push([name+'-only',name+'-with-card',label==='front'?'same':'different']);
+ }
+}
 const shadowMaps=[],shadowFadeSequences=[];
 if(process.env.VOLUME_GLES_STAR==='1'){
  // Actual shadow-map contents from the same world triangles and rooted hull

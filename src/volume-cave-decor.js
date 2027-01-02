@@ -1,10 +1,10 @@
 import {createCaveDecorVisibility} from './volume-cave-decor-visibility.js';
 import {volumeConnectedMaskBlend,WALK_MASK_START} from './volume-section-view.js';
 import {VOLUME_CAVE_BIOMES,caveBiomeAt} from '../shared/simulation/volume-biome.js';
-import {rasterCaveBillboard} from './volume-depth-billboards.js';
+import {rasterCaveBillboard,volumeCaveBillboardProjection,volumeCaveBillboardEyeFade} from './volume-depth-billboards.js';
 import {lineClearVolume} from '../shared/simulation/volume-combat.js';
 import {PixelBrush} from './pixel-brush.js';
-import {projectPlanetPoint,planetTangentBasis} from '../shared/simulation/planet-camera.js';
+import {planetTangentBasis} from '../shared/simulation/planet-camera.js';
 import {volumeHabitats,volumeDepth,volumeGeology,sampleVolumeDensity,vnorm,vlength,vsub,vscale,vadd,vdot} from '../shared/simulation/planet-volume.js';
 import {raycastVolume} from '../shared/simulation/planet-volume-mesh.js';
 import {caveSectionCoordinates} from '../shared/simulation/volume-cave-walk-slice.js';
@@ -120,13 +120,13 @@ export function attachVolumeCaveDecor(scene,state){
   const rev=state.worldEditRevision??state.world.edits.size,band=depth<20?0:depth<45?1:2;
   if(!anchor||vlength(vsub(player,anchor))>95||rev!==revision||band!==lastBand){
    anchor=[...player];revision=rev;lastBand=band;const next=new Map();
-   for(const p of volumeCaveDecorCandidates(state.world,player,candidateCache,rev)){const old=pool.get(p.id),artKey=[p.id,p.type,p.biome,p.mineral].join(':');if(!old){next.set(p.id,{...p,artKey,raster:rasterCaveBillboard(p,paintVolumeCaveDecor),opacity:0});}else{const artChanged=old.artKey!==artKey;Object.assign(old,p,{artKey,retiring:false});if(artChanged)old.raster=rasterCaveBillboard(p,paintVolumeCaveDecor);pool.delete(p.id);next.set(p.id,old);}}
-   for(const [id,p] of pool){p.retiring=true;next.set(id,p);}pool.clear();for(const [id,p] of next)pool.set(id,p);
+   for(const p of volumeCaveDecorCandidates(state.world,player,candidateCache,rev)){const old=pool.get(p.id),artKey=[p.id,p.type,p.biome,p.mineral].join(':');if(!old){next.set(p.id,{...p,artKey,supportRevision:rev,raster:rasterCaveBillboard(p,paintVolumeCaveDecor),opacity:0});}else{const artChanged=old.artKey!==artKey,rootMoved=vlength(vsub(old.point,p.point))>8;Object.assign(old,p,{artKey,retiring:false,supportRevision:rev});if(rootMoved){old.opacity=0;old.physicalSight=null;old.lightAt=-Infinity;}if(artChanged)old.raster=rasterCaveBillboard(p,paintVolumeCaveDecor);pool.delete(p.id);next.set(p.id,old);}}
+   for(const [id,p] of pool){if(rev!==p.supportRevision&&sampleVolumeDensity(state.world,vadd(p.point,vscale(p.normal??vnorm(p.point),-2)))<=0)continue;p.retiring=true;p.supportRevision=rev;next.set(id,p);}pool.clear();for(const [id,p] of next)pool.set(id,p);
   }
   physicalVisibility.begin(state.camera,rev,now);const lights=[],billboards=[],fadeIn=1-Math.exp(-dt/180),fadeOut=1-Math.exp(-dt/190);let visibleCount=0,entranceVisible=0,maximumAlpha=0,rejectedBySection=0,rejectedByRock=0;const types={};
   for(const [id,p] of pool){
-   const q=projectPlanetPoint(state.camera,p.point),d=volumeDistanceMemo(p.point,player),shallow=state.camera.cutaway<.70;
-   const nearScreen=q&&q.x>=-65&&q.x<=state.camera.width+65&&q.y>=-65&&q.y<=state.camera.height+65;
+   const q=volumeCaveBillboardProjection(state.camera,p.point),d=volumeDistanceMemo(p.point,player),eyeFade=volumeCaveBillboardEyeFade(state.camera,p.point),shallow=state.camera.cutaway<.70;
+   const margin=state.camera.physicalDolly?Math.max(65,32*(q?.scale??1)):65,nearScreen=q&&q.x>=-margin&&q.x<=state.camera.width+margin&&q.y>=-margin&&q.y<=state.camera.height+margin;
    const suitable=nearScreen&&!p.retiring&&d<850&&Math.abs(p.supportDepth-depth)<(shallow?155:110);
    // Reject only unrelated stacked chambers, not pieces behind walls.
    // Terrain fragments in the same pass determine the actual silhouette.
@@ -145,8 +145,7 @@ export function attachVolumeCaveDecor(scene,state){
    if(!q||p.opacity<.012||sectionFactor<.001)continue;
    const sectionExposed=Boolean(xy&&connected&&rootRayVisible&&state.renderer.sectionReady&&state.camera.cutaway>=.56);
    if(!physicalVisibility.visible(p,sectionExposed)){rejectedByRock++;continue;}
-   billboards.push(p);
-   visibleCount++;types[p.type]=(types[p.type]??0)+1;maximumAlpha=Math.max(maximumAlpha,p.opacity);if(id.includes(':arch:'))entranceVisible++;
+   if(p.opacity*eyeFade>.012){billboards.push(p);visibleCount++;types[p.type]=(types[p.type]??0)+1;maximumAlpha=Math.max(maximumAlpha,p.opacity*eyeFade);if(id.includes(':arch:'))entranceVisible++;}
    if((p.type==='fungi'||p.type==='fan')&&d<180){
     const head=vadd(p.point,vscale(vnorm(p.point),10));
     if(now-(p.lightAt??-Infinity)>180){p.lightAt=now;p.lightVisible=state.renderer.isSectionVisible(p.point,state.camera,true)&&lineClearVolume(state.world,vadd(player,vscale(state.actor.frame.up,16)),head);}
