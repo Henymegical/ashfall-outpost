@@ -1,4 +1,4 @@
-import {VOLUME_CHUNK} from '../shared/simulation/planet-volume.js';
+import {VOLUME_CHUNK,VOLUME_VOXEL} from '../shared/simulation/planet-volume.js';
 const clamp=v=>Math.max(0,Math.min(1,Number(v)||0));
 // Neighbor readiness is measured from installed geometry, not an arbitrary
 // radius around the player. The same edge descriptor is shared by the color
@@ -46,22 +46,43 @@ export function readyVolumeBackdropCut(position,ready){
 }
 // A loaded physical entrance replaces the coarse globe locally. The globe
 // cannot remain as an opaque plug over a deeper, fully prepared mouth.
-export function readyEditedVolumeChunks(world,meshes,position,limit=8){
- // Only complete matching geometry may suppress the old unedited globe.
- // Exact cell coordinates avoid cutting an unloaded neighbouring chunk.
- const ids=[...meshes.keys()].filter(id=>world.editChunks.has(id)&&meshes.get(id)?.revision===(world.revisions.get(id)??0));
- ids.sort((a,b)=>{const d=id=>Math.hypot(...id.split(':').map((v,i)=>(Number(v)+.5)*VOLUME_CHUNK-position[i]));return d(a)-d(b);});
- const value=new Float32Array(4*limit);for(let i=0;i<Math.min(limit,ids.length);i++)value.set([...ids[i].split(':').map(Number),1],i*4);return value;
+const boundsCache=new WeakMap();
+// Actual edited node footprint, not its entire 256 m chunk. Masking the
+// whole cell created see-through straight strips at cell boundaries far
+// from the excavation. Pad the edited lattice by two voxels for the
+// marching tetrahedra and the slightly inset coarse shell.
+export function editedVolumeBounds(world,id,pad=32){
+ const nodes=world.editChunks.get(id),revision=world.revisions.get(id)??0;if(!nodes?.size)return null;
+ let cache=boundsCache.get(world);if(!cache){cache=new Map();boundsCache.set(world,cache);}
+ const prior=cache.get(id);if(prior?.revision===revision&&prior.pad===pad&&prior.nodes===nodes)return prior;
+ const min=[Infinity,Infinity,Infinity],max=[-Infinity,-Infinity,-Infinity];
+ for(const key of nodes){const p=key.split(':').map(n=>Number(n)*VOLUME_VOXEL);for(let i=0;i<3;i++){min[i]=Math.min(min[i],p[i]-pad);max[i]=Math.max(max[i],p[i]+pad);}}
+ const value={min,max,revision,pad,nodes};cache.set(id,value);return value;
+}
+export function readyEditedVolumeChunks(world,meshes,position,limit=8,priority=[]){
+ const ready=id=>meshes.get(id)?.revision===(world.revisions.get(id)??0);
+ const ids=[...meshes.keys()].filter(id=>world.editChunks.has(id)&&ready(id));
+ const rank=new Map(priority.map((id,i)=>[id,i]));ids.sort((a,b)=>{const d=id=>Math.hypot(...id.split(':').map((v,i)=>(Number(v)+.5)*VOLUME_CHUNK-position[i]));return (rank.get(a)??Infinity)-(rank.get(b)??Infinity)||d(a)-d(b);});
+ const value=new Float32Array(8*limit);let i=0;
+ for(const id of ids){const b=editedVolumeBounds(world,id);if(!b)continue;const cell=id.split(':').map(Number),min=[...b.min],max=[...b.max];
+  // Expand across a boundary only when the corresponding physical
+  // neighbours are installed. Otherwise do not punch a hole in the fallback.
+  const lo=b.min.map(n=>Math.floor(n/VOLUME_CHUNK)),hi=b.max.map(n=>Math.floor(n/VOLUME_CHUNK));let complete=true;
+  for(let z=lo[2];z<=hi[2];z++)for(let y=lo[1];y<=hi[1];y++)for(let x=lo[0];x<=hi[0];x++)if(!ready([x,y,z].join(':')))complete=false;
+  if(!complete)for(let k=0;k<3;k++){min[k]=Math.max(min[k],cell[k]*VOLUME_CHUNK);max[k]=Math.min(max[k],(cell[k]+1)*VOLUME_CHUNK);}
+  if(min.some((n,k)=>n>=max[k]))continue;
+  value.set([...min,1,...max,1],i*8);if(++i>=limit)break;
+ }
+ return value;
 }
 export const volumePreparedMouthGLSL=()=>`
-uniform vec4 uEditedChunks[8];
+uniform vec4 uEditedChunks[16];
 float volumePreparedMouthCoverage(vec3 point){
  // A proven, fully installed near volume must also replace the coarse
  // globe over ordinary excavated pits, not just generated cave mouths.
  float coverage=uCut>35.?1.-smoothstep(max(0.,uCut-30.),uCut-8.,distance(point,uPlayer)):0.;
  for(int j=0;j<2;j++){vec4 cut=uMouthCuts[j];if(cut.w>35.)coverage=max(coverage,1.-smoothstep(cut.w-30.,cut.w+12.,distance(point,cut.xyz)));}
- vec3 cell=floor(point/${VOLUME_CHUNK}.);
- for(int j=0;j<8;j++){vec4 edited=uEditedChunks[j];if(edited.w>.5&&all(equal(cell,edited.xyz)))coverage=1.;}
+ for(int j=0;j<8;j++){vec4 low=uEditedChunks[j*2],high=uEditedChunks[j*2+1];if(low.w>.5&&all(greaterThanEqual(point,low.xyz))&&all(lessThanEqual(point,high.xyz)))coverage=1.;}
  return coverage;
 }
 `;

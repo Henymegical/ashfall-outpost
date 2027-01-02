@@ -8,11 +8,15 @@ export function starShadowFrame(position,star){
  const center=position.map((_,i)=>right[i]*snap(vdot(position,right))+up[i]*snap(vdot(position,up))+star[i]*snap(vdot(position,star)));
  return {center,right,up,star:[...star]};
 }
+// Fade casters before the streaming radius removes them. Distances are
+// measured to the blocker in world space, not its receiver or camera zoom.
+export const STAR_OBJECT_SHADOW_FADE=[480,650],STAR_TERRAIN_SHADOW_FADE=[650,850];
+export function volumeShadowDistanceWeight(distance,object=true){const [start,end]=object?STAR_OBJECT_SHADOW_FADE:STAR_TERRAIN_SHADOW_FADE,t=Math.max(0,Math.min(1,(distance*distance-start*start)/(end*end-start*start)));return 1-t*t*(3-2*t);}
 export function starShadowProject(frame,point){const r=vsub(point,frame.center);return [vdot(r,frame.right)/SPAN*.5+.5,vdot(r,frame.up)/SPAN*.5+.5,.5-vdot(r,frame.star)/(DEPTH*2)];}
 const vert=`attribute vec3 aPosition;uniform vec3 uCenter,uRight,uUp,uStar;void main(){vec3 p=aPosition-uCenter;gl_Position=vec4(dot(p,uRight)/${SPAN}.,dot(p,uUp)/${SPAN}.,-dot(p,uStar)/${DEPTH}.,1.);}`;
 const frag=`precision highp float;uniform float uCaster;void main(){float z=min(.99999,gl_FragCoord.z);vec2 p=fract(z*vec2(1.,255.));p.x-=p.y/255.;gl_FragColor=vec4(p,uCaster,1.);}`;
 export const starShadowGLSL=()=>`
-uniform sampler2D uStarShadow;uniform vec3 uShadowCenter,uShadowRight,uShadowUp,uShadowStar;uniform float uShadowActive;
+uniform sampler2D uStarShadow;uniform vec3 uShadowCenter,uShadowRight,uShadowUp,uShadowStar;uniform float uShadowActive;uniform vec3 uShadowObserver;
 float starShadowVisibilityFiltered(vec3 point,vec3 normal,float terrainWeight){
  if(uShadowActive<.5)return 1.;vec3 r=point-uShadowCenter;
  vec2 uv=vec2(dot(r,uShadowRight),dot(r,uShadowUp))/${SPAN*2}.+.5;
@@ -29,10 +33,16 @@ float starShadowVisibilityFiltered(vec3 point,vec3 normal,float terrainWeight){
   float plane=dot(slope,(sampleUV-uv)*${SPAN*2}.)/${DEPTH*2}.;
   float objectCaster=step(.5,p.b),bias=mix(terrainBias,casterBias,objectCaster);
   float visible=step(z+plane-bias,p.r+p.g/255.);
+  if(visible>.5){lit+=1.;continue;}
   // A coarse ocean/planet proxy can lie below the true rock skin. Its
   // artificial triangles must not receive self-shadows from the closer
   // terrain lattice. Explicit object casters still project onto it.
-  lit+=mix(1.,visible,max(objectCaster,terrainWeight));
+  vec3 blocker=vec3((sampleUV-.5)*${SPAN*2}.,(.5-p.r-p.g/255.)*${DEPTH*2}.);
+  vec3 delta=blocker-uShadowObserver;float d2=dot(delta,delta);
+  float nearRange=mix(${STAR_TERRAIN_SHADOW_FADE[0]**2}.,${STAR_OBJECT_SHADOW_FADE[0]**2}.,objectCaster);
+  float farRange=mix(${STAR_TERRAIN_SHADOW_FADE[1]**2}.,${STAR_OBJECT_SHADOW_FADE[1]**2}.,objectCaster);
+  float distanceFade=1.-smoothstep(nearRange,farRange,d2);
+  lit+=mix(1.,visible,max(objectCaster,terrainWeight)*distanceFade);
  }
  return mix(lit/9.,1.,smoothstep(.42,.495,edge));
 }
@@ -40,7 +50,7 @@ float starShadowVisibility(vec3 point,vec3 normal){return starShadowVisibilityFi
 `;
 function compile(gl,type,src){const s=gl.createShader(type);gl.shaderSource(s,src);gl.compileShader(s);if(!gl.getShaderParameter(s,gl.COMPILE_STATUS))throw Error(gl.getShaderInfoLog(s));return s;}
 export function bindStarShadowUniforms(gl,u,shadow,unit=4){
- gl.uniform1i(u.StarShadow,unit);gl.uniform1f(u.ShadowActive,shadow?.frame?1:0);if(!shadow?.frame)return;const f=shadow.frame;gl.activeTexture(gl.TEXTURE0+unit);gl.bindTexture(gl.TEXTURE_2D,shadow.texture);gl.activeTexture(gl.TEXTURE0);gl.uniform3fv(u.ShadowCenter,f.center);gl.uniform3fv(u.ShadowRight,f.right);gl.uniform3fv(u.ShadowUp,f.up);gl.uniform3fv(u.ShadowStar,f.star);
+ gl.uniform1i(u.StarShadow,unit);gl.uniform1f(u.ShadowActive,shadow?.frame?1:0);if(!shadow?.frame)return;const f=shadow.frame;gl.activeTexture(gl.TEXTURE0+unit);gl.bindTexture(gl.TEXTURE_2D,shadow.texture);gl.activeTexture(gl.TEXTURE0);gl.uniform3fv(u.ShadowCenter,f.center);gl.uniform3fv(u.ShadowRight,f.right);gl.uniform3fv(u.ShadowUp,f.up);gl.uniform3fv(u.ShadowStar,f.star);const rel=vsub(shadow.observer??f.center,f.center);gl.uniform3fv(u.ShadowObserver,[vdot(rel,f.right),vdot(rel,f.up),vdot(rel,f.star)]);
 }
 export function createVolumeStarShadowMap(gl,{preserveTarget=false}={}){
  const program=gl.createProgram(),v=compile(gl,gl.VERTEX_SHADER,vert),f=compile(gl,gl.FRAGMENT_SHADER,frag);gl.attachShader(program,v);gl.attachShader(program,f);gl.linkProgram(program);gl.deleteShader(v);gl.deleteShader(f);if(!gl.getProgramParameter(program,gl.LINK_STATUS))throw Error(gl.getProgramInfoLog(program));
@@ -48,9 +58,9 @@ export function createVolumeStarShadowMap(gl,{preserveTarget=false}={}){
  const texture=gl.createTexture(),fbo=gl.createFramebuffer(),depth=gl.createRenderbuffer();gl.bindTexture(gl.TEXTURE_2D,texture);gl.texImage2D(gl.TEXTURE_2D,0,gl.RGBA,SIZE,SIZE,0,gl.RGBA,gl.UNSIGNED_BYTE,null);for(const p of [gl.TEXTURE_MIN_FILTER,gl.TEXTURE_MAG_FILTER])gl.texParameteri(gl.TEXTURE_2D,p,gl.NEAREST);for(const p of [gl.TEXTURE_WRAP_S,gl.TEXTURE_WRAP_T])gl.texParameteri(gl.TEXTURE_2D,p,gl.CLAMP_TO_EDGE);
  gl.bindFramebuffer(gl.FRAMEBUFFER,fbo);gl.framebufferTexture2D(gl.FRAMEBUFFER,gl.COLOR_ATTACHMENT0,gl.TEXTURE_2D,texture,0);gl.bindRenderbuffer(gl.RENDERBUFFER,depth);gl.renderbufferStorage(gl.RENDERBUFFER,gl.DEPTH_COMPONENT16,SIZE,SIZE);gl.framebufferRenderbuffer(gl.FRAMEBUFFER,gl.DEPTH_ATTACHMENT,gl.RENDERBUFFER,depth);const supported=gl.checkFramebufferStatus(gl.FRAMEBUFFER)===gl.FRAMEBUFFER_COMPLETE;gl.bindFramebuffer(gl.FRAMEBUFFER,null);gl.bindRenderbuffer(gl.RENDERBUFFER,null);
  const casterBuffer=gl.createBuffer();let casterRevision=-1,casterCount=0;
- let frame=null,key='',last=-Infinity,active=false,metrics={supported,size:SIZE,updates:0,drawCalls:0,triangles:0,submissionMs:0};
- return {texture,get frame(){return active?frame:null;},get metrics(){return {...metrics,active};},update(position,star,meshes,revision,enabled=true,casters=null,forcedFrame=null,targetState=null){
-  active=supported&&enabled&&vdot(vnorm(position),star)>-.02;if(!active)return;
+ let frame=null,observer=null,key='',last=-Infinity,active=false,metrics={supported,size:SIZE,updates:0,drawCalls:0,triangles:0,submissionMs:0};
+ return {texture,get observer(){return observer;},get frame(){return active?frame:null;},get metrics(){return {...metrics,active};},update(position,star,meshes,revision,enabled=true,casters=null,forcedFrame=null,targetState=null){
+  observer=[...position];active=supported&&enabled&&vdot(vnorm(position),star)>-.02;if(!active)return;
   revision=revision+':'+(casters?.revision??0);const now=performance.now(),needs=!frame||revision!==key||(forcedFrame?frame!==forcedFrame:vlength(vsub(frame.center,position))>65||vdot(frame.star,star)<.99996);if(!needs||now-last<500&&frame)return;
   const started=now,savedTarget=preserveTarget?(targetState?targetState.framebuffer:gl.getParameter(gl.FRAMEBUFFER_BINDING)):null,savedViewport=preserveTarget?(targetState?targetState.viewport:gl.getParameter(gl.VIEWPORT)):null,savedScissor=preserveTarget&&!targetState?gl.isEnabled(gl.SCISSOR_TEST):false,savedStencil=preserveTarget&&!targetState?gl.isEnabled(gl.STENCIL_TEST):false;frame=forcedFrame??starShadowFrame(position,star);key=revision;last=now;gl.bindFramebuffer(gl.FRAMEBUFFER,fbo);gl.viewport(0,0,SIZE,SIZE);gl.disable(gl.SCISSOR_TEST);gl.disable(gl.STENCIL_TEST);gl.clearColor(1,1,0,1);gl.clearDepth(1);gl.depthMask(true);gl.enable(gl.DEPTH_TEST);gl.depthFunc(gl.LEQUAL);gl.disable(gl.BLEND);gl.disable(gl.CULL_FACE);gl.colorMask(true,true,true,true);gl.clear(gl.COLOR_BUFFER_BIT|gl.DEPTH_BUFFER_BIT);gl.useProgram(program);
   for(const k of ['Center','Right','Up','Star'])gl.uniform3fv(u[k],frame[k.toLowerCase()]);let draws=0,triangles=0;gl.uniform1f(u.Caster,0);

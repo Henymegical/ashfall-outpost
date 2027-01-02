@@ -76,3 +76,9 @@ test('non-mutating cut prediction matches tetrahedral density after the actual c
  const before=w.edits.size,predicted=points.map(p=>sampleVolumeDensityAfterCut(w,p,center,22));
  assert.equal(w.edits.size,before);const result=excavateVolume(w,center,22);assert.ok(result.changed>0);assert.deepEqual(points.map(p=>sampleVolumeDensity(w,p)),predicted);
 });
+
+test('surface edit interest streams distant real excavations but not unedited or unrelated deep chunks',async()=>{
+ const {volumeStreamingChunks,volumeNearbyChunks,volumeChunkKey}=await import('./planet-volume.js'),w=createPlanetVolume(512),n=vnorm([-.11,.07,1]),position=vscale(n,planetSurfaceRadius(w,n)),far=vnorm(vadd(position,[560,0,0])),surface=vscale(far,planetSurfaceRadius(w,far));
+ assert.ok(excavateVolume(w,surface,38).changed>0);const cache={},local=new Set(volumeNearbyChunks(position)),id=volumeChunkKey(surface),stream=volumeStreamingChunks(w,position,cache);assert.ok(!local.has(id)&&stream.includes(id));assert.ok(stream.filter(k=>!local.has(k)).every(k=>w.editChunks.has(k)));assert.deepEqual(volumeStreamingChunks(w,position,cache),stream);
+ const remote=vscale(vnorm([-1,0,0]),planetSurfaceRadius(w,[-1,0,0]));assert.ok(excavateVolume(w,remote,30).changed>0);assert.ok(!volumeStreamingChunks(w,position,cache).includes(volumeChunkKey(remote)));
+});

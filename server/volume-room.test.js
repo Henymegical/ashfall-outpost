@@ -37,3 +37,12 @@ test('actual SDK peers run Exostratum match on one authoritative volume and rece
  assert.equal(a.sessionId,sessionId);assert.ok(vlength(vsub(actor(b,sessionId).position,beforeDrop))<8);
  await a.leave();await b.leave();await c.leave();
 });
+
+test('actual SDK peer receives a distant edited surface chunk before walking into collision interest',{timeout:20000},async t=>{
+ const {planetSurfaceRadius,excavateVolume,volumeNearbyChunks,volumeChunkKey,vadd}=await import('../shared/simulation/planet-volume.js');
+ const {server,transport}=createServer({gracefullyShutdown:false});await server.listen(0,'127.0.0.1');t.after(()=>server.gracefullyShutdown(false));
+ const endpoint='http://127.0.0.1:'+transport.server.address().port,opts={version:PROTOCOL_VERSION,seed:512,world:'volume'},a=await new Client(endpoint).create(ROOM_NAME,opts);
+ const room=matchMaker.getLocalRoomById(a.roomId),match=room.match,w=match.volumeWorld,actor=match.players.get(a.sessionId).volumeActor,p=actor.position,n=vnorm(vadd(p,[560,0,0])),point=vscale(n,planetSurfaceRadius(w,n));const edit=excavateVolume(w,point,38),id=volumeChunkKey(point);assert.ok(edit.changed>0);assert.ok(!volumeNearbyChunks(p).includes(id));
+ const seen=[],replica=createPlanetVolume(512);a.onMessage('volume-reset',()=>{});a.onMessage('volume-chunk',r=>{seen.push(r.id);applyVolumeEdits(replica,r.edits);});a.send('volume-ready',{});
+ await until(()=>seen.includes(id)&&replica.edits.size>0,'distant excavation payload while stationary');assert.ok(vlength(vsub(match.players.get(a.sessionId).volumeActor.position,p))<10);await a.leave();
+});

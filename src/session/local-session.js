@@ -1,5 +1,5 @@
 import {parseVolumeCommand,serializeVolumeMatch} from '../../shared/simulation/volume-match.js';
-import {volumeChunkEdits,volumeNearbyChunks} from '../../shared/simulation/planet-volume.js';
+import {volumeChunkEdits,volumeStreamingChunks} from '../../shared/simulation/planet-volume.js';
 import { parseCommand, readSnapshot } from '../../shared/protocol/index.js';
 import { projectMatch } from '../../shared/protocol/match-state.js';
 import { addPlayer, applyCommand, createMatch, STEP_MS, stepMatch } from '../../shared/simulation/match.js';
@@ -10,11 +10,11 @@ export function connectLocal({ onSnapshot, onResult, seed=8237,raw,volumeTestAcc
   const playerId = 'local';
   const player=addPlayer(match, playerId);
   let closed = false,paused=false;
-  let commands = [],volumeEpoch=-1,volumeChunks=new Map();
+  let commands = [],volumeEpoch=-1,volumeChunks=new Map(),surfaceInterest={};
   const stream=()=>{
-   if(volumeEpoch!==match.epoch){volumeEpoch=match.epoch;volumeChunks.clear();onVolumeReset?.({epoch:match.epoch,seed:match.volumeWorld.seed});}
+   if(volumeEpoch!==match.epoch){volumeEpoch=match.epoch;volumeChunks.clear();surfaceInterest={};onVolumeReset?.({epoch:match.epoch,seed:match.volumeWorld.seed});}
    const actor=match.players.get(playerId)?.volumeActor;if(!actor)return;
-   const desired=new Set(volumeNearbyChunks(actor.position));for(const id of volumeChunks.keys())if(!desired.has(id))volumeChunks.delete(id);
+   const desired=new Set(volumeStreamingChunks(match.volumeWorld,actor.position,surfaceInterest));for(const id of volumeChunks.keys())if(!desired.has(id))volumeChunks.delete(id);
    for(const id of desired){const revision=match.volumeWorld.revisions.get(id)??0;if(volumeChunks.get(id)===revision)continue;const edits=volumeChunkEdits(match.volumeWorld,id);if(edits.length)onVolumeChunk?.({epoch:match.epoch,id,revision,edits});volumeChunks.set(id,revision);}
    match.volumeUpdates.clear();
   };

@@ -543,6 +543,25 @@ export function volumeNearbyChunks(position,radius=1){
  return out;
 }
 
+// The deterministic base requires no network data, but surface edits do.
+ // Stream a bounded set of distant edited surface chunks before they enter
+ // the collision neighbourhood, so the proxy cannot restore old terrain.
+export function volumeStreamingChunks(world,position,cache={}){
+ const local=volumeNearbyChunks(position),center=vec(volumeChunkKey(position)).map(v=>(v+.5)*VOLUME_CHUNK),nearSurface=Math.abs(volumeDepth(world,position))<180,signature=volumeChunkKey(position)+':'+world.editSequence+':'+world.editChunks.size+':'+Number(nearSurface);
+ if(cache.signature!==signature){
+  const extra=[];
+  if(nearSurface){
+   for(const id of world.editChunks.keys()){
+    const p=vec(id).map(v=>(v+.5)*VOLUME_CHUNK),d=vlength(vsub(p,center));
+    if(d>1650||Math.abs(volumeDepth(world,p))>VOLUME_CHUNK*.85)continue;
+    extra.push({id,d});
+   }
+   extra.sort((a,b)=>a.d-b.d||a.id.localeCompare(b.id));
+  }
+  cache.signature=signature;cache.extra=extra.slice(0,48).map(x=>x.id);
+ }
+ return [...new Set([...local,...(cache.extra??[])])];
+}
 // Physical habitats (not level IDs). A chamber's canonical regional address
 // keeps its fauna and discoveries stable if the player leaves or digs into it.
 export function volumeHabitats(world,position,range=620){

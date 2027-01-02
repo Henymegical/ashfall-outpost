@@ -1,5 +1,5 @@
 import {parseVolumeCommand} from '../shared/simulation/volume-match.js';
-import {volumeNearbyChunks,volumeChunkEdits} from '../shared/simulation/planet-volume.js';
+import {volumeStreamingChunks,volumeChunkEdits} from '../shared/simulation/planet-volume.js';
 import { Room, ServerError } from '@colyseus/core';
 import {
   COMMAND_MESSAGE, parseCommand, PROTOCOL_VERSION, RESULT_MESSAGE,
@@ -88,8 +88,8 @@ export class OutpostRoom extends Room {
     for(const client of this.clients){
       const player=match.players.get(client.sessionId),peer=this.volumePeers.get(client.sessionId);
       if(!player?.connected||!peer?.ready)continue;
-      if(peer.epoch!==match.epoch){peer.chunks.clear();peer.epoch=match.epoch;client.send('volume-reset',{epoch:match.epoch,seed:world.seed});}
-      const desired=new Set(volumeNearbyChunks(player.volumeActor.position));
+      if(peer.epoch!==match.epoch){peer.chunks.clear();peer.surfaceInterest={};peer.epoch=match.epoch;client.send('volume-reset',{epoch:match.epoch,seed:world.seed});}
+      const desired=new Set(volumeStreamingChunks(world,player.volumeActor.position,peer.surfaceInterest??={}));
       for(const id of peer.chunks.keys())if(!desired.has(id))peer.chunks.delete(id);
       for(const id of desired){
         const revision=world.revisions.get(id)??0;if(peer.chunks.get(id)===revision)continue;
