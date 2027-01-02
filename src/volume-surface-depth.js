@@ -210,10 +210,10 @@ export function volumeCameraRayBlocked(world,origin,direction,distance,densityQu
  for(let t=first;t<=end;t+=step){const p=vadd(origin,vscale(d,t)),density=sample(p);if(density>=0&&previous<0){if(t<=limit)return true;if(t-step>=limit)return false;let a=t-step,b=t;for(let i=0;i<14;i++){const m=(a+b)*.5;if(sample(vadd(origin,vscale(d,m)))>=0)b=m;else a=m;}return (a+b)*.5<limit;}previous=density;}
  return false;
 }
-export function volumeCameraPointVisible(world,camera,point){
+export function volumeCameraPointVisible(world,camera,point,densityQuery=sampleVolumeDensity){
  const q=projectPlanetPoint(camera,point);if(!q)return false;
  const ray=planetScreenRay(camera,q.x,q.y),distance=vlength(vsub(point,ray.origin));
- return distance<5||!volumeCameraRayBlocked(world,ray.origin,ray.direction,distance);
+ return distance<5||!volumeCameraRayBlocked(world,ray.origin,ray.direction,distance,densityQuery);
 }
 export function volumeCameraActorVisible(world,camera,point){
  const up=vnorm(point);

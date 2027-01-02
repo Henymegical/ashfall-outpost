@@ -319,9 +319,9 @@ export function sampleVolumeDensity(world,p){return sampleVolumeDensityWith(p,v=
 // few lattice cells. Cache only the eight corners of the current cell and
 // use exactly the same six tetrahedra, tie ordering and interpolation as
 // sampleVolumeDensity. The authoritative physics/mining path is unchanged.
-export function createVolumeLocalDensitySampler(world){
+export function createVolumeLocalDensitySampler(world,nodeQuery=densityNode){
  let ax=Infinity,ay=Infinity,az=Infinity,loaded=0,revision=world.editSequence??0,edits=world.edits,size=edits.size;const values=new Float64Array(8);
- const node=i=>{const bit=1<<i;if(!(loaded&bit)){values[i]=densityNode(world,ax+(i&1),ay+((i>>1)&1),az+((i>>2)&1));loaded|=bit;}return values[i];};
+ const node=i=>{const bit=1<<i;if(!(loaded&bit)){values[i]=nodeQuery(world,ax+(i&1),ay+((i>>1)&1),az+((i>>2)&1));loaded|=bit;}return values[i];};
  return p=>{const qx=p[0]/VOLUME_VOXEL,qy=p[1]/VOLUME_VOXEL,qz=p[2]/VOLUME_VOXEL,x=Math.floor(qx),y=Math.floor(qy),z=Math.floor(qz),fx=qx-x,fy=qy-y,fz=qz-z;
   if(x!==ax||y!==ay||z!==az||revision!==(world.editSequence??0)||edits!==world.edits||size!==world.edits.size){ax=x;ay=y;az=z;loaded=0;revision=world.editSequence??0;edits=world.edits;size=edits.size;}
   let first,second,u,v,w;
@@ -329,6 +329,27 @@ export function createVolumeLocalDensitySampler(world){
   else{if(fx>=fz){first=2;second=3;u=fy;v=fx;w=fz;}else if(fy>=fz){first=2;second=6;u=fy;v=fz;w=fx;}else{first=4;second=6;u=fz;v=fy;w=fx;}}
   return (node(0)*(1-u)+node(first)*(u-v)+node(second)*(v-w)+node(7)*w)/16;
  };
+}
+// Small numeric, bounded direct-mapped lattice cache shared by a batch of
+// purely visual queries. Exact keys are compared even when hashes collide.
+// The same four nodes and arithmetic remain in each tetrahedron. This
+// avoids allocating string keys repeatedly for neighbouring camera rays.
+export function createVolumeSharedDensitySampler(world,capacity=32768){
+ const size=2**Math.max(4,Math.min(18,Math.ceil(Math.log2(capacity)))),mask=size-1,tags=new Int32Array(size),values=new Float64Array(size);
+ let revision=world.editSequence??0,edits=world.edits,editSize=edits.size,hits=0,misses=0;
+ const query=(w,x,y,z)=>{
+  // Outside the compact numeric key range retain the exact general path.
+  if(x<-512||x>=512||y<-512||y>=512||z<-512||z>=512){misses++;return densityNode(w,x,y,z);}
+  const key=(x+512)*1048576+(y+512)*1024+z+513,slot=(Math.imul(x,73856093)^Math.imul(y,19349663)^Math.imul(z,83492791))&mask;
+  if(tags[slot]===key){hits++;return values[slot];}
+  misses++;const value=densityNode(w,x,y,z);tags[slot]=key;values[slot]=value;return value;
+ };
+ const local=createVolumeLocalDensitySampler(world,query),sample=p=>{
+  if(revision!==(world.editSequence??0)||edits!==world.edits||editSize!==world.edits.size){tags.fill(0);revision=world.editSequence??0;edits=world.edits;editSize=edits.size;}
+  return local(p);
+ };
+ sample.metrics=()=>({hits,misses,capacity:size});
+ return sample;
 }
 // Outside this conservative sphere every sample tetrahedron is unedited
 // air (-64), including after high backfill. Natural relief is at most 116m,
