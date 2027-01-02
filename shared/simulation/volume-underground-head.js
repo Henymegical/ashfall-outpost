@@ -1,4 +1,4 @@
-import {vadd,vnorm,vscale,vsub,vlength,vdot,volumeDepth,volumeGeology,sampleVolumeDensity,sampleVolumeDensityAfterCut,canExcavateVolume,excavateVolume,volumeExcavationRewardBound,volumeTemperature,VOLUME_MAX_DIG_HEAT} from './planet-volume.js';
+import {vadd,vnorm,vscale,vsub,vlength,vdot,volumeDepth,volumeGeology,sampleVolumeDensity,sampleVolumeDensityAfterCut,canExcavateVolume,excavateVolume,volumeExcavationRewardBound,volumeTemperature,VOLUME_MAX_DIG_HEAT,VOLUME_CHUNK,VOLUME_VOXEL} from './planet-volume.js';
 import {raycastVolume} from './planet-volume-mesh.js';
 import {planetTangentBasis} from './planet-camera.js';
 
@@ -69,14 +69,31 @@ export function undergroundHeadTarget(world,head){
  }
  return {error:protectedSupport?'foundation-protected':'vein-exhausted-or-out-of-reach'};
 }
+// A depleted anchored cutter has no reason to scan all 35 physical lanes
+// at 20 Hz until terrain near its carriage actually changes. Keep this
+// read-only result outside the save/cargo object; remote surface mining
+// cannot invalidate it unnecessarily. The conservative box includes all
+// translated origins, the full axial reach, cutter radius and density cells.
+const blockedTargets=new WeakMap();
+function rememberBlocked(world,head,result){
+ if(!result.error)return result;
+ const extent=HEAD_REACH+HEAD_RADIUS+2*VOLUME_VOXEL+96,lo=head.origin.map(p=>Math.floor((p-extent)/VOLUME_CHUNK)),hi=head.origin.map(p=>Math.floor((p+extent)/VOLUME_CHUNK)),revisions=[];
+ for(let z=lo[2];z<=hi[2];z++)for(let y=lo[1];y<=hi[1];y++)for(let x=lo[0];x<=hi[0];x++){const id=x+':'+y+':'+z;revisions.push([id,world.revisions.get(id)??0]);}
+ blockedTargets.set(head,{world,lane:head.lane,edits:world.edits,revisionMap:world.revisions,size:world.edits.size,revisions,result});return result;
+}
+function targetAfterTerrainChange(world,head){
+ const cached=blockedTargets.get(head);
+ if(cached&&cached.world===world&&cached.lane===head.lane&&cached.edits===world.edits&&cached.revisionMap===world.revisions&&cached.size<=world.edits.size&&cached.revisions.every(([id,n])=>(world.revisions.get(id)??0)===n))return cached.result;
+ blockedTargets.delete(head);return rememberBlocked(world,head,undergroundHeadTarget(world,head));
+}
 export function advanceUndergroundHead(world,head,dt,{powered=true,pathReady=true,witness=true}={}){
  if(!head?.ok||!head.enabled||!powered||!pathReady){if(head?.ok)head.reason=!powered?'no-power':!pathReady?'cable-blocked':'disabled';return {changed:0};}
  const occupied=count(head.buffer),free=HEAD_CAPACITY-occupied;if(free<=0){head.reason='buffer-full';return {changed:0};}
- if(!head.feet.every(p=>supported(world,p))){head.reason='foundation-lost';head.elapsed=0;head._target=null;return {changed:0};}
- let target=head._target;if(!target){target=undergroundHeadTarget(world,head);if(target.error){head.reason=target.error;head.elapsed=0;head.process=null;return {changed:0};}target.rewardBound=volumeExcavationRewardBound(world,target.point,HEAD_RADIUS);head._target=target;}
+ if(!head.feet.every(p=>supported(world,p))){blockedTargets.delete(head);head.reason='foundation-lost';head.elapsed=0;head._target=null;return {changed:0};}
+ let target=head._target;if(!target){target=targetAfterTerrainChange(world,head);if(target.error){head.reason=target.error;head.elapsed=0;head.process=null;return {changed:0};}target.rewardBound=volumeExcavationRewardBound(world,target.point,HEAD_RADIUS);head._target=target;}
  if(target.rewardBound>free){head.reason='buffer-full';return {changed:0};}
  head.reason=null;head.process=target.material;head.visualTarget={point:[...target.point],lane:target.lane,distance:target.distance,material:target.material};head.elapsed+=dt;if(head.elapsed<HEAD_CYCLE)return {changed:0};
- target=undergroundHeadTarget(world,head);head._target=null;if(target.error){head.reason=target.error;head.elapsed=0;return {changed:0};}
+ target=rememberBlocked(world,head,undergroundHeadTarget(world,head));head._target=null;if(target.error){head.reason=target.error;head.elapsed=0;return {changed:0};}
  // The world might have been edited during the cutting cycle. Re-check the
  // actual target before committing, and reserve room for every possible cell.
  target.rewardBound=volumeExcavationRewardBound(world,target.point,HEAD_RADIUS);if(target.rewardBound>free){head._target=target;head.elapsed=HEAD_CYCLE;head.reason='buffer-full';return {changed:0};}

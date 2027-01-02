@@ -46,3 +46,16 @@ test('automatic head sends the mounted mineral ahead of waste, preserves every b
  for(let tick=0;tick<2000;tick++){advanceHeadHaulCycle(world,route,capsule,head,surface,100);for(const [k,n] of Object.entries(surface)){collected[k]=(collected[k]??0)+n;surface[k]=0;}if(collected.stone===14&&collected.hematite===2)break;}
  assert.deepEqual(collected,{hematite:2,stone:14});assert.equal(world.edits.size,originalEdits);assert.ok(Object.values(head.buffer).every(n=>n===0));
 });
+
+test('depleted cutter does not rescan unchanged or remotely edited terrain, but a nearby physical edit invalidates its negative target',async()=>{
+ const {undergroundHeadTarget}=await import('./volume-underground-head.js'),{planetSurfaceRadius}=await import('./planet-volume.js'),{world,head}=fixture();
+ for(let i=0;i<200;i++){advanceUndergroundHead(world,head,HEAD_CYCLE);if(head.reason==='buffer-full'){head.buffer={};head.witness={};}if(['vein-exhausted-or-out-of-reach','foundation-protected'].includes(head.reason))break;}
+ const blocked=undergroundHeadTarget(world,head);assert.ok(blocked.error);let reads=0;const get=world.baseNodes.get.bind(world.baseNodes);world.baseNodes.get=k=>{reads++;return get(k);};
+ const quiet=()=>{reads=0;const r=advanceUndergroundHead(world,head,50);assert.equal(r.changed,0);assert.equal(head.reason,blocked.error);return reads;};
+ assert.ok(quiet()<30);for(let i=0;i<30;i++)assert.ok(quiet()<30);
+ const n=vnorm([-1,.3,1]),far=vscale(n,planetSurfaceRadius(world,n)-16);assert.ok(excavateVolume(world,far,32).changed);assert.ok(quiet()<30,'unrelated surface cut must not rescan');
+ let edit;for(const x of [100,120,140,80])for(const side of [0,48,-48,80,-80]){if(edit?.changed)continue;const near=vadd(head.origin,vadd(vscale(head.axis,x),vscale(head.side,side)));if(sampleVolumeDensity(world,near)>5)edit=excavateVolume(world,near,24);}assert.ok(edit?.changed,'actual nearby modification');
+ const exact=undergroundHeadTarget(world,head);reads=0;const r=advanceUndergroundHead(world,head,50);assert.equal(r.changed,0);assert.ok(reads>30,'near edit retriggers physical lane scan');
+ assert.equal(head.reason,exact.error??null);
+ if(exact.error){reads=0;advanceUndergroundHead(world,head,50);assert.ok(reads<30);}
+});

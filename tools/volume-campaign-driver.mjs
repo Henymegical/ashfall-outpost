@@ -1,5 +1,5 @@
 import {VOLUME_HAUL_RAW,VOLUME_HAUL_CAPACITY} from '../shared/simulation/volume-haul-line.js';
-import {unit,outputCell,feederConnection,volumeOutputRouteDetails} from '../shared/simulation/factory.js';
+import {unit,outputCell,feederConnection,volumeOutputRouteDetails,volumeCargoRouteTerminal} from '../shared/simulation/factory.js';
 import {volumeBuildSuggestionCells} from '../src/volume-placement-suggestion.js';
 import {volumePowerPlan,volumePowerInRange} from '../shared/simulation/volume-power.js';
 import {volumeHaulFactoryGuidance} from '../src/volume-haul-guidance.js';
@@ -161,6 +161,32 @@ if(stage==='fresh-first-mine'||stage==='fresh-first-mine-survey'){
  // A manual graphite deposit cannot be certified as automatic. The chain
  // is prepared now, before the next physical head relocation to graphite.
  console.log('FLEX_AUTO_LAYOUT_PASS',JSON.stringify({feeder:[feeder.x,feeder.y],furnace:[furnace.x,furnace.y],belt:[belt.x,belt.y],output:[store.x,store.y],hematite:rawStore.hematite,autoHematite:match.research.volume.autoHematiteDelivered,core:match.coreHealth,health:player.health,ticks}));
+ }else if(stage==='fresh-auto-sustain-flex'){
+ assert.ok(volumeDepth(world,actor.position)<25&&match.volumeHaul?.head);const rawStore=actualHaulStore(),h=match.volumeHaul,station=unitAt('freight',h.x,h.y),feeder=match.units.find(p=>p.kind==='feeder'&&p.filter==='auto'&&feederConnection(p,match.units).source===rawStore),furnace=feederConnection(feeder,match.units).destination,output=volumeCargoRouteTerminal(furnace,match.units);assert.ok(rawStore&&station&&feeder&&furnace&&output?.kind==='crate'&&volumeOutputRouteDetails(furnace,match.units).belts>0);
+ const core=match.units.find(p=>p.kind==='relay'),service=p=>{const current=volumeDistanceToFootprint(actor.position,p,world.radius);if(current<=105&&volumeDepth(world,actor.position)<25)return true;for(const [x,y] of [[p.x+p.w/2,p.y-40],[p.x+p.w/2,p.y+p.h+40],[p.x-40,p.y+p.h/2],[p.x+p.w+40,p.y+p.h/2]])if(worksiteWalk(x,y)&&volumeDistanceToFootprint(actor.position,p,world.radius)<=105)return true;return false;};
+ const pickSite=(kind,anchor,wanted)=>{const pads=[];for(let dx=-wanted;dx<=wanted;dx++)for(let dy=-wanted;dy<=wanted;dy++){const p=unit(kind,anchor.x+dx*32,anchor.y+dy*32,0);if(!validVolumeFootprint(p)||!match.units.some(u=>u.kind==='machine'&&u.hp>0&&u.enabled&&volumePowerInRange(u,p)))continue;if(match.props.some(q=>q.kind!=='deposit'&&q.kind!=='cave'&&q.hp!==0&&volumeFootprintsOverlap(q,p)))continue;pads.push({p,d:Math.hypot(dx,dy)});}pads.sort((a,b)=>a.d-b.d);for(const {p} of pads){if(!volumePlacementLevel(world,p))continue;const q=volumeUnitCenter(world,p,{accurate:true});if(vlength(vsub(actor.position,q))>150&&!service(p))continue;const r=command('build',{kind,x:p.x,y:p.y,dir:p.dir,portLane:0});if(!r.error){const u=unitAt(kind,p.x,p.y);if(u?.powered)return u;}}return null;};
+ // Real defensive and maintenance structures protect the ordinary base
+ // before long production. Dedicated service locations are not teleports.
+ const repair=match.units.find(p=>p.kind==='repairbay'&&volumeDistanceToFootprint(volumeUnitCenter(world,rawStore),p,world.radius)<180)??pickSite('repairbay',rawStore,6);assert.ok(repair,'real powered local maintenance');
+ if(service(repair)&&player.bag.stone>=5)assert.equal(transfer(repair,'stone','deposit',5).moved,5);
+ const baseRepair=match.units.find(p=>p.kind==='repairbay'&&volumeDistanceToFootprint(volumeUnitCenter(world,core),p,world.radius)<130)??pickSite('repairbay',core,6);assert.ok(baseRepair,'core maintenance');if(service(baseRepair)&&player.bag.stone>0)transfer(baseRepair,'stone','deposit',Math.min(5,player.bag.stone));
+ if(!match.units.some(p=>p.kind==='drill'&&p.powered&&p.hp>0)){const drill=pickSite('drill',{x:3200,y:3072},6);assert.ok(drill,'physical surface drill');}
+ for(const anchor of [{x:2880,y:2976},{x:2944,y:3200},{x:3232,y:3168},{x:3264,y:2944}]){if(player.stock.turret<1)break;const u=pickSite('turret',anchor,4);assert.ok(u,'real powered defensive structure');}
+ console.log('FLEX_AUTO_DEFENSE_READY',JSON.stringify({turrets:match.units.filter(p=>p.kind==='turret'&&p.powered).length,repair:[repair.x,repair.y],baseRepair:[baseRepair.x,baseRepair.y],core:match.coreHealth,health:player.health,ticks}));
+ assert.ok(service(rawStore),'return to raw warehouse');
+ const progress=match.research.volume,prior=progress.autoHematiteDelivered;let last=prior,staleAt=0,cleared=0;
+ for(let i=0;i<14500;i++){
+  if(i%20===0){
+   if(match.phase==='wave'){const active=[...match.volumeCombat.enemies.values()].filter(e=>e.raid&&e.health>0).sort((a,b)=>vlength(vsub(a.actor.position,actor.position))-vlength(vsub(b.actor.position,actor.position)));const q=active[0];if(q&&vlength(vsub(q.actor.position,actor.position))>95){const d=vsub(q.actor.position,actor.position);walk(vadd(actor.position,vscale(vnorm(d),Math.min(60,vlength(d)-65))),20);}if(match.coreHealth<140&&player.bag.stone>=6)command('repair');}
+   else if(volumeDistanceToFootprint(actor.position,rawStore,world.radius)>110)assert.ok(service(rawStore),'return to store after defense');
+   for(const k of ['stone','ore','crystal','cuprite','cassiterite','sulfur','ice'])if((rawStore[k]??0)>=8){const r=transfer(rawStore,k,'withdraw',Math.min(rawStore[k],24));cleared+=r.moved??0;}
+   for(const p of [repair,baseRepair])if(volumeDistanceToFootprint(actor.position,p,world.radius)<=110&&p.stone<3&&player.bag.stone>=3)transfer(p,'stone','deposit',Math.min(8-p.stone,player.bag.stone));
+  }
+  tick();assert.ok([rawStore,station,feeder,furnace,output].every(p=>match.units.includes(p)&&p.hp>0),'industry survives');
+  if(progress.autoHematiteDelivered!==last){last=progress.autoHematiteDelivered;staleAt=i;console.log('FLEX_AUTO_HEMATITE_PROGRESS',JSON.stringify({ticks,time:match.time,hematite:last,store:rawStore.hematite,head:h.head.reason,core:match.coreHealth}));}
+  if(last>=60||i-staleAt>2600&&['vein-exhausted-or-out-of-reach','foundation-protected','foundation-lost'].includes(h.head.reason)&&h.capsule.mode==='upper')break;
+ }
+ assert.ok(progress.autoHematiteDelivered>prior,'real tagged hematite continues');console.log('FLEX_AUTO_HEMATITE_PASS',JSON.stringify({hematite:progress.autoHematiteDelivered,head:h.head.reason,store:rawStore.hematite,cleared,core:match.coreHealth,health:player.health,ticks}));
  }else if(stage==='priority-probe'){
  assert.ok(match.volumeHaul?.head&&match.volumeHaul.head.material==='hematite');
  const prior=match.research.volume.autoHematiteDelivered;let observed=false;
