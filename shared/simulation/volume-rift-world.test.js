@@ -90,3 +90,35 @@ test('Rift survey requires local real terminals, a safe archive and two readings
  assert.equal(commandRiftSurvey(h,f.surveyStations.archive,'archive'),null);assert.equal(commandRiftSurvey(h,f.surveyStations.archive,'archive'),'already-surveyed');assert.equal(commandRiftSurvey(h,f.surveyStations.gallery,'gallery'),null);assert.equal(commandRiftSurvey(h,f.pumpPanel,'panel'),null);assert.equal(commandRiftSurvey(h,f.pumpPanel,'panel'),'already-surveyed');
  assert.ok(riftSurveyStages(projectRiftHydrology(h)).every(s=>s.done));assert.equal(riftSurveyGuidance(projectRiftHydrology(h)),null);assert.ok(Math.abs(totalBasinWater(h.system)-initial)<1e-4);const saved=serializeRiftHydrology(h),restored=createRiftHydrology(f,p=>sampleVolumeDensity(w,p),saved);assert.deepEqual(restored.progress,h.progress);
 });
+
+test('optional lower gallery reversal requires completed original survey, finite energy and a real second local reading',async()=>{
+ const {commandRiftPump,commandRiftSurvey,riftLowerRouteStatus,riftSurveyStages,projectRiftHydrology}=await import('./volume-rift-facility.js');
+ const {parseVolumeCommand}=await import('./volume-match.js');
+ const w=createPlanetVolume(2445590304,{profile:RIFT_PROFILE}),f=w.riftFacility,h=createRiftHydrology(f,p=>sampleVolumeDensity(w,p)),mass=totalBasinWater(h.system);
+ assert.equal(parseVolumeCommand({type:'volume-rift-pump',id:1,enabled:true,direction:'wrong'}),null);
+ assert.equal(commandRiftPump(h,f.pumpPanel,true,()=>true,'gallery'),'survey-incomplete');
+ assert.equal(commandRiftSurvey(h,f.surveyStations['gallery-lower'],'gallery-lower'),'survey-incomplete');
+ assert.equal(commandRiftPump(h,f.pumpPanel,true),null);for(let i=0;i<1200&&!h.progress.archiveCleared;i++)stepRiftHydrology(h,50);assert.equal(commandRiftPump(h,f.pumpPanel,false),null);
+ assert.equal(commandRiftSurvey(h,f.surveyStations.archive,'archive'),null);assert.equal(commandRiftSurvey(h,f.surveyStations.gallery,'gallery'),null);assert.equal(commandRiftSurvey(h,f.pumpPanel,'panel'),null);
+ const original=serializeRiftHydrology(h);delete original.extension;delete original.basins.switches['gallery-drain'];const migrated=createRiftHydrology(f,p=>sampleVolumeDensity(w,p),original);
+ assert.equal(migrated.extension.started,false);assert.equal(migrated.system.switches.get('gallery-drain'),false);
+ assert.ok(riftLowerRouteStatus(h).unsafe);const energy=h.energyKJ;assert.equal(commandRiftPump(h,f.galleryEntry,true,()=>true,'gallery'),'out-of-range');
+ assert.equal(commandRiftPump(h,f.pumpPanel,true,()=>true,'gallery'),null);assert.equal(h.system.switches.get('archive-drain'),false);assert.equal(h.system.switches.get('gallery-drain'),true);
+ assert.equal(commandRiftSurvey(h,f.pumpPanel,'gallery-report'),'survey-incomplete');
+ for(let i=0;i<1800&&!h.extension.cleared;i++)stepRiftHydrology(h,50);assert.ok(h.extension.cleared&&!riftLowerRouteStatus(h).unsafe&&riftRouteStatus(h)[0].unsafe);
+ assert.equal(commandRiftPump(h,f.pumpPanel,false,()=>true,'gallery'),null);assert.ok(h.energyKJ<energy);assert.ok(Math.abs(totalBasinWater(h.system)-mass)<1e-4);
+ assert.equal(commandRiftSurvey(h,f.pumpPanel,'gallery-lower'),'out-of-range');assert.equal(commandRiftSurvey(h,f.surveyStations['gallery-lower'],'gallery-lower',()=>false),'blocked');assert.equal(commandRiftSurvey(h,f.surveyStations['gallery-lower'],'gallery-lower'),null);assert.equal(commandRiftSurvey(h,f.surveyStations['gallery-lower'],'gallery-lower'),'already-surveyed');assert.equal(commandRiftSurvey(h,f.pumpPanel,'gallery-report'),null);assert.equal(commandRiftSurvey(h,f.pumpPanel,'gallery-report'),'already-surveyed');
+ assert.ok(h.extension.complete);assert.equal(riftSurveyStages(projectRiftHydrology(h)).length,5);assert.ok(riftSurveyStages(projectRiftHydrology(h)).every(s=>s.done));assert.deepEqual(createRiftHydrology(f,p=>sampleVolumeDensity(w,p),serializeRiftHydrology(h)).extension,h.extension);
+});
+
+test('second gallery entrance is walkable on eight actual campaign seeds, including high-surface owner world',async()=>{
+ const {campaignRiftSeed}=await import('./volume-campaign.js');const {createVolumePlayer,stepVolumePlayer}=await import('./planet-volume-player.js');const {vnorm,vsub,vdot,vscale,vlength,volumeDepth}=await import('./planet-volume.js');const {commandRiftPump,commandRiftSurvey}=await import('./volume-rift-facility.js');
+ for(const root of [7,512,117167442,1313,2027,151,3072,10000]){
+  const w=createPlanetVolume(campaignRiftSeed(root),{profile:RIFT_PROFILE}),f=w.riftFacility,h=createRiftHydrology(f,p=>sampleVolumeDensity(w,p));commandRiftPump(h,f.pumpPanel,true);for(let i=0;i<1200&&!h.progress.archiveCleared;i++)stepRiftHydrology(h,50);commandRiftPump(h,f.pumpPanel,false);
+  for(const site of ['archive','gallery','panel'])assert.equal(commandRiftSurvey(h,f.surveyStations[site],site),null);commandRiftPump(h,f.pumpPanel,true,()=>true,'gallery');for(let i=0;i<1800&&!h.extension.cleared;i++)stepRiftHydrology(h,50);assert.ok(h.extension.cleared);commandRiftPump(h,f.pumpPanel,false,()=>true,'gallery');
+  const a=createVolumePlayer(w,{position:f.galleryEntry}),waterDepthAt=p=>riftWaterAt(h,p)?.depth??0,route=[-1090,-1060,-1020,-980,-940,-900,-860,-820,-790,-760,-730,-704];
+  for(const x of [...route,...route.slice(0,-1).reverse()]){const goal=f.point(x,0,f.offset);let reached=false;for(let i=0;i<450;i++){const d=vsub(goal,a.position),flat=vsub(d,vscale(a.frame.up,vdot(d,a.frame.up))),distance=vlength(flat);if(distance<12){reached=true;break;}const dir=vnorm(flat),yaw=Math.atan2(-vdot(dir,a.frame.right),vdot(dir,a.frame.forward)),depth=waterDepthAt(a.position);stepVolumePlayer(w,a,{x:0,y:1,yaw,speedScale:Math.max(.15,1-depth/22),waterDepthAt,jump:a.grounded&&i>60&&i%20===0},50);assert.ok(waterDepthAt(a.position)<9.2);}
+   assert.ok(reached,'real gallery route seed '+root+' waypoint '+x);
+  }assert.ok(volumeDepth(w,a.position)<20,'returns to real surface');
+ }
+});

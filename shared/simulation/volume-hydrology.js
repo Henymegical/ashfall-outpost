@@ -82,13 +82,16 @@ export function floodRouteState(s,segments,{maxWade=1.2}={}){return segments.map
 // surveyed patch and the rendered water must use this same footprint; the
 // mesh can later clip each wet cell at the actual level. Open or disconnected
 // columns are not silently counted as sealed reservoir capacity.
-export function sampleFloodColumns({pointAt,density,x0,x1,y0,y1,cellSize,minHeight,maxHeight,probeHeight,verticalStep=4}){
+export function sampleFloodColumns({pointAt,density,x0,x1,y0,y1,cellSize,minHeight,maxHeight,probeHeight,verticalStep=4,roofAtProbe=false}){
  if(typeof pointAt!=='function'||typeof density!=='function')throw Error('Missing basin geometry sampler');for(const [v,k] of [[x0,'x0'],[x1,'x1'],[y0,'y0'],[y1,'y1'],[cellSize,'cell size'],[minHeight,'min height'],[maxHeight,'max height'],[probeHeight,'probe height'],[verticalStep,'vertical step']])finite(v,k);
  if(x1<=x0||y1<=y0||cellSize<=0||verticalStep<=0||probeHeight<=minHeight||probeHeight>=maxHeight||Math.ceil((x1-x0)/cellSize)*Math.ceil((y1-y0)/cellSize)>4096)throw Error('Invalid surveyed basin bounds');
  const difference=(a,b)=>a.map((v,i)=>v-b[i]),cross=(a,b)=>[a[1]*b[2]-a[2]*b[1],a[2]*b[0]-a[0]*b[2],a[0]*b[1]-a[1]*b[0]],length=a=>Math.hypot(...a),columns=[];
  for(let x=x0;x<x1;x+=cellSize)for(let y=y0;y<y1;y+=cellSize){const w=Math.min(cellSize,x1-x),h=Math.min(cellSize,y1-y),cx=x+w/2,cy=y+h/2,at=z=>finite(density(pointAt(cx,cy,z)),'sampled density');if(at(probeHeight)>=0)continue;
   const boundary=(direction)=>{let inside=probeHeight,outside=inside;for(;;){const next=clamp(outside+direction*verticalStep,minHeight,maxHeight);if(next===outside)return null;if(at(next)>=0){outside=next;break;}inside=outside=next;}for(let i=0;i<12;i++){const m=(inside+outside)/2;if(at(m)<0)inside=m;else outside=m;}return (inside+outside)/2;};
-  const floor=boundary(-1),roof=boundary(1);if(floor===null||roof===null||roof-floor<EPS)continue;
+  // An explicitly capped reservoir integrates only below its surveyed
+  // maximum water level. Air above that level (including an open throat)
+  // is not an invented solid roof and contributes no reservoir volume.
+  const floor=boundary(-1),roof=roofAtProbe?probeHeight:boundary(1);if(floor===null||roof===null||roof-floor<EPS)continue;
   const a=pointAt(x,y,probeHeight),b=pointAt(x+w,y,probeHeight),c=pointAt(x,y+h,probeHeight),d=pointAt(x+w,y+h,probeHeight),area=(length(cross(difference(b,a),difference(c,a)))+length(cross(difference(c,d),difference(b,d))))/2;
   if(area>EPS)columns.push({x,y,w,h,floor,roof,area});
  }

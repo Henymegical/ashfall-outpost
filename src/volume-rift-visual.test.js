@@ -43,3 +43,14 @@ test('unchanged prepared water packet is submitted once, then camera turns redra
  renderer.render(c,[0,0,3072],[n],null,null,false,true);assert.equal(uploads,2);assert.equal(draws,3);
  renderer.render(c,[0,0,3072],[n],null,null,true,false);renderer.render(c,[0,0,3072],[n],null,null,true,false);assert.equal(uploads,4,'ordinary dynamic geometry still uploads');
 });
+
+test('optional lower gallery guide uses the alternate entrance instead of directing across the reflooded archive',()=>{
+ const w=createPlanetVolume(2445590304,{profile:RIFT_PROFILE}),f=w.riftFacility,progress={pumpUsed:true,archiveCleared:true,archive:true,gallery:true,complete:true},extension={started:true,cleared:true,sample:false,route:{unsafe:false}};
+ assert.deepEqual(riftSurveyObjective(f,progress,f.pumpPanel,extension).point,f.archiveEntry);
+ assert.deepEqual(riftSurveyObjective(f,progress,f.point(-600,240,0),extension).point,f.galleryEntry);
+ assert.deepEqual(riftSurveyObjective(f,progress,f.galleryEntry,extension).point,f.surveyStations['gallery-lower']);
+ extension.sample=true;assert.deepEqual(riftSurveyObjective(f,progress,f.surveyStations['gallery-lower'],extension).point,f.galleryEntry);
+ assert.deepEqual(riftSurveyObjective(f,progress,f.point(-600,240,0),extension).point,f.archiveEntry);
+ assert.deepEqual(riftSurveyObjective(f,progress,f.archiveEntry,extension).point,f.pumpPanel);
+ extension.complete=true;assert.deepEqual(riftSurveyObjective(f,progress,f.pumpPanel,extension).point,f.archiveEntry);
+});

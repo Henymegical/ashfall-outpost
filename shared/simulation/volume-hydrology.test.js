@@ -24,3 +24,10 @@ test('survey measures actual spherical voxel cavity, floor, ceiling, and radial 
  for(const c of cols){const x=c.x+c.w/2,y=c.y+c.h/2;assert.ok(sampleVolumeDensity(world,pointAt(x,y,c.floor-1))>0);assert.ok(sampleVolumeDensity(world,pointAt(x,y,c.floor+1))<0);assert.ok(sampleVolumeDensity(world,pointAt(x,y,c.roof+1))>0);assert.ok(sampleVolumeDensity(world,pointAt(x,y,c.roof-1))<0);}
  const basin=compileFloodBasin({id:'cavity',columns:cols}),level=basinLevel(basin,basin.capacity*.37),patches=floodSurfacePatches(cols,level,pointAt);assert.ok(patches.length>0&&level>basin.floor);for(const q of patches)for(const p of q.corners)near(vlength(p),datum+level,1e-6);console.log('ACTUAL_CAVITY_SURVEY',JSON.stringify({columns:cols.length,capacity:Math.round(basin.capacity),level,patches:patches.length}));
 });
+
+test('explicit reservoir spill cap surveys only real floor below it even if the opening has no roof',async()=>{
+ const {sampleFloodColumns}=await import('./volume-hydrology.js'),options={pointAt:(x,y,h)=>[x,y,h],density:p=>-p[2],x0:0,x1:4,y0:0,y1:4,cellSize:2,minHeight:-4,maxHeight:12,probeHeight:5,verticalStep:1};
+ assert.deepEqual(sampleFloodColumns(options),[],'uncapped underground survey requires a physical ceiling');
+ const cols=sampleFloodColumns({...options,roofAtProbe:true});assert.equal(cols.length,4);for(const c of cols){near(c.floor,0,.001);assert.equal(c.roof,5);}
+ near(compileFloodBasin({id:'capped',columns:cols}).capacity,80,.01);
+});

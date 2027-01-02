@@ -107,8 +107,8 @@ function aimVolume(world,actor,direction,reach=VOLUME_DIG_REACH){
 export function parseVolumeCommand(raw){
  if(!raw||typeof raw!=='object')return null;
  if(raw.type==='volume-haul')return parseVolumeHaulCommand(raw);
- if(raw.type==='volume-rift-survey')return Number.isSafeInteger(raw.id)&&raw.id>=1&&['archive','gallery','panel'].includes(raw.site)?{type:raw.type,id:raw.id,site:raw.site}:null;
- if(raw.type==='volume-rift-pump')return Number.isSafeInteger(raw.id)&&raw.id>=1&&typeof raw.enabled==='boolean'?{type:raw.type,id:raw.id,enabled:raw.enabled}:null;
+ if(raw.type==='volume-rift-survey')return Number.isSafeInteger(raw.id)&&raw.id>=1&&['archive','gallery','panel','gallery-lower','gallery-report'].includes(raw.site)?{type:raw.type,id:raw.id,site:raw.site}:null;
+ if(raw.type==='volume-rift-pump')return Number.isSafeInteger(raw.id)&&raw.id>=1&&typeof raw.enabled==='boolean'&&(raw.direction===undefined||['archive','gallery'].includes(raw.direction))?{type:raw.type,id:raw.id,enabled:raw.enabled,...(raw.direction?{direction:raw.direction}:{})}:null;
  if(raw.type==='volume-move'){
   if(!Number.isSafeInteger(raw.seq)||raw.seq<1||![-1,0,1].includes(raw.x)||![-1,0,1].includes(raw.y)||!Number.isFinite(raw.yaw)||Math.abs(raw.yaw)>Math.PI*10000)return null;
   return {type:raw.type,seq:raw.seq,x:raw.x,y:raw.y,yaw:raw.yaw%(Math.PI*2),jump:raw.jump===true};
@@ -141,7 +141,7 @@ export function volumeCommand(match,player,command){
   player.volumeLastAction=command.id;
   if(command.type==='volume-haul')return commandVolumeHaul(match,player,command);
   if(command.type==='volume-rift-survey'){const actor=player.volumeActor;return {error:commandRiftSurvey(match.riftHydrology,actor.position,command.site,(a,b)=>lineClearVolume(match.volumeWorld,vadd(a,vscale(actor.frame.up,16)),b))};}
-  if(command.type==='volume-rift-pump'){const actor=player.volumeActor;return {error:commandRiftPump(match.riftHydrology,actor.position,command.enabled,(a,b)=>lineClearVolume(match.volumeWorld,vadd(a,vscale(actor.frame.up,16)),b))};}
+  if(command.type==='volume-rift-pump'){const actor=player.volumeActor;return {error:commandRiftPump(match.riftHydrology,actor.position,command.enabled,(a,b)=>lineClearVolume(match.volumeWorld,vadd(a,vscale(actor.frame.up,16)),b),command.direction)};}
   if(command.type==='volume-fire')return fireVolumePlayer(match,player,command.direction);
   if(command.type==='volume-backfill'){
    if(player.zone!=='volume')return {error:'wrong-zone'};if(match.time<(player.volumeLevelAt??0))return {error:'cooldown'};
