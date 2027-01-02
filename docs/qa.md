@@ -296,3 +296,6 @@ Run the ordinary campaign driver from the actual departed seed checkpoint, with 
 
 ### Terrain transfer bursts 0.1.59
 `node --test src/volume-terrain-upload-budget.test.js` covers full/preview slot, byte and elapsed budget, occupied-cell priority, stale camera packets, 24 generated preview meshes at seed 1313 and unchanged full-only backdrop readiness. The real browser orbit harness includes upload burst count/bytes/deferred metrics in ORBIT_WARM; these are not frame-rate measurements by themselves.
+
+### Delayed ground scans 0.1.60
+`node --test src/volume-streaming-ground.test.js` exercises real seed 1313 rays for eleven delayed low-angle views in a mixed overhead/horizon orbit, rejects 87 obsolete cell references, and confirms the settled horizon uses the identical eight physical cells. ORBIT_WARM records discarded scans; real GPU measurements still required.

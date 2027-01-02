@@ -19,3 +19,16 @@ export function volumeCameraGroundChunkIds(world,camera){
  }
  return [...ids].slice(0,20);
 }
+
+// A worker may finish after a rapid yaw/pitch change. Its physical rays
+// are valid for the captured camera, not necessarily the current viewport.
+// Keep the previous continuous backing and request the latest view instead
+// of queuing an obsolete ring of full-resolution chunks.
+export function volumeGroundScanRelevant(captured,current){
+ if(!captured||!current||current.interior||current.cutaway>.06||current.pitch>.48)return false;
+ const d=vsub(captured.eye,current.eye);
+ return vdot(d,d)<=135*135&&vdot(captured.view,current.view)>=.965&&vdot(captured.right,current.right)>=.965
+  &&Math.abs(captured.scale-current.scale)<=140&&Math.abs(captured.pitch-current.pitch)<=.20
+  &&Math.abs(captured.width-current.width)<=40&&Math.abs(captured.height-current.height)<=40
+  &&Math.abs((captured.perspective??1)-(current.perspective??1))<=.08;
+}
