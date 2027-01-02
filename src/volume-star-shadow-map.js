@@ -13,7 +13,7 @@ const vert=`attribute vec3 aPosition;uniform vec3 uCenter,uRight,uUp,uStar;void 
 const frag=`precision highp float;uniform float uCaster;void main(){float z=min(.99999,gl_FragCoord.z);vec2 p=fract(z*vec2(1.,255.));p.x-=p.y/255.;gl_FragColor=vec4(p,uCaster,1.);}`;
 export const starShadowGLSL=()=>`
 uniform sampler2D uStarShadow;uniform vec3 uShadowCenter,uShadowRight,uShadowUp,uShadowStar;uniform float uShadowActive;
-float starShadowVisibility(vec3 point,vec3 normal){
+float starShadowVisibilityFiltered(vec3 point,vec3 normal,float terrainWeight){
  if(uShadowActive<.5)return 1.;vec3 r=point-uShadowCenter;
  vec2 uv=vec2(dot(r,uShadowRight),dot(r,uShadowUp))/${SPAN*2}.+.5;
  float edge=max(abs(uv.x-.5),abs(uv.y-.5));if(edge>.498)return 1.;
@@ -27,10 +27,17 @@ float starShadowVisibility(vec3 point,vec3 normal){
   vec2 sampleUV=(floor(uv*${SIZE}.)+vec2(float(i),float(j))+.5)/${SIZE}.;
   vec3 p=texture2D(uStarShadow,sampleUV).rgb;
   float plane=dot(slope,(sampleUV-uv)*${SPAN*2}.)/${DEPTH*2}.;
-  float bias=mix(terrainBias,casterBias,step(.5,p.b));lit+=step(z+plane-bias,p.r+p.g/255.);
+  float objectCaster=step(.5,p.b),bias=mix(terrainBias,casterBias,objectCaster);
+  float visible=step(z+plane-bias,p.r+p.g/255.);
+  // A coarse ocean/planet proxy can lie below the true rock skin. Its
+  // artificial triangles must not receive self-shadows from the closer
+  // terrain lattice. Explicit object casters still project onto it.
+  lit+=mix(1.,visible,max(objectCaster,terrainWeight));
  }
  return mix(lit/9.,1.,smoothstep(.42,.495,edge));
-}`;
+}
+float starShadowVisibility(vec3 point,vec3 normal){return starShadowVisibilityFiltered(point,normal,1.);}
+`;
 function compile(gl,type,src){const s=gl.createShader(type);gl.shaderSource(s,src);gl.compileShader(s);if(!gl.getShaderParameter(s,gl.COMPILE_STATUS))throw Error(gl.getShaderInfoLog(s));return s;}
 export function bindStarShadowUniforms(gl,u,shadow,unit=4){
  gl.uniform1i(u.StarShadow,unit);gl.uniform1f(u.ShadowActive,shadow?.frame?1:0);if(!shadow?.frame)return;const f=shadow.frame;gl.activeTexture(gl.TEXTURE0+unit);gl.bindTexture(gl.TEXTURE_2D,shadow.texture);gl.activeTexture(gl.TEXTURE0);gl.uniform3fv(u.ShadowCenter,f.center);gl.uniform3fv(u.ShadowRight,f.right);gl.uniform3fv(u.ShadowUp,f.up);gl.uniform3fv(u.ShadowStar,f.star);

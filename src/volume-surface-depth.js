@@ -39,7 +39,7 @@ void main(){
  float mouthCoverage=volumePreparedMouthCoverage(vWorld);
  if(volumeCameraConnected(vWorld)<.5)discard;
  if(uMode<1.5&&volumeLocalCameraAperture(vWorld)>h(floor(vWorld/3.2)))discard;
- if(uMode>.5&&uMode<1.5&&mouthCoverage>h(floor(vWorld/3.2)))discard;
+ if(uMode>.5&&uMode<1.5&&mouthCoverage>.5)discard;
  if(uMode>2.5){gl_FragColor=vec4(0.);return;} // true opaque ore packet
  if(uCavePass>.5){
   // Match the exact rock/cap visibility in the world color pass, including
@@ -48,7 +48,7 @@ void main(){
   if(uMode>1.5){if(uCutaway<.48||uDepth<50.)discard;if(uWalkSection>.5&&smoothstep(.48,.70,uCutaway)<h(floor(vWorld/3.2)))discard;gl_FragColor=vec4(0.);return;}
   if(uMode>.5&&uCutaway>.92)discard;
   if(uMode<.5&&uWalkSection<.5&&uCutaway>.97&&distance(vWorld,uPlayer)>345.){gl_FragColor=vec4(0.);return;}
-  if(uMode<.5&&uWalkSection<.5&&uMeshFade<.999&&distance(vWorld,uPlayer)>190.&&h(floor(vWorld/3.2))>uMeshFade)discard;
+  if(uMode<.5&&uCutaway>.06&&uWalkSection<.5&&uMeshFade<.999&&distance(vWorld,uPlayer)>190.&&h(floor(vWorld/3.2))>uMeshFade)discard;
   float height=length(vWorld)-length(uSectionCenter)-dot(vWorld-uSectionCenter,uCutSlope)-clamp(dot(vWorld-uSectionCenter,uCutRear),0.,100.)*.26,roof=uRoof,coverage=1.;
   if(uWalkSection>.5){float d=dot(vWorld,uSectionRadial);vec2 chart=vec2(dot(vWorld,uSectionRight),dot(vWorld,uSectionForward))/max(1.,d)*uSectionBase/uSectionStep;vec2 uv=chart/uSectionSide+vec2(.5);vec4 f=texture2D(uSectionRoof,uv);height=length(vWorld)-(uSectionBase+2.*(f.r*255.-127.));roof=0.;coverage=f.g*step(0.,uv.x)*step(uv.x,1.)*step(0.,uv.y)*step(uv.y,1.);}
   float connectedBlend=smoothstep(${WALK_MASK_START},${WALK_MASK_FULL},uCutaway),roofEnd=mix(.88,${WALK_ROOF_END},uWalkSection),clipRoof=roof+300.*(1.-smoothstep(.10,roofEnd,uCutaway)),fade=smoothstep(clipRoof-4.,clipRoof+5.,height)*step(.06,uCutaway);
@@ -57,13 +57,13 @@ void main(){
   gl_FragColor=vec4(0.);return;
  }
 
- if(uMode<.5&&uMeshFade<.999&&distance(vWorld,uPlayer)>190.&&h(floor(vWorld/3.2))>mix(uMeshFade,1.,volumeGrazingExterior(uPlayer,uView,uDepth,uCutaway)))discard;
+ if(uMode<.5&&uCutaway>.06&&uMeshFade<.999&&distance(vWorld,uPlayer)>190.&&h(floor(vWorld/3.2))>uMeshFade)discard;
  float height=length(vWorld)-length(uSectionCenter)-dot(vWorld-uSectionCenter,uCutSlope)-clamp(dot(vWorld-uSectionCenter,uCutRear),0.,100.)*.26;
  float clipRoof=uRoof+300.*(1.-smoothstep(.10,.88,uCutaway));
  float fade=smoothstep(clipRoof-4.,clipRoof+5.,height)*step(.06,uCutaway);
  if(fade>h(floor(vWorld/3.2)))discard;
  float depth=max(0.,3072.-length(vWorld));
- if(uMode<.5&&uDepth<42.){float radialBlend=depth<32.?smoothstep(uCut+140.,uCut+420.,distance(vWorld,uPlayer)):0.;float seam=volumeLodEdgeBlend(vWorld)*smoothstep(160.,230.,distance(vWorld,uPlayer));float blend=max(radialBlend,seam)*volumeExteriorLodWeight(uDepth,uCutaway)*(1.-mouthCoverage)*(1.-volumeGrazingExterior(uPlayer,uView,uDepth,uCutaway));if(blend>h(floor(vWorld/3.2)))discard;}
+
  gl_FragColor=vec4(0.);
 }`;
 function compile(gl,type,src){const s=gl.createShader(type);gl.shaderSource(s,src);gl.compileShader(s);if(!gl.getShaderParameter(s,gl.COMPILE_STATUS))throw Error(gl.getShaderInfoLog(s));return s;}
