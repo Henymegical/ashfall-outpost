@@ -13,22 +13,29 @@ export function volumeGroundDependencyChunks(base,halfExtent=0){
  return ids;
 }
 export function createVolumeGroundCache(max=3000){
- const entries=new Map(),byChunk=new Map(),metrics={hits:0,misses:0,invalidated:0,evicted:0};let serial=0;
- function remove(key){const e=entries.get(key);if(!e)return false;entries.delete(key);for(const chunk of e.chunks){const keys=byChunk.get(chunk);if(keys){keys.delete(key);if(!keys.size)byChunk.delete(chunk);}}return true;}
- return {
-  get(key,base,halfExtent,compute){
+ const entries=new Map(),byChunk=new Map(),propEntries=new WeakMap(),metrics={hits:0,misses:0,invalidated:0,evicted:0};let serial=0;
+ function remove(key){const e=entries.get(key);if(!e)return false;e.alive=false;entries.delete(key);for(const chunk of e.chunks){const keys=byChunk.get(chunk);if(keys){keys.delete(key);if(!keys.size)byChunk.delete(chunk);}}return true;}
+ function get(key,base,halfExtent,compute){
    const old=entries.get(key);if(old){metrics.hits++;return old;}
-   metrics.misses++;const point=compute(),chunks=volumeGroundDependencyChunks(base,halfExtent),e={point,chunks,revision:++serial};entries.set(key,e);
+   metrics.misses++;const point=compute(),chunks=volumeGroundDependencyChunks(base,halfExtent),e={point,chunks,revision:++serial,alive:true};entries.set(key,e);
    for(const chunk of chunks){let keys=byChunk.get(chunk);if(!keys)byChunk.set(chunk,keys=new Set());keys.add(key);}
    if(entries.size>max){remove(entries.keys().next().value);metrics.evicted++;}
    return e;
+ }
+ return {
+  get,
+  getProp(prop,base,compute){
+   const old=propEntries.get(prop),{kind,x,y,w,h}=prop;
+   if(old?.entry.alive&&old.kind===kind&&old.x===x&&old.y===y&&old.w===w&&old.h===h){metrics.hits++;return old.entry;}
+   const entry=get(kind+':'+x+':'+y+':'+w+':'+h,base,Math.max(w??0,h??0)*.5,compute);
+   propEntries.set(prop,{kind,x,y,w,h,entry});return entry;
   },
   invalidate(dirty){
    const keys=new Set();for(const id of dirty)for(const key of byChunk.get(id)??[])keys.add(key);
    for(const key of keys)if(remove(key))metrics.invalidated++;
    return keys.size;
   },
-  clear(){metrics.invalidated+=entries.size;entries.clear();byChunk.clear();},
+  clear(){metrics.invalidated+=entries.size;for(const e of entries.values())e.alive=false;entries.clear();byChunk.clear();},
   get size(){return entries.size;},
   get metrics(){return {...metrics,size:entries.size,dependencyChunks:byChunk.size};}
  };

@@ -246,13 +246,14 @@ export function attachVolumePlanet(scene,saved){
  orbit('Q',-1);orbit('E',1);
  scene.input.on('wheel',(_pointer,_objects,_dx,dy)=>{if(scene.inBag||state.menuOpen)return;state.missionView.unitId=null;if(state.levelMode){state.adjustBrush?.(Math.sign(dy));return;}state.distance=Math.max(300,Math.min(1150,state.distance+Math.sign(dy)*65));});
  function anchor(p){
-  const k=p.kind+':'+p.x+':'+p.y+':'+p.w+':'+p.h,base=p.volumeApprox??=volumeUnitCenter(world,p);
-  const entry=state.anchors.get(k,base,Math.max(p.w??0,p.h??0)*.5,()=>volumeUnitCenter(world,p,{accurate:true}));p.volumeGroundRevision=entry.revision;
+  const base=p.volumeApprox??=volumeUnitCenter(world,p);
+  const entry=state.anchors.getProp(p,base,()=>volumeUnitCenter(world,p,{accurate:true}));p.volumeGroundRevision=entry.revision;
   return entry.point;
  }
- const artAxesCache=new Map(),artGroupCache=new Map(),starCasters=createVolumeStarCasters();
- function artAxes(p,point){const key=[p.kind,p.x,p.y,p.w,p.h,p.volumeGroundRevision].join(':');
-  if(p.volumeArtAxesKey!==key){p.volumeArtAxesKey=key;let axes=artAxesCache.get(key);if(!axes){const terrain=p.kind==='belt'||volumeCrateFollowsTerrain(world,p);axes=volumeChartAxes(world,p,point,{terrain,accurate:terrain});if(artAxesCache.size>=1800)artAxesCache.clear();artAxesCache.set(key,axes);}p.volumeArtAxes=axes;}return p.volumeArtAxes;}
+ const artAxesCache=new Map(),artAxesProps=new WeakMap(),artGroupCache=new Map(),starCasters=createVolumeStarCasters();
+ function artAxes(p,point){const {kind,x,y,w,h,volumeGroundRevision:revision}=p,old=artAxesProps.get(p);
+  if(old&&old.kind===kind&&old.x===x&&old.y===y&&old.w===w&&old.h===h&&old.revision===revision)return p.volumeArtAxes;
+  const key=[kind,x,y,w,h,revision].join(':');let axes=artAxesCache.get(key);if(!axes){const terrain=kind==='belt'||volumeCrateFollowsTerrain(world,p);axes=volumeChartAxes(world,p,point,{terrain,accurate:terrain});if(artAxesCache.size>=1800)artAxesCache.clear();artAxesCache.set(key,axes);}artAxesProps.set(p,{kind,x,y,w,h,revision});p.volumeArtAxes=axes;return axes;}
  function artFrame(p,point=anchor(p)){
   const face=gridFaceAt(p.x,p.y)?.face??'pz';let base=state.chartYaws?.get(face);if(base===undefined){base=volumeChartArtYaw(state.camera,face);state.chartYaws?.set(face,base);}
   artAxes(p,point);

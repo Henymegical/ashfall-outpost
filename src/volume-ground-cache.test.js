@@ -22,3 +22,9 @@ test('capacity eviction clears reverse dependencies; unrelated edits preserve ex
  const cache=createVolumeGroundCache(2),a=cache.get('a',[0,0,3072],16,()=>[0,0,3072]),b=cache.get('b',[3072,0,0],16,()=>[3072,0,0]);
  cache.get('c',[0,3072,0],16,()=>[0,3072,0]);assert.equal(cache.size,2);assert.equal(cache.invalidate(a.chunks),0);assert.equal(cache.get('b',[3072,0,0],16,()=>null),b);assert.equal(cache.metrics.evicted,1);
 });
+test('prop handle follows actual local excavation, changed grid coordinates, eviction and reset without stale ground',()=>{
+ const w=createPlanetVolume(117167442),cache=createVolumeGroundCache(2),a=prop([.08,.12,1]),b=prop([-1,.3,.2]);const get=p=>cache.getProp(p,volumeUnitCenter(w,p),()=>volumeUnitCenter(w,p,{accurate:true}));
+ const first=get(a);assert.equal(get(a),first);assert.equal(get({...a}),first);
+ const cut=excavateVolume(w,vscale(vnorm(first.point),vlength(first.point)-12),26);assert.equal(cut.error,null);assert.ok(cache.invalidate(cut.dirty));assert.equal(first.alive,false);const after=get(a);assert.deepEqual(after.point,volumeUnitCenter(w,a,{accurate:true}));assert.notEqual(after,first);
+ Object.assign(a,prop([.30,.12,1]));const moved=get(a);assert.notEqual(moved,after);assert.deepEqual(moved.point,volumeUnitCenter(w,a,{accurate:true}));get(b);assert.equal(after.alive,false);const c=prop([0,1,.2]);get(c);assert.equal(moved.alive,false);assert.notEqual(get(a),moved);const beforeReset=get(a);cache.clear();assert.equal(beforeReset.alive,false);assert.notEqual(get(a),beforeReset);assert.deepEqual(get(a).point,volumeUnitCenter(w,a,{accurate:true}));
+});
