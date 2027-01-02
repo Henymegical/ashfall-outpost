@@ -45,6 +45,24 @@ export function riftSurveyObjective(f,progress={},position){
  if(!progress.complete){const route=toArchive();return route??{point:f.pumpPanel,label:'Передать данные на пульт'};}
  return {point:f.archiveEntry,label:'Обследование завершено · выход'};
 }
+// Physical camera and diagnostic cutaway are different depth passes. The
+// former owns a real stone depth buffer and must not require the DEV mask
+// (otherwise water disappears when its notebook/section is closed).
+export function createRiftWaterMeshCache(f,survey){
+ const cache=new Map();
+ return (r,camera,renderer)=>{
+  if(!r||!camera)return [];
+  const physical=Boolean(camera.interior),aperture=physical?null:renderer.aperture;
+  if(!physical&&((camera.cutaway??0)<.56||!aperture))return [];
+  const viewKey=physical?'physical':camera.view.map(n=>Math.round(n*16)).join(':'),revision=physical?renderer.geometryRevision??0:0,meshes=[];
+  for(const [id,cols] of survey.columns){
+   const level=Math.round(r.levels[id]*4)/4;if(!Number.isFinite(level))continue;
+   const old=cache.get(id);if(!old||old.level!==level||old.aperture!==aperture||old.viewKey!==viewKey||old.revision!==revision)cache.set(id,{level,aperture,viewKey,revision,mesh:riftWaterMesh(f,cols,level,point=>renderer.isSectionVisible(point,camera))});
+   const m=cache.get(id).mesh;if(m.vertices.length)meshes.push(m);
+  }
+  return meshes;
+ };
+}
 export function attachVolumeRiftVisual(scene,state){
  const f=state.world.riftFacility;if(!f)return;
  const survey=surveyRiftBasins(f,p=>sampleVolumeDensity(state.world,p)),grids=new Map();
@@ -63,7 +81,7 @@ export function attachVolumeRiftVisual(scene,state){
  const guide=document.createElement('span');guide.className='panel';guide.style.cssText='position:absolute;top:104px;right:12px;padding:8px;pointer-events:none;z-index:6;color:#adc9c6;font-size:11px';guide.hidden=true;document.getElementById('game')?.append(guide);
  const button=panel.querySelector('[data-rift-toggle]'),inspect=panel.querySelector('[data-rift-survey]');let activeSite=null;const text=(node,value)=>{if(node.textContent!==value)node.textContent=value;};
  button.onclick=()=>{const r=scene.snapshot?.volumeRift;if(r)state.dispatch?.('volume-rift-pump',{enabled:!r.enabled});button.blur();};inspect.onclick=()=>{const site=activeSite;if(site)state.dispatch?.('volume-rift-survey',{site},()=>site==='panel'?'Обследование водосбора завершено':'Данные записаны');inspect.blur();};
- const cache=new Map(),hardware=[riftPanelMesh(f.pumpPanel,false),riftPanelMesh(f.pumpPanel,true)],surveyHardware=Object.fromEntries(['archive','gallery'].map(k=>[k,[riftPanelMesh(f.surveyStations[k],false),riftPanelMesh(f.surveyStations[k],true)]])),pipes=riftPipeMesh(f,p=>sampleVolumeDensity(state.world,p));
+ const waterMeshes=createRiftWaterMeshCache(f,survey),hardware=[riftPanelMesh(f.pumpPanel,false),riftPanelMesh(f.pumpPanel,true)],surveyHardware=Object.fromEntries(['archive','gallery'].map(k=>[k,[riftPanelMesh(f.surveyStations[k],false),riftPanelMesh(f.surveyStations[k],true)]])),pipes=riftPipeMesh(f,p=>sampleVolumeDensity(state.world,p));
  state.collectRiftHardware=()=>{const r=scene.snapshot?.volumeRift,p=state.actor.position,visible=vlength(vsub(p,f.pumpPanel))<600?[hardware[r?.enabled?1:0],pipes]:[];for(const k of ['archive','gallery'])if(vlength(vsub(p,f.surveyStations[k]))<400)visible.push(surveyHardware[k][r?.progress?.[k]?1:0]);return visible;};
  state.collectRiftWater=()=>{
   const r=scene.snapshot?.volumeRift,p=state.actor.position,progress=r?.progress??{},near=vlength(vsub(p,f.pumpPanel))<=48;
@@ -71,10 +89,7 @@ export function attachVolumeRiftVisual(scene,state){
   guide.hidden=!r||scene.inBag||state.menuOpen;const objective=riftSurveyObjective(f,progress,p),distance=vlength(vsub(p,objective.point));
   if(!guide.hidden){const delta=vsub(objective.point,p),heading=state.camera&&Math.atan2(delta.reduce((n,v,i)=>n+v*state.camera.right[i],0),delta.reduce((n,v,i)=>n+v*state.camera.up[i],0)),arrows=['↑','↗','→','↘','↓','↙','←','↖'];text(guide,objective.label+' '+arrows[((Math.round((heading||0)/(Math.PI/4))%8)+8)%8]+' '+Math.round(distance)+' м');}
   if(!panel.hidden){text(panel.querySelector('[data-rift-power]'),Math.round(r.energyKJ/2400*100)+'% · '+(r.status==='flowing'?'● ПЕРЕКАЧКА':r.enabled?'○ ОЖИДАНИЕ':'○ ВЫКЛ'));text(panel.querySelector('[data-rift-routes]'),r.routes.map(x=>(x.basin==='archive'?'Архив':'Галерея')+': '+x.depth.toFixed(1)+' м'+(x.unsafe?' · опасно':' · доступно')).join(' / '));text(panel.querySelector('[data-rift-progress]'),`Обследование ${Number(!!progress.archive)+Number(!!progress.gallery)+Number(!!progress.complete)}/3 · ${progress.complete?'данные сохранены':objective.label}`);button.hidden=!near;button.textContent=r.enabled?'Остановить насос':'Запустить насос';inspect.hidden=!activeSite;inspect.disabled=activeSite==='archive'&&(!progress.archiveCleared||progress.archive)||activeSite==='gallery'&&progress.gallery||activeSite==='panel'&&(!progress.archive||!progress.gallery||progress.complete);inspect.textContent=activeSite==='panel'?'Передать данные':activeSite==='archive'?'Считать архив':'Обследовать галерею';}
-  if(!r||(state.camera?.cutaway??0)<.30)return [];
-  const meshes=[],aperture=state.renderer.aperture,yawKey=state.camera.view.map(n=>Math.round(n*16)).join(':');if(!aperture||state.camera.cutaway<.56)return [];
-  for(const [id,cols] of survey.columns){const level=Math.round(r.levels[id]*4)/4;if(!Number.isFinite(level))continue;const old=cache.get(id);if(!old||old.level!==level||old.aperture!==aperture||old.yawKey!==yawKey)cache.set(id,{level,aperture,yawKey,mesh:riftWaterMesh(f,cols,level,point=>state.renderer.isSectionVisible(point,state.camera))});const m=cache.get(id).mesh;if(m.vertices.length)meshes.push(m);}
-  return meshes;
+  return waterMeshes(r,state.camera,state.renderer);
  };
  scene.events.once('shutdown',()=>{panel.remove();guide.remove();});
 }

@@ -49,15 +49,18 @@ try{
  await call('Page.enable');await call('Runtime.enable');await call('Emulation.setDeviceMetricsOverride',{width:1280,height:800,deviceScaleFactor:1,mobile:false});
  await call('Page.addScriptToEvaluateOnNewDocument',{source:"try{if(!localStorage.getItem('ashfall.volume.v2.7'))localStorage.setItem('ashfall.volume.v2.7',"+JSON.stringify(JSON.stringify(save))+");}catch{}"});
  await call('Page.navigate',{url:base+'/?seed=7'});
- const start=await until(()=>get("v.session&&s.snapshot?.volumeRift&&v.world.riftFacility&&v.renderer.metrics.water.triangles>0&&!document.querySelector('#volume-rift-panel').hidden&&({rift:s.snapshot.volumeRift,metrics:v.renderer.metrics,position:v.actor.position,health:v.actor.health})"),'physical Rift water and local panel',700);
+ const start=await until(()=>get("v.session&&s.snapshot?.volumeRift&&v.world.riftFacility&&v.camera.interior&&!v.interiorMapOpen&&v.renderer.metrics.water.triangles>0&&!document.querySelector('#volume-rift-panel').hidden&&({rift:s.snapshot.volumeRift,metrics:v.renderer.metrics,position:v.actor.position,health:v.actor.health})"),'physical Rift water and local panel',700);
  assert.equal(start.rift.routes[0].unsafe,true);assert.equal(start.rift.routes[1].unsafe,false);assert.equal(start.metrics.gl,0);await shot('01-flooded-archive');console.log('RIFT_BROWSER_INITIAL',JSON.stringify(start));
  await evaluate("document.querySelector('[data-rift-toggle]').click()");
  await until(()=>get("s.snapshot.volumeRift.enabled&&s.snapshot.volumeRift.status==='flowing'"),'actual pump panel starts');
- const changed=await until(()=>get("!s.snapshot.volumeRift.routes[0].unsafe&&s.snapshot.volumeRift.routes[1].unsafe&&({rift:s.snapshot.volumeRift,water:v.renderer.metrics.water,gl:v.renderer.metrics.gl,health:v.actor.health,position:v.actor.position})"),'physical route tradeoff',1300);
+ const changed=await until(()=>get("!s.snapshot.volumeRift.routes[0].unsafe&&s.snapshot.volumeRift.levels.gallery>"+(start.rift.levels.gallery+2)+"&&({rift:s.snapshot.volumeRift,water:v.renderer.metrics.water,gl:v.renderer.metrics.gl,health:v.actor.health,position:v.actor.position})"),'real archive safe and receiving basin rises',1300);
  await evaluate("document.querySelector('[data-rift-toggle]').click()");
- await until(()=>get("!s.snapshot.volumeRift.enabled"),'actual pump stop');await shot('02-drained-archive');console.log('RIFT_BROWSER_CHANGED',JSON.stringify(changed));
+ await until(()=>get("!s.snapshot.volumeRift.enabled"),'actual pump stop');
+ await until(()=>get('v.camera.interior&&!v.interiorMapOpen&&v.renderer.metrics.water.triangles>0&&v.renderer.metrics.water.uploads===0'),'stable physical water without section');
+ await pointer({x:650,y:400},'mousePressed',{button:'middle',buttons:4});await pointer({x:590,y:400},'mouseMoved',{button:'middle',buttons:4});await pointer({x:590,y:400},'mouseReleased',{button:'middle',buttons:0});
+ await until(()=>get('v.camera.interior&&!v.interiorMapOpen&&v.renderer.metrics.water.triangles>0&&v.renderer.metrics.water.uploads===0'),'unchanged water packet after camera orbit');await shot('02-drained-archive');console.log('RIFT_BROWSER_CHANGED',JSON.stringify(changed));
  const stored=await get("s.saveProgressAsync()");assert.equal(stored,true);await writeFile(join(out,'actual-rift-save.json'),await evaluate("localStorage.getItem('ashfall.volume.v2.7')"));
  const before=await get("s.snapshot.volumeRift");await call('Page.reload');
- const restored=await until(()=>get("v.session&&s.snapshot?.volumeRift&&v.world.riftFacility&&v.renderer.metrics.water.triangles>0&&s.snapshot.volumeRift"),'restored physical water');
+ const restored=await until(()=>get("v.session&&s.snapshot?.volumeRift&&v.world.riftFacility&&v.camera.interior&&!v.interiorMapOpen&&v.renderer.metrics.water.triangles>0&&s.snapshot.volumeRift"),'restored physical water');
  assert.deepEqual(restored.levels,before.levels);assert.equal(restored.energyKJ,before.energyKJ);assert.deepEqual(errors,[]);console.log('RIFT_BROWSER_PASS',JSON.stringify({before,restored,errors}));
 }finally{socket?.close();browser.kill();server.close();await wait(200);await rm(profile,{recursive:true,force:true}).catch(()=>{});}

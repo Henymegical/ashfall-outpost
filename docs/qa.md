@@ -313,3 +313,6 @@ The star-frustum regression uses 52 real non-empty chunks including a retained d
 
 ### Exact brush cell accounting 0.1.64
 At a cell centre the two intermediate tetrahedral weights equal zero. The regression recomputes every changed centre against actual old/new sampled density and verifies exact fill/cut, paid resources and rejection preservation for four actual worlds, surface restoration, shortage and cave backfill. A direct prior-source audit of 76 operations (4,141 changed nodes) matched serialized edits, rewards and spending exactly; summed CPU surface operations 1.14s → 0.75s. Not a browser frame rate.
+
+### Physical Rift water 0.1.65
+Physical camera mode uses actual installed terrain cells rather than the diagnostic section mask. Tests set cutaway=0, notebook=false, verify actual surveyed wet triangles appear only with loaded chunks, remain identical during rotation, and invalidate on water level or geometry revision. A mocked WebGL submission test verifies unchanged water uploads once, dynamic ore still uploads; actual Rift seed 2445590304 geometry across 120 camera views yields 135,360 uploaded bytes vs 16,243,200 before. Live GPU/visual validation remains separate.
