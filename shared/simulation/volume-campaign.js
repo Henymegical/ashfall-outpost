@@ -22,8 +22,11 @@ export function readVolumeCampaign(raw,root){
  if(!Array.isArray(raw.ledger)||raw.ledger.length>64)return null;
  if(raw.station!==undefined&&!validStation(raw.station))return null;if(raw.transit!==undefined&&raw.transit!==null&&!validTransit(raw))return null;return raw;
 }
+export function validCampaignWorldUpdate(campaign,active,save){
+ return Boolean(campaign&&!campaign.transit&&campaign.active===active&&validCampaignSave(save,active==='origin'?campaign.root:campaignRiftSeed(campaign.root))&&(active!=='rift'||save.volumeWorld.profile===RIFT_PROFILE));
+}
 export function updateCampaignWorld(campaign,active,save){
- if(!campaign||campaign.transit||campaign.active!==active||!validCampaignSave(save,active==='origin'?campaign.root:campaignRiftSeed(campaign.root))||active==='rift'&&save.volumeWorld.profile!==RIFT_PROFILE)return null;
+ if(!validCampaignWorldUpdate(campaign,active,save))return null;
  return {...campaign,worlds:{...campaign.worlds,[active]:copy(save)}};
 }
 // One atomic value stores both independent worlds and the transfer ledger.

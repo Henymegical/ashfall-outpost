@@ -210,7 +210,7 @@ export function attachVolumeSession(scene,state){
   };
  }
 
- if(solo){scene.time.addEvent({delay:5000,loop:true,callback:save});window.addEventListener('pagehide',save);}
+ if(solo){let periodicSavePending=false;scene.time.addEvent({delay:5000,loop:true,callback:()=>{if(periodicSavePending||persistence.retired||!session)return;periodicSavePending=true;scene.saveProgressAsync().then(ok=>{if(!ok&&!persistence.retired)scene.message('Не удалось записать сохранение');}).finally(()=>{periodicSavePending=false;});}});window.addEventListener('pagehide',save);}
  restartButton.onclick=()=>{
   if(state.campaignLanding?.active||state.campaignTravelPending||state.campaignTransitView?.active)return;
   if(scene.phase!=='lost'&&scene.phase!=='won'||restartPending||state.restarting)return;

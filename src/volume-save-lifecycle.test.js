@@ -11,3 +11,11 @@ test('restart retires the old seed writer and a late worker response without tou
 test('empty or unavailable worker cache does not overwrite the last successful save',()=>{
  const store=storage(),key='seed';store.setItem(key,'last good save');const page=createVolumeSaveLifecycle(()=>store,key,()=>({save:()=>null}));assert.equal(page.save(),false);assert.equal(store.getItem(key),'last good save');
 });
+
+test('worker JSON text passes to storage unchanged and late text is retired on reset',async()=>{
+ const store=storage(),key='seed',old='{"bag":{"stone":3},"edits":[]}',next='{"bag":{"stone":2},"edits":[1]}';let resolve;
+ const session={save(){throw Error('must not deserialize and reserialize worker save');},saveText:()=>old,saveTextAsync:()=>new Promise(r=>resolve=r)},page=createVolumeSaveLifecycle(()=>store,key,()=>session);
+ assert.ok(page.save());assert.equal(store.getItem(key),old);
+ const pending=page.saveAsync();resolve(next);assert.equal(await pending,true);assert.equal(store.getItem(key),next);
+ const late=page.saveAsync();assert.equal(page.discard(),true);resolve(old);assert.equal(await late,false);assert.equal(store.getItem(key),null);
+});

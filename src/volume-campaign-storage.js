@@ -1,4 +1,4 @@
-import {campaignRiftSeed,readVolumeCampaign,updateCampaignWorld,createVolumeCampaign,transferCampaign,beginCampaignTransit,orbitalCampaignAction} from '../shared/simulation/volume-campaign.js';
+import {campaignRiftSeed,readVolumeCampaign,updateCampaignWorld,validCampaignWorldUpdate,createVolumeCampaign,transferCampaign,beginCampaignTransit,orbitalCampaignAction} from '../shared/simulation/volume-campaign.js';
 import {volumeSaveKey} from './volume-test-access.js';
 export const volumeCampaignKey=root=>'ashfall.volume.campaign.v1.'+root;
 export function getVolumeCampaign(storage,root){
@@ -20,7 +20,7 @@ export function campaignSaveStorage(storage,selection){
  const get=()=>{const c=getVolumeCampaign(storage,selection.root);return c&&c.serial===selection.serial&&c.active===selection.active?c:null;};
  return {
   getItem(){const c=get();return c?JSON.stringify(c.worlds[c.active]):null;},
-  setItem(_,text){const c=get(),next=c&&updateCampaignWorld(c,selection.active,JSON.parse(text));if(!next)throw Error('Stale campaign page');storage.setItem(key,JSON.stringify(next));},
+  setItem(_,text){const c=get(),save=JSON.parse(text);if(!validCampaignWorldUpdate(c,selection.active,save))throw Error('Stale campaign page');storage.setItem(key,JSON.stringify({...c,worlds:{...c.worlds,[selection.active]:save}}));},
   removeItem(){throw Error('Campaign world reset requires a fresh snapshot');}
  };
 }
