@@ -60,6 +60,14 @@ export function meshVolumeChunk(world,id,{preview=false}={}){
  }
  return {id,revision:chunk.revision,positions:Float32Array.from(positions),normals:Float32Array.from(normals),colors:Uint8Array.from(colors),materials,triangles:positions.length/9};
 }
+// Lighting needs only the physical contact, never a mining normal/material.
+// Same 4m steps and fourteen bisections as raycastVolume; caller can reuse
+// the exact local-density sampler across a whole set of neighboring rays.
+export function raycastVolumeContact(world,origin,direction,maxDistance=2200,sample=p=>sampleVolumeDensity(world,p)){
+ const d=vnorm(direction),step=VOLUME_VOXEL/4;let previous=sample(origin);if(previous>0)return null;
+ for(let distance=step;distance<=maxDistance;distance+=step){const p=vadd(origin,vscale(d,distance)),density=sample(p);if(density>=0&&previous<0){let a=distance-step,b=distance;for(let i=0;i<14;i++){const m=(a+b)/2;if(sample(vadd(origin,vscale(d,m)))>=0)b=m;else a=m;}return {point:vadd(origin,vscale(d,(a+b)/2)),distance:(a+b)/2};}previous=density;}
+ return null;
+}
 export function raycastVolume(world,origin,direction,maxDistance=2200){
  const d=vnorm(direction),step=VOLUME_VOXEL/4;let previous=sampleVolumeDensity(world,origin);
  // A ray starting inside rock is not allowed to magically select a far face.

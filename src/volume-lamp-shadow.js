@@ -1,6 +1,6 @@
-import {vnorm,vscale,vadd,vsub,vdot,vlength,planetSurfaceRadius,sampleVolumeDensity,VOLUME_CHUNK} from '../shared/simulation/planet-volume.js';
+import {vnorm,vscale,vadd,vsub,vdot,vlength,planetSurfaceRadius,createVolumeLocalDensitySampler,VOLUME_CHUNK} from '../shared/simulation/planet-volume.js';
 import {planetTangentBasis} from '../shared/simulation/planet-camera.js';
-import {raycastVolume} from '../shared/simulation/planet-volume-mesh.js';
+import {raycastVolumeContact} from '../shared/simulation/planet-volume-mesh.js';
 
 export const LAMP_SHADOW_SIZE=17;
 // A real nearby casing's world-oriented bounds. Only local shadow sampling
@@ -17,9 +17,9 @@ export function lampRayHitsEllipsoid(source,target,hull){
  for(let i=0;i<3;i++){const scale=Math.max(.1,hull.half[i]),x=vdot(o,hull.axes[i])/scale,y=vdot(d,hull.axes[i])/scale;a+=y*y;b+=2*x*y;c+=x*x;}if(a<1e-10)return c<=0;const discriminant=b*b-4*a*c;if(discriminant<0)return false;const root=Math.sqrt(discriminant),near=(-b-root)/(2*a),far=(-b+root)/(2*a);return far>.005&&near<.995;
 }
 function insideLampHull(point,hull){const d=vsub(point,hull.center);if(hull.shape==='ellipsoid')return hull.axes.reduce((n,a,i)=>n+(vdot(d,a)/(hull.half[i]+1))**2,0)<=1;return hull.axes.every((axis,i)=>Math.abs(vdot(d,axis))<=hull.half[i]+1);}
-export function lampPhysicalVisibility(world,source,radial,blockers=[]){
- const n=vnorm(radial),r=planetSurfaceRadius(world,n),hit=raycastVolume(world,vscale(n,r+80),vscale(n,-1),180);if(!hit)return 0;
- const target=vadd(hit.point,vscale(n,3.8)),delta=vsub(target,source),length=vlength(delta);if(length<5)return 1;if(sampleVolumeDensity(world,source)>0)return 0;
+export function lampPhysicalVisibility(world,source,radial,blockers=[],sample=createVolumeLocalDensitySampler(world)){
+ const n=vnorm(radial),r=planetSurfaceRadius(world,n),hit=raycastVolumeContact(world,vscale(n,r+80),vscale(n,-1),180,sample);if(!hit)return 0;
+ const target=vadd(hit.point,vscale(n,3.8)),delta=vsub(target,source),length=vlength(delta);if(length<5)return 1;if(sample(source)>0)return 0;
  for(const box of blockers){
   // The actual ground inside a casing is not visible. Retain its incident
   // field for the receiving model itself; only surfaces beyond that casing
@@ -27,14 +27,14 @@ export function lampPhysicalVisibility(world,source,radial,blockers=[]){
   const inside=insideLampHull(target,box);
   if(!inside&&(box.shape==='ellipsoid'?lampRayHitsEllipsoid(source,target,box):lampRayHitsBox(source,target,box)))return 0;
  }
- const rock=raycastVolume(world,source,vscale(delta,1/length),Math.max(4,length-4));return !rock||rock.distance>=length-5?1:0;
+ const rock=raycastVolumeContact(world,source,vscale(delta,1/length),Math.max(4,length-4),sample);return !rock||rock.distance>=length-5?1:0;
 }
 export function buildLampShadowMask(world,{source,radius,blockers=[]},size=LAMP_SHADOW_SIZE){
- const frame=planetTangentBasis(source),span=radius*1.35,pixels=new Uint8Array(size*size),base=vscale(frame.up,world.radius);
+ const frame=planetTangentBasis(source),span=radius*1.35,pixels=new Uint8Array(size*size),base=vscale(frame.up,world.radius),sample=createVolumeLocalDensitySampler(world);
  for(let y=0;y<size;y++)for(let x=0;x<size;x++){
   const dx=(x/(size-1)*2-1)*span,dy=(y/(size-1)*2-1)*span;
   if(Math.hypot(dx,dy)>span*1.02){pixels[y*size+x]=255;continue;}
-  const n=vnorm(vadd(base,vadd(vscale(frame.right,dx),vscale(frame.forward,dy))));pixels[y*size+x]=lampPhysicalVisibility(world,source,n,blockers)?255:0;
+  const n=vnorm(vadd(base,vadd(vscale(frame.right,dx),vscale(frame.forward,dy))));pixels[y*size+x]=lampPhysicalVisibility(world,source,n,blockers,sample)?255:0;
  }
  return {pixels,size,span,right:frame.right,forward:frame.forward};
 }

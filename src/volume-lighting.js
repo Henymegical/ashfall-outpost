@@ -33,7 +33,7 @@ function volumeEmitterFacing(p,s,camera){
  const t=bodyQuarterTurn(p.dir)*Math.PI/180,n=vnorm(vadd(vscale(a.chartX,-Math.sin(t)),vscale(a.chartY,Math.cos(t)))),ray=planetScreenRay(camera,projection.x,projection.y),u=clamp((-vdot(n,ray.direction)-.057)/.28,0,1);return u*u*(3-2*u);
 }
 export function attachVolumeLighting(scene,state,anchor){
- const pool=new Map(),templates=new Map(),w=state.world,field=createAsyncSurfaceLightField(),lampShadows=createVolumeLampShadowCache(w),emitterWorld=createVolumeEmitterWorldCache(w);let last=-Infinity,emitters=[],revision=-1,frame=null,frameAnchor=null,enabledBefore=false,fieldMs=0,maskMs=0;
+ const pool=new Map(),templates=new Map(),w=state.world,field=createAsyncSurfaceLightField(),lampShadows=createVolumeLampShadowCache(w,from=>state.renderer.terrainPacket(from)),emitterWorld=createVolumeEmitterWorldCache(w);let last=-Infinity,emitters=[],revision=-1,frame=null,frameAnchor=null,enabledBefore=false,fieldMs=0,maskMs=0;
  // The immutable crystal sprite is the emission mask. Cache each authored
  // variant once (including origin), then batch identical light textures.
  function template(v){
@@ -74,7 +74,7 @@ export function attachVolumeLighting(scene,state,anchor){
     const art=templates.get(p.view.texture.key),color=art?.color??crystalColor(p),s={id:lantern?'lantern-fruit':'crystal',color,width:p.w,height:p.w,x:0,y:0,z:lantern?25:13,layer:'source'};add(p,s,ground,lantern?.17:.38,objectKey(p)+':'+s.id,true);
    }
   }
-  emitters=candidates;const sortedLamps=[...lampRequests.values()].sort((a,b)=>a.d-b.d);state.localLampDirections=sortedLamps.slice(0,8);const localNature=sortedLamps.length?[...state.natural.values()].filter(p=>p.hp!==0&&['tree','crystal','rock'].includes(p.kind)&&p.volumeApprox&&vlength(vsub(p.volumeApprox,position))<1250):[];const masks=lampShadows.update(sortedLamps,scene.units.concat(localNature),anchor,state.worldEditRevision??0);const lampFade=new Map(sortedLamps.map(a=>[a.id,volumeDistanceFade(a.d,820,1100)]));for(const l of groundLights)if(l.lampId){l.occlusion=masks.get(l.lampId)??null;l.occlusionWeight=lampFade.get(l.lampId)??0;}
+  emitters=candidates;const sortedLamps=[...lampRequests.values()].sort((a,b)=>a.d-b.d);state.localLampDirections=sortedLamps.slice(0,8);const localNature=sortedLamps.length?[...state.natural.values()].filter(p=>p.hp!==0&&['tree','crystal','rock'].includes(p.kind)&&p.volumeApprox&&vlength(vsub(p.volumeApprox,position))<1250):[];const masks=lampShadows.update(sortedLamps,scene.units.concat(localNature),anchor);const lampFade=new Map(sortedLamps.map(a=>[a.id,volumeDistanceFade(a.d,820,1100)]));for(const l of groundLights)if(l.lampId){l.occlusion=masks.get(l.lampId)??null;l.occlusionWeight=lampFade.get(l.lampId)??0;}
   // The field's true world coordinates are sampled by the terrain shader.
   // It includes every relevant light; the cave shader retains its own budget.
   const started=performance.now();state.surfaceLightField=field.request(frame,groundLights);fieldMs=performance.now()-started;

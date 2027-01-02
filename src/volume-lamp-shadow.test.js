@@ -6,3 +6,19 @@ test('nearby physical casing can hide actual ground from a lamp without hiding l
 test('lamp terrain mask invalidation is limited to neighboring physical chunks',()=>{const w=createPlanetVolume(7),a=lampLocalRevision(w,source,90);w.revisions.set('100:100:100',1);assert.equal(lampLocalRevision(w,source,90),a);w.revisions.set('0:0:12',1);assert.notEqual(lampLocalRevision(w,source,90),a);});
 
 test('world-space plant ellipsoid blocks a ray through its crown, not outside it',()=>{const hull={shape:'ellipsoid',center:[35,0,r+20],half:[10,13,16],axes:[[1,0,0],[0,1,0],[0,0,1]]};assert.equal(lampRayHitsEllipsoid(source,[70,0,r+4],hull),true);assert.equal(lampRayHitsEllipsoid(source,[70,30,r+4],hull),false);});
+import {vadd,vlength,excavateVolume,createVolumeLocalDensitySampler} from '../shared/simulation/planet-volume.js';
+import {raycastVolume,raycastVolumeContact} from '../shared/simulation/planet-volume-mesh.js';
+import {createVolumeTerrainSyncPublisher} from './volume-terrain-sync.js';
+import {createVolumeLampShadowCache} from './volume-lamp-shadow-cache.js';
+import {canonicalVolumeCell,volumeUnitCenter} from '../shared/simulation/volume-grid.js';
+test('contact-only ray preserves full rock hit position and distance through actual edited surfaces',()=>{
+ for(const seed of [512,117167442,1313]){const w=createPlanetVolume(seed),sample=createVolumeLocalDensitySampler(w),n=vnorm([.12,.08,1]),p=vscale(n,planetSurfaceRadius(w,n));for(let pass=0;pass<2;pass++){if(pass)assert.ok(excavateVolume(w,vscale(n,vlength(p)-10),40).changed);for(let i=0;i<60;i++){const radial=vnorm(vadd(n,[Math.sin(i)*.035,Math.cos(i)*.035,0])),origin=vscale(radial,planetSurfaceRadius(w,radial)+80),direction=vscale(radial,-1),old=raycastVolume(w,origin,direction,180),next=raycastVolumeContact(w,origin,direction,180,sample);assert.deepEqual(next,old?{point:old.point,distance:old.distance}:null);}}}
+});
+test('actual lamp worker and cache use acknowledged terrain patches and keep distant edits out of local invalidation',async()=>{
+ const w=createPlanetVolume(117167442),pub=createVolumeTerrainSyncPublisher(w),p={...canonicalVolumeCell([.12,.08,1]),kind:'lamp',w:32,h:32,dir:0,hp:100,volumeGrid:true},ground=volumeUnitCenter(w,p,{accurate:true}),source=vadd(ground,vscale(vnorm(ground),35)),req={id:'lamp',unit:p,source,radius:90};let worker,reply,epoch=0;
+ const previousWorker=globalThis.Worker,previousSelf=globalThis.self;try{globalThis.self={postMessage(data){reply=data;}};await import('./volume-lamp-shadow-worker.js');const handle=self.onmessage;globalThis.Worker=class{constructor(){worker=this;this.requests=[];}postMessage(data){this.requests.push(structuredClone(data));}terminate(){this.closed=true;}};
+  const cache=createVolumeLampShadowCache(w,from=>({epoch,...pub.payload(from)})),update=()=>cache.update([req],[p],()=>ground);assert.equal(update().size,0);assert.ok(worker.requests[0].raw);handle({data:worker.requests[0]});assert.ok(!reply.error);worker.onmessage({data:reply});assert.deepEqual(update().get('lamp').pixels,buildLampShadowMask(w,req).pixels);
+  const far=excavateVolume(w,vscale(vnorm([-1,.2,.1]),planetSurfaceRadius(w,[-1,.2,.1])-8),32);assert.ok(far.changed);pub.note(++epoch,far.dirty);update();assert.equal(worker.requests.length,1);
+  const local=excavateVolume(w,vscale(vnorm(ground),vlength(ground)-8),40);assert.ok(local.changed);pub.note(++epoch,local.dirty);update();assert.equal(worker.requests[1].patch.from,0);handle({data:worker.requests[1]});assert.ok(!reply.error);worker.onmessage({data:reply});assert.deepEqual(update().get('lamp').pixels,buildLampShadowMask(w,req).pixels);assert.equal(cache.metrics.mirrorEpoch,2);cache.destroy();assert.ok(worker.closed);
+ }finally{globalThis.Worker=previousWorker;globalThis.self=previousSelf;}
+});

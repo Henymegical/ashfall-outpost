@@ -1,4 +1,4 @@
-import {createPlanetVolume} from '../shared/simulation/planet-volume.js';
+import {syncVolumeTerrainWorker} from './volume-terrain-sync.js';
 import {buildLampShadowMask} from './volume-lamp-shadow.js';
-let world=null;
-self.onmessage=({data})=>{const {token,key,seed,raw,request}=data;try{if(raw||!world)world=createPlanetVolume(seed,raw??{});const started=performance.now(),mask=buildLampShadowMask(world,request);self.postMessage({token,key,mask,ms:performance.now()-started},[mask.pixels.buffer]);}catch(error){self.postMessage({token,key,error:String(error?.message??error)});}};
+const state={world:null,epoch:-1};
+self.onmessage=({data})=>{const {token,key,request}=data;try{const world=syncVolumeTerrainWorker(state,data),started=performance.now(),mask=buildLampShadowMask(world,request);self.postMessage({token,key,epoch:state.epoch,mask,ms:performance.now()-started},[mask.pixels.buffer]);}catch(error){self.postMessage({token,key,epoch:data.epoch,error:String(error?.message??error)});}};
