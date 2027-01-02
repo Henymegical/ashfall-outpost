@@ -315,7 +315,7 @@ if(stage==='fresh-first-mine'||stage==='fresh-first-mine-survey'){
  const yard=build('missionyard',3616,2656,0);assert.ok(yard.powered);
  assert.ok(worksiteWalk(3584,2848),'approach remote maintenance pad');const repair=build('repairbay',3648,2784);assert.ok(repair.powered);assert.equal(transfer(repair,'stone','deposit',8).moved,8);
  console.log('CAMPAIGN_YARD_PLACED',JSON.stringify({x:yard.x,y:yard.y,hp:yard.hp,powered:yard.powered,core:match.coreHealth,health:player.health}));
- }else if(stage==='gather-fiber'){
+ }else if(stage==='gather-fiber'||stage==='station-medical-supplies'){
  assert.ok(match.coreHealth>100&&volumeDepth(world,actor.position)<25);
  for(let i=0;i<12&&player.bag.fiber<4;i++){
   const trees=[...match.natureById.entries()].filter(([,p])=>p.kind==='tree'&&p.hp>0).map(([id,p])=>({id,p,point:volumeUnitCenter(world,p)})).filter(t=>t.point).sort((a,b)=>vlength(vsub(a.point,actor.position))-vlength(vsub(b.point,actor.position)));
@@ -323,6 +323,7 @@ if(stage==='fresh-first-mine'||stage==='fresh-first-mine-survey'){
  }
  assert.ok(player.bag.fiber>=2,'actual surface fiber');
  assert.ok(worksiteWalk(3120,2920),'return to structural material storage');
+ if(stage==='station-medical-supplies'){assert.equal(match.research.volume.firstDeparture,1);const north=unitAt('crate',3040,2944);assert.ok(north);assert.equal(transfer(north,'water','withdraw',1).moved,1);assert.ok(worksiteWalk(3584,2784),'return to actual departure yard');}
  }else if(stage==='structural-unlock'){
  assert.ok(match.research.volume.steelDelivered>=8&&player.bag.fiber>=2&&player.bag.crystal>=1);const north=unitAt('crate',3040,2944);assert.ok(north);
  for(const [k,n] of [['steel',10],['iron',6],['metal',11],['tin',2]])assert.equal(transfer(north,k,'withdraw',n).moved,n);

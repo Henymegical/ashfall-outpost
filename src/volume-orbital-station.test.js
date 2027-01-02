@@ -20,3 +20,9 @@ test('click-to-walk reaches cargo and navigation along the same collision floor'
 });
 
 test('engineering controls require the physical terminal and docked phase',()=>{assert.equal(orbitalStationActionAllowed('docked','engineering','upgrade-carrier'),true);assert.equal(orbitalStationActionAllowed('cleared','engineering','upgrade-carrier'),false);assert.equal(orbitalStationActionAllowed('docked','cargo','upgrade-warehouse'),false);});
+
+test('medical service and installation are physical engineering-terminal actions only',()=>{
+ assert.equal(orbitalStationActionAllowed('docked','engineering','medical'),true);assert.equal(orbitalStationActionAllowed('docked','engineering','upgrade-medical'),true);
+ for(const phase of ['arriving','cleared'])assert.equal(orbitalStationActionAllowed(phase,'engineering','medical'),false);
+ for(const terminal of ['cargo','nav','dock',null])assert.equal(orbitalStationActionAllowed('docked',terminal,'medical'),false);
+});

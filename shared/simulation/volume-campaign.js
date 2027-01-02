@@ -1,10 +1,13 @@
 import {resourceKeys} from './inventory.js';
+import {createGear,MAX_GEAR_LEVEL} from './expedition-gear.js';
 import {RIFT_PROFILE} from './volume-rift-facility.js';
 export const VOLUME_CAMPAIGN_VERSION=1,CAMPAIGN_CARGO_LIMIT=8,ORBITAL_STORAGE_LIMIT=64;
 export const ORBITAL_MODULES=Object.freeze({
  warehouse:Object.freeze({name:'Расширение склада',cost:Object.freeze({iron:4,metal:2}),requires:null}),
- carrier:Object.freeze({name:'Грузовой модуль',cost:Object.freeze({mechanism:2,cell:1}),requires:'warehouse'})
+ carrier:Object.freeze({name:'Грузовой модуль',cost:Object.freeze({mechanism:2,cell:1}),requires:'warehouse'}),
+ medical:Object.freeze({name:'Медицинский модуль',cost:Object.freeze({iron:2,metal:2,cell:1}),requires:null})
 });
+export const ORBITAL_MEDICAL_COST=Object.freeze({fiber:1,water:1}),ORBITAL_HEAL=25;
 export const campaignCargoCapacity=c=>c?.station?.modules?.carrier===true?12:CAMPAIGN_CARGO_LIMIT;
 export const orbitalStorageCapacity=s=>s?.modules?.warehouse===true?96:ORBITAL_STORAGE_LIMIT;
 export const campaignRiftSeed=root=>(Number(root)^0x91c4bf27)>>>0;
@@ -12,6 +15,16 @@ export const validCampaignSave=(s,seed)=>s?.version===2&&s.seed===seed&&s.volume
 const ordinaryDeparture=s=>Boolean(s?.research?.volume?.firstDeparture===1&&!s.research.volume.testAccess&&s.units.some(u=>u.kind==='missionyard'&&u.process==='departed'));
 export const campaignUnlocked=ordinaryDeparture;
 const copy=value=>JSON.parse(JSON.stringify(value));
+// Bases, their inventories, local coordinates and survey stay independent;
+// the person travelling between them does not have a separate health bar.
+function travelerFromSave(save){const p=save?.players?.local,raw=p?.actor?.health??save?.volumeActors?.local?.health;return {health:Number.isFinite(raw)?Math.max(0,Math.min(100,raw)):100,gear:createGear(p?.gear),equipped:p?.equipped!==false};}
+const validTraveler=t=>t&&Number.isFinite(t.health)&&t.health>0&&t.health<=100&&typeof t.equipped==='boolean'&&['suit','cutter'].every(k=>Number.isSafeInteger(t.gear?.[k])&&t.gear[k]>=0&&t.gear[k]<=MAX_GEAR_LEVEL);
+export const campaignTraveler=c=>c?.transit?.traveler??travelerFromSave(c?.worlds?.[c?.active]);
+function carryTraveler(target,person){const p=target.players.local,old=createGear(p.gear);p.actor={...p.actor,health:person.health};if(target.volumeActors?.local)target.volumeActors.local.health=person.health;
+ // Old separate-world saves may have paid upgrades on either planet.
+ // Preserve those purchased levels when they meet; future flights carry them.
+ p.gear={suit:Math.max(old.suit,person.gear.suit),cutter:Math.max(old.cutter,person.gear.cutter)};p.equipped=person.equipped;
+}
 export function createVolumeCampaign(root,origin){
  if(!validCampaignSave(origin,root)||!ordinaryDeparture(origin)||origin.volumeWorld.profile)return null;
  return {version:VOLUME_CAMPAIGN_VERSION,root,active:'origin',serial:0,unlocked:true,worlds:{origin:copy(origin),rift:null},ledger:[]};
@@ -37,6 +50,7 @@ export function transferCampaign(campaign,{serial,from,save,destination,cargo={}
  const to=from==='origin'?'rift':'origin',updated=updateCampaignWorld(campaign,from,save);if(!updated)return {error:'invalid-save'};
  const next=copy(updated),target=next.worlds[to]??copy(destination);
  if(!validCampaignSave(target,to==='origin'?campaign.root:campaignRiftSeed(campaign.root))||to==='rift'&&target.volumeWorld.profile!==RIFT_PROFILE)return {error:'invalid-destination'};
+ const person=travelerFromSave(next.worlds[from]);if(!validTraveler(person))return {error:'traveler-incapacitated'};
  const source=next.worlds[from].players.local.bag,receiver=target.players.local.bag,manifest={};let sum=0;
  for(const [key,n] of Object.entries(cargo)){
   if(!resourceKeys.includes(key)||key==='medgel'||!Number.isSafeInteger(n)||n<0)return {error:'invalid-cargo'};
@@ -44,7 +58,7 @@ export function transferCampaign(campaign,{serial,from,save,destination,cargo={}
  }
  if(sum>campaignCargoCapacity(campaign))return {error:'cargo-limit'};
  for(const [key,n] of Object.entries(manifest)){source[key]-=n;receiver[key]=(receiver[key]??0)+n;}
- next.worlds[to]=target;next.active=to;next.serial++;next.ledger=[...next.ledger,{id:next.serial,from,to,cargo:manifest}].slice(-64);
+ carryTraveler(target,person);next.worlds[to]=target;next.active=to;next.serial++;next.ledger=[...next.ledger,{id:next.serial,from,to,cargo:manifest}].slice(-64);
  return {error:null,campaign:next};
 }
 
@@ -57,7 +71,7 @@ const validManifest=(bag,limit)=>bag!==null&&typeof bag==='object'&&!Array.isArr
 const total=bag=>Object.values(bag).reduce((a,b)=>a+b,0);
 const validModules=m=>m===undefined||m!==null&&typeof m==='object'&&!Array.isArray(m)&&Object.entries(m).every(([k,v])=>Object.hasOwn(ORBITAL_MODULES,k)&&typeof v==='boolean')&&(!m.carrier||m.warehouse===true);
 const validStation=s=>s&&validModules(s.modules)&&validManifest(s.storage,orbitalStorageCapacity(s))&&Number.isSafeInteger(s.visits)&&s.visits>=0;
-const validTransit=c=>{const t=c.transit;return t&&t.from===c.active&&t.to===otherWorld(t.from)&&Number.isSafeInteger(t.id)&&t.id>0&&t.id<=c.serial&&['arriving','docked','cleared'].includes(t.phase)&&validManifest(t.cargo,campaignCargoCapacity(c))&&validStation(c.station)&&validCampaignSave(c.worlds[t.to],t.to==='origin'?c.root:campaignRiftSeed(c.root));};
+const validTransit=c=>{const t=c.transit;return t&&t.from===c.active&&t.to===otherWorld(t.from)&&Number.isSafeInteger(t.id)&&t.id>0&&t.id<=c.serial&&['arriving','docked','cleared'].includes(t.phase)&&validManifest(t.cargo,campaignCargoCapacity(c))&&(t.traveler===undefined||validTraveler(t.traveler))&&validStation(c.station)&&validCampaignSave(c.worlds[t.to],t.to==='origin'?c.root:campaignRiftSeed(c.root));};
 const stationFor=c=>c.station??{storage:{},visits:0};
 const add=(bag,k,n)=>{const amount=(bag[k]??0)+n;if(!Number.isSafeInteger(amount)||amount<0)return false;if(amount)bag[k]=amount;else delete bag[k];return true;};
 const error=reason=>({error:reason});
@@ -66,11 +80,11 @@ export function beginCampaignTransit(campaign,{serial,from,save,destination,carg
  // Reuse the exact existing transfer validator but escrow instead of credit.
  const checked=transferCampaign(campaign,{serial,from,save,destination,cargo});if(checked.error)return checked;
  const to=otherWorld(from),next=checked.campaign,manifest=copy(next.ledger.at(-1).cargo);
- next.active=from;next.ledger=copy(campaign.ledger);next.worlds[to]=copy(campaign.worlds[to]??destination);next.station=copy(stationFor(campaign));next.transit={id:next.serial,from,to,phase:'arriving',cargo:manifest};return {error:null,campaign:next};
+ next.active=from;next.ledger=copy(campaign.ledger);next.worlds[to]=copy(campaign.worlds[to]??destination);next.station=copy(stationFor(campaign));next.transit={id:next.serial,from,to,phase:'arriving',cargo:manifest,traveler:travelerFromSave(next.worlds[from])};return {error:null,campaign:next};
 }
 export function orbitalCampaignAction(campaign,{serial,action,resource,quantity,module}){
  if(!campaign||campaign.serial!==serial||!campaign.transit)return error('stale-transit');if(!validTransit(campaign))return error('invalid-transit');
- const c=copy(campaign),t=c.transit,s=c.station;
+ const c=copy(campaign),t=c.transit,s=c.station;t.traveler??=travelerFromSave(c.worlds[t.from]);if(!validTraveler(t.traveler))return error('traveler-incapacitated');
  if(action==='dock'){
   if(t.phase!=='arriving')return error('wrong-phase');t.phase='docked';s.visits++;
  }else if(action==='deposit'||action==='withdraw'){
@@ -85,6 +99,11 @@ export function orbitalCampaignAction(campaign,{serial,action,resource,quantity,
   if(Object.entries(spec.cost).some(([k,n])=>(s.storage[k]??0)<n))return error('insufficient-cargo');
   for(const [k,n] of Object.entries(spec.cost))if(!add(s.storage,k,-n))return error('invalid-cargo');
   s.modules={...s.modules,[module]:true};
+ }else if(action==='medical'){
+  if(t.phase!=='docked')return error('wrong-phase');if(!s.modules?.medical)return error('missing-module');if(t.traveler.health>=100)return error('already-healthy');
+  if(Object.entries(ORBITAL_MEDICAL_COST).some(([k,n])=>(s.storage[k]??0)<n))return error('insufficient-cargo');
+  for(const [k,n] of Object.entries(ORBITAL_MEDICAL_COST))if(!add(s.storage,k,-n))return error('invalid-cargo');
+  t.traveler.health=Math.min(100,t.traveler.health+ORBITAL_HEAL);
  }else if(action==='clear'){
   if(t.phase!=='docked')return error('wrong-phase');t.phase='cleared';
  }else if(action==='reopen'){
@@ -93,7 +112,7 @@ export function orbitalCampaignAction(campaign,{serial,action,resource,quantity,
   if(action==='arrive'&&t.phase!=='cleared')return error('wrong-phase');
   const target=action==='arrive'?t.to:t.from,bag=c.worlds[target].players.local.bag;
   for(const [k,n] of Object.entries(t.cargo)){const prior=bag[k]??0;if(!Number.isSafeInteger(prior)||prior<0||!Number.isSafeInteger(prior+n))return error('invalid-cargo');bag[k]=prior+n;}
-  c.active=target;c.transit=null;c.ledger=[...c.ledger,{id:c.serial+1,from:t.from,to:target,cargo:t.cargo,station:true}].slice(-64);
+  carryTraveler(c.worlds[target],t.traveler);c.active=target;c.transit=null;c.ledger=[...c.ledger,{id:c.serial+1,from:t.from,to:target,cargo:t.cargo,station:true}].slice(-64);
  }else return error('unavailable');
  c.serial++;return {error:null,campaign:c};
 }
