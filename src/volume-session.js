@@ -1,5 +1,6 @@
 import {attachOrbitalStation,attachOrbitalLanding} from './volume-orbital-station.js';
 import {createVolumeHumanPoseView,prepareVolumeHumanPose,finishVolumeHumanPose,hideVolumeHumanPose} from './volume-player-visual.js';
+import {projectVolumeHumanPose} from './volume-human-projection.js';
 import {createDiscreteKeyGate} from './discrete-key-input.js';
 import {volumeEcologyDetails} from './volume-ecology-status.js';
 import {volumeStarTint,volumeLocalStarCut} from './volume-star-visual.js';
@@ -150,7 +151,7 @@ export function attachVolumeSession(scene,state){
  };
  state.drawPeers=time=>{
   for(const view of peerViews.values()){
-   const p=view.volumePeer;view.volumeRender=vadd(view.volumeRender,vscale(vsub(p.position,view.volumeRender),1-Math.exp(-Math.max(1,Math.min(60,time-(view.volumeTime??time-16)))/65)));view.volumeTime=time;const q=projectPlanetPoint(state.camera,view.volumeRender),visible=q&&vlength(vsub(p.position,actor.position))<850&&(volumeDepth(world,view.volumeRender)<40||state.renderer.isSectionVisible(vadd(view.volumeRender,vscale(vnorm(view.volumeRender),12)),state.camera));
+   const p=view.volumePeer;view.volumeRender=vadd(view.volumeRender,vscale(vsub(p.position,view.volumeRender),1-Math.exp(-Math.max(1,Math.min(60,time-(view.volumeTime??time-16)))/65)));view.volumeTime=time;const q=projectVolumeHumanPose(state.camera,view.volumeRender),visible=q&&vlength(vsub(p.position,actor.position))<850&&(volumeDepth(world,view.volumeRender)<40||state.renderer.isSectionVisible(vadd(view.volumeRender,vscale(vnorm(view.volumeRender),12)),state.camera));
    if(!visible){hideVolumeHumanPose(view);continue;}
    view.volumeStarTint=volumeDepth(world,view.volumeRender)>40?(state.caveExposure?.sample(view,view.volumeRender,16)??[1,1,1]):volumeStarTint(view.volumeRender,state.camera.starDirection,volumeLocalStarCut(world,view.volumeRender),state.starExposure?.sample(view,view.volumeRender,16)??1,state.surfaceLightField);view.volumeStarAir=state.camera.starAir;prepareVolumeHumanPose(view,volumeDepth(world,view.volumeRender)>40?0:volumeFogAt(state,view.volumeRender));const facing=p.facingWorld?projectPlanetFacing(state.camera,view.volumeRender,p.facingWorld):{x:p.facing[0],y:p.facing[1]};placeActor(view,{x:q.x,y:q.y},facing,false,{equipment:p.mining?'drill':'carbine',moving:p.moving,moveFacing:facing,mining:p.mining/1100,time});finishVolumeHumanPose(view,state,view.volumeRender,q,volumeRenderDepth(state.camera,q,.02));
   }
