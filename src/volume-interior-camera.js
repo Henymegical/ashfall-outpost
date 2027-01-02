@@ -83,17 +83,17 @@ export function interiorCameraPreference(search='',saved=null){
 // horizontal plane through every cave. Samples are near the tiny camera body,
 // never a sphere of newly removed rock.
 export function interiorAirDistance(world,target,axis,desired,density=sampleVolumeDensity){
- const direction=vnorm(axis),margin=3,step=3,required=d=>Math.min(margin,.25+d*.35);
- if(density(world,target)>=0)return 0;
+ const direction=vnorm(axis),margin=3,step=3,required=d=>Math.min(margin,.25+d*.35),sample=createVolumeClearanceSampler(world,density);
+ if(sample(target)>=0)return 0;
  let safe=0,blocked=null;
  for(let distance=step;distance<=desired;distance+=step){
   const at=vadd(target,vscale(direction,distance));
-  if(density(world,at)>-required(distance)){blocked=distance;break;}
+  if(sample(at)>-required(distance)){blocked=distance;break;}
   safe=distance;
  }
- if(blocked===null&&density(world,vadd(target,vscale(direction,desired)))<=-margin)return desired;
+ if(blocked===null&&sample(vadd(target,vscale(direction,desired)))<=-margin)return desired;
  let lo=safe,hi=blocked??desired;
- for(let i=0;i<5;i++){const m=(lo+hi)/2;if(density(world,vadd(target,vscale(direction,m)))<=-required(m))lo=m;else hi=m;}
+ for(let i=0;i<5;i++){const m=(lo+hi)/2;if(sample(vadd(target,vscale(direction,m)))<=-required(m))lo=m;else hi=m;}
  return Math.max(.75,lo-.75);
 }
 // A camera squeezed against a wall at five metres cannot keep the same

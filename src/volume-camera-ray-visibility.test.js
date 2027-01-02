@@ -17,3 +17,13 @@ test('visibility-only ray is equivalent on real cave decoration samples includin
  for(let yaw=0;yaw<Math.PI*2;yaw+=Math.PI/4){const base=makeVolumeInteriorCamera(w,actor,createInteriorCameraRig(),{yaw,pitch:.7,distance:120,avoidTight:true}),c=safeVolumeInteriorLens(w,stabilizeVolumeCameraScale(base,p,1.324815),p,1.324815);for(const decor of list)for(const point of caveDecorPhysicalSamples(decor,c)){const q=projectPlanetPoint(c,point);if(!q)continue;const ray=planetScreenRay(c,q.x,q.y),d=vlength(vsub(point,ray.origin)),expected=reference(w,ray.origin,ray.direction,d);assert.equal(volumeCameraRayBlocked(w,ray.origin,ray.direction,d),expected);expected?blocked++:clear++;}}
  assert.ok(clear>0&&blocked>0);
 });
+
+test('current-cell camera density memo matches every tetrahedron and ties exactly, including actual excavation and revision',async()=>{
+ const {createVolumeLocalDensitySampler,sampleVolumeDensity,applyVolumeEdits,excavateVolume}=await import('../shared/simulation/planet-volume.js');let tested=0;
+ for(const seed of [7,512,117167442]){const w=createPlanetVolume(seed),point=w.mouth.tunnel[3],n=vnorm(point);excavateVolume(w,point,28);const sample=createVolumeLocalDensitySampler(w),floor=point.map(x=>Math.floor(x/VOLUME_VOXEL)*VOLUME_VOXEL);
+  for(const a of [0,.125,.25,.5,.75,.875,1])for(const b of [0,.125,.25,.5,.75,.875,1])for(const c of [0,.125,.25,.5,.75,.875,1]){const p=vadd(floor,[a*16,b*16,c*16]);assert.equal(sample(p),sampleVolumeDensity(w,p));tested++;}
+  for(const q of w.mouth.tunnel)for(let k=-15;k<=15;k++){const p=vadd(q,vscale(n,k*3.1));assert.equal(sample(p),sampleVolumeDensity(w,p));tested++;}
+  const node=point.map(x=>Math.floor(x/VOLUME_VOXEL)),at=node.map(x=>x*VOLUME_VOXEL),old=sample(at),updated=old>0?-512:512;applyVolumeEdits(w,[[node.join(':'),updated,100000]]);assert.equal(sample(at),sampleVolumeDensity(w,at));assert.notEqual(sample(at),old);
+ }
+ assert.ok(tested>1600);
+});

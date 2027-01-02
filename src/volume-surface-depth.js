@@ -7,7 +7,7 @@ import {createVolumeStarShadowMap,starShadowChunkIntersects} from './volume-star
 import {starTintHex} from './volume-star-visual.js';
 import {createVolumeOreDepthPacket} from './volume-ore-depth.js';
 import {planetScreenRay,projectPlanetPoint} from '../shared/simulation/planet-camera.js';
-import {vdot,vsub,vscale,vnorm,vlength,vadd,sampleVolumeDensity,volumeGuaranteedAirRadius,VOLUME_VOXEL} from '../shared/simulation/planet-volume.js';
+import {vdot,vsub,vscale,vnorm,vlength,vadd,sampleVolumeDensity,createVolumeLocalDensitySampler,volumeGuaranteedAirRadius,VOLUME_VOXEL} from '../shared/simulation/planet-volume.js';
 // A depth-only rendering of the very triangles already presented by the
 // terrain canvas. This is a migration bridge: no physics ray per sprite,
 // no readPixels/canvas transfer, no depth based solely on distance to hero.
@@ -202,11 +202,11 @@ export function encodeVolumeGraphicsDepth(camera,z){return 320+Math.max(.00004,M
 // Visibility only needs the same first solid crossing as raycastVolume;
 // avoid constructing contact normals, material samples and hit objects for
 // every hidden fungus. Preserve the 4m sampling lattice and final tolerance.
-export function volumeCameraRayBlocked(world,origin,direction,distance){
- const d=vnorm(direction),step=VOLUME_VOXEL/4,end=Math.max(3,distance-2.5),limit=distance-4,bound=volumeGuaranteedAirRadius(world);let previous,first=step;
+export function volumeCameraRayBlocked(world,origin,direction,distance,densityQuery=sampleVolumeDensity){
+ const d=vnorm(direction),step=VOLUME_VOXEL/4,end=Math.max(3,distance-2.5),limit=distance-4,bound=volumeGuaranteedAirRadius(world),sample=densityQuery===sampleVolumeDensity?createVolumeLocalDensitySampler(world):p=>densityQuery(world,p);let previous,first=step;
  if(vlength(origin)>bound){const b=vdot(origin,d),c=vdot(origin,origin)-bound*bound,disc=b*b-c;if(disc<0||b>=0)return false;const entry=-b-Math.sqrt(disc);if(entry>end)return false;first=Math.max(step,Math.floor(entry/step)*step);previous=-64;}
- else {previous=sampleVolumeDensity(world,origin);if(previous>0)return false;}
- for(let t=first;t<=end;t+=step){const p=vadd(origin,vscale(d,t)),density=sampleVolumeDensity(world,p);if(density>=0&&previous<0){if(t<=limit)return true;if(t-step>=limit)return false;let a=t-step,b=t;for(let i=0;i<14;i++){const m=(a+b)*.5;if(sampleVolumeDensity(world,vadd(origin,vscale(d,m)))>=0)b=m;else a=m;}return (a+b)*.5<limit;}previous=density;}
+ else {previous=sample(origin);if(previous>0)return false;}
+ for(let t=first;t<=end;t+=step){const p=vadd(origin,vscale(d,t)),density=sample(p);if(density>=0&&previous<0){if(t<=limit)return true;if(t-step>=limit)return false;let a=t-step,b=t;for(let i=0;i<14;i++){const m=(a+b)*.5;if(sample(vadd(origin,vscale(d,m)))>=0)b=m;else a=m;}return (a+b)*.5<limit;}previous=density;}
  return false;
 }
 export function volumeCameraPointVisible(world,camera,point){

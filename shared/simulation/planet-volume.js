@@ -315,6 +315,21 @@ function sampleVolumeDensityWith(p,node){
  return (node(v0)*(1-u)+node(v1)*(u-v)+node(v2)*(v-w)+node(v3)*w)/16;
 }
 export function sampleVolumeDensity(world,p){return sampleVolumeDensityWith(p,v=>densityNode(world,...v));}
+// A camera ray or near-plane probe samples successive points in the same
+// few lattice cells. Cache only the eight corners of the current cell and
+// use exactly the same six tetrahedra, tie ordering and interpolation as
+// sampleVolumeDensity. The authoritative physics/mining path is unchanged.
+export function createVolumeLocalDensitySampler(world){
+ let ax=Infinity,ay=Infinity,az=Infinity,loaded=0,revision=world.editSequence??0,edits=world.edits,size=edits.size;const values=new Float64Array(8);
+ const node=i=>{const bit=1<<i;if(!(loaded&bit)){values[i]=densityNode(world,ax+(i&1),ay+((i>>1)&1),az+((i>>2)&1));loaded|=bit;}return values[i];};
+ return p=>{const qx=p[0]/VOLUME_VOXEL,qy=p[1]/VOLUME_VOXEL,qz=p[2]/VOLUME_VOXEL,x=Math.floor(qx),y=Math.floor(qy),z=Math.floor(qz),fx=qx-x,fy=qy-y,fz=qz-z;
+  if(x!==ax||y!==ay||z!==az||revision!==(world.editSequence??0)||edits!==world.edits||size!==world.edits.size){ax=x;ay=y;az=z;loaded=0;revision=world.editSequence??0;edits=world.edits;size=edits.size;}
+  let first,second,u,v,w;
+  if(fx>=fy){if(fy>=fz){first=1;second=3;u=fx;v=fy;w=fz;}else if(fx>=fz){first=1;second=5;u=fx;v=fz;w=fy;}else{first=4;second=5;u=fz;v=fx;w=fy;}}
+  else{if(fx>=fz){first=2;second=3;u=fy;v=fx;w=fz;}else if(fy>=fz){first=2;second=6;u=fy;v=fz;w=fx;}else{first=4;second=6;u=fz;v=fy;w=fx;}}
+  return (node(0)*(1-u)+node(first)*(u-v)+node(second)*(v-w)+node(7)*w)/16;
+ };
+}
 // Outside this conservative sphere every sample tetrahedron is unedited
 // air (-64), including after high backfill. Natural relief is at most 116m,
 // base density is air another 90m out, and a voxel diagonal adds <28m.
@@ -328,8 +343,8 @@ export function volumeGuaranteedAirRadius(world){
 // all four underlying nodes are known to be -64. In-world samples are unchanged.
 export function createVolumeClearanceSampler(world,density=sampleVolumeDensity){
  if(density!==sampleVolumeDensity||!world?.edits)return p=>density(world,p);
- const radius=volumeGuaranteedAirRadius(world),bound=radius*radius;
- return p=>vdot(p,p)>bound?-64:density(world,p);
+ const radius=volumeGuaranteedAirRadius(world),bound=radius*radius,local=createVolumeLocalDensitySampler(world);
+ return p=>vdot(p,p)>bound?-64:local(p);
 }
 
 // Non-mutating prediction of the same tetrahedral density after a spherical

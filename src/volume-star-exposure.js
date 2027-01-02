@@ -1,16 +1,16 @@
-import {vnorm,vadd,vscale,vdot,vsub,vlength,sampleVolumeDensity} from '../shared/simulation/planet-volume.js';
+import {vnorm,vadd,vscale,vdot,vsub,vlength,sampleVolumeDensity,createVolumeClearanceSampler} from '../shared/simulation/planet-volume.js';
 import {volumeShadowDistanceWeight} from './volume-star-shadow-map.js';
 // CPU counterpart for the separate Phaser render context. Only true rock
 // is queried; no visibility test uses the camera. A bounded budget avoids
 // raycasting once per sprite each frame. Surface art fades to the cached
 // estimate rather than popping when a sample is updated.
-export function volumeTerrainStarExposure(world,point,star,height=12){
+export function volumeTerrainStarExposure(world,point,star,height=12,density=sampleVolumeDensity){
  const up=vnorm(point),horizon=vdot(up,star);if(horizon<.035)return 1;
- const origin=vadd(point,vscale(up,height));
+ const origin=vadd(point,vscale(up,height)),sample=createVolumeClearanceSampler(world,density);
  // Spacing increases with distance; local steep slopes get dense samples.
  // The planet curves away, so high solar elevation needs fewer samples.
  const max=horizon>.45?210:580;
- for(let t=8;t<=max;t+=t<75?12:30){if(sampleVolumeDensity(world,vadd(origin,vscale(star,t)))>4)return 0;}
+ for(let t=8;t<=max;t+=t<75?12:30){if(sample(vadd(origin,vscale(star,t)))>4)return 0;}
  return 1;
 }
 export function createVolumeStarExposure(world,{trace=volumeTerrainStarExposure,clock=()=>performance.now()}={}){
