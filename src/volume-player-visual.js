@@ -11,7 +11,7 @@ import {vnorm} from '../shared/simulation/planet-volume.js';
 export function createVolumeHumanPoseView(scene){const view=createVolumeFaunaPoseView(scene,'human');view.volumeHumanPose=true;return view;}
 export function prepareVolumeHumanPose(view,fog=0){applyVolumeGraphicsFog(view,fog);}
 export function finishVolumeHumanPose(view,state,position,q,depth){
- view.setVisible(true).setScale(q.scale*(view.volumeFaunaPixelStep??1)).setDepth(depth);view.volumePhysicalScale=q.scale;
+ view.setVisible(true).setScale(q.scale*(view.volumeFaunaPixelStep??1)).setDepth(depth);if(view.volumeLocalPlayer){const coverage=q.scale*36/Math.max(1,state.camera?.height??800),t=Math.max(0,Math.min(1,(coverage-.30)/.55));view.setAlpha(state.camera?.physicalDolly?1-.90*t*t*(3-2*t):1);}view.volumePhysicalScale=q.scale;
  if(view.uploadFaunaPose){
   view.uploadFaunaPose();applyVolumeImageFog(view,0);
   bindVolumeSurfaceDepthSprite(view,state,position,vnorm(position),q,VOLUME_PLAYER_RADIUS);
