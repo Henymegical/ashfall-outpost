@@ -1,6 +1,7 @@
 import {VOLUME_HAUL_RAW,VOLUME_HAUL_CAPACITY} from '../shared/simulation/volume-haul-line.js';
 import {displayedVolumeWitness} from '../shared/simulation/volume-auto-witness.js';
 import {volumeFurnaceMode} from '../shared/simulation/materials.js';
+import {volumeRepairCoverage} from '../shared/simulation/base-services.js';
 import {volumeFeederUnlocked} from '../shared/simulation/volume-programme.js';
 import {feederConnection,volumeCargoRouteTerminal,volumeOutputRouteDetails} from '../shared/simulation/factory.js';
 const amount=n=>Number.isSafeInteger(n)&&n>0?n:0;
@@ -42,6 +43,17 @@ export function volumeHaulGuidance(h,programme,{cargo=0,headCount=0,atLower=fals
  return [progress,hint].filter(Boolean).join(' ');
 }
 
+// A far factory can lose its warehouse while the player is underground even
+// with a healthy core. Show repair coverage for the actual chain, not the core.
+export function volumeFactoryMaintenanceWarning(chain,units){
+ const targets=chain.filter(({unit})=>unit&&unit.hp>0).map(({unit,name})=>({unit,name,pct:Math.round(unit.hp/Math.max(1,unit.maxHp??100)*100),coverage:volumeRepairCoverage(unit,units)}));
+ const damaged=targets.filter(t=>t.pct<75).sort((a,b)=>a.pct-b.pct)[0];
+ const uncovered=targets.find(t=>t.coverage.cycles===0);const warning=damaged??uncovered;if(!warning)return '';
+ const {coverage,name,pct}=warning,damage=pct<75?` ${pct}% прочности.`:'.';
+ const service=coverage.cycles>0?` Ремонт: ${coverage.cycles} оплаченных циклов.`:coverage.powered>0?' Ремонтный узел без реголита/камня.':coverage.nearby>0?' Ближний ремонтный узел обесточен.':' Нет ремонтного узла в 224 м.';
+ return 'Перед спуском проверь: '+name+damage+service;
+}
+
 // The freight line and the manufacturing chain are different: delivery to
 // the raw warehouse qualifies extraction, and a real belt from the furnace
 // to the final warehouse qualifies processed iron. Inspect the actual local
@@ -63,7 +75,8 @@ export function volumeHaulFactoryGuidance(station,units,p){
   if(h<2)need.push((2-h)+' гематита');if(g<1)need.push('1 графита');
   const tags=k=>{const values=chain.map(u=>displayedVolumeWitness(u,k));return values.some(v=>v===null)?null:values.reduce((n,v)=>n+v,0);},ah=tags('hematite'),ag=tags('resonite'),known=ah!==null&&ag!==null,autoNeed=[];if(known){if(ah<2)autoNeed.push((2-ah)+' автоматического гематита');if(ag<1)autoNeed.push('1 автоматического графита');}
   const actual=known?`Из них авто: ${ah}/${ag}. `:'';const shortage=need.length?'Следующая порция: не хватает '+need.join(' и ')+'. ':known&&autoNeed.length?'Для зачётной партии не хватает '+autoNeed.join(' и ')+'. ':'Сырьё для следующей порции есть. ';
-  return 'Цепочка подключена: склад сырья → дозатор → плавильня → лента → склад железа. '+(mode==='auto'?'T на печи → «Железо», чтобы графит не расходовался на другие операции. ':'')+`В цепочке всего: гематит ${h}, графит ${g}. `+actual+shortage+'Автоматическое сырьё не перекладывай через рюкзак.';
+  const maintenance=volumeFactoryMaintenanceWarning([{unit:volumeCargoRouteTerminal(a.destination,units),name:'склад железа'},{unit:a.destination,name:'плавильня'},{unit:a.u,name:'дозатор'},{unit:source,name:'склад сырья'},{unit:station,name:'лебёдка'}],units);
+  return 'Цепочка подключена: склад сырья → дозатор → плавильня → лента → склад железа. '+(mode==='auto'?'T на печи → «Железо», чтобы графит не расходовался на другие операции. ':'')+`В цепочке всего: гематит ${h}, графит ${g}. `+actual+shortage+'Автоматическое сырьё не перекладывай через рюкзак.'+(maintenance?' '+maintenance:'');
  }
  if(ready.every(a=>!a.u.powered||!a.destination.powered))return 'Подай питание на дозатор и плавильню.';
  return 'Проведи выход плавильни через хотя бы одну ленту в отдельный склад: прямой склад принимает железо, но не закрывает испытание.';

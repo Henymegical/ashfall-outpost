@@ -56,3 +56,10 @@ test('certified ingredients are distinguished from manual stock and older snapsh
  assert.match(volumeHaulFactoryGuidance(station,units,p),/Из них авто: 1\/1.*не хватает 1 автоматического гематита/);
  raw.witnessHematite=2;assert.match(volumeHaulFactoryGuidance(station,units,p),/Из них авто: 2\/1.*Сырьё для следующей порции есть/);
 });
+import {volumeFactoryMaintenanceWarning} from './volume-haul-guidance.js';
+test('actual far warehouse coverage does not count core repairs or unloaded nodes and notices damaged machines',()=>{
+ const make=(...a)=>Object.assign(unit(...a),{powered:true,volumeGrid:true}),output=make('crate',3328,3104,1),furnace=make('furnace',3264,3072,0),coreRepair=make('repairbay',2816,2944,0),near=make('repairbay',3392,3104,0),chain=[{unit:output,name:'склад железа'},{unit:furnace,name:'плавильня'}];coreRepair.stone=8;near.stone=1;
+ assert.match(volumeFactoryMaintenanceWarning(chain,[output,furnace,coreRepair]),/склад железа.*Нет ремонтного узла в 224 м/);
+ assert.match(volumeFactoryMaintenanceWarning(chain,[output,furnace,coreRepair,near]),/склад железа.*без реголита\/камня/);near.stone=6;assert.equal(volumeFactoryMaintenanceWarning(chain,[output,furnace,coreRepair,near]),'');
+ furnace.hp=60;assert.match(volumeFactoryMaintenanceWarning(chain,[output,furnace,coreRepair,near]),/плавильня 60%.*2 оплаченных циклов/);near.powered=false;assert.match(volumeFactoryMaintenanceWarning(chain,[output,furnace,coreRepair,near]),/обесточен/);near.hp=0;assert.match(volumeFactoryMaintenanceWarning(chain,[output,furnace,coreRepair,near]),/Нет ремонтного узла/);
+});
