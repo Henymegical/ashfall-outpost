@@ -546,14 +546,27 @@ export function volumeNearbyChunks(position,radius=1){
 // The deterministic base requires no network data, but surface edits do.
  // Stream a bounded set of distant edited surface chunks before they enter
  // the collision neighbourhood, so the proxy cannot restore old terrain.
+// Surface geometry is immutable for a given seed; the density edits change
+// the chunk revision, not this procedural reference plane. Reuse these exact
+// radial coordinates for streaming and visual selection of edited chunks.
+const editedSurfaceCache=new WeakMap();
+export function volumeEditedSurfaceCell(world,id){
+ let cache=editedSurfaceCache.get(world);if(!cache||cache.seed!==world.seed||cache.radius!==world.radius){cache={seed:world.seed,radius:world.radius,cells:new Map()};editedSurfaceCache.set(world,cache);}
+ let cell=cache.cells.get(id);if(cell)return cell;
+ const center=vec(id).map(v=>(v+.5)*VOLUME_CHUNK);let depth=null,detail=null;
+ // Far and deep edits need only their centre. Compute geology lazily once
+ // a chunk enters the actual surface selection radius.
+ const surfaceDetail=()=>{if(!detail){const normal=vnorm(center),surface=planetSurfaceRadius(world,normal);detail={normal,surface,point:vscale(normal,surface)};}return detail;};
+ cell={center,get depth(){return depth??=volumeDepth(world,center);},get normal(){return surfaceDetail().normal;},get surface(){return surfaceDetail().surface;},get point(){return surfaceDetail().point;}};cache.cells.set(id,cell);return cell;
+}
 export function volumeStreamingChunks(world,position,cache={}){
  const local=volumeNearbyChunks(position),center=vec(volumeChunkKey(position)).map(v=>(v+.5)*VOLUME_CHUNK),nearSurface=Math.abs(volumeDepth(world,position))<180,signature=volumeChunkKey(position)+':'+world.editSequence+':'+world.editChunks.size+':'+Number(nearSurface);
  if(cache.signature!==signature){
   const extra=[];
   if(nearSurface){
    for(const id of world.editChunks.keys()){
-    const p=vec(id).map(v=>(v+.5)*VOLUME_CHUNK),d=vlength(vsub(p,center));
-    if(d>1650||Math.abs(volumeDepth(world,p))>VOLUME_CHUNK*.85)continue;
+    const cell=volumeEditedSurfaceCell(world,id),d=vlength(vsub(cell.center,center));
+    if(d>1650||Math.abs(cell.depth)>VOLUME_CHUNK*.85)continue;
     extra.push({id,d});
    }
    extra.sort((a,b)=>a.d-b.d||a.id.localeCompare(b.id));

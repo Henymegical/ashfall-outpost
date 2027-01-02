@@ -18,9 +18,9 @@ import {createVolumeDepthBillboards} from './volume-depth-billboards.js';
 import {mouthAwareFarMesh} from './volume-mouth-lod.js';
 import {createVolumeClimateAtlas} from '../shared/simulation/volume-biome.js';
 import {sectionApertureVisible} from '../shared/simulation/volume-section-connectivity.js';
-import {volumeLodSeam,volumeLodSeamGLSL,volumePreparedMouthGLSL,readyVolumeBackdropCut,readyEditedVolumeChunks,editedVolumeBounds} from './volume-lod-seam.js';
+import {volumeLodSeam,volumeLodSeamGLSL,volumePreparedMouthGLSL,readyVolumeBackdropCut,createEditedVolumeMaskCache,createVolumeReadinessCut,editedVolumeBounds} from './volume-lod-seam.js';
 import {createVolumeMaterialPixels} from './volume-material.js';
-import {VOLUME_CHUNK,VOLUME_RADIUS,planetSurfaceRadius,volumeDepth,volumeChunkKey,serializePlanetVolume,vnorm,vscale,vsub,vadd,vlength,vdot} from '../shared/simulation/planet-volume.js';
+import {VOLUME_CHUNK,VOLUME_RADIUS,planetSurfaceRadius,volumeDepth,volumeChunkKey,volumeEditedSurfaceCell,serializePlanetVolume,vnorm,vscale,vsub,vadd,vlength,vdot} from '../shared/simulation/planet-volume.js';
 import {projectPlanetPoint} from '../shared/simulation/planet-camera.js';
 import {volumeCameraGroundChunkIds} from './volume-streaming-ground.js';
 import {meshVolumeChunk,meshVolumeSection} from '../shared/simulation/planet-volume-mesh.js';
@@ -412,9 +412,9 @@ export function volumeVisibleEditedChunks(world,camera,position,limit=12){
  if(!camera||camera.interior||camera.cutaway>.06||!world.editChunks.size)return [];
  const visible=[];
  for(const id of world.editChunks.keys()){
-  const center=id.split(':').map(n=>(Number(n)+.5)*VOLUME_CHUNK),dist=vlength(vsub(center,position));
-  if(dist>1600||Math.abs(volumeDepth(world,center))>VOLUME_CHUNK*.85)continue;
-  const n=vnorm(center),surface=planetSurfaceRadius(world,n),point=vscale(n,surface),q=projectPlanetPoint(camera,point);
+  const cell=volumeEditedSurfaceCell(world,id),dist=vlength(vsub(cell.center,position));
+  if(dist>1600||Math.abs(cell.depth)>VOLUME_CHUNK*.85)continue;
+  const n=cell.normal,surface=cell.surface,point=cell.point,q=projectPlanetPoint(camera,point);
   if(!q||vdot(n,vsub(camera.eye,point))<-80)continue;
   const margin=VOLUME_CHUNK*q.scale*.9;
   if(q.x<-margin||q.x>camera.width+margin||q.y<-margin||q.y>camera.height+margin)continue;
@@ -467,7 +467,7 @@ export function createVolumeTerrainRenderer(canvas,world){
  const release=m=>{for(const b of m?.buffers??[])gl.deleteBuffer(b);};
  const draw=m=>{if(!m||!m.count)return;for(let i=0;i<3;i++){gl.bindBuffer(gl.ARRAY_BUFFER,m.buffers[i]);gl.enableVertexAttribArray(attrs[i]);gl.vertexAttribPointer(attrs[i],3,i===2?gl.UNSIGNED_BYTE:gl.FLOAT,i===2,0,0);}gl.drawArrays(gl.TRIANGLES,0,m.count);};
  gl.enable(gl.DEPTH_TEST);gl.depthFunc(gl.LEQUAL);gl.clearColor(.115,.125,.16,1);
- const far=upload(farPlanetMesh(world)),mesh=new Map(),previewMeshes=new Map(),desired=new Set();let viewPosition=null,sectionVisualPending=false,shadowRevision=0,shadowGeometry=null,shadowMeshesRevision=-1,shadowMeshes=[],activeCut=null,surfaceDepthGeometry=null;let worker=null,pending=null,previewWorker=null,previewPending=null,previewWorkerEpoch=-1,previewWorkerToken=0,scanWorker=null,scanPending=null,scanQueued=null,scanReady=null,scanWorkerEpoch=-1,scanToken=0,scanCount=0,scanPeak=0,previewPrepared=new Map(),warmIds=[],warmPosition=null,previewSyncCount=0,previewSyncPeak=0,previewWarmHits=0,previewMissIds=[],token=0,epoch=0,closed=false,lastCenter='',serialized=serializePlanetVolume(world),requested=0,received=0,section=null,sectionPosition=null,sectionHeight=null,sectionEpoch=-1,sectionSlope=null,sectionRear=null,sectionPreferWalk=false,ready=new Map(),lastWorkerEpoch=-1,lastPosition=null,syncMeshes=0,uploadPeak=0,sectionWorker=null,sectionPending=null,sectionReady=null,sectionToken=0,sectionWorkerEpoch=-1,mouthPatches=[],cameraPatch=[],patchCamera=null,lastGrazingAt=-Infinity,editPatch=[],editPatchCamera=null,editPatchEpoch=-1;
+ const far=upload(farPlanetMesh(world)),mesh=new Map(),previewMeshes=new Map(),desired=new Set(),editedMask=createEditedVolumeMaskCache(),farReadiness=createVolumeReadinessCut(readyVolumeBackdropCut,400,false),mouthReadiness=new WeakMap();let viewPosition=null,sectionVisualPending=false,shadowRevision=0,shadowGeometry=null,shadowMeshesRevision=-1,shadowMeshes=[],activeCut=null,surfaceDepthGeometry=null;let worker=null,pending=null,previewWorker=null,previewPending=null,previewWorkerEpoch=-1,previewWorkerToken=0,scanWorker=null,scanPending=null,scanQueued=null,scanReady=null,scanWorkerEpoch=-1,scanToken=0,scanCount=0,scanPeak=0,previewPrepared=new Map(),warmIds=[],warmPosition=null,previewSyncCount=0,previewSyncPeak=0,previewWarmHits=0,previewMissIds=[],token=0,epoch=0,closed=false,lastCenter='',serialized=serializePlanetVolume(world),requested=0,received=0,section=null,sectionPosition=null,sectionHeight=null,sectionEpoch=-1,sectionSlope=null,sectionRear=null,sectionPreferWalk=false,ready=new Map(),lastWorkerEpoch=-1,lastPosition=null,syncMeshes=0,uploadPeak=0,sectionWorker=null,sectionPending=null,sectionReady=null,sectionToken=0,sectionWorkerEpoch=-1,mouthPatches=[],cameraPatch=[],patchCamera=null,lastGrazingAt=-Infinity,editPatch=[],editPatchCamera=null,editPatchEpoch=-1;
  function install(id,result,instant=false){const retiredPreview=previewMeshes.get(id);if(retiredPreview?.source&&retiredPreview.revision===(world.revisions.get(id)??0)&&warmIds.includes(id))previewPrepared.set(id,retiredPreview.source);shadowRevision++;release(retiredPreview);previewMeshes.delete(id);release(mesh.get(id));const start=performance.now(),m=upload(result);uploadPeak=Math.max(uploadPeak,performance.now()-start);m.installedAt=instant?-Infinity:performance.now();m.center=id.split(':').map(n=>(Number(n)+.5)*VOLUME_CHUNK);mesh.set(id,m);}
  function start(){
   if(closed||pending||ready.size>=3)return;const id=[...desired].find(k=>!ready.has(k)&&(!mesh.has(k)||mesh.get(k).revision!==(world.revisions.get(k)??0)));if(!id)return;
@@ -493,7 +493,7 @@ export function createVolumeTerrainRenderer(canvas,world){
   if(!scanWorker){try{scanWorker=new Worker(new URL('./planet-volume-worker.js',import.meta.url),{type:'module'});scanWorker.onmessage=({data})=>{if(!scanPending||data.token!==scanPending.token)return;const old=scanPending;scanPending=null;if(Array.isArray(data.ids)&&old.epoch===epoch){scanReady={ids:data.ids,epoch:old.epoch};scanCount++;scanPeak=Math.max(scanPeak,data.ms??0);}if(data.error){scanWorker?.terminate();scanWorker=null;scanWorkerEpoch=-1;patchCamera=null;}};scanWorker.onerror=()=>{scanWorker?.terminate();scanWorker=null;scanPending=null;scanWorkerEpoch=-1;patchCamera=null;};}catch{patchCamera=null;return;}}
   const camera=scanQueued;scanQueued=null;scanPending={token:++scanToken,epoch};scanWorker.postMessage({token:scanToken,epoch,seed:world.seed,camera,...(scanWorkerEpoch!==epoch?{raw:serialized}:{})});scanWorkerEpoch=epoch;
  }
- function safeFarCut(position){const now=performance.now();return readyVolumeBackdropCut(position,id=>mesh.has(id)&&now-mesh.get(id).installedAt>400);}
+ function safeFarCut(position){return farReadiness(position,mesh,shadowRevision,performance.now());}
  function update(position,camera=null){
   viewPosition=[...position];const center=volumeChunkKey(position),moved=!lastPosition||vlength(vsub(lastPosition,position))>64,grazing=camera&&!camera.interior&&camera.pitch<.48&&camera.cutaway<.06;
   const visibleEdits=Boolean(camera&&!camera.interior&&camera.cutaway<.06&&world.editChunks.size),editPatchChanged=visibleEdits?(!editPatchCamera||editPatchEpoch!==epoch||vlength(vsub(editPatchCamera.eye,camera.eye))>60||vdot(editPatchCamera.view,camera.view)<.984||Math.abs(editPatchCamera.scale-camera.scale)>80):Boolean(editPatchCamera);
@@ -602,7 +602,7 @@ export function createVolumeTerrainRenderer(canvas,world){
     }gl.texImage2D(gl.TEXTURE_2D,0,gl.RGBA,aperture.side,aperture.side,0,gl.RGBA,gl.UNSIGNED_BYTE,rgba);roofSource=aperture;roofPixels=rgba;}
     gl.uniform1f(u.SectionBase,aperture.base);gl.uniform1f(u.SectionSide,aperture.side);gl.uniform1f(u.SectionStep,aperture.step);gl.uniform3fv(u.SectionRadial,aperture.radial);gl.uniform3fv(u.SectionRight,aperture.right);gl.uniform3fv(u.SectionForward,aperture.forward);}
    gl.activeTexture(gl.TEXTURE0);
-   mouthCuts.fill(0);for(let i=0;i<mouthPatches.length;i++){const m=mouthPatches[i],cut=readyMouthCut(m.center,id=>mesh.has(id)&&performance.now()-mesh.get(id).installedAt>=400);m.cut=cut;mouthCuts.set([...m.center,cut],i*4);}gl.uniform4fv(mouthCutLoc,mouthCuts);const editedChunks=readyEditedVolumeChunks(world,mesh,position,8,editPatch);gl.uniform4fv(editedChunkLoc,editedChunks);const cameraAperture=volumeLocalCameraApertureUniforms(camera);gl.uniform4fv(cameraApertureLoc,cameraAperture.center);gl.uniform4fv(cameraApertureAxisLoc,cameraAperture.axis);
+   const mouthNow=performance.now();mouthCuts.fill(0);for(let i=0;i<mouthPatches.length;i++){const m=mouthPatches[i];let readiness=mouthReadiness.get(m);if(!readiness){readiness=createVolumeReadinessCut(readyMouthCut);mouthReadiness.set(m,readiness);}const cut=readiness(m.center,mesh,shadowRevision,mouthNow);m.cut=cut;mouthCuts.set([...m.center,cut],i*4);}gl.uniform4fv(mouthCutLoc,mouthCuts);const editedChunks=editedMask(world,mesh,position,epoch+':'+shadowRevision,8,editPatch);gl.uniform4fv(editedChunkLoc,editedChunks);const cameraAperture=volumeLocalCameraApertureUniforms(camera);gl.uniform4fv(cameraApertureLoc,cameraAperture.center);gl.uniform4fv(cameraApertureAxisLoc,cameraAperture.axis);
    const localCut=cameraAperture.center[3]>0;
    if(localCut&&(!cameraMask||!cameraMaskPosition||vlength(vsub(cameraMaskPosition,position))>32||cameraMaskRevision!==epoch)){cameraMaskPosition=[...position];cameraMaskRevision=epoch;cameraMask=createVolumeCameraMask(world,camera.localAperture.center);}
    const activeCameraMask=localCut?cameraMask:null;cameraMaskTexture.bind(activeCameraMask,cameraMaskLoc,cameraMaskSampler);

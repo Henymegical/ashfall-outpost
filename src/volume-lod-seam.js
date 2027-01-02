@@ -61,10 +61,11 @@ export function editedVolumeBounds(world,id,pad=32){
 }
 export function readyEditedVolumeChunks(world,meshes,position,limit=8,priority=[]){
  const ready=id=>meshes.get(id)?.revision===(world.revisions.get(id)??0);
- const ids=[...meshes.keys()].filter(id=>world.editChunks.has(id)&&ready(id));
- const rank=new Map(priority.map((id,i)=>[id,i]));ids.sort((a,b)=>{const d=id=>Math.hypot(...id.split(':').map((v,i)=>(Number(v)+.5)*VOLUME_CHUNK-position[i]));return (rank.get(a)??Infinity)-(rank.get(b)??Infinity)||d(a)-d(b);});
+ const rank=new Map(priority.map((id,i)=>[id,i])),ids=[];
+ for(const id of meshes.keys())if(world.editChunks.has(id)&&ready(id))ids.push({id,distance:Math.hypot(...id.split(':').map((v,i)=>(Number(v)+.5)*VOLUME_CHUNK-position[i])),rank:rank.get(id)??Infinity});
+ ids.sort((a,b)=>a.rank-b.rank||a.distance-b.distance);
  const value=new Float32Array(8*limit);let i=0;
- for(const id of ids){const b=editedVolumeBounds(world,id);if(!b)continue;const cell=id.split(':').map(Number),min=[...b.min],max=[...b.max];
+ for(const {id} of ids){const b=editedVolumeBounds(world,id);if(!b)continue;const cell=id.split(':').map(Number),min=[...b.min],max=[...b.max];
   // Expand across a boundary only when the corresponding physical
   // neighbours are installed. Otherwise do not punch a hole in the fallback.
   const lo=b.min.map(n=>Math.floor(n/VOLUME_CHUNK)),hi=b.max.map(n=>Math.floor(n/VOLUME_CHUNK));let complete=true;
@@ -74,6 +75,29 @@ export function readyEditedVolumeChunks(world,meshes,position,limit=8,priority=[
   value.set([...min,1,...max,1],i*8);if(++i>=limit)break;
  }
  return value;
+}
+// A stationary explorer can rotate the camera every frame without rebuilding
+// identical excavation uniforms. Recompute immediately on any density edit,
+// uploaded/evicted physical mesh, priority change, or physical movement.
+// Cache exact static coverage only until the earliest pending mesh reaches
+// its fade readiness time. Newly installed/evicted geometry invalidates by
+// revision, so the continuous fallback cannot be cut prematurely.
+export function createVolumeReadinessCut(compute,fade=400,inclusive=true){
+ let prior=null;
+ return (position,meshes,revision,now)=>{
+  if(prior&&prior.meshes===meshes&&prior.revision===revision&&now>=prior.now&&now<prior.nextAt&&prior.position.every((v,i)=>v===position[i]))return prior.value;
+  let nextAt=Infinity;
+  const value=compute(position,id=>{const mesh=meshes.get(id);if(!mesh)return false;const at=mesh.installedAt+fade;if(inclusive?at<=now:at<now)return true;if(at>=now)nextAt=Math.min(nextAt,at);return false;});
+  prior={position:[...position],meshes,revision,now,nextAt,value};return value;
+ };
+}
+export function createEditedVolumeMaskCache(){
+ let previous=null;
+ return (world,meshes,position,geometryRevision,limit=8,priority=[])=>{
+  const sequence=world.editSequence??0;
+  if(previous&&previous.world===world&&previous.meshes===meshes&&previous.sequence===sequence&&previous.geometryRevision===geometryRevision&&previous.limit===limit&&previous.priority.length===priority.length&&previous.priority.every((id,i)=>id===priority[i])&&previous.position.every((v,i)=>v===position[i]))return previous.value;
+  const value=readyEditedVolumeChunks(world,meshes,position,limit,priority);previous={world,meshes,sequence,geometryRevision,limit,priority:[...priority],position:[...position],value};return value;
+ };
 }
 export const volumePreparedMouthGLSL=()=>`
 uniform vec4 uEditedChunks[16];
