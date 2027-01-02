@@ -1,6 +1,6 @@
 import {PLANET_FACES,chartRadial,canonicalChart,planetDistance} from './planet-sphere.js';
-import {VOLUME_RADIUS,planetSurfaceRadius,vscale,vnorm,vlength,vsub,vdot} from './planet-volume.js';
-import {raycastVolume} from './planet-volume-mesh.js';
+import {VOLUME_RADIUS,planetSurfaceRadius,vscale,vnorm,vlength,vsub,vdot,createVolumeSharedDensitySampler} from './planet-volume.js';
+import {raycastVolumeContact} from './planet-volume-mesh.js';
 
 // Global construction addresses are six regular charts of a single sphere.
 // The atlas is address storage only, never physical distance or movement.
@@ -22,10 +22,14 @@ export function volumeGridToRadial(x,y,faceHint=null){
  const a=faceHint?{face:faceHint,x:x-OFFSETS[faceHint][0],y:y-OFFSETS[faceHint][1]}:gridFaceAt(x,y);
  return a?chartRadial(a.face,a.x,a.y,VOLUME_GRID_SIZE):null;
 }
+// Every ground query only uses the hit position, not a mineral or a normal.
+// Share exact density nodes for neighbouring terrain/placement anchors while
+// retaining the original 4m steps and fourteen crossing bisections.
+const groundSamplers=new WeakMap();
 export function physicalVolumeGridGround(world,x,y,{accurate=false,faceHint=null}={}){
  const n=volumeGridToRadial(x,y,faceHint);if(!n)return null;
  const r=planetSurfaceRadius(world,n);
- if(accurate){const hit=raycastVolume(world,vscale(n,r+80),vscale(n,-1),360);if(hit)return hit.point;}
+ if(accurate){let sample=groundSamplers.get(world);if(!sample){sample=createVolumeSharedDensitySampler(world,16384);groundSamplers.set(world,sample);}const hit=raycastVolumeContact(world,vscale(n,r+80),vscale(n,-1),360,sample);if(hit)return hit.point;}
  return vscale(n,r);
 }
 export function canonicalVolumeCell(radial){
