@@ -1,0 +1,9 @@
+import test from 'node:test';import assert from 'node:assert/strict';
+import {createPlanetVolume,excavateVolume,vnorm,vscale,vlength} from '../shared/simulation/planet-volume.js';import {volumeUnitCenter,canonicalVolumeCell} from '../shared/simulation/volume-grid.js';import {volumeChartAxes} from './volume-chart-art.js';import {equipmentLightSpecs} from './lighting-profiles.js';import {createVolumeEmitterWorldCache,volumeEmitterWorld} from './volume-emitter-world.js';
+test('exact physical mount cache respects rotations, local ground edits, mutable coordinates, axes and non-GPU art',()=>{
+ const world=createPlanetVolume(117167442),p={...canonicalVolumeCell([.2,.1,1]),kind:'crate',w:64,h:32,dir:0,volumeGrid:true,view:{gpuMesh:{}},volumeGroundRevision:1},spec=equipmentLightSpecs('crate')[0],cached=createVolumeEmitterWorldCache(world);let ground=volumeUnitCenter(world,p,{accurate:true});p.volumeArtAxes=volumeChartAxes(world,p,ground,{terrain:true,accurate:true});
+ const check=(s=spec)=>{const a=cached(p,s,ground);assert.deepEqual(a,volumeEmitterWorld(world,p,s,ground));assert.equal(cached(p,{...s},[...ground]),a);return a;};
+ const first=check();p.dir=1;assert.notDeepEqual(check(),first);const rotated=check();p.volumeArtAxes.chartX[0]+=.02;assert.notEqual(check(),rotated);const changed=check({...spec,x:.3});assert.notEqual(changed,check());
+ ground=[...ground];ground[2]+=.01;check();const cut=excavateVolume(world,vscale(vnorm(ground),vlength(ground)-10),38);assert.ok(cut.changed);ground=volumeUnitCenter(world,p,{accurate:true});p.volumeGroundRevision++;p.volumeArtAxes=volumeChartAxes(world,p,ground,{terrain:true,accurate:true});check();
+ p.view.gpuMesh=null;check();p.kind='crystal';p.x+=32;ground=volumeUnitCenter(world,p,{accurate:true});check({id:'crystal',x:0,y:0,z:13,layer:'source'});check({id:'crystal',x:0,y:0,z:14,layer:'source'});
+});

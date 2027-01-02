@@ -649,6 +649,18 @@ if(stage==='fresh-first-mine'||stage==='fresh-first-mine-survey'){
  }
  assert.ok(match.phase!=='wave'&&match.coreHealth>=145,'base genuinely survived and recovered');
  console.log('CAMPAIGN_BASE_SECURED',JSON.stringify({core:match.coreHealth,health:player.health,raid:match.wave}));
+ }else if(stage==='fresh-cooling-flex'){
+ assert.ok(match.research.volume.waterDelivered>=4&&player.bag.water>=4&&match.coreHealth>100);const f=unitAt('furnace',3104,2976),out=volumeCargoRouteTerminal(f,match.units);assert.ok(f?.powered&&out?.kind==='crate'&&volumeOutputRouteDetails(f,match.units).belts>0);
+ const service=p=>{if(volumeDistanceToFootprint(actor.position,p,world.radius)<=105&&volumeDepth(world,actor.position)<25)return true;for(const [x,y] of [[p.x+p.w/2,p.y-40],[p.x+p.w/2,p.y+p.h+40],[p.x-40,p.y+p.h/2],[p.x+p.w+40,p.y+p.h/2]])if(worksiteWalk(x,y)&&volumeDistanceToFootprint(actor.position,p,world.radius)<=105)return true;return false;};
+ const valid=p=>validVolumeFootprint(p)&&volumePlacementLevel(world,p)&&!match.props.some(q=>q.kind!=='deposit'&&q.kind!=='cave'&&q.hp!==0&&volumeFootprintsOverlap(q,p));
+ let c=null;for(const [dx,dy] of [[0,-64],[-32,-64],[32,-64],[-64,0],[-64,-32],[-64,32],[64,0],[64,-32],[64,32],[0,64],[-32,64],[32,64]]){const p=unit('cooler',f.x+dx,f.y+dy,0);if(!valid(p)||!service(p))continue;const r=command('build',{kind:p.kind,x:p.x,y:p.y,dir:0,portLane:0});if(r.error)continue;c=unitAt(p.kind,p.x,p.y);if(c?.powered)break;throw Error('new cooler lacks genuine power');}assert.ok(c?.powered,'legal powered neighbour');assert.ok(service(c));assert.equal(transfer(c,'water','deposit',4).moved,4);waitFor(()=>['standby','cooling'].includes(c.process),600,'actual thaw and closed-loop standby');
+ assert.ok(service(f));assert.equal(command('filter',{unitId:unitId(f),resource:'copper'}).error,null);for(let t=0;t<2200&&(match.research.volume.coolingVerified<1||match.research.volume.copperDelivered<4);t++){
+  if(t%20===0)for(const k of ['cuprite','resonite']){const n=Math.min(player.bag[k],8-(f[k]??0));if(n>0)transfer(f,k,'deposit',n);}
+  if(t%100===0)console.log('FLEX_COOLING_PROGRESS',JSON.stringify({t,core:match.coreHealth,heat:f.thermalD,cooler:c.process,fluid:c.thermalD,work:c.coolingWorkMs,copper:match.research.volume.copperDelivered}));tick();assert.ok(match.units.includes(c)&&match.units.includes(f)&&match.units.includes(out),'live actual industry');
+ }
+ assert.equal(match.research.volume.coolingVerified,1);assert.ok(match.research.volume.copperDelivered>=4&&c.water===4&&out.copper>=4);
+ const validDrill=match.units.find(p=>p.kind==='drill'&&p.hp>0&&p.powered);let drill=validDrill;if(!drill){const pads=[];for(let dx=-5;dx<=5;dx++)for(let dy=-5;dy<=5;dy++){const p=unit('drill',3136+dx*32,3072+dy*32,0);if(!valid(p)||!match.units.some(u=>u.kind==='machine'&&u.hp>0&&u.enabled&&volumePowerInRange(u,p)))continue;pads.push({p,d:Math.hypot(dx,dy)});}pads.sort((a,b)=>a.d-b.d);for(const {p} of pads){if(!service(p))continue;const r=command('build',{kind:p.kind,x:p.x,y:p.y,dir:0,portLane:0});if(!r.error){drill=unitAt(p.kind,p.x,p.y);break;}}assert.ok(drill?.powered,'restored paid drill');}
+ console.log('FLEX_COOLING_PASS',JSON.stringify({cooling:match.research.volume.coolingVerified,water:c.water,copper:match.research.volume.copperDelivered,store:out.copper,cooler:[c.x,c.y],drill:[drill.x,drill.y],core:match.coreHealth,health:player.health,ticks}));
  }else if(['water-cooling','water-cooling-preview'].includes(stage)){
  assert.ok(match.research.volume.waterDelivered>=4&&player.bag.water>=4);
  const freight=unitAt('freight',3200,3008);if(freight?.enabled){assert.ok(worksiteWalk(3296,2960),'reach active freight switch');assert.equal(command('power',{unitId:unitId(freight)}).error,null);}

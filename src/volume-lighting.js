@@ -3,13 +3,14 @@ import {bindVolumeSurfaceDepthSprite} from './volume-surface-depth.js';
 import {applyVolumeImageFog} from './volume-fog-pipeline.js';
 import {volumeFogAt} from './volume-distance-fog.js';
 import {relayBeaconIntensity} from './relay-visual.js';
-import {bodyQuarterTurn,volumeChartAxes} from './volume-chart-art.js';
-import {projectVolumeModelVertex,volumeModelPoint,resolveVolumeDirectProjection} from './volume-building-projection.js';
+import {bodyQuarterTurn} from './volume-chart-art.js';
+import {emitterOffset,volumeEmitterVertex,createVolumeEmitterWorldCache} from './volume-emitter-world.js';
+export {volumeEmitterVertex} from './volume-emitter-world.js';
+import {projectVolumeModelVertex,resolveVolumeDirectProjection} from './volume-building-projection.js';
 import {equipmentLightSpecs,equipmentLightState,lightIntensity,emitterFacing} from './lighting-profiles.js';
 import {lightPool} from './atmosphere.js';
 import {graphicsSettings} from './graphics-settings.js';
-import {volumeUnitCenter,gridFaceAt,volumeGridToRadial} from '../shared/simulation/volume-grid.js';
-import {planetSurfaceRadius,vadd,vscale,vnorm,vlength,vsub,vdot,volumeDepth} from '../shared/simulation/planet-volume.js';
+import {vadd,vscale,vnorm,vlength,vsub,vdot} from '../shared/simulation/planet-volume.js';
 import {projectPlanetPoint,planetScreenRay} from '../shared/simulation/planet-camera.js';
 import {withYaw,project,cameraSettings} from './projection.js';
 import {volumeRenderDepth} from './volume-occlusion.js';
@@ -19,21 +20,11 @@ import {surfaceLightFrame} from './volume-surface-light-field.js';
 import {createAsyncSurfaceLightField} from './volume-surface-light-async.js';
 const rgb=c=>[c>>16&255,c>>8&255,c&255].map(n=>n/255);
 const clamp=(x,a,b)=>Math.max(a,Math.min(b,x));
-const raise=(p,z)=>vadd(p,vscale(vnorm(p),z));
 const objectKey=p=>p.id??p.kind+':'+p.x+':'+p.y;
 function crystalColor(p){
  const key=p.view?.texture?.key??'';if(p.kind==='tree')return 0xb9c7a6;if(key.includes('amethyst'))return 0xe7b9fa;if(key.includes('glass')||key.includes('quartz'))return 0xc4def6;
  const v=Math.abs(Math.round(p.x*193+p.y*513)+Math.floor(p.x/32)*7+Math.floor(p.y/32)*13)%17;
  return [0xa7cfe9,0x82d2c4,0xb7d8f4,0xbc99e0,0x92d0c0,0xa6cbea][v%6];
-}
-function emitterOffset(p,s){const turn=bodyQuarterTurn(p.dir)*Math.PI/180,swap=p.kind==='crate'&&(p.dir??2)%2===1,w=swap?p.h:p.w,h=swap?p.w:p.h;return {x:s.x*w,y:s.y*h,rx:s.x*w*Math.cos(turn)-s.y*h*Math.sin(turn),ry:s.x*w*Math.sin(turn)+s.y*h*Math.cos(turn)};}
-// The glow is on the actual model's mounted lens, with the same body
-// rotation and explicit world-space height conversion as the mesh shader.
-export function volumeEmitterVertex(p,s){const off=emitterOffset(p,s);return [off.rx,off.ry,s.z??0];}
-function emitterWorld(w,p,s,ground){
- if(p.view?.gpuMesh&&s.layer==='source'){const axes=p.volumeArtAxes??volumeChartAxes(w,p,ground);if(axes)return volumeModelPoint(ground,axes,volumeEmitterVertex(p,s));}
- const off=emitterOffset(p,s),face=gridFaceAt(p.x,p.y)?.face,n=face&&volumeGridToRadial(p.x+p.w/2+off.rx,p.y+p.h/2+off.ry,face);
- return n?vscale(n,planetSurfaceRadius(w,n)+(vlength(ground)-planetSurfaceRadius(w,ground))+(s.z??0)):raise(ground,s.z??0);
 }
 function volumeEmitterFacing(p,s,camera){
  if(!s.frontFace)return 1;
@@ -42,7 +33,7 @@ function volumeEmitterFacing(p,s,camera){
  const t=bodyQuarterTurn(p.dir)*Math.PI/180,n=vnorm(vadd(vscale(a.chartX,-Math.sin(t)),vscale(a.chartY,Math.cos(t)))),ray=planetScreenRay(camera,projection.x,projection.y),u=clamp((-vdot(n,ray.direction)-.057)/.28,0,1);return u*u*(3-2*u);
 }
 export function attachVolumeLighting(scene,state,anchor){
- const pool=new Map(),templates=new Map(),w=state.world,field=createAsyncSurfaceLightField(),lampShadows=createVolumeLampShadowCache(w);let last=-Infinity,emitters=[],revision=-1,frame=null,frameAnchor=null,enabledBefore=false,fieldMs=0,maskMs=0;
+ const pool=new Map(),templates=new Map(),w=state.world,field=createAsyncSurfaceLightField(),lampShadows=createVolumeLampShadowCache(w),emitterWorld=createVolumeEmitterWorldCache(w);let last=-Infinity,emitters=[],revision=-1,frame=null,frameAnchor=null,enabledBefore=false,fieldMs=0,maskMs=0;
  // The immutable crystal sprite is the emission mask. Cache each authored
  // variant once (including origin), then batch identical light textures.
  function template(v){
@@ -60,7 +51,7 @@ export function attachVolumeLighting(scene,state,anchor){
   const position=state.actor.position,candidates=[],groundLights=[],lampRequests=new Map(),surface=volumeExteriorFade(state.cutaway);
   if(!frameAnchor||vlength(vsub(position,frameAnchor))>120){frame=surfaceLightFrame(position,w.radius,3800);frameAnchor=[...position];}
   const add=(p,s,ground,intensity,id,crystal=false)=>{
-   const point=emitterWorld(w,p,s,ground),d=vlength(vsub(point,position)),range=state.natureRange?.fadeEnd??2100;
+   const point=emitterWorld(p,s,ground),d=vlength(vsub(point,position)),range=state.natureRange?.fadeEnd??2100;
    if(d>range+180)return;
    const life=crystal?crystalIntensity(p,d):volumeDistanceFade(d,range-300,range+80),descriptor={id,p,s,point,intensity,d,crystal};
    if(s.layer==='source')candidates.push(descriptor);
@@ -68,7 +59,7 @@ export function attachVolumeLighting(scene,state,anchor){
     const color=rgb(s.color).map(n=>n*(crystal?.55:.39)),radius=s.layer==='ground'?s.width*.43:crystal?Math.max(33,Math.min(78,p.w*.9)):s.id==='bulb'?68:47;
     const blink=p.kind==='relay'&&s.id.startsWith('beacon')?relayBeaconIntensity(p):1;
     const lampId=p.kind==='lamp'?objectKey(p):null;groundLights.push({position:point,strength:intensity*(crystal?1.12:.85)*life*volumeDistanceFade(d,1130,1560)*blink,color,radius,lampId});
-    if(lampId&&d<1100){const old=lampRequests.get(lampId);if(!old||radius>old.radius){const bulb=equipmentLightSpecs('lamp').find(q=>q.id==='bulb');lampRequests.set(lampId,{id:lampId,unit:p,source:emitterWorld(w,p,bulb,ground),radius,d});}}
+    if(lampId&&d<1100){const old=lampRequests.get(lampId);if(!old||radius>old.radius){const bulb=equipmentLightSpecs('lamp').find(q=>q.id==='bulb');lampRequests.set(lampId,{id:lampId,unit:p,source:emitterWorld(p,bulb,ground),radius,d});}}
    }
   };
   if(surface>.005){
@@ -96,7 +87,7 @@ export function attachVolumeLighting(scene,state,anchor){
   refresh(time);const active=new Set(),camera=state.camera;let newBudget=2,crystals=0,flora=0,sourceCount=0;maskMs=0;
   for(const a of emitters){
    const {p,s,id,point:cachedPoint,crystal}=a,v=p.view;if(!v?.scene||!v.visible||p.hp===0)continue;
-   const point=!crystal&&v.gpuMesh&&p.volumeLastPoint?emitterWorld(w,p,s,p.volumeLastPoint):cachedPoint;
+   const point=!crystal&&v.gpuMesh&&p.volumeLastPoint?emitterWorld(p,s,p.volumeLastPoint):cachedPoint;
    const fog=volumeFogAt(state,point),facing=volumeEmitterFacing(p,s,camera),off=p.kind==='relay'&&s.id.startsWith('beacon')?relayBeaconIntensity(p):1;
    // Extinction is continuous and shares the body's independent streaming
    // fade; there is no short-radius distance cutoff for an emissive pixel.
