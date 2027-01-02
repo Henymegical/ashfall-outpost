@@ -22,3 +22,10 @@ test('near exterior shadows stay full in shallow cave entrances and deep/orbital
  previous=1;for(let i=65;i<=85;i++){const v=volumeStarShadowStrength({orbitBlend:i/100},0);assert.ok(v<=previous&&previous-v<.08);previous=v;}assert.equal(previous,0);
  assert.equal(volumeStarShadowStrength({starShadows:false},0),0);assert.ok(volumeStarShadowStrength({},158)>0&&volumeStarShadowStrength({},158)<.5);
 });
+
+test('sub-quantum direct stellar contribution can skip shadow lookup without changing pixel light',async()=>{
+ const {VOLUME_STAR_DIRECT_LEVELS:levels,VOLUME_STAR_DIRECT_MIN:min,volumeStarGLSL}=await import('./volume-star-visual.js');
+ assert.ok(min>0&&min<1/levels);const quantize=(d,v)=>Math.floor(d*v*levels)/levels;
+ for(let i=0;i<1000;i++)for(const visible of [0,.001,.1,.25,.5,.75,.99,1])assert.equal(quantize(min*i/1000,visible),quantize(min*i/1000,1));
+ assert.notEqual(quantize(1/levels,1),quantize(1/levels,0));assert.ok(volumeStarGLSL().includes(`floor(direct*${levels}.)/${levels}.`));
+});

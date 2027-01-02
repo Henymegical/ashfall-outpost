@@ -6,7 +6,7 @@ import {lineClearVolume} from '../shared/simulation/volume-combat.js';
 import {resolveVolumeHeadlamp} from './volume-cave-exposure.js';
 import {createVolumeCaveHeadShadow,createCaveHeadShadowFallback,caveHeadShadowGLSL,bindCaveHeadLighting,CAVE_HEAD_LIGHT_UNIFORMS} from './volume-cave-head-shadow.js';
 import {createVolumeStarShadowMap,starShadowGLSL,bindStarShadowUniforms} from './volume-star-shadow-map.js';
-import {volumeStarGLSL,volumeStarShadowStrength} from './volume-star-visual.js';
+import {volumeStarGLSL,volumeStarShadowStrength,VOLUME_STAR_DIRECT_MIN} from './volume-star-visual.js';
 import {VOLUME_STAR_INITIAL} from '../shared/simulation/volume-star-light.js';
 import {volumeSectionViewDecision,WALK_MASK_START,WALK_MASK_FULL,WALK_ROOF_END} from './volume-section-view.js';
 import {fillVolumeMouthVisual} from './volume-mouth-visual.js';
@@ -244,11 +244,18 @@ void main(){
  // slightly below the ground and may cross a coarse facet. It receives
  // object shadows, not false shadowing from its own higher-detail skin.
  if(exterior>0.){
-  float terrainShadowWeight=0.;vec3 shadowReceiver=vWorld;
-  if(uMode<.5)terrainShadowWeight=1.-volumeLodEdgeBlend(vWorld)*.78;
-  else shadowReceiver=mix(vWorld,radial*max(length(vWorld),3072.+climateField.a*255.-128.),1.-smoothstep(.43,.88,vColor.b));
-  float visibility=starShadowVisibilityFiltered(shadowReceiver,n,terrainShadowWeight);
-  color=mix(color,color*starTerrainLight(radial,n,uStar,visibility)/max(.48,shade),exterior);
+  // Direct stellar light is quantized in .05 steps. With less than one
+  // step even a fully unoccluded receiver gets exactly zero direct light;
+  // nine shadow taps cannot change the result. The small safety margin
+  // avoids a floating-point boundary at the first quantization step.
+  float visibility=1.,direct=starDirect(radial,n,uStar);
+  if(uShadowActive>=.001&&direct>=${VOLUME_STAR_DIRECT_MIN.toFixed(5)}){
+   float terrainShadowWeight=0.;vec3 shadowReceiver=vWorld;
+   if(uMode<.5)terrainShadowWeight=1.-volumeLodEdgeBlend(vWorld)*.78;
+   else shadowReceiver=mix(vWorld,radial*max(length(vWorld),3072.+climateField.a*255.-128.),1.-smoothstep(.43,.88,vColor.b));
+   visibility=starShadowVisibilityFiltered(shadowReceiver,n,terrainShadowWeight);
+  }
+  color=mix(color,color*starTerrainLight(radial,uStar,direct*visibility)/max(.48,shade),exterior);
  }
  // Coloured micro-art remains crisp, but gentle in underground stone.
  if(uMode>.5&&uMode<1.5){float inset=smoothstep(.43,.88,vColor.b);color=mix(color,color*vec3(.58,.63,.74)+vec3(.008,.009,.015),inset*.78);}

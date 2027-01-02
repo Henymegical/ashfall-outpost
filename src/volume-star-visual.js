@@ -20,11 +20,12 @@ export function volumeStarShadowNeeded(camera,depth){return volumeStarShadowStre
 export function volumeStarTint(point,direction=VOLUME_STAR_INITIAL,cut=0,exposure=1,field=null){const tint=volumeStarObjectTint(point,direction,cut),day=volumeStarIllumination(point,direction).day,local=cut<.65&&field?.count?sampleSurfaceLight(field,point):null;return tint.map((v,i)=>{const a=v*(1-.23*(1-exposure)*day*(1-cut));return local?a+(1-a)*Math.min(.9,local[i]*2.6)*(1-cut):a;});}
 export const starTintHex=rgb=>(Math.round(rgb[0]*255)<<16)|(Math.round(rgb[1]*255)<<8)|Math.round(rgb[2]*255);
 export const multiplyStarColor=(color,rgb)=>rgb?((Math.round((color>>16&255)*rgb[0])<<16)|(Math.round((color>>8&255)*rgb[1])<<8)|Math.round((color&255)*rgb[2])):color;
+export const VOLUME_STAR_DIRECT_LEVELS=20,VOLUME_STAR_DIRECT_MIN=1/VOLUME_STAR_DIRECT_LEVELS-1e-5;
 export const volumeStarGLSL=()=>`
 float starDay(vec3 radial,vec3 star){return smoothstep(-.19,.18,dot(radial,star));}
 float starWarmth(vec3 radial,vec3 star){return 1.-smoothstep(.06,.40,dot(radial,star));}
 float starDirect(vec3 radial,vec3 normal,vec3 star){return smoothstep(-.025,.075,dot(radial,star))*max(0.,dot(normal,star));}
 vec3 starObjectTint(vec3 radial,vec3 star,float cut){float day=starDay(radial,star),warm=starWarmth(radial,star);return mix(vec3(.43,.53,.66)+day*vec3(.57,.47-.08*warm,.34-.18*warm),vec3(1.),smoothstep(.08,.75,cut));}
-vec3 starTerrainLight(vec3 radial,vec3 normal,vec3 star,float visibility){float day=starDay(radial,star),warm=starWarmth(radial,star),direct=starDirect(radial,normal,star)*visibility;return vec3(.24,.32,.45)+day*vec3(.27,.29,.26)+floor(direct*20.)/20.*mix(vec3(.60,.54,.43),vec3(.72,.49,.30),warm);}
+vec3 starTerrainLight(vec3 radial,vec3 star,float direct){float day=starDay(radial,star),warm=starWarmth(radial,star);return vec3(.24,.32,.45)+day*vec3(.27,.29,.26)+floor(direct*${VOLUME_STAR_DIRECT_LEVELS}.)/${VOLUME_STAR_DIRECT_LEVELS}.*mix(vec3(.60,.54,.43),vec3(.72,.49,.30),warm);}
 vec3 starAir(vec3 radial,vec3 star){float day=starDay(radial,star),warm=starWarmth(radial,star);return vec3(.072,.092,.145)+day*vec3(.151+.025*warm,.179,.169-.025*warm);}
 `;

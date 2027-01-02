@@ -25,6 +25,7 @@ export function starShadowChunkIntersects(frame,center,extent=VOLUME_CHUNK*.5+2)
 export function starShadowProject(frame,point){const r=vsub(point,frame.center);return [vdot(r,frame.right)/SPAN*.5+.5,vdot(r,frame.up)/SPAN*.5+.5,.5-vdot(r,frame.star)/(DEPTH*2)];}
 const vert=`attribute vec3 aPosition;uniform vec3 uCenter,uRight,uUp,uStar;void main(){vec3 p=aPosition-uCenter;gl_Position=vec4(dot(p,uRight)/${SPAN}.,dot(p,uUp)/${SPAN}.,-dot(p,uStar)/${DEPTH}.,1.);}`;
 const frag=`precision highp float;uniform float uCaster;void main(){float z=min(.99999,gl_FragCoord.z);vec2 p=fract(z*vec2(1.,255.));p.x-=p.y/255.;gl_FragColor=vec4(p,uCaster,1.);}`;
+export function volumeStarShadowShaderSources(){return {vertex:vert,fragment:frag};}
 export const starShadowGLSL=()=>`
 uniform sampler2D uStarShadow;uniform vec3 uShadowCenter,uShadowRight,uShadowUp,uShadowStar;uniform float uShadowActive;uniform vec3 uShadowObserver;
 float starShadowVisibilityFiltered(vec3 point,vec3 normal,float terrainWeight){

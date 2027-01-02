@@ -8,7 +8,7 @@ import {volumeBeltShaderSources} from '../src/volume-belt-batch.js';
 import {volumeSurfaceDepthShaderSources,volumeOpaqueDepthShaderSources,volumeOpaqueDepthEligible} from '../src/volume-surface-depth.js';
 import {createVolumeMaterialPixels} from '../src/volume-material.js';
 import {createVolumeClimateAtlas} from '../shared/simulation/volume-biome.js';
-import {starShadowFrame} from '../src/volume-star-shadow-map.js';
+import {starShadowFrame,volumeStarShadowShaderSources} from '../src/volume-star-shadow-map.js';
 import {createPlanetVolume,vnorm,vscale,vadd,vsub,vlength,vdot,planetSurfaceRadius,volumeDepth,volumeChunkKey,VOLUME_CHUNK,excavateVolume} from '../shared/simulation/planet-volume.js';
 import {meshVolumeChunk,meshVolumeSection,raycastVolume} from '../shared/simulation/planet-volume-mesh.js';
 import {makePlanetCamera,planetTangentBasis} from '../shared/simulation/planet-camera.js';
@@ -17,6 +17,9 @@ import {volumeBackdropDepthRange} from '../src/volume-projection-depth.js';
 import {safeVolumeExteriorCamera} from '../src/volume-interior-camera.js';
 import {readyVolumeBackdropCut,readyEditedVolumeChunks,volumeLodSeam} from '../src/volume-lod-seam.js';
 import {makeVolumePhysicalDollyCamera} from '../src/volume-physical-dolly-camera.js';
+import {volumeSurfaceProps} from '../shared/simulation/volume-surface.js';
+import {volumeUnitCenter} from '../shared/simulation/volume-grid.js';
+import {volumeNaturalShadowHull} from '../src/volume-star-casters.js';
 const output=process.argv[2];if(!output)throw Error('Provide separate fixture JSON path');const width=320,height=200,world=createPlanetVolume(117167442);
 const enc=a=>Buffer.from(a.buffer,a.byteOffset,a.byteLength).toString('base64'),mesh=m=>({count:m.positions.length/3,positions:enc(m.positions),normals:enc(m.normals),colors:enc(m.colors)});
 const near=p=>localVolumeChunkIds(p).map(id=>meshVolumeChunk(world,id)).filter(m=>m.positions.length).map(mesh);
@@ -90,10 +93,24 @@ if(process.env.VOLUME_GLES_BIAS==='1'){
  const close={...cam,eye:[0,0,3078],distance:6};card('bias-close-card',close);cases.push({name:'bias-near-valid-card',program:'billboard',geometry:'bias-close-card',uniforms:{...uniforms(close,root,0,0,0,0,0),uTexture:I(5)},allowChanged:true});
  const clipped={...cam,eye:[0,0,3075],distance:3};card('bias-behind-near',clipped);cases.push({name:'bias-near-clipped',program:'billboard',geometry:'bias-behind-near',uniforms:{...uniforms(clipped,root,0,0,0,0,0),uTexture:I(5)},allowEmpty:true});
 }
+const shadowMaps=[];
+if(process.env.VOLUME_GLES_STAR==='1'){
+ // Actual shadow-map contents from the same world triangles and rooted hull
+ // generator as the live map, rather than a synthetic comparison texture.
+ const props=volumeSurfaceProps(world,p,new Map(),650).filter(x=>['tree','crystal','rock'].includes(x.kind)),caster=[];
+ for(const prop of props){const point=volumeUnitCenter(world,prop,{accurate:true});if(point)volumeNaturalShadowHull(point,prop,caster);}
+ if(caster.length<100)throw Error('real natural casters absent');
+ geometry['real-shadow-casters']=[{count:caster.length/3,attributes:[{name:'aPosition',size:3,data:enc(Float32Array.from(caster))}]}];
+ const angles=[['day',.67],['low',.13],['dusk',.025]];
+ for(const [name,elevation] of angles){const star=vnorm(vadd(vscale(frame.right,Math.sqrt(1-elevation*elevation)),vscale(frame.up,elevation))),starFrame=starShadowFrame(p,star),relative=vsub(p,starFrame.center),obs=[vdot(relative,starFrame.right),vdot(relative,starFrame.up),vdot(relative,starFrame.star)];
+  shadowMaps.push({name,program:'starShadow',uniforms:{uCenter:V3(starFrame.center),uRight:V3(starFrame.right),uUp:V3(starFrame.up),uStar:V3(star)},draws:[{geometry:'surface',uniforms:{uCaster:F(0)}},{geometry:'real-shadow-casters',uniforms:{uCaster:F(1)}}],clearColor:[1,1,0,1]});
+  for(const [view,camera] of [['grazing',surface],['overhead',overhead]]){const u={...uniforms(camera,p,0),uStar:V3(star),uShadowStar:V3(star),uShadowCenter:V3(starFrame.center),uShadowRight:V3(starFrame.right),uShadowUp:V3(starFrame.up),uShadowObserver:V3(obs)};const label='real-shadow-'+name+'-'+view;cases.push({name:label,program:'terrain',geometry:'surface',uniforms:u,shadowMap:name});cases.push({name:label+'-map-off',program:'terrain',geometry:'surface',uniforms:{...u,uShadowActive:F(0)},shadowMap:name});}
+ }
+}
 // Apply the same production eligibility to the exact full-chunk draw groups.
 // The reference fixture maps opaqueDepth to the old general depth shader.
 for(const c of cases){if(c.program!=='depth')continue;const u=c.uniforms,cut=u.uCutaway[1],walk=u.uWalkSection[1]>.5,aperture={center:u.uCameraAperture[1]},mask=u.uCameraMask[1][3]>=1;
  if(c.draws){for(const group of c.draws){if(volumeOpaqueDepthEligible(group.uniforms?.uMode?.[1]??u.uMode[1],cut,walk,aperture,mask))group.program='opaqueDepth';}}
  else if(volumeOpaqueDepthEligible(u.uMode[1],cut,walk,aperture,mask))c.program='opaqueDepth';
 }
-await writeFile(output,JSON.stringify({width,height,programs:{...volumeTerrainShaderSources(),depth:volumeSurfaceDepthShaderSources(),opaqueDepth:volumeOpaqueDepthShaderSources(),billboard:volumeDepthBillboardShaderSources(),rigid:volumeRigidShaderSources(),belt:volumeBeltShaderSources()},geometry,textures,cases,depthPairs,coveragePairs,occlusionPairs,coverageMaxEnclosed:2,coverageMaxMissingFraction:.025}));
+await writeFile(output,JSON.stringify({width,height,programs:{...volumeTerrainShaderSources(),depth:volumeSurfaceDepthShaderSources(),opaqueDepth:volumeOpaqueDepthShaderSources(),starShadow:volumeStarShadowShaderSources(),billboard:volumeDepthBillboardShaderSources(),rigid:volumeRigidShaderSources(),belt:volumeBeltShaderSources()},geometry,textures,cases,shadowMaps,depthPairs,coveragePairs,occlusionPairs,coverageMaxEnclosed:2,coverageMaxMissingFraction:.025}));

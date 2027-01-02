@@ -65,7 +65,7 @@ def set_uniforms(p,values):
   else:
    n=int(typ[0]);uv[n](loc,len(value)//n,(F*len(value))(*value))
 def render(p,case,geometries,w,h,readback=True,programs=None):
- viewport(0,0,w,h);depthrange(0,1);depthmask(1);clearcolor(13/255,17/255,23/255,1);cleardepth(1);clear(0x4000|0x100);disable(0x0BE2);disable(0x0B44);disable(0x0C11)
+ viewport(0,0,w,h);depthrange(0,1);depthmask(1);clearcolor(*case.get('clearColor',[13/255,17/255,23/255,1]));cleardepth(1);clear(0x4000|0x100);disable(0x0BE2);disable(0x0B44);disable(0x0C11)
  if case['program']=='sky':disable(0x0B71)
  else:enable(0x0B71);depthfunc(0x0203)
  use(p);set_uniforms(p,case['uniforms']);active=p
@@ -93,15 +93,25 @@ def main():
  if len(sys.argv)<2:raise SystemExit('usage: volume-gles-audit.py fixture.json [reference-programs.json]')
  fixture=json.load(open(sys.argv[1]));reference=json.load(open(sys.argv[2])) if len(sys.argv)>2 else None;w,h=fixture['width'],fixture['height']
  if reference and 'opaqueDepth' in fixture['programs']:reference.setdefault('opaqueDepth',reference['depth'])
+ if reference and 'starShadow' in fixture['programs']:reference.setdefault('starShadow',fixture['programs']['starShadow'])
  d=getdisplay(None);ma=I();mi=I();assert d and initialize(d,C.byref(ma),C.byref(mi));assert bindapi(0x30A0)
  config=P();n=I();assert choose(d,arr([0x3033,1,0x3040,4,0x3024,8,0x3023,8,0x3022,8,0x3021,8,0x3025,16,0x3038]),C.byref(config),1,C.byref(n)) and n.value
- surf=pbuffer(d,config,arr([0x3057,w,0x3056,h,0x3038]));ctx=context(d,config,None,arr([0x3098,2,0x3038]));assert surf and ctx and makecurrent(d,surf,surf,ctx)
+ shadow_size=512 if fixture.get('shadowMaps') else 0
+ surf=pbuffer(d,config,arr([0x3057,max(w,shadow_size),0x3056,max(h,shadow_size),0x3038]));ctx=context(d,config,None,arr([0x3098,2,0x3038]));assert surf and ctx and makecurrent(d,surf,surf,ctx)
  print('GLES_RENDERER',getstring(0x1F01).decode(),getstring(0x1F02).decode())
  current={k:program(k,v) for k,v in fixture['programs'].items()};prior={k:program(k+' reference',v) for k,v in reference.items()} if reference else None
  textures=[load_texture(t) for t in fixture['textures']];geometries={k:[upload_mesh(m,k) for m in values] for k,values in fixture['geometry'].items()};check('setup')
- clear_pixel=bytes([13,17,23,255]);results=[];depths={};colors={};dump=os.environ.get('VOLUME_GLES_DUMP_DIR');
+ clear_pixel=bytes([13,17,23,255]);results=[];depths={};colors={};dump=os.environ.get('VOLUME_GLES_DUMP_DIR')
+ base_shadow=next((tex for spec,tex in zip(fixture['textures'],textures) if spec['unit']==4),None);shadow_textures={};shadow_maps={}
+ for case in fixture.get('shadowMaps',[]):
+  pixels,depth=render(current['starShadow'],case,geometries,512,512,programs=current)
+  terrain=sum(pixels[i+2]==0 and pixels[i:i+2]!=b'\xff\xff' for i in range(0,len(pixels),4));objects=sum(pixels[i+2]>127 for i in range(0,len(pixels),4));assert terrain>0 and objects>0,'empty actual shadow map '+case['name']
+  tex=load_texture({'unit':4,'w':512,'h':512,'data':base64.b64encode(pixels).decode(),'filter':'nearest','wrap':'clamp'});textures.append(tex);shadow_textures[case['name']]=tex;shadow_maps[case['name']]={'terrainPixels':terrain,'objectPixels':objects}
+ def bind_case_shadow(case):
+  if base_shadow is not None:activetex(0x84C0+4);bt(0x0DE1,shadow_textures.get(case.get('shadowMap'),base_shadow));
  if dump:os.makedirs(dump,exist_ok=True)
  for case in fixture['cases']:
+  bind_case_shadow(case)
   pixels,depth=render(current[case['program']],case,geometries,w,h,programs=current);depths[case['name']]=depth;colors[case['name']]=pixels;covered=sum(pixels[i:i+4]!=clear_pixel for i in range(0,len(pixels),4))
   assert covered>=case.get('minCovered',1) or case.get('allowEmpty'),'insufficient coverage '+case['name'];changed=0
   if dump:
@@ -116,7 +126,8 @@ def main():
  repeat=int(os.environ.get('VOLUME_GLES_REPEAT','0'));timings={}
  if prior and repeat>0:
   for case in fixture['cases']:
-   if case['name'] not in ['surface-grazing','surface-overhead','physical-cave','coarse-surface','sky-deep','sky-local','sky-day','surface-grazing-depth','surface-overhead-depth','physical-cave-depth','stream-0-full-depth']:continue
+   if case['name'] not in ['surface-grazing','surface-overhead','physical-cave','coarse-surface','sky-deep','sky-local','sky-day','surface-grazing-depth','surface-overhead-depth','physical-cave-depth','stream-0-full-depth','real-shadow-day-grazing','real-shadow-low-grazing','real-shadow-dusk-grazing','real-shadow-dusk-overhead','real-shadow-day-overhead','real-shadow-day-overhead-map-off']:continue
+   bind_case_shadow(case)
    old,new=prior[case['program']],current[case['program']];meshes=geometries;a=[];b=[]
    for i in range(repeat):
     for prog,series,program_set in ([(old,a,prior),(new,b,current)] if i%2==0 else [(new,b,current),(old,a,prior)]):
@@ -154,5 +165,10 @@ def main():
  for a,b,expected in fixture.get('occlusionPairs',[]):
   count=sum(colors[a][i:i+4]!=colors[b][i:i+4] for i in range(0,len(colors[a]),4));occlusion[b]={'changed':count,'expected':expected}
   if os.environ.get('VOLUME_GLES_ASSERT_OCCLUSION')=='1' and ((expected=='same' and count) or (expected=='different' and not count)):raise AssertionError(b+' wrong wall occlusion; '+str(count)+' changed pixels')
- print('GLES_AUDIT_PASS',json.dumps({'cases':results,'matchingDepthPasses':matched,'reference':bool(reference),'softwareTimings':timings,'coverage':coverage,'occlusion':occlusion}))
+ real_shadow_differences={}
+ for case in fixture['cases']:
+  name=case['name']
+  if case.get('shadowMap') and not name.endswith('-map-off') and name+'-map-off' in colors:
+   changed=sum(colors[name][i:i+4]!=colors[name+'-map-off'][i:i+4] for i in range(0,len(colors[name]),4));assert changed>0,'actual shadow map had no visible effect in '+name;real_shadow_differences[name]=changed
+ print('GLES_AUDIT_PASS',json.dumps({'cases':results,'matchingDepthPasses':matched,'reference':bool(reference),'softwareTimings':timings,'coverage':coverage,'occlusion':occlusion,'realShadowMaps':shadow_maps,'realShadowEffects':real_shadow_differences}))
 if __name__=='__main__':main()
