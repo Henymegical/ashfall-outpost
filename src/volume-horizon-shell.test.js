@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import {createPlanetVolume,vnorm,vscale,vadd,planetSurfaceRadius,excavateVolume,volumeChunkKey} from '../shared/simulation/planet-volume.js';
 import {makePlanetCamera,planetTangentBasis} from '../shared/simulation/planet-camera.js';
 import {safeVolumeExteriorCamera} from './volume-interior-camera.js';
-import {localVolumeChunkIds,volumeCameraGroundChunkIds,volumeVisibleEditedChunks} from './planet-volume-renderer.js';
+import {localVolumeChunkIds,volumeCameraGroundChunkIds,volumeVisibleEditedChunks,volumePreviewWarmIds} from './planet-volume-renderer.js';
 test('the real owner seed at grazing pitch requires surface chunks beyond the actor-only neighbourhood',()=>{
  const world=createPlanetVolume(117167442),p=[0,0,3071],frame=planetTangentBasis(p),base=makePlanetCamera(p,frame,{yaw:.95758,pitch:.087266,distance:580,perspective:.16}),camera=safeVolumeExteriorCamera(world,base,p,1.324815),local=new Set(localVolumeChunkIds(p)),ids=volumeCameraGroundChunkIds(world,camera);
  assert.ok(ids.includes('-2:-2:11')&&ids.filter(x=>!local.has(x)).length>=5);
@@ -35,3 +35,7 @@ test('temporary and final terrain share exact physical contour on chunk faces',a
  const segments=(m,axis,coord)=>{const a=m.positions,out=new Set();for(let i=0;i<a.length;i+=9)for(let j=0;j<3;j++){const v=[...a.subarray(i+j*3,i+j*3+3)],k=(j+1)%3,u=[...a.subarray(i+k*3,i+k*3+3)];if(Math.abs(v[axis]-coord)<.001&&Math.abs(u[axis]-coord)<.001){const key=[v.map(x=>Math.round(x*1000)).join(':'),u.map(x=>Math.round(x*1000)).join(':')].sort().join('|');out.add(key);}}return [...out].sort();};
  const expected=segments(full,1,-256);assert.ok(expected.length>0);assert.deepEqual(segments(preview,1,-256),expected);
 });
+
+// The two observed turn-time gaps sit in different yaw directions; both
+// are prepared ahead of camera movement by the bounded surface ring.
+test('background warm ring covers reported opposite horizon headings within its cache bound',()=>{const w=createPlanetVolume(512),p=[-333.326,212.116,3030.2],ids=volumePreviewWarmIds(w,p);assert.ok(ids.includes('-1:2:11')&&ids.includes('-2:-2:12'));assert.ok(ids.length<=96&&new Set(ids).size===ids.length);assert.ok(ids.some(id=>!localVolumeChunkIds(p,2).includes(id)));});
