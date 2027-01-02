@@ -16,6 +16,12 @@ uniform vec3 uChunkMin,uChunkEdgeLow,uChunkEdgeHigh;
 float volumeGrazingExterior(vec3 player,vec3 view,float depth,float cutaway){
  return step(depth,650.)*step(cutaway,.06)*(1.-smoothstep(.20,.45,-dot(normalize(player),view)));
 }
+// Entering an open excavation must not flip the entire visible terrain
+// between near and coarse meshes at a single actor depth. Both color and
+// depth passes use exactly the same continuous exterior weight.
+float volumeExteriorLodWeight(float depth,float cutaway){
+ return (1.-smoothstep(10.,42.,depth))*(1.-smoothstep(.035,.14,cutaway));
+}
 float volumeLodEdgeBlend(vec3 point){
  vec3 local=clamp(point-uChunkMin,vec3(0.),vec3(${VOLUME_CHUNK}.));
  // Vertical chunk boundaries should not dissolve the top of a flat planet

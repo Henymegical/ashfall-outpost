@@ -63,7 +63,7 @@ void main(){
  float fade=smoothstep(clipRoof-4.,clipRoof+5.,height)*step(.06,uCutaway);
  if(fade>h(floor(vWorld/3.2)))discard;
  float depth=max(0.,3072.-length(vWorld));
- if(uMode<.5&&uDepth<18.){float radialBlend=depth<32.?smoothstep(uCut+140.,uCut+420.,distance(vWorld,uPlayer)):0.;float seam=uCutaway<.05?volumeLodEdgeBlend(vWorld)*smoothstep(160.,230.,distance(vWorld,uPlayer)):0.;float blend=max(radialBlend,seam)*(1.-mouthCoverage)*(1.-volumeGrazingExterior(uPlayer,uView,uDepth,uCutaway));if(blend>h(floor(vWorld/3.2)))discard;}
+ if(uMode<.5&&uDepth<42.){float radialBlend=depth<32.?smoothstep(uCut+140.,uCut+420.,distance(vWorld,uPlayer)):0.;float seam=volumeLodEdgeBlend(vWorld)*smoothstep(160.,230.,distance(vWorld,uPlayer));float blend=max(radialBlend,seam)*volumeExteriorLodWeight(uDepth,uCutaway)*(1.-mouthCoverage)*(1.-volumeGrazingExterior(uPlayer,uView,uDepth,uCutaway));if(blend>h(floor(vWorld/3.2)))discard;}
  gl_FragColor=vec4(0.);
 }`;
 function compile(gl,type,src){const s=gl.createShader(type);gl.shaderSource(s,src);gl.compileShader(s);if(!gl.getShaderParameter(s,gl.COMPILE_STATUS))throw Error(gl.getShaderInfoLog(s));return s;}

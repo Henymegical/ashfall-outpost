@@ -127,6 +127,7 @@ qa: try{
  }
  if(headQA){
   const ready=await until(()=>get("s.snapshot.research.volume.haulMaterialDelivered>=8&&s.units.some(p=>p.kind==='crate'&&p.x===3200&&p.y===2976&&p.hematite>=8)&&s.snapshot.volumeHaul?.mode==='upper'"),'actual saved capsule finishes its original delivery',900);assert.ok(ready);
+  assert.equal(await get('s.saveProgressAsync()'),true);await writeFile(join(out,'actual-first-haul-delivered-save.json'),await evaluate("localStorage.getItem('ashfall.volume.v2.7')"));console.log('HAUL_ARRIVAL_CHECKPOINT',join(out,'actual-first-haul-delivered-save.json'));
   const initial=await state(),oldBag=await bag(),oldStock=await get('s.stock.drill'),oldCrate=await get("s.units.find(p=>p.kind==='crate'&&p.x===3200&&p.y===2976).hematite");assert.ok(initial.depth>180&&initial.core>0);await shot('head-01-actual-landing');
   await until(()=>evaluate("!document.querySelector('[data-haul-action=install-head]').hidden"),'head available only after actual raw delivery');
   await evaluate("document.querySelector('[data-haul-action=install-head]').click()");await until(()=>get('v.headPlacement===true'),'head placement tool');

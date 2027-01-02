@@ -160,7 +160,7 @@ void main(){
  float nearTexture=smoothstep(4.,15.,texelPixels);
  float grain=(detail.r-.5)*.49*mix(1.,.34,nearTexture)+(h(floor(vWorld/3.2))-.5)*.013;
  float nominalDepth=max(0.0,3072.0-length(vWorld));
- if(uMode<.5&&uDepth<18.0){float radialBlend=nominalDepth<32.?smoothstep(uCut+140.0,uCut+420.0,distance(vWorld,uPlayer)):0.;float seam=uCutaway<.05?volumeLodEdgeBlend(vWorld)*smoothstep(160.,230.,distance(vWorld,uPlayer)):0.;float blend=max(radialBlend,seam)*(1.-mouthCoverage)*(1.-volumeGrazingExterior(uPlayer,uView,uDepth,uCutaway));if(blend>h(floor(vWorld/3.2)))discard;}
+ if(uMode<.5&&uDepth<42.){float radialBlend=nominalDepth<32.?smoothstep(uCut+140.0,uCut+420.0,distance(vWorld,uPlayer)):0.;float seam=volumeLodEdgeBlend(vWorld)*smoothstep(160.,230.,distance(vWorld,uPlayer));float blend=max(radialBlend,seam)*volumeExteriorLodWeight(uDepth,uCutaway)*(1.-mouthCoverage)*(1.-volumeGrazingExterior(uPlayer,uView,uDepth,uCutaway));if(blend>h(floor(vWorld/3.2)))discard;}
  // The scene-depth/LOD mask above deliberately matches the Phaser depth
  // prepass. For optics and material, however, use local physical relief:
  // a valley below nominal sea radius is still exterior, not a cave.
@@ -243,7 +243,7 @@ void main(){
  // Apply the shared stellar field to reflected terrain light, before local emitters.
  // Interior walls keep their original art shading; the open cut is not a real skylight.
  float exterior=(1.-smoothstep(20.,100.,depth))*(1.-step(1.5,uMode));
- color=mix(color,color*starTerrainLight(radial,n,uStar,uMode<.5?starShadowVisibility(vWorld,n):1.)/max(.48,shade),exterior);
+ color=mix(color,color*starTerrainLight(radial,n,uStar,starShadowVisibility(vWorld,n))/max(.48,shade),exterior);
  // Coloured micro-art remains crisp, but gentle in underground stone.
  if(uMode>.5&&uMode<1.5){float inset=smoothstep(.43,.88,vColor.b);color=mix(color,color*vec3(.58,.63,.74)+vec3(.008,.009,.015),inset*.78);}
  color+=(detail-vec3(detail.r))*(.51-.25*rockMaterial)*mix(1.,.28,nearTexture);

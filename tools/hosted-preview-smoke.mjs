@@ -44,7 +44,7 @@ try{
   const ids=room.clients.map(c=>c.sessionId);assert.equal(ids.length,2);
   for(const [i,p] of [first,second].entries()){const player=room.match.players.get(ids[i]);clearVolumeActor(player);player.volumeActor=createVolumePlayer(world,{position:p,health:player.health,travel:player.volumeActor.travel});player.zone='volume';}
   await until(()=>ids.every(id=>volumeDepth(world,JSON.parse(room.state.volumeActors.get(id)).position)>100),'both actual cave actors replicated',400);
-  const deep=browser=>browser.evaluate('document.querySelector("#game-status")?.textContent.includes("глубина")&&!document.querySelector("#volume-cave-map-open")?.hidden&&document.querySelector("#volume-cave-map")?.hidden&&document.querySelector("#volume-cave-camera-toggle").textContent.includes("изнутри")');
+  const deep=browser=>browser.evaluate('document.querySelector("#game-status")?.textContent.includes("глубина")&&!document.querySelector("#volume-cave-map-open")?.hidden&&document.querySelector("#volume-cave-map")?.hidden&&!document.querySelector("#volume-cave-camera-toggle")&&!document.querySelector("#volume-stable-cave-camera")');
   await until(async()=>room.clients.length===2&&await deep(a)&&await deep(b),'both connected physical cave views with optional notebook',400);const connectedAtView=room.clients.length;
   await a.shot('desktop-cave-interior');await b.shot('mobile-cave-interior');
   for(const client of [a,b])await client.evaluate('document.querySelector("#volume-cave-map-open").click()');
