@@ -19,3 +19,14 @@ test('explains automatic smelting after both ore targets are met',()=>{
  assert.match(guide(h,{...p,autoGraphiteDelivered:30}),/через дозатор в плавильню/);
  assert.equal(guide(h,{...p,autoGraphiteDelivered:30,autoIronDelivered:30}),'');
 });
+
+import {volumeHaulCargoOffer} from './volume-haul-guidance.js';
+test('first capsule guidance shows manual progress, partial and mixed cargo before the head unlocks',()=>{
+ const p={haulMaterialDelivered:0,autoHauled:0},h={mode:'lower',powered:true};assert.match(guide(h,p,{cargo:7,atLower:true}),/Первая доставка: 0\/8.*Загрузи ещё 1.*Можно смешивать/);assert.doesNotMatch(guide(h,p,{cargo:7,atLower:true}),/установи головку/);
+ assert.match(guide(h,p,{cargo:8,atLower:true}),/Отправь груз наверх/);assert.match(guide({...h,mode:'up'},p),/Дождись фактической выгрузки/);assert.match(guide({...h,mode:'upper'},p,{cargo:8}),/Освободи верхнюю выгрузку/);assert.match(guide(h,{...p,haulMaterialDelivered:7},{atLower:true}),/Первая доставка: 7\/8.*Загрузи ещё 1/);
+ assert.match(guide(h,{...p,haulMaterialDelivered:8},{atLower:true}),/установи головку/);assert.doesNotMatch(guide(h,{...p,haulMaterialDelivered:8},{atLower:true}),/Первая доставка/);
+});
+test('requested cargo quantity is clamped exactly to local bag, free capsule capacity and loaded material',()=>{
+ const bag={hematite:7,stone:6};assert.deepEqual(volumeHaulCargoOffer(bag,{},'hematite',8),{count:0,free:8,available:7,loaded:0,load:7,unload:0});assert.equal(volumeHaulCargoOffer(bag,{hematite:7},'stone',4).load,1);
+ assert.equal(volumeHaulCargoOffer(bag,{hematite:7,stone:1},'hematite',2).load,0);assert.equal(volumeHaulCargoOffer(bag,{hematite:7,stone:1},'hematite',2).unload,2);assert.equal(volumeHaulCargoOffer(bag,{},'water',8).load,0);assert.equal(volumeHaulCargoOffer(bag,{},'hematite',0).load,0);
+});
