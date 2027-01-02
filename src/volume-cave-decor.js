@@ -126,7 +126,8 @@ export function attachVolumeCaveDecor(scene,state){
    p.opacity+=(target-p.opacity)*(1-Math.exp(-dt/(target>p.opacity?180:190)));
    if(p.retiring&&p.opacity<.012){pool.delete(id);continue;}
    if(!q||p.opacity<.012||sectionFactor<.001)continue;
-   if(!physicalVisibility.visible(p)){rejectedByRock++;continue;}
+   const sectionExposed=Boolean(xy&&connected&&rootRayVisible&&state.renderer.sectionReady&&state.camera.cutaway>=.56);
+   if(!physicalVisibility.visible(p,sectionExposed)){rejectedByRock++;continue;}
    billboards.push(p);
    visibleCount++;types[p.type]=(types[p.type]??0)+1;maximumAlpha=Math.max(maximumAlpha,p.opacity);if(id.includes(':arch:'))entranceVisible++;
    if((p.type==='fungi'||p.type==='fan')&&d<180){

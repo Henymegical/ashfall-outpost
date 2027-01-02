@@ -44,10 +44,11 @@ try{
 
 
 
- const seed=117167442,match=createMatch(0,seed,{volume:true}),player=addPlayer(match,'local'),world=match.volumeWorld,position=[578.5686358361851,209.71534359738536,2886.8747481405444];assert.ok(volumeCanOccupy(world,position)&&volumeOverheadRock(world,position)>.8);player.volumeActor=createVolumePlayer(world,{position});const raw=serializeVolumeMatch(match);
+ const exterior=process.env.VOLUME_DECOR_EXTERIOR==='1',seed=117167442,match=createMatch(0,seed,{volume:true}),player=addPlayer(match,'local'),world=match.volumeWorld,n=vnorm([.18,.07,1]),position=exterior?vscale(n,planetSurfaceRadius(world,n)+3):[578.5686358361851,209.71534359738536,2886.8747481405444];assert.ok(volumeCanOccupy(world,position)&&(exterior?volumeOverheadRock(world,position)<.05:volumeOverheadRock(world,position)>.8));player.volumeActor=createVolumePlayer(world,{position});const raw=serializeVolumeMatch(match);
  await call('Page.enable');await call('Runtime.enable');await call('Emulation.setDeviceMetricsOverride',{width:1280,height:800,deviceScaleFactor:1,mobile:false});await call('Page.addScriptToEvaluateOnNewDocument',{source:`if(!sessionStorage.getItem('decorWallFixture')){localStorage.setItem('ashfall.volume.v2.${seed}',${JSON.stringify(JSON.stringify(raw))});sessionStorage.setItem('decorWallFixture','1');}`});await call('Page.navigate',{url:base+'/?seed='+seed+'&fog=off'});
  const read=()=>get('({position:v.actor.position,camera:v.camera,metrics:v.caveDecorMetrics,decor:v.caveBillboards?.map(p=>({id:p.id,type:p.type,point:p.point,normal:p.normal,opacity:p.opacity})),gl:v.renderer.metrics.gl,chunks:v.renderer.metrics.chunks})');
- await until(async()=>{const r=await read();return r?.camera?.interior&&r.chunks>=16&&r.decor?.some(x=>x.type==='fungi'||x.type==='fan')&&r;},'actual cave decor loaded',600);await wait(900);const baseline=process.env.VOLUME_DECOR_WALL_BASELINE==='1',rows=[];
+ await until(async()=>{const r=await read();return r?.camera&&Boolean(r.camera.interior)!==exterior&&r.chunks>=16&&(exterior?r.metrics?.prepared>0:r.decor?.some(x=>x.type==='fungi'||x.type==='fan'))&&r;},'actual cave decor loaded',600);await wait(900);const baseline=process.env.VOLUME_DECOR_WALL_BASELINE==='1',rows=[];
+ if(exterior){await pointer({x:650,y:400},'mousePressed',{button:'middle',buttons:4,clickCount:1});await pointer({x:650,y:210},'mouseMoved',{button:'middle',buttons:4});await pointer({x:650,y:210},'mouseReleased',{button:'middle',buttons:0,clickCount:1});await wait(1300);}
  // Actual middle-mouse turns, the hidden candidate is naturally generated.
  for(let turn=0;turn<8;turn++){
   if(turn){await pointer({x:650,y:400},'mousePressed',{button:'middle',buttons:4,clickCount:1});await pointer({x:519,y:400},'mouseMoved',{button:'middle',buttons:4});await pointer({x:519,y:400},'mouseReleased',{button:'middle',buttons:0,clickCount:1});await wait(1100);}
@@ -55,5 +56,5 @@ try{
   if(!baseline){assert.ok(hidden.length===0,'no fully rock-occluded physical body submitted');}
   if(turn===1||turn===7)await shot('angle-'+turn);
  }
- assert.ok(rows.some(x=>x.visible>0),'existing real visible plants and scree remain');assert.ok(baseline?rows.some(x=>x.hidden.length):rows.some(x=>x.rejected>0),'real independent wall tested');assert.deepEqual(errors,[]);console.log('CAVE_DECOR_WALL_PASS',JSON.stringify(rows));
+ if(!exterior)assert.ok(rows.some(x=>x.visible>0),'existing real visible plants and scree remain');assert.ok(baseline?rows.some(x=>x.hidden.length):rows.some(x=>x.rejected>0),'real independent wall tested');assert.deepEqual(errors,[]);console.log('CAVE_DECOR_WALL_PASS',JSON.stringify(rows));
 }finally{socket?.close();browser.kill();server.close();await wait(200);await rm(profile,{recursive:true,force:true}).catch(()=>{});}

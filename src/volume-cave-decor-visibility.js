@@ -16,8 +16,12 @@ export function createCaveDecorVisibility(world,{maxChecks=24,ray=volumeCameraPo
  let camera=null,revision=0,now=0,budget=0,sampled=0,hidden=0,limited=0;
  const valid=(record,p,far=false)=>record&&record.revision===revision&&vlength(vsub(record.point,p.point))<1&&vlength(vsub(record.eye,camera.eye))<(far?10:4)&&vdot(record.view,camera.view)>(far?.997:.9994)&&Math.abs(record.scale-camera.scale)<(far?18:7)&&now-record.now<(far?180:125);
  return {begin(c,rev,time){camera=c;revision=rev;now=time;budget=maxChecks;sampled=hidden=limited=0;},
-  visible(p){
-   if(!camera?.interior)return true;
+  visible(p,sectionExposed=false){
+   // Exterior camera still sees the same solid rock. Only an explicitly
+   // prepared connected cutaway can expose art behind deliberately removed
+   // roof geometry; an ordinary surface view never bypasses physical LOS.
+   if(sectionExposed&&!camera?.interior)return true;
+   if(!camera)return false;
    if(valid(p.physicalSight,p))return p.physicalSight.visible;
    if(budget<=0){limited++;return valid(p.physicalSight,p,true)?p.physicalSight.visible:false;}
    budget--;sampled++;const visible=caveDecorPhysicalVisible(world,camera,p,ray);if(!visible)hidden++;
