@@ -14,3 +14,11 @@ test('stellar tint is tied to actual terrain depth of the receiver and not the o
  for(const observerCut of [.2,.36,.8,1]){assert.deepEqual(volumeStarTint(point,VOLUME_STAR_INITIAL,volumeLocalStarCut(w,point),0),outdoor);assert.ok(observerCut>0);}
  assert.deepEqual(volumeStarTint(covered,VOLUME_STAR_INITIAL,volumeLocalStarCut(w,covered),0),[1,1,1]);
 });
+
+import {volumeStarShadowStrength} from './volume-star-visual.js';
+test('near exterior shadows stay full in shallow cave entrances and deep/orbital transitions fade continuously',()=>{
+ for(const depth of [0,14,27,49,120,130])assert.equal(volumeStarShadowStrength({cutaway:1,interior:true},depth),1);
+ let previous=1;for(let d=130;d<=180;d++){const v=volumeStarShadowStrength({},d);assert.ok(v<=previous&&previous-v<.031);previous=v;}assert.equal(previous,0);
+ previous=1;for(let i=65;i<=85;i++){const v=volumeStarShadowStrength({orbitBlend:i/100},0);assert.ok(v<=previous&&previous-v<.08);previous=v;}assert.equal(previous,0);
+ assert.equal(volumeStarShadowStrength({starShadows:false},0),0);assert.ok(volumeStarShadowStrength({},158)>0&&volumeStarShadowStrength({},158)<.5);
+});

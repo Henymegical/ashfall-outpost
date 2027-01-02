@@ -6,7 +6,7 @@ import {lineClearVolume} from '../shared/simulation/volume-combat.js';
 import {resolveVolumeHeadlamp} from './volume-cave-exposure.js';
 import {createVolumeCaveHeadShadow,createCaveHeadShadowFallback,caveHeadShadowGLSL,bindCaveHeadLighting,CAVE_HEAD_LIGHT_UNIFORMS} from './volume-cave-head-shadow.js';
 import {createVolumeStarShadowMap,starShadowGLSL,bindStarShadowUniforms} from './volume-star-shadow-map.js';
-import {volumeStarGLSL,volumeStarShadowNeeded} from './volume-star-visual.js';
+import {volumeStarGLSL,volumeStarShadowStrength} from './volume-star-visual.js';
 import {VOLUME_STAR_INITIAL} from '../shared/simulation/volume-star-light.js';
 import {volumeSectionViewDecision,WALK_MASK_START,WALK_MASK_FULL,WALK_ROOF_END} from './volume-section-view.js';
 import {fillVolumeMouthVisual} from './volume-mouth-visual.js';
@@ -563,7 +563,7 @@ export function createVolumeTerrainRenderer(canvas,world){
   },
   render(camera,position,lights=[],decor=[],surfaceField=null,ores=[],particles=null,water=[],casters=null){
    if(closed)return;viewPosition=[...position];const orbit=camera.orbitBlend??0,orbitOnly=orbit>=.85,depth=volumeDepth(world,position),lamp=camera.headlamp??resolveVolumeHeadlamp(world,position,camera,depth),lightSource=lamp.source,headActive=lamp.active,headShadowActive=lamp.shadowActive;
-   caveShadow?.update(lightSource,mesh.values(),shadowRevision,headShadowActive&&!orbitOnly);starShadow.update(position,camera.starDirection??VOLUME_STAR_INITIAL,mesh.values(),shadowRevision,volumeStarShadowNeeded(camera,depth),casters);gl.viewport(0,0,canvas.width,canvas.height);
+   caveShadow?.update(lightSource,mesh.values(),shadowRevision,headShadowActive&&!orbitOnly);starShadow.update(position,camera.starDirection??VOLUME_STAR_INITIAL,mesh.values(),shadowRevision,volumeStarShadowStrength(camera,depth),casters);gl.viewport(0,0,canvas.width,canvas.height);
    gl.clearColor(depth>80?.055:.115,depth>80?.052:.125,depth>80?.078:.16,1);gl.clear(gl.COLOR_BUFFER_BIT|gl.DEPTH_BUFFER_BIT);gl.disable(gl.DEPTH_TEST);gl.useProgram(sky);gl.bindBuffer(gl.ARRAY_BUFFER,skyBuffer);gl.enableVertexAttribArray(skyLoc);gl.vertexAttribPointer(skyLoc,2,gl.FLOAT,false,0,0);gl.uniform1f(skyDepth,Math.max(0,Math.min(1,depth/100)));gl.uniform1f(skyU.Fog,camera.fog===false?0:1);gl.uniform1f(skyU.OrbitBlend,orbit);gl.uniform1f(skyU.LocalView,camera.localAperture?.radius>0?1:0);gl.uniform3fv(skyU.Star,camera.starDirection??VOLUME_STAR_INITIAL);gl.uniform1f(skyU.StarPhase,camera.starPhase??0);gl.uniform3fv(skyU.Air,camera.starAir??[.223,.271,.314]);gl.uniform1f(skyU.Scale,camera.scale);gl.uniform1f(skyU.Distance,camera.distance);gl.uniform1f(skyU.Perspective,camera.perspective??1);gl.uniform1f(skyU.Radius,world.radius);gl.uniform1f(skyU.Time,camera.atmosphereTime??0);gl.uniform3fv(skyU.Eye,camera.eye);gl.uniform3fv(skyU.View,camera.view);gl.uniform3fv(skyU.Right,camera.right);gl.uniform3fv(skyU.Up,camera.up);gl.uniform2f(skyU.Size,camera.width,camera.height);gl.drawArrays(gl.TRIANGLES,0,3);gl.enable(gl.DEPTH_TEST);gl.useProgram(program);
    bindStarShadowUniforms(gl,u,starShadow);bindCaveHeadLighting(gl,u,caveShadow,headActive?lightSource:null,camera.headForward);
    gl.uniform3fv(u.Star,camera.starDirection??VOLUME_STAR_INITIAL);gl.uniform3fv(u.Air,camera.starAir??[.223,.271,.314]);
@@ -618,8 +618,8 @@ export function createVolumeTerrainRenderer(canvas,world){
    }gl.uniform1f(u.MeshFade,1);
    if(activeSection){gl.uniform1f(u.Mode,2);draw(section);depthMeshes.push({positions:section.positions,mode:2,fade:1});}
    const stellarFrame=starShadow.frame;
-   if(!stellarFrame){if(shadowGeometry?.active!==false)shadowGeometry={revision:shadowRevision,meshes:[],casters:null,active:false,frame:null};}
-   else if(shadowGeometry?.frame!==stellarFrame){if(shadowMeshesRevision!==shadowRevision){shadowMeshesRevision=shadowRevision;shadowMeshes=[...mesh.values()].map(m=>({positions:m.positions,center:m.center}));}shadowGeometry={revision:shadowRevision,meshes:shadowMeshes,casters,active:true,frame:stellarFrame};}
+   if(!stellarFrame){if(shadowGeometry?.active!==false)shadowGeometry={revision:shadowRevision,meshes:[],casters:null,active:false,strength:0,frame:null};}
+   else if(shadowGeometry?.frame!==stellarFrame){if(shadowMeshesRevision!==shadowRevision){shadowMeshesRevision=shadowRevision;shadowMeshes=[...mesh.values()].map(m=>({positions:m.positions,center:m.center}));}shadowGeometry={revision:shadowRevision,meshes:shadowMeshes,casters,active:true,strength:starShadow.strength,frame:stellarFrame};}else shadowGeometry.strength=starShadow.strength;
    surfaceDepthGeometry=camera.interior||cut<.35||activeSection&&cut>.48?{depth,renderCutaway:cut,cut:actualFarCut,roof:activeCut.height,center:activeCut.center,slope:activeCut.slope,rear:activeCut.rear,mouthCuts,editedChunks,cameraAperture,cameraMask:activeCameraMask,meshes:depthMeshes,ores:sectionPreparing?[]:ores,cave:Boolean(camera.interior)||cut>=.35,walk:walk?{aperture,pixels:roofPixels}:null}:null;
    if(orbit<.62)oreRenderer.render(camera,position,sectionPreparing?[]:activeCameraMask?ores.filter(p=>volumeCameraMaskContains(activeCameraMask,p.point??p.vertices.subarray(0,3))):ores,surfaceField,surfaceLightTexture,true,false,starShadow,headActive?lightSource:null,caveShadow);
    if(orbit<.62)billboards.render(camera,sectionPreparing?[]:activeCameraMask?decor.filter(p=>volumeCameraMaskContains(activeCameraMask,p.point)):cut>=.76&&depth>45?decor.filter(p=>p.sectionAperture===aperture&&p.sectionCamera===camera?p.sectionRootVisible:aperture?.mask?sectionApertureVisible(aperture,camera.eye,p.point,true):localSectionVisible(p.point)):decor,headActive?lightSource:null,caveShadow);

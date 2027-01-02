@@ -10,3 +10,8 @@ test('terrain tint blend is time-based and same-key rendering cannot advance it 
 test('stale terrain tint fades rather than trapping dark objects behind invalidated ray budget',()=>{
  const point=[0,0,3072],star=[0,0,1],key={},c=createVolumeStarExposure({}, {trace:()=>0,clock:()=>0});for(let i=0;i<8;i++){c.begin(point,star,0,true,60);c.sample(key,point);}c.begin(point,star,1,true,60);for(let i=0;i<10;i++)c.sample({},point);const faded=c.sample(key,point);assert.ok(faded>.3&&faded<.8,'old excavation shadow moves smoothly toward neutral when budget is filled');assert.equal(c.metrics.sampled,10);c.begin(point,star,1,true,60);assert.ok(c.sample(key,point)<faded,'resampled terrain restores the actual occlusion');
 });
+
+test('CPU receiver exposure uses the same gradual global shadow strength without double advancing the cache',()=>{
+ const p=[0,0,3072],star=[0,0,1],key={},c=createVolumeStarExposure({}, {trace:()=>0,clock:()=>0});for(let i=0;i<20;i++){c.begin(p,star,0,1,100);c.sample(key,p);}
+ c.begin(p,star,0,.4,16);assert.ok(Math.abs(c.sample(key,p)-.6)<.06);assert.equal(c.sample(key,p),c.sample(key,p));c.begin(p,star,0,0,16);assert.equal(c.sample(key,p),1);
+});

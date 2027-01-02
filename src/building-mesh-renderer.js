@@ -88,7 +88,7 @@ function allocate(c,m){
 }
 function draw(c,m,yaw,phase=0,pitchValue=m.pitch??cameraSettings.pitch,mechanismState=m.mechanismState,physical=m.physical??null,lighting=null){
  const mechanismKey=m.mechanism?JSON.stringify(mechanismState??{}):null;
- const epsilon=m.dynamicPitch?.015:0,lit=Boolean(lighting?.axes&&lighting?.point&&lighting?.star),lightKey=lit?[...lighting.star.map(v=>Math.round(v*256)),lighting.shadow?.metrics?.updates??0,lighting.shadow?.frame?1:0,lighting.localField?.field?.revision??0,Math.round((lighting.exposure??1)*20)].join(':'):'';
+ const epsilon=m.dynamicPitch?.015:0,lit=Boolean(lighting?.axes&&lighting?.point&&lighting?.star),lightKey=lit?[...lighting.star.map(v=>Math.round(v*256)),lighting.shadow?.metrics?.updates??0,lighting.shadow?.frame?Math.round((lighting.shadow.strength??1)*20):0,lighting.localField?.field?.revision??0,Math.round((lighting.exposure??1)*20)].join(':'):'';
  if(m.fbo&&Math.abs(m.yaw-yaw)<=epsilon&&Math.abs((m.pitch??45)-pitchValue)<=epsilon&&(!m.animated||m.phase===phase)&&mechanismKey===m.mechanismKey&&lightKey===m.lightKey&&sameVolumeBuildingProjection(m.physical??null,physical))return;
  const {gl,renderer}=c;if(renderer.contextLost)return;
  // Called exclusively from scene create/update, never from an active draw.
