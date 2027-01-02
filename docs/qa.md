@@ -293,3 +293,6 @@ Seed 512, вырыты два раздельных кармана глубино
 
 ### Station engineering 0.1.58
 Run the ordinary campaign driver from the actual departed seed checkpoint, with stage `station-components`, then `node tools/volume-station-upgrade-ordinary.mjs <components-save> <separate-output>`. The first run physically walks to storage, produces tin, wire, two mechanisms and one cell; the second run follows the station deck collision route to engineering, pays both upgrades, tests reload and duplicate rejection, then delivers 12 stone to the Rift without changing origin terrain/units. Browser visual check remains separate.
+
+### Terrain transfer bursts 0.1.59
+`node --test src/volume-terrain-upload-budget.test.js` covers full/preview slot, byte and elapsed budget, occupied-cell priority, stale camera packets, 24 generated preview meshes at seed 1313 and unchanged full-only backdrop readiness. The real browser orbit harness includes upload burst count/bytes/deferred metrics in ORBIT_WARM; these are not frame-rate measurements by themselves.
