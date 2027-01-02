@@ -26,7 +26,7 @@ ${starBodyNormalGLSL}
 ${localLampFacingGLSL()}
 ${volumeClipDepthGLSL}
 void main(){vec3 p=aOrigin+aX*aPosition.x+aY*aPosition.y+aZ*(aPosition.z+.30);vec3 r=p-uEye;float z=dot(r,uView),w=mix(uDistance,z,uPerspective);
- gl_Position=vec4(dot(r,uRight)*2.*uScale/uSize.x,dot(r,uUp)*2.*uScale/uSize.y,volumeClipZ(z,w,uNear,uFar,uDistance,uPerspective,-uBias),w);
+ gl_Position=vec4(dot(r,uRight)*2.*uScale/uSize.x,dot(r,uUp)*2.*uScale/uSize.y,volumeBiasedClipZ(z,w,uNear,uFar,uDistance,uPerspective,-uBias),w);
  vWorld=p;vMaterialColor=aColor.rgb;vNormal=length(aNormal)>.5?worldBodyNormal(aNormal,aX,aY,aZ):normalize(aOrigin);vDay=starDay(normalize(aOrigin),uStar);vLampFacing=localLampFacing(p,vNormal);
  float shade=length(aNormal)>.5?starBodyShade(aOrigin,vNormal,uStar):1.;
  vColor=vec4(aColor.rgb*starObjectTint(normalize(aOrigin),uStar,0.)*shade*mix(1.,.77+.23*aFadeFog.z,vDay*(1.-uShadowActive)),aColor.a*aFadeFog.x);vFog=aFadeFog.y;}`;
@@ -35,6 +35,7 @@ ${starShadowGLSL()}
 ${localSurfaceLightGLSL()}
 void main(){if(vColor.a<.004)discard;float visibility=starShadowVisibility(vWorld,normalize(vNormal));vec3 reflected=vColor.rgb*mix(1.,.73+.27*visibility,vDay);
  reflected+=localSurfaceLight(vWorld)*(.20+.65*vMaterialColor)*vLampFacing;vec3 color=mix(clamp(reflected,0.,1.),uAir,vFog);gl_FragColor=vec4(color*vColor.a,vColor.a);}`;
+export function volumeBeltShaderSources(){return {vertex,fragment};}
 function compile(gl,type,src){const s=gl.createShader(type);gl.shaderSource(s,src);gl.compileShader(s);if(!gl.getShaderParameter(s,gl.COMPILE_STATUS))throw Error(gl.getShaderInfoLog(s));return s;}
 function makeProgram(gl){const p=gl.createProgram(),v=compile(gl,gl.VERTEX_SHADER,vertex),f=compile(gl,gl.FRAGMENT_SHADER,fragment);gl.attachShader(p,v);gl.attachShader(p,f);gl.linkProgram(p);gl.deleteShader(v);gl.deleteShader(f);if(!gl.getProgramParameter(p,gl.LINK_STATUS))throw Error(gl.getProgramInfoLog(p));return p;}
 

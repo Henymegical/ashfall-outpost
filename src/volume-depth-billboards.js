@@ -49,7 +49,7 @@ varying vec2 vUV;varying float vOpacity;varying vec3 vWorld;
 ${volumeClipDepthGLSL}
 void main(){
  vec3 r=aPosition-uEye;float z=dot(r,uView),w=mix(uDistance,z,uPerspective);
- float depth=volumeClipZ(z,w,uNear,uFar,uDistance,uPerspective,-aSupportBias);
+ float depth=volumeBiasedClipZ(z,w,uNear,uFar,uDistance,uPerspective,-aSupportBias);
  gl_Position=vec4(dot(r,uRight)*2.*uScale/uSize.x,dot(r,uUp)*2.*uScale/uSize.y,depth,w);vUV=aUV;vOpacity=aOpacity;vWorld=aPosition;
 }`;
 const fragment=`
@@ -57,6 +57,7 @@ precision highp float;uniform sampler2D uTexture;varying vec2 vUV;varying float 
 ${caveHeadShadowGLSL()}
 void main(){vec4 c=texture2D(uTexture,vUV);if(c.a<.025)discard;if(uHeadActive>.5){float fall=caveHeadIrradiance(vWorld,normalize(vWorld),.2).x;c.rgb=min(vec3(1.),c.rgb*(1.+.20*fall)+vec3(.047,.031,.016)*fall);}gl_FragColor=vec4(c.rgb,c.a*vOpacity);}
 `;
+export function volumeDepthBillboardShaderSources(){return {vertex,fragment};}
 function compile(gl,type,source){const sh=gl.createShader(type);gl.shaderSource(sh,source);gl.compileShader(sh);if(!gl.getShaderParameter(sh,gl.COMPILE_STATUS))throw Error(gl.getShaderInfoLog(sh));return sh;}
 // The maximum live decor pool is below this fixed atlas. Each authored image
 // is smaller than one tile, with a transparent guard pixel. A single batch

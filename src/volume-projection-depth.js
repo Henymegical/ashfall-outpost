@@ -8,6 +8,17 @@ float volumeClipZ(float z,float w,float nearPlane,float farPlane,float distance,
  float farW=mix(distance,farPlane,perspective);
  return 2.*(z+bias-nearPlane)*farW/(farPlane-nearPlane)-w;
 }
+// A rooted pixel may have a physical depth different from its facing card.
+// Convert that adjusted camera Z through BOTH the real clip Z and W; keep
+// the original screen-plane W so the authored image does not resize.
+// Geometry outside true near/far clipping never becomes visible from bias.
+float volumeBiasedClipZ(float z,float w,float nearPlane,float farPlane,float distance,float perspective,float bias){
+ float base=volumeClipZ(z,w,nearPlane,farPlane,distance,perspective,0.);
+ if(abs(bias)<.00001||z<=nearPlane||z>=farPlane)return base;
+ float shifted=clamp(z+bias,nearPlane+.001,farPlane-.001);
+ float shiftedW=mix(distance,shifted,perspective);
+ return volumeClipZ(shifted,shiftedW,nearPlane,farPlane,distance,perspective,0.)*w/max(.001,shiftedW);
+}
 `;
 export function volumeDepthLens(camera){
  const p=camera.perspective??1,d=camera.distance;
@@ -35,3 +46,9 @@ export function volumeBackdropDepthRange(camera,bias=15){
  return [Math.max(0,Math.min(.2,(b-a)/Math.max(BACKDROP_EPS,1-a))),1];
 }
 const BACKDROP_EPS=1e-6;
+
+export function volumeBiasedClipZ(camera,z,bias=0){
+ const base=volumeClipZ(camera,z);if(Math.abs(bias)<.00001||z<=camera.near||z>=camera.far)return base;
+ const shifted=Math.max(camera.near+.001,Math.min(camera.far-.001,z+bias)),p=camera.perspective??1,w=camera.distance*(1-p)+z*p,shiftedW=camera.distance*(1-p)+shifted*p;
+ return volumeClipZ(camera,shifted)*w/Math.max(.001,shiftedW);
+}

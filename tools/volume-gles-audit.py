@@ -25,7 +25,7 @@ gen=bind(G,'glGenBuffers',None,I,C.POINTER(U));bb=bind(G,'glBindBuffer',None,U,U
 enableattr=bind(G,'glEnableVertexAttribArray',None,U);disableattr=bind(G,'glDisableVertexAttribArray',None,U);pointer=bind(G,'glVertexAttribPointer',None,U,I,U,C.c_ubyte,I,P)
 deletebuffers=bind(G,'glDeleteBuffers',None,I,C.POINTER(U));gentex=bind(G,'glGenTextures',None,I,C.POINTER(U));activetex=bind(G,'glActiveTexture',None,U);bt=bind(G,'glBindTexture',None,U,U)
 teximage=bind(G,'glTexImage2D',None,U,I,I,I,I,I,U,U,P);texparam=bind(G,'glTexParameteri',None,U,U,I);deletetex=bind(G,'glDeleteTextures',None,I,C.POINTER(U))
-viewport=bind(G,'glViewport',None,I,I,I,I);clearcolor=bind(G,'glClearColor',None,F,F,F,F);cleardepth=bind(G,'glClearDepthf',None,F);clear=bind(G,'glClear',None,U)
+viewport=bind(G,'glViewport',None,I,I,I,I);clearcolor=bind(G,'glClearColor',None,F,F,F,F);cleardepth=bind(G,'glClearDepthf',None,F);clear=bind(G,'glClear',None,U);depthmask=bind(G,'glDepthMask',None,C.c_ubyte);blendfunc=bind(G,'glBlendFunc',None,U,U)
 enable=bind(G,'glEnable',None,U);disable=bind(G,'glDisable',None,U);depthfunc=bind(G,'glDepthFunc',None,U);depthrange=bind(G,'glDepthRangef',None,F,F);cullface=bind(G,'glCullFace',None,U)
 draw=bind(G,'glDrawArrays',None,U,I,I);finish=bind(G,'glFinish',None);readpix=bind(G,'glReadPixels',None,I,I,I,I,U,U,P)
 error=bind(G,'glGetError',U);getstring=bind(G,'glGetString',S,U)
@@ -45,8 +45,10 @@ def program(name,src):
  return p
 def upload_mesh(m,name):
  result={'count':m['count'],'attributes':[]}
- for k,attr,dim,typ,norm in ([('positions','a',2,0x1406,0)] if name=='sky' else [('positions','aPosition',3,0x1406,0),('normals','aNormal',3,0x1406,0),('colors','aColor',3,0x1401,1)]):
-  dat=base64.b64decode(m[k]);buf=U();gen(1,C.byref(buf));bb(0x8892,buf);bd(0x8892,len(dat),C.cast(C.create_string_buffer(dat),P),0x88E4);result['attributes'].append((attr,dim,typ,norm,buf))
+ attributes=m.get('attributes')
+ entries=[(item['data'],item['name'],item['size'],item.get('type',0x1406),item.get('normalized',0)) for item in attributes] if attributes else [(m[k],attr,dim,typ,norm) for k,attr,dim,typ,norm in ([('positions','a',2,0x1406,0)] if name=='sky' else [('positions','aPosition',3,0x1406,0),('normals','aNormal',3,0x1406,0),('colors','aColor',3,0x1401,1)])]
+ for encoded,attr,dim,typ,norm in entries:
+  dat=base64.b64decode(encoded);buf=U();gen(1,C.byref(buf));bb(0x8892,buf);bd(0x8892,len(dat),C.cast(C.create_string_buffer(dat),P),0x88E4);result['attributes'].append((attr,dim,typ,norm,buf))
  return result
 def load_texture(t):
  h=U();gentex(1,C.byref(h));activetex(0x84C0+t['unit']);target=0x8513 if t.get('cube') else 0x0DE1;bt(target,h);data=base64.b64decode(t['data']);buf=C.create_string_buffer(data);ptr=C.cast(buf,P)
@@ -62,24 +64,29 @@ def set_uniforms(p,values):
   elif typ=='1i':ui(loc,value)
   else:
    n=int(typ[0]);uv[n](loc,len(value)//n,(F*len(value))(*value))
-def render(p,case,geometries,w,h,readback=True):
- viewport(0,0,w,h);depthrange(0,1);clearcolor(13/255,17/255,23/255,1);cleardepth(1);clear(0x4000|0x100);disable(0x0BE2);disable(0x0B44);disable(0x0C11)
+def render(p,case,geometries,w,h,readback=True,programs=None):
+ viewport(0,0,w,h);depthrange(0,1);depthmask(1);clearcolor(13/255,17/255,23/255,1);cleardepth(1);clear(0x4000|0x100);disable(0x0BE2);disable(0x0B44);disable(0x0C11)
  if case['program']=='sky':disable(0x0B71)
  else:enable(0x0B71);depthfunc(0x0203)
- use(p);set_uniforms(p,case['uniforms'])
+ use(p);set_uniforms(p,case['uniforms']);active=p
  for group in case.get('draws',[{'geometry':case.get('geometry'),'uniforms':{},'cull':False}]):
-  set_uniforms(p,group.get('uniforms',{}));depthrange(*group.get('depthRange',[0,1]))
+  gp=programs[group['program']] if programs and 'program' in group else p
+  if gp!=active:use(gp);set_uniforms(gp,case['uniforms']);active=gp
+  depthmask(1 if group.get('depthWrite',True) else 0)
+  if group.get('blend'):enable(0x0BE2);blendfunc(0x0302,0x0303)
+  else:disable(0x0BE2)
+  set_uniforms(gp,group.get('uniforms',{}));depthrange(*group.get('depthRange',[0,1]))
   if group.get('cull'):enable(0x0B44);cullface(0x0405)
   else:disable(0x0B44)
   for m in geometries[group['geometry']]:
    indices=[]
    for key,dim,typ,norm,buf in m['attributes']:
-    index=attrib(p,key.encode())
+    index=attrib(gp,key.encode())
     if index<0:continue
     bb(0x8892,buf);enableattr(index);pointer(index,dim,typ,norm,0,None);indices.append(index)
    draw(0x0004,0,m['count'])
    for index in indices:disableattr(index)
- depthrange(0,1);finish()
+ depthrange(0,1);depthmask(1);finish()
  if not readback:return None
  pix=(C.c_ubyte*(w*h*4))();depth=(C.c_ushort*(w*h))();readpix(0,0,w,h,0x1908,0x1401,pix);readpix(0,0,w,h,0x1902,0x1403,depth);check(case['name']);return bytes(pix),bytes(depth)
 def main():
@@ -91,19 +98,19 @@ def main():
  print('GLES_RENDERER',getstring(0x1F01).decode(),getstring(0x1F02).decode())
  current={k:program(k,v) for k,v in fixture['programs'].items()};prior={k:program(k+' reference',v) for k,v in reference.items()} if reference else None
  textures=[load_texture(t) for t in fixture['textures']];geometries={k:[upload_mesh(m,k) for m in values] for k,values in fixture['geometry'].items()};check('setup')
- clear_pixel=bytes([13,17,23,255]);results=[];depths={};dump=os.environ.get('VOLUME_GLES_DUMP_DIR');
+ clear_pixel=bytes([13,17,23,255]);results=[];depths={};colors={};dump=os.environ.get('VOLUME_GLES_DUMP_DIR');
  if dump:os.makedirs(dump,exist_ok=True)
  for case in fixture['cases']:
-  pixels,depth=render(current[case['program']],case,geometries,w,h);depths[case['name']]=depth;covered=sum(pixels[i:i+4]!=clear_pixel for i in range(0,len(pixels),4))
+  pixels,depth=render(current[case['program']],case,geometries,w,h,programs=current);depths[case['name']]=depth;colors[case['name']]=pixels;covered=sum(pixels[i:i+4]!=clear_pixel for i in range(0,len(pixels),4))
   assert covered>=case.get('minCovered',1) or case.get('allowEmpty'),'insufficient coverage '+case['name'];changed=0
   if dump:
    def chunk(tag,data):return struct.pack('>I',len(data))+tag+data+struct.pack('>I',zlib.crc32(tag+data)&0xffffffff)
    raw=b''.join(b'\0'+pixels[y*w*4:(y+1)*w*4] for y in range(h-1,-1,-1))
    with open(os.path.join(dump,case['name']+'.png'),'wb') as out:out.write(b'\x89PNG\r\n\x1a\n'+chunk(b'IHDR',struct.pack('>IIBBBBB',w,h,8,6,0,0,0))+chunk(b'IDAT',zlib.compress(raw))+chunk(b'IEND',b''))
   if prior:
-   old,old_depth=render(prior[case['program']],case,geometries,w,h);changed=sum(old[i:i+4]!=pixels[i:i+4] for i in range(0,len(pixels),4))
+   old,old_depth=render(prior[case['program']],case,geometries,w,h,programs=prior);changed=sum(old[i:i+4]!=pixels[i:i+4] for i in range(0,len(pixels),4))
    changed_depth=sum(old_depth[i:i+2]!=depth[i:i+2] for i in range(0,len(depth),2))
-   if changed or changed_depth:raise AssertionError(case['name']+' changed '+str(changed)+' color / '+str(changed_depth)+' depth pixels')
+   if (changed or changed_depth) and not case.get('allowChanged'):raise AssertionError(case['name']+' changed '+str(changed)+' color / '+str(changed_depth)+' depth pixels')
   results.append({'case':case['name'],'covered':covered,'changed':changed,'sha256':hashlib.sha256(pixels).hexdigest()[:16],'depthSha256':hashlib.sha256(depth).hexdigest()[:16]})
  repeat=int(os.environ.get('VOLUME_GLES_REPEAT','0'));timings={}
  if prior and repeat>0:
@@ -142,5 +149,9 @@ def main():
   expected=sum(a!=65535 for a in reference);fraction=missing/max(1,expected)
   coverage[partial_name]={'missing':missing,'enclosed':interior,'fraction':fraction}
   if os.environ.get('VOLUME_GLES_STRICT_COVERAGE')=='1' and (interior>fixture.get('coverageMaxEnclosed',0) or fraction>fixture.get('coverageMaxMissingFraction',1)):raise AssertionError(partial_name+' exposed '+str(interior)+' enclosed pixels, missing '+str(fraction))
- print('GLES_AUDIT_PASS',json.dumps({'cases':results,'matchingDepthPasses':matched,'reference':bool(reference),'softwareTimings':timings,'coverage':coverage}))
+ occlusion={}
+ for a,b,expected in fixture.get('occlusionPairs',[]):
+  count=sum(colors[a][i:i+4]!=colors[b][i:i+4] for i in range(0,len(colors[a]),4));occlusion[b]={'changed':count,'expected':expected}
+  if os.environ.get('VOLUME_GLES_ASSERT_OCCLUSION')=='1' and ((expected=='same' and count) or (expected=='different' and not count)):raise AssertionError(b+' wrong wall occlusion; '+str(count)+' changed pixels')
+ print('GLES_AUDIT_PASS',json.dumps({'cases':results,'matchingDepthPasses':matched,'reference':bool(reference),'softwareTimings':timings,'coverage':coverage,'occlusion':occlusion}))
 if __name__=='__main__':main()

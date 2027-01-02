@@ -31,3 +31,16 @@ test('the far backdrop remains inside the perspective clip volume and receives i
  assert.ok(volumeClipZ(perspective,580,15)>580,'old far-shell bug: positive clip-Z bias exceeded clip W');
  assert.ok(volumeClipZ(perspective,580)<580,'real vertex survives clipping');
 });
+
+import {volumeBiasedClipZ} from './volume-projection-depth.js';
+test('rooted art bias maps the actual physical height to hardware depth without shrinking its screen plane',()=>{
+ for(const perspective of [0,.16,.45,1]){const c={near:3,far:680,distance:80,perspective};for(const z of [4,6,40,80,300,670])for(const bias of [-30,-4,-.12,0,4,30]){
+  const w=c.distance*(1-perspective)+z*perspective,adjusted=Math.max(c.near+.001,Math.min(c.far-.001,z+bias)),expected=bias===0?volumeMappedDepth(c,(z-c.near)/(c.far-c.near)):volumeMappedDepth(c,(adjusted-c.near)/(c.far-c.near));
+  assert.ok(Math.abs((volumeBiasedClipZ(c,z,bias)/w+1)*.5-expected)<1e-8);
+ }}
+ const c={near:3,far:680,distance:80,perspective:1},wall=volumeMappedDepth(c,(45-3)/677);
+ assert.ok((volumeClipZ(c,80,-20)/80+1)*.5<wall,'old clip-space bias falsely drew the rear card over a wall');
+ assert.ok((volumeBiasedClipZ(c,80,-20)/80+1)*.5>wall,'actual 60m physical depth is behind the 45m wall');
+ assert.equal(volumeBiasedClipZ(c,2,20),volumeClipZ(c,2),'behind near plane stays clipped');
+ assert.equal(volumeBiasedClipZ(c,700,-30),volumeClipZ(c,700),'beyond far plane stays clipped');
+});

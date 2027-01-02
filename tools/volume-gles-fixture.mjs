@@ -2,6 +2,9 @@
 // without starting the browser or touching a live game save.
 import {writeFile} from 'node:fs/promises';
 import {volumeTerrainShaderSources,farPlanetMesh,localVolumeChunkIds,volumeCameraGroundChunkIds,volumeVisibleEditedChunks,volumeMouthPatchIds,readyMouthCut} from '../src/planet-volume-renderer.js';
+import {volumeDepthBillboardShaderSources,volumeRootedBillboard} from '../src/volume-depth-billboards.js';
+import {volumeRigidShaderSources} from '../src/volume-rigid-batch.js';
+import {volumeBeltShaderSources} from '../src/volume-belt-batch.js';
 import {volumeSurfaceDepthShaderSources} from '../src/volume-surface-depth.js';
 import {createVolumeMaterialPixels} from '../src/volume-material.js';
 import {createVolumeClimateAtlas} from '../shared/simulation/volume-biome.js';
@@ -25,7 +28,7 @@ const geometry={surface:near(p),cave:near(floor),section:[mesh(section)],far:[me
 const climate=createVolumeClimateAtlas(world),material=createVolumeMaterialPixels(256,world.seed),shadow=new Uint8Array(512*512*4);
 for(let y=0;y<512;y++)for(let x=0;x<512;x++){const i=(y*512+x)*4,z=(x+y)%11<4?.42:.58,raw=z*255;shadow[i]=Math.floor(raw);shadow[i+1]=Math.round((raw-Math.floor(raw))*255);shadow[i+2]=(x%7<3?255:0);shadow[i+3]=255;}
 const tex=(unit,w,h,data,filter='nearest',wrap='clamp',cube=false)=>({unit,w,h,data:enc(data),filter,wrap,cube});
-const textures=[tex(0,256,256,material,'nearest','repeat'),tex(1,climate.width,climate.height,climate.data,'linear'),tex(2,1,1,new Uint8Array([127,255,255,255])),tex(3,1,1,new Uint8Array([24,12,7,255])),tex(4,512,512,shadow),tex(6,1,1,new Uint8Array([255,255,255,255]),'nearest','clamp',true),tex(7,mask.side,mask.side*mask.side,mask.pixels)];
+const textures=[tex(0,256,256,material,'nearest','repeat'),tex(1,climate.width,climate.height,climate.data,'linear'),tex(2,1,1,new Uint8Array([127,255,255,255])),tex(3,1,1,new Uint8Array([24,12,7,255])),tex(4,512,512,shadow),tex(5,1,1,new Uint8Array([25,220,82,255])),tex(6,1,1,new Uint8Array([255,255,255,255]),'nearest','clamp',true),tex(7,mask.side,mask.side*mask.side,mask.pixels)];
 const F=value=>['1f',value],I=value=>['1i',value],V2=value=>['2fv',value],V3=value=>['3fv',value],V4=value=>['4fv',value],A=value=>['1fv',value];
 function uniforms(camera,position,mode,cut=0,depth=volumeDepth(world,position),fog=1,shadowActive=1){
  const star=vnorm([-.3,-.4,.85]),s=starShadowFrame(position,star),relative=vsub(position,s.center),observer=[vdot(relative,s.right),vdot(relative,s.up),vdot(relative,s.star)];
@@ -71,4 +74,20 @@ if(process.env.VOLUME_GLES_STREAMING==='1'){
   }
  }
 }
-await writeFile(output,JSON.stringify({width,height,programs:{...volumeTerrainShaderSources(),depth:volumeSurfaceDepthShaderSources()},geometry,textures,cases,depthPairs,coveragePairs,coverageMaxEnclosed:2,coverageMaxMissingFraction:.025}));
+const occlusionPairs=[];
+if(process.env.VOLUME_GLES_BIAS==='1'){
+ // Real rooted billboard vertex shader, actual rooted art geometry. A
+ // precisely placed opaque terrain quad separates the physical card depth
+ // from the erroneously shifted old clip-space depth.
+ const root=[0,0,3072],cam={eye:[0,0,3152],view:[0,0,-1],right:[1,0,0],up:[0,1,0],distance:80,perspective:1,near:3,far:680,width,height,scale:192};
+ const card=(name,camera)=>{const q=volumeRootedBillboard(camera,root,[0,0,1]),pos=[],uv=[],op=[],bias=[];for(let i=0;i<q.length;i+=6){pos.push(...q.subarray(i,i+3));uv.push(...q.subarray(i+3,i+5));op.push(1);bias.push(q[i+5]);}
+  const attr=(name,size,data)=>({name,size,data:enc(Float32Array.from(data))});geometry[name]=[{count:op.length,attributes:[attr('aPosition',3,pos),attr('aUV',2,uv),attr('aOpacity',1,op),attr('aSupportBias',1,bias)]}];};
+ const wall=(name,d)=>{const z=cam.eye[2]-d,a=[-28,-26,z],b=[28,-26,z],c=[28,26,z],e=[-28,26,z];geometry[name]=[mesh({positions:Float32Array.from([...a,...b,...c,...a,...c,...e]),normals:Float32Array.from(Array(6).fill([0,0,1]).flat()),colors:Uint8Array.from(Array(6).fill([105,95,85]).flat())})];};
+ wall('bias-wall-front',40);wall('bias-wall-rear',70);card('bias-card',cam);
+ const u={...uniforms(cam,root,0,0,0,0,0),uTexture:I(5),uHeadActive:F(0)};
+ const art={geometry:'bias-card',program:'billboard',depthWrite:false,blend:true,uniforms:{uTexture:I(5),uHeadActive:F(0)}};
+ for(const label of ['front','rear']){const wallDraw={geometry:'bias-wall-'+label,program:'terrain',uniforms:{uMode:F(0)}};cases.push({name:'bias-wall-'+label+'-only',program:'terrain',uniforms:u,draws:[wallDraw]});cases.push({name:'bias-wall-'+label+'-with-card',program:'terrain',uniforms:u,draws:[wallDraw,art],allowChanged:true});occlusionPairs.push(['bias-wall-'+label+'-only','bias-wall-'+label+'-with-card',label==='front'?'same':'different']);}
+ const close={...cam,eye:[0,0,3078],distance:6};card('bias-close-card',close);cases.push({name:'bias-near-valid-card',program:'billboard',geometry:'bias-close-card',uniforms:{...uniforms(close,root,0,0,0,0,0),uTexture:I(5)},allowChanged:true});
+ const clipped={...cam,eye:[0,0,3075],distance:3};card('bias-behind-near',clipped);cases.push({name:'bias-near-clipped',program:'billboard',geometry:'bias-behind-near',uniforms:{...uniforms(clipped,root,0,0,0,0,0),uTexture:I(5)},allowEmpty:true});
+}
+await writeFile(output,JSON.stringify({width,height,programs:{...volumeTerrainShaderSources(),depth:volumeSurfaceDepthShaderSources(),billboard:volumeDepthBillboardShaderSources(),rigid:volumeRigidShaderSources(),belt:volumeBeltShaderSources()},geometry,textures,cases,depthPairs,coveragePairs,occlusionPairs,coverageMaxEnclosed:2,coverageMaxMissingFraction:.025}));
