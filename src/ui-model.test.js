@@ -75,3 +75,16 @@ test('fixed furnace recipe names the selected batch even when its reactants are 
  const status=buildingStatus(f,{units:[f],online:true});
  assert.equal(status.title,'Ожидает сырьё');assert.match(status.detail,/кварца/);assert.match(status.detail,/кремний/);assert.doesNotMatch(status.detail,/касситерита/);
 });
+
+test('consumer power diagnostic distinguishes missing core, missing source, physical range and actual local allocation',async()=>{
+ const {supply}=await import('../shared/simulation/factory.js');const U=(...args)=>({...unit(...args),volumeGrid:true}),core=U('relay',2880,3040),gen=U('machine',3008,2944),near=U('furnace',3136,3040),far=U('furnace',4000,3040);
+ const diagnostic=(p,units)=>{supply(units);return buildingStatus(p,{units}).powerDiagnostic;};
+ assert.equal(diagnostic(near,[gen,near]).status,'no-core');assert.equal(diagnostic(near,[core,near]).status,'no-source');
+ const d=diagnostic(far,[core,gen,near,far]);assert.equal(d.status,'range');assert.match(d.detail,/480 м/);assert.match(d.detail,/30 кВт/);
+ const powered=diagnostic(near,[core,gen,near,far]);assert.equal(powered.status,'powered');assert.match(powered.title,/30 кВт/);assert.match(powered.detail,/Генератор/);
+ near.enabled=false;assert.equal(diagnostic(near,[core,gen,near]).status,'off');near.enabled=true;near.hp=0;assert.match(diagnostic(near,[core,gen,near]).detail,/восстанови/);
+ assert.equal(buildingStatus(near,{units:[core,gen,near],powerOverride:true}).powerDiagnostic.status,'override');
+});
+test('consumer power diagnostic explains shortfall of individual nearby sources without pooling them',async()=>{
+ const {supply}=await import('../shared/simulation/factory.js');const U=(...args)=>({...unit(...args),volumeGrid:true}),core=U('relay',2880,3040),gen=U('machine',3008,2944),units=[core,gen];for(let x=3072;x<=3328;x+=64)for(let y=2880;y<=3168;y+=64)units.push(U('furnace',x,y));supply(units);const failed=units.find(p=>p.kind==='furnace'&&!p.powered),d=buildingStatus(failed,{units}).powerDiagnostic;assert.equal(d.status,'capacity');assert.match(d.detail,/Нужно 30 кВт/);assert.match(d.detail,/у одного источника/);
+});

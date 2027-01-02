@@ -349,6 +349,7 @@ export function setupUI(scene,{bag=soloBag,dispatch}={}){
     setText(el('machine-class'),profile.category+' · '+(p.w/CELL)+' × '+(p.h/CELL)+' кл.');
     el('machine-summary').innerHTML='<div class="machine-condition"><div class="machine-state"><div class="machine-state-line">'
       +'<span class="eyebrow">СОСТОЯНИЕ</span><span id="machine-power-state" class="status-badge"></span></div><strong id="machine-state"></strong><small id="machine-info"></small>'
+      +(p.volumeGrid?'<div id="machine-power-diagnostic" class="machine-route" hidden><span class="eyebrow">МЕСТНОЕ ПИТАНИЕ</span><strong></strong><small></small></div>':'')
       +(p.volumeGrid&&outputs.includes(p.kind)?'<div id="machine-route" class="machine-route" hidden><span class="eyebrow">ГРУЗОВАЯ ЛИНИЯ</span><strong id="machine-route-state"></strong><small id="machine-route-detail"></small></div>':'')
       +'<div class="meter-block" id="machine-cycle"><div class="meter-label"><span id="machine-progress-label"></span><span id="machine-progress-value"></span></div><div class="progress-track"><div id="machine-progress"></div></div></div>'
       +'<div class="meter-block"><div class="meter-label"><span>Прочность</span><span id="machine-health-value"></span></div><div class="progress-track health-progress"><div id="machine-health"></div></div></div></div>'
@@ -416,6 +417,8 @@ export function setupUI(scene,{bag=soloBag,dispatch}={}){
     if(!p||!el('machine-state'))return;
     const s=statusOf(p);
     setText(el('machine-state'),s.title);setText(el('machine-info'),s.detail);
+    const diagnostic=el('machine-power-diagnostic'),d=s.powerDiagnostic;
+    if(diagnostic){diagnostic.hidden=!d;if(d){diagnostic.dataset.status=d.status;diagnostic.dataset.tone=d.tone;setText(diagnostic.querySelector('strong'),d.title);setText(diagnostic.querySelector('small'),d.detail);}}
     const routeNode=el('machine-route'),now=performance.now();
     // The modal continues receiving authoritative snapshots. Sample a route
     // at 4 Hz, not on every draw; a new modal always samples immediately.

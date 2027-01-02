@@ -21,6 +21,8 @@ const radial=p=>{
  const value=volumeGridToRadial(p.x+(p.w??32)/2,p.y+(p.h??32)/2);radialCache.set(p,{key,value});return value;
 };
 export function volumePowerInRange(a,b){const ra=radial(a),rb=radial(b);return !!ra&&!!rb&&vdot(ra,rb)>=threshold-1e-10;}
+// Same spherical centre-to-centre metric as the actual allocation radius.
+export function volumePowerDistance(a,b){const ra=radial(a),rb=radial(b);return ra&&rb?Math.acos(Math.max(-1,Math.min(1,vdot(ra,rb))))*VOLUME_RADIUS:Infinity;}
 const priority=p=>p.kind==='relay'?0:p.kind==='turret'?1:p.kind==='freight'?2:3;
 const cmp=(a,b)=>a===b?0:a<b?-1:1;
 const order=(a,b)=>a.x-b.x||a.y-b.y||cmp(String(a.kind),String(b.kind))||cmp(String(a.id??''),String(b.id??''));

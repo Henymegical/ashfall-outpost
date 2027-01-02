@@ -1,7 +1,7 @@
 import {VOLUME_MISSION_STAGES,VOLUME_MISSION_QUALIFICATION_MS,VOLUME_MISSION_DEPARTURE_MS,missionStateOf,volumeMissionStageStatus,volumeMissionReadiness} from '../shared/simulation/volume-mission-yard.js';
 import {volumeFurnaceTemperature,volumeFurnaceRate,volumeFurnaceCooling,volumeCoolerStatus,VOLUME_COOLANT_CAPACITY} from '../shared/simulation/volume-thermal.js';
 import {volumeProgrammeStages} from '../shared/simulation/volume-programme.js';
-import {VOLUME_POWER_RADIUS,volumePowerInRange,volumePowerPlan,volumeBatteryEnergy,volumeBatteryChargeFraction,volumeBatteryMode,VOLUME_BATTERY_ENERGY_KJ,VOLUME_BATTERY_CHARGE_KW,VOLUME_BATTERY_EFFICIENCY,VOLUME_RESERVE_CAPACITY_KW} from '../shared/simulation/volume-power.js';
+import {VOLUME_POWER_RADIUS,volumePowerDistance,volumePowerInRange,volumePowerPlan,volumeBatteryEnergy,volumeBatteryChargeFraction,volumeBatteryMode,VOLUME_BATTERY_ENERGY_KJ,VOLUME_BATTERY_CHARGE_KW,VOLUME_BATTERY_EFFICIENCY,VOLUME_RESERVE_CAPACITY_KW} from '../shared/simulation/volume-power.js';
 import {smeltingPlan,smeltingDescription,volumeFurnaceMode,volumeSmeltingSelected,assemblyState,assemblyDescription} from '../shared/simulation/materials.js';
 import {REPAIR_AMOUNT,REPAIR_TIME,REPAIR_RANGE,repairStationTarget,repairStationSupply} from '../shared/simulation/base-services.js';
 import {items,footprints,outputs,feederConnection,feederRequest,volumeOutputRouteDetails} from '../shared/simulation/factory.js';
@@ -62,6 +62,32 @@ export function cargoRouteDiagnostic(source,units){
   default:title='Груз заблокирован';detail=receiver+' · '+faults.join(' · ');
  }
  return {...r,title,detail:detail+' · '+counts,tone};
+}
+// Explain the *same* local allocation used by authority. Never offer a
+// fictional global grid or count separate sources as one large generator.
+export function volumeConsumerPowerDiagnostic(p,units,plan,override=false){
+ if(!p?.volumeGrid||['machine','lamp','battery'].includes(p.kind)||!units.includes(p))return null;
+ const demand=plan?.assignments.get(p)?.demand;
+ if(override)return {status:'override',tone:'neutral',title:'Тестовое питание',detail:'Настоящее местное питание не проверено; испытания требуют обычной сети.'};
+ if(!plan)return null;
+ const allocation=plan.assignments.get(p);if(!allocation)return null;
+ const kw=Number.isFinite(demand)?`${demand} кВт`:'мощность';
+ if(allocation.state==='off')return {status:'off',tone:'neutral',title:'Отключено',detail:p.hp<=0?'Сначала восстанови корпус.':'Включи устройство в панели.'};
+ if(allocation.powered!==Boolean(p.powered))return {status:'sync',tone:'neutral',title:'Состояние обновляется',detail:'Дождись следующего состояния сети.'};
+ if(allocation.state==='no-grid'){
+  const core=units.some(u=>u.volumeGrid&&u.kind==='relay'&&u.hp>0&&u.enabled);
+  return {status:core?'no-source':'no-core',tone:'warning',title:core?'Нет активного источника':'Нет активного ядра',detail:core?`Нужно ${kw}. Включи генератор или заряженный резерв.`:`Нужно ${kw}. Восстанови и включи центр аванпоста.`};
+ }
+ if(allocation.state==='out-of-range'){
+  const nearest=plan.sources.reduce((d,s)=>Math.min(d,volumePowerDistance(p,s.unit)),Infinity);
+  return {status:'range',tone:'warning',title:'Вне поля питания',detail:`Нужно ${kw}. Ближайший активный источник: ${Number.isFinite(nearest)?Math.ceil(nearest)+' м':'не найден'}; радиус поля ${VOLUME_POWER_RADIUS} м.`};
+ }
+ if(allocation.state==='capacity'){
+  const available=plan.sources.filter(s=>volumePowerInRange(p,s.unit)),max=available.reduce((m,s)=>Math.max(m,s.capacity-s.used),0);
+  return {status:'capacity',tone:'warning',title:'Не хватает мощности в поле',detail:`Нужно ${kw}; свободно у одного источника не более ${Math.max(0,Math.floor(max*10)/10)} кВт. Разгрузи поле или добавь источник рядом.`};
+ }
+ if(allocation.state==='powered'&&allocation.source){const source=plan.sources.find(s=>s.unit===allocation.source),distance=Math.round(volumePowerDistance(p,allocation.source));return {status:'powered',tone:'positive',title:`${kw} зарезервировано`,detail:`${source?.reserve?'Резерв':'Генератор'} · ${distance} м · его нагрузка ${Math.round((source?.used??0)*10)/10}/${Math.round((source?.capacity??0)*10)/10} кВт.`};}
+ return null;
 }
 export function buildingStatus(p,{coreHealth,health=100,units=[],online,powerOverride,phase,volumeProgramme=null,volumeHaul=null}={}){
   const connected=Boolean(p.powered),switched=Boolean(p.enabled);
@@ -159,7 +185,7 @@ export function buildingStatus(p,{coreHealth,health=100,units=[],online,powerOve
     default:
       if(cargoCapacity){detail='Буфер: '+cargo+' / '+cargoCapacity;progress=clamp(cargo/cargoCapacity);progressLabel='Заполненность';}
   }
-  return {connected,switched,powerText,powerTone,powerState,hp,hpMax,healthFraction:clamp(hp/hpMax),
+  return {connected,switched,powerText,powerTone,powerState,powerDiagnostic:volumeConsumerPowerDiagnostic(p,units,plan,powerOverride),hp,hpMax,healthFraction:clamp(hp/hpMax),
     title,detail,progress,progressLabel,cargo,cargoCapacity,sharedCargo,resourceList,
     healAmount:Math.max(0,Math.min(40,100-health)),
     canHeal:p.kind==='medbay'&&connected&&health<100&&p.fiber>0&&p.elapsed>=4500,
