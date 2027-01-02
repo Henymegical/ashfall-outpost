@@ -34,3 +34,16 @@ test('four cave communities have differing deterministic pixel silhouettes and n
  assert.equal(new Set(shapes.map(s=>s.join(';'))).size,4);
  assert.deepEqual(paint('fan'),shapes[1]);
 });
+
+import {createVolumeCaveDecorCandidateCache} from './volume-cave-decor.js';
+import {excavateVolume,vsub} from '../shared/simulation/planet-volume.js';
+test('exact site cache reuses static support rays across walking, while real excavation and world switches invalidate it',()=>{
+ const w=createPlanetVolume(117167442),cache=createVolumeCaveDecorCandidateCache(),positions=[];
+ for(let i=1;i<w.mouth.tunnel.length;i++)for(let j=0;j<3;j++)positions.push(vadd(w.mouth.tunnel[i-1],vscale(vsub(w.mouth.tunnel[i],w.mouth.tunnel[i-1]),j/3)));
+ let hits=0,misses=0;
+ for(const p of positions){assert.deepEqual(volumeCaveDecorCandidates(w,p,cache),volumeCaveDecorCandidates(w,p));hits+=cache.metrics.hits;misses+=cache.metrics.misses;}
+ assert.ok(hits>misses,'walking reuses actual site supports');const p=positions.at(-1),before=volumeCaveDecorCandidates(w,p,cache),root=before.find(d=>d.type!=='mineral')??before[0];assert.ok(root);
+ const edit=excavateVolume(w,root.point,42);assert.ok(edit.dirty.length>0);
+ const after=volumeCaveDecorCandidates(w,p,cache);assert.deepEqual(after,volumeCaveDecorCandidates(w,p));assert.notDeepEqual(after,before);assert.equal(cache.metrics.hits,0,'real rock change refreshes supports');
+ const other=createPlanetVolume(7);assert.deepEqual(volumeCaveDecorCandidates(other,other.mouth.approach,cache),volumeCaveDecorCandidates(other,other.mouth.approach));assert.equal(cache.metrics.hits,0);
+});

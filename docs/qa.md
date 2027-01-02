@@ -299,3 +299,6 @@ Run the ordinary campaign driver from the actual departed seed checkpoint, with 
 
 ### Delayed ground scans 0.1.60
 `node --test src/volume-streaming-ground.test.js` exercises real seed 1313 rays for eleven delayed low-angle views in a mixed overhead/horizon orbit, rejects 87 obsolete cell references, and confirms the settled horizon uses the identical eight physical cells. ORBIT_WARM records discarded scans; real GPU measurements still required.
+
+### Cave decor support cache 0.1.61
+The actual starter tunnel regression compares cached and uncached candidates across a walk, excavates a real support and validates the regenerated set, then changes worlds. The cache retains only immutable per-site supports and materials between geometry revisions, not physical line-of-sight decisions. A separate local comparison against 0.1.60 on 24 points of seed 117167442 produced identical candidate IDs, positions, normals, materials and order, with repeat CPU preparation 116–138 ms vs 6–8 ms. No GPU claim.

@@ -12,24 +12,40 @@ import {volumeDistanceFade} from './volume-nature-stream.js';
 
 const hash=(text,seed)=>{let h=seed>>>0;for(let i=0;i<text.length;i++)h=Math.imul(h^text.charCodeAt(i),16777619);return (h>>>0)/4294967295;};
 function floor(world,p){if(sampleVolumeDensity(world,p)>-5)return null;const up=vnorm(p),hit=raycastVolume(world,p,vscale(up,-1),160);return hit&&vdot(hit.normal,up)>.46?hit:null;}
-export function volumeCaveDecorCandidates(world,position){
+// Site geometry is deterministic for the same world and edit revision.
+// Movement only changes which sites are in range and their distance order;
+// it must not repeat every support ray/material query on the render thread.
+export function createVolumeCaveDecorCandidateCache(maxSites=384){
+ let world=null,signature='',sites=new Map(),hits=0,misses=0;
+ return {
+  begin(next,revision){let geometry=0;for(const value of next.revisions.values())geometry+=value;const key=[revision,next.editSequence??0,next.edits.size,next.filled?.size??0,geometry].join(':');if(next!==world||signature!==key){sites.clear();world=next;signature=key;}hits=misses=0;},
+  get(id,make){if(sites.has(id)){const value=sites.get(id);sites.delete(id);sites.set(id,value);hits++;return value;}misses++;const value=make();sites.set(id,value);while(sites.size>maxSites)sites.delete(sites.keys().next().value);return value;},
+  get metrics(){return {sites:sites.size,hits,misses};}
+ };
+}
+export function volumeCaveDecorCandidates(world,position,cache=null,revision=world.editSequence??0){
  const out=[],depth=volumeDepth(world,position),preload=depth<45?900:580;
+ cache?.begin(world,revision);
  const add=(id,center,extent,kindHint)=>{
   if(vlength(vsub(center,position))>preload)return;
-  const frame=planetTangentBasis(center),r=hash(id,world.seed),count=2+Math.floor(r*2);
-  for(let i=0;i<count;i++){
-   const key=id+':'+i,a=(i/count+r)*Math.PI*2,l=extent*(.55+hash(key,world.seed^0x98b)*.25);
-   const p=vadd(center,vadd(vscale(frame.right,Math.cos(a)*l),vscale(frame.forward,Math.sin(a)*l))),support=floor(world,p),point=support?.point;
-   if(!point||volumeDepth(world,point)<25||vlength(vsub(point,position))>preload-15)continue;
-   // The shallow throat is a recognizable route, not a row of large props
-   // across the approach. Plants and scree keep their genuine side support.
-   const entry=world.entrances.find(e=>e.entry&&vlength(vsub(e.surface,point))<240);
-   if(entry){const q=vsub(point,entry.surface),along=vdot(q,entry.entry.forward)/entry.entry.lengthScale,across=vdot(q,entry.entry.side)/entry.entry.lengthScale;if(along>-100&&along<145&&Math.abs(across)<29)continue;}
-   const mineral=volumeGeology(world,vadd(point,vscale(vnorm(point),-3)));
-   const biome=caveBiomeAt(world,point),profile=VOLUME_CAVE_BIOMES[biome],roll=hash(key,world.seed^0x11);
-   const type=kindHint??(roll>.22?profile.flora:mineral==='stone'||mineral==='ore'?'shale':'mineral');
-   out.push({id:key,point,normal:support.normal,type,mineral,biome,seed:r+i*.79});
-  }
+  const make=()=>{
+   const result=[],frame=planetTangentBasis(center),r=hash(id,world.seed),count=2+Math.floor(r*2);
+   for(let i=0;i<count;i++){
+    const key=id+':'+i,a=(i/count+r)*Math.PI*2,l=extent*(.55+hash(key,world.seed^0x98b)*.25);
+    const p=vadd(center,vadd(vscale(frame.right,Math.cos(a)*l),vscale(frame.forward,Math.sin(a)*l))),support=floor(world,p),point=support?.point;
+    if(!point)continue;const supportDepth=volumeDepth(world,point);if(supportDepth<25)continue;
+    // The shallow throat is a recognizable route, not a row of large props
+    // across the approach. Plants and scree keep their genuine side support.
+    const entry=world.entrances.find(e=>e.entry&&vlength(vsub(e.surface,point))<240);
+    if(entry){const q=vsub(point,entry.surface),along=vdot(q,entry.entry.forward)/entry.entry.lengthScale,across=vdot(q,entry.entry.side)/entry.entry.lengthScale;if(along>-100&&along<145&&Math.abs(across)<29)continue;}
+    const mineral=volumeGeology(world,vadd(point,vscale(vnorm(point),-3)));
+    const biome=caveBiomeAt(world,point),profile=VOLUME_CAVE_BIOMES[biome],roll=hash(key,world.seed^0x11);
+    const type=kindHint??(roll>.22?profile.flora:mineral==='stone'||mineral==='ore'?'shale':'mineral');
+    result.push({id:key,point,normal:support.normal,type,mineral,biome,seed:r+i*.79,supportDepth});
+   }
+   return result;
+  };
+  for(const candidate of cache?cache.get(id,make):make()){const distance=vlength(vsub(candidate.point,position));if(distance<=preload-15)out.push({candidate,distance});}
  };
  for(const mouth of world.entrances){
   if(depth<45&&vlength(vsub(mouth.surface,position))>preload+160)continue;
@@ -42,7 +58,7 @@ export function volumeCaveDecorCandidates(world,position){
 
  }
  if(depth>=20)for(const h of volumeHabitats(world,position,530))add(h.id,h.center,h.radius*.73);
- return out.sort((a,b)=>vlength(vsub(a.point,position))-vlength(vsub(b.point,position))).slice(0,80);
+ return out.sort((a,b)=>a.distance-b.distance).slice(0,80).map(({candidate})=>({...candidate,point:[...candidate.point],normal:[...candidate.normal]}));
 }
 export function paintVolumeCaveDecor(view,p){
  const g=new PixelBrush(view),r=p.seed;
@@ -97,20 +113,20 @@ export function caveDecorApertureFactor(cut,connected,rootRayVisible){
  return connected&&rootRayVisible?1:1-volumeConnectedMaskBlend(cut);
 }
 export function attachVolumeCaveDecor(scene,state){
- const pool=new Map(),physicalVisibility=createCaveDecorVisibility(state.world);let anchor=null,revision=-1,lastBand=null,lastDraw=performance.now();
+ const pool=new Map(),physicalVisibility=createCaveDecorVisibility(state.world),candidateCache=createVolumeCaveDecorCandidateCache();let anchor=null,revision=-1,lastBand=null,lastDraw=performance.now();
  state.drawCaveDecor=()=>{
   const player=state.actor.position,depth=volumeDepth(state.world,player),now=performance.now(),dt=Math.max(0,Math.min(90,now-lastDraw));lastDraw=now;
   const rev=state.worldEditRevision??state.world.edits.size,band=depth<20?0:depth<45?1:2;
   if(!anchor||vlength(vsub(player,anchor))>95||rev!==revision||band!==lastBand){
    anchor=[...player];revision=rev;lastBand=band;const next=new Map();
-   for(const p of volumeCaveDecorCandidates(state.world,player)){const old=pool.get(p.id),artKey=[p.id,p.type,p.biome,p.mineral].join(':');if(!old){next.set(p.id,{...p,artKey,raster:rasterCaveBillboard(p,paintVolumeCaveDecor),opacity:0});}else{const artChanged=old.artKey!==artKey;Object.assign(old,p,{artKey,retiring:false});if(artChanged)old.raster=rasterCaveBillboard(p,paintVolumeCaveDecor);pool.delete(p.id);next.set(p.id,old);}}
+   for(const p of volumeCaveDecorCandidates(state.world,player,candidateCache,rev)){const old=pool.get(p.id),artKey=[p.id,p.type,p.biome,p.mineral].join(':');if(!old){next.set(p.id,{...p,artKey,raster:rasterCaveBillboard(p,paintVolumeCaveDecor),opacity:0});}else{const artChanged=old.artKey!==artKey;Object.assign(old,p,{artKey,retiring:false});if(artChanged)old.raster=rasterCaveBillboard(p,paintVolumeCaveDecor);pool.delete(p.id);next.set(p.id,old);}}
    for(const [id,p] of pool){p.retiring=true;next.set(id,p);}pool.clear();for(const [id,p] of next)pool.set(id,p);
   }
   physicalVisibility.begin(state.camera,rev,now);const lights=[],billboards=[];let visibleCount=0,entranceVisible=0,maximumAlpha=0,rejectedBySection=0,rejectedByRock=0;const types={};
   for(const [id,p] of pool){
    const q=projectPlanetPoint(state.camera,p.point),d=vlength(vsub(p.point,player)),shallow=state.camera.cutaway<.70;
    const nearScreen=q&&q.x>=-65&&q.x<=state.camera.width+65&&q.y>=-65&&q.y<=state.camera.height+65;
-   const suitable=nearScreen&&!p.retiring&&d<850&&Math.abs(volumeDepth(state.world,p.point)-depth)<(shallow?155:110);
+   const suitable=nearScreen&&!p.retiring&&d<850&&Math.abs(p.supportDepth-depth)<(shallow?155:110);
    // Reject only unrelated stacked chambers, not pieces behind walls.
    // Terrain fragments in the same pass determine the actual silhouette.
    const aperture=state.renderer.aperture,xy=!state.camera.interior&&aperture?.roof&&state.camera.cutaway>WALK_MASK_START?caveSectionCoordinates(aperture,p.point):null;
@@ -137,7 +153,7 @@ export function attachVolumeCaveDecor(scene,state){
    }
   }
   state.caveBillboards=billboards;
-  state.caveDecorMetrics={prepared:pool.size,visible:visibleCount,entranceVisible,maximumAlpha,rejectedBySection,rejectedByRock,physicalVisibility:physicalVisibility.metrics,types};
+  state.caveDecorMetrics={prepared:pool.size,visible:visibleCount,entranceVisible,maximumAlpha,rejectedBySection,rejectedByRock,physicalVisibility:physicalVisibility.metrics,candidateCache:candidateCache.metrics,types};
   return lights.sort((a,b)=>a.d-b.d).slice(0,5);
  };
  scene.events.once('shutdown',()=>{pool.clear();state.caveBillboards=[];});
