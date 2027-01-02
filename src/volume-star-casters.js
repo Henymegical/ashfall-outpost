@@ -17,16 +17,38 @@ export function volumeNaturalShadowHull(point,p,out=[]){
  for(let k=0;k<8;k++){const a=k*Math.PI/4,b=(k+1)*Math.PI/4,E=at(a,baseRadius,-4),F=at(b,baseRadius,-4),A=at(a,radius*.37,low),B=at(b,radius*.37,low),C=at(a,radius,mid),D=at(b,radius,mid);out.push(...E,...A,...F,...F,...A,...B,...A,...C,...B,...B,...C,...D,...C,...top,...D);}
  return out;
 }
+// Keep independent caster meshes so a moving selection, or one edited ground
+// anchor, does not transform every unchanged object back into world space.
+const same3=(a,b)=>a&&b&&a[0]===b[0]&&a[1]===b[1]&&a[2]===b[2];
+const sameAxes=(a,b)=>a&&b&&same3(a.chartX,b.chartX)&&same3(a.chartY,b.chartY)&&same3(a.up,b.up);
+function nearestCasters(source,position,radius,max,accept,pointFor){
+ const px=position[0],py=position[1],pz=position[2],limit=radius*radius,candidates=[];
+ for(const p of source){if(!accept(p))continue;const point=pointFor(p);if(!point)continue;const x=point[0]-px,y=point[1]-py,z=point[2]-pz,dist=x*x+y*y+z*z;if(dist<limit)candidates.push({p,dist});}
+ candidates.sort((a,b)=>a.dist-b.dist);return candidates.slice(0,max);
+}
 export function createVolumeStarCasters(){
- const models=new Map();let frame=null,at=-Infinity,signature='',revision=0,positions=new Float32Array(0);
+ const models=new Map(),geometry=new WeakMap();let frame=null,at=-Infinity,signature='',revision=0,worldAt=null,positions=new Float32Array(0);
+ const mesh=(p,point,basis,shape,natural)=>{
+  const old=geometry.get(p);if(old&&old.shape===shape&&same3(old.point,point)&&(natural||sameAxes(old.basis,basis)))return old.vertices;
+  let vertices;
+  if(natural)vertices=new Float32Array(volumeNaturalShadowHull(point,p));
+  else{
+   if(!basis)return null;
+   if(!models.has(shape)){if(models.size>100)models.clear();models.set(shape,buildingMeshModel(p.kind,p.w,p.h,{bodyDir:p.dir}));}const model=models.get(shape);if(!model)return null;
+   const v=model.vertices;vertices=new Float32Array(v.length/7*3);for(let i=0,j=0;i<v.length;i+=7,j+=3)vertices.set(volumeModelPoint(point,basis,v.subarray(i,i+3)),j);
+  }
+  geometry.set(p,{shape,point:[...point],basis:basis?{chartX:[...basis.chartX],chartY:[...basis.chartY],up:[...basis.up]}:null,vertices});return vertices;
+ };
  return (time,position,units,nature,anchor,axes,worldRevision)=>{
-  if(frame&&time-at<650&&vlength(vsub(frame,position))<80)return {positions,revision};at=time;frame=[...position];
-  const buildings=units.filter(p=>p.hp!==0&&p.kind!=='belt'&&p.kind!=='deposit').map(p=>({p,point:p.volumeApprox??anchor(p)})).filter(({point})=>vlength(vsub(point,position))<1050).sort((a,b)=>vlength(vsub(a.point,position))-vlength(vsub(b.point,position))).slice(0,160);
-  const flora=[...nature].filter(p=>p.hp!==0&&['tree','crystal','rock'].includes(p.kind)&&(p.volumeApprox??p.volumeLastPoint)).map(p=>({p,point:p.volumeApprox??p.volumeLastPoint})).filter(({point})=>vlength(vsub(point,position))<800).sort((a,b)=>vlength(vsub(a.point,position))-vlength(vsub(b.point,position))).slice(0,200);
+  if(frame&&worldAt===worldRevision&&time-at<650&&vlength(vsub(frame,position))<80)return {positions,revision};at=time;frame=[...position];worldAt=worldRevision;
+  const buildings=nearestCasters(units,position,1050,160,p=>p.hp!==0&&p.kind!=='belt'&&p.kind!=='deposit',p=>p.volumeApprox??anchor(p));
+  const flora=nearestCasters(nature,position,800,200,p=>p.hp!==0&&['tree','crystal','rock'].includes(p.kind),p=>p.volumeApprox??p.volumeLastPoint);
   const stable=(a,b)=>a.p.x-b.p.x||a.p.y-b.p.y||a.p.kind.localeCompare(b.p.kind);buildings.sort(stable);flora.sort(stable);
-  const next=worldRevision+'|'+buildings.concat(flora).map(({p})=>[p.kind,p.x,p.y,p.dir,p.w,p.h,p.volumeGroundRevision].join(':')).join('|');if(next===signature)return {positions,revision};signature=next;const vertices=[];
-  for(const {p} of buildings){const point=anchor(p),basis=axes(p,point);if(!basis)continue;const key=[p.kind,p.w,p.h,p.dir].join(':');if(!models.has(key)){if(models.size>100)models.clear();models.set(key,buildingMeshModel(p.kind,p.w,p.h,{bodyDir:p.dir}));}const model=models.get(key);if(!model)continue;const v=model.vertices;for(let i=0;i<v.length;i+=7)vertices.push(...volumeModelPoint(point,basis,v.subarray(i,i+3)));}
-  for(const {p} of flora)volumeNaturalShadowHull(p.volumeRetireAnchor??anchor(p),p,vertices);
-  positions=new Float32Array(vertices);revision++;return {positions,revision};
+  const next=worldRevision+'|'+buildings.concat(flora).map(({p})=>[p.kind,p.x,p.y,p.dir,p.w,p.h,p.artHeight,p.volumeGroundRevision].join(':')).join('|');if(next===signature)return {positions,revision};signature=next;
+  const chunks=[];let total=0;const keep=verts=>{if(verts){chunks.push(verts);total+=verts.length;}};
+  for(const {p} of buildings){const point=anchor(p),basis=axes(p,point);keep(mesh(p,point,basis,[p.kind,p.w,p.h,p.dir].join(':'),false));}
+  for(const {p} of flora)keep(mesh(p,p.volumeRetireAnchor??anchor(p),null,[p.kind,p.w,p.artHeight].join(':'),true));
+  positions=new Float32Array(total);let offset=0;for(const vertices of chunks){positions.set(vertices,offset);offset+=vertices.length;}
+  revision++;return {positions,revision};
  };
 }
