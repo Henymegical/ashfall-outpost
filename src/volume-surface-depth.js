@@ -132,7 +132,7 @@ export function createVolumeSurfaceDepthProjector(camera,point,normal){
 // interpolation on a curved uneven surface can cut through a shallow hill.
 // Find the nearby air/rock boundary just for the cosmetic actor anchor. Never
 // move the server actor or tunnel a visual through a remote foreground ridge.
-export function volumeFaunaVisualSupport(world,point,maxLift=18){const up=vnorm(point),target=-2.2,at=h=>sampleVolumeDensity(world,vadd(point,vscale(up,h)));if(at(0)<=target)return point;let hi=4;while(hi<maxLift&&at(hi)>target)hi=Math.min(maxLift,hi*2);if(at(hi)>target)return point;let lo=0;for(let i=0;i<7;i++){const m=(lo+hi)/2;if(at(m)>target)lo=m;else hi=m;}return vadd(point,vscale(up,hi));}
+export function volumeFaunaVisualSupport(world,point,maxLift=18,density=sampleVolumeDensity){const up=vnorm(point),target=-2.2,at=h=>density(world,vadd(point,vscale(up,h)));if(at(0)<=target)return point;let hi=4;while(hi<maxLift&&at(hi)>target)hi=Math.min(maxLift,hi*2);if(at(hi)>target)return point;let lo=0;for(let i=0;i<7;i++){const m=(lo+hi)/2;if(at(m)>target)lo=m;else hi=m;}return vadd(point,vscale(up,hi));}
 // An animal is a body of nonzero radius, not an infinitely thin tree card.
 // A small physical thickness in camera depth keeps its own support surface
 // from shearing the low torso into scanlines. The separate hillside depth

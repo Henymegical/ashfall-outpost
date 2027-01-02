@@ -1,3 +1,4 @@
+import {createVolumeFaunaVisibility,volumeFaunaArtAnchor} from './volume-fauna-visibility.js';
 import {createVolumeCombatOcclusion} from './volume-combat-occlusion.js';
 import {volumeStarTint,starTintHex} from './volume-star-visual.js';
 import {createVolumeFaunaPoseView} from './volume-fauna-pose.js';
@@ -22,7 +23,7 @@ import {placeActor} from './primitives.js';
 
 const clamp=(v,l=0,h=1)=>Math.max(l,Math.min(h,v));
 export function attachVolumeCombatVisual(scene,state){
- const enemyViews=new Map(),fx=scene.add.graphics().setDepth(18520),world=state.world,actor=state.actor,overlaySight=createVolumeCombatOcclusion(world);
+ const enemyViews=new Map(),fx=scene.add.graphics().setDepth(18520),world=state.world,actor=state.actor,overlaySight=createVolumeCombatOcclusion(world),faunaSight=createVolumeFaunaVisibility(world);
  let latest={},shots={},serverClock=0,lastAt=0;const projectileMotion=new Map();state.turretVisuals=new Map();
  state.resetCombat=()=>{for(const v of enemyViews.values())v.destroy();enemyViews.clear();projectileMotion.clear();state.turretVisuals.clear();latest={};shots={};serverClock=0;lastAt=0;fx.clear();};
  state.syncCombat=s=>{
@@ -111,12 +112,16 @@ export function attachVolumeCombatVisual(scene,state){
   }
  }
  state.drawCombat=(time,dt)=>{
-  fx.clear();state.combatWarning=null;let warningDistance=Infinity;overlaySight.begin(state.camera,state.worldEditRevision??0,time);const clock=serverClock+Math.min(90,performance.now()-lastAt),actorDepth=state.frameDepth??volumeDepth(world,actor.position);let surfaceVisible=0,farVisible=0,transitioning=0,farFog=0,surfaceDepthActors=0,poseUploads=0,poseUploadBytes=0,poseUploadMs=0;
-  for(const [id,v] of enemyViews){
+  fx.clear();state.combatWarning=null;let warningDistance=Infinity;overlaySight.begin(state.camera,state.worldEditRevision??0,time);faunaSight.begin(state.camera,state.worldEditRevision??0,time);const clock=serverClock+Math.min(90,performance.now()-lastAt),actorDepth=state.frameDepth??volumeDepth(world,actor.position);let surfaceVisible=0,farVisible=0,transitioning=0,farFog=0,surfaceDepthActors=0,poseUploads=0,poseUploadBytes=0,poseUploadMs=0;
+  const ordered=state.camera.interior?[...enemyViews].map(entry=>{const p=entry[1].volumePosition,x=p[0]-actor.position[0],y=p[1]-actor.position[1],z=p[2]-actor.position[2];return {entry,d:x*x+y*y+z*z};}).sort((a,b)=>a.d-b.d).map(x=>x.entry):enemyViews;
+  for(const [id,v] of ordered){
    const e=latest[id]??v.volumeLast;if(!e)continue;const retired=v.retiredAt!==undefined;if(retired&&(v.volumeVisibilityAlpha<.01||time-v.retiredAt>1600)){v.destroy();enemyViews.delete(id);continue;}
    const response=1-Math.exp(-dt/65);v.volumePosition=vadd(v.volumePosition,vscale(vsub(e.position,v.volumePosition),response));v.volumeWalkPhase=(v.volumeWalkPhase??e.walkPhase??0)+((e.walkPhase??0)-(v.volumeWalkPhase??e.walkPhase??0))*response;
-   const rawPosition=v.volumePosition;let position=rawPosition;
-   if(!e.cave){const rev=state.worldEditRevision??0,old=v.volumeGroundSupport;if(!old||old.rev!==rev||vlength(vsub(old.raw,rawPosition))>2.5){const lifted=volumeFaunaVisualSupport(world,rawPosition);v.volumeGroundSupport={raw:[...rawPosition],lift:vlength(vsub(lifted,rawPosition)),rev};}position=vadd(rawPosition,vscale(vnorm(rawPosition),v.volumeGroundSupport.lift));}v.volumeRenderPosition=position;
+   const rawPosition=v.volumePosition,rev=state.worldEditRevision??0,oldSupport=v.volumeGroundSupport;let position=rawPosition;
+   if(!oldSupport||oldSupport.rev!==rev||oldSupport.cave!==e.cave||vlength(vsub(oldSupport.raw,rawPosition))>(e.cave?1.5:2.5)){
+    const support=e.cave?volumeFaunaArtAnchor(world,rawPosition,18):{lift:vlength(vsub(volumeFaunaVisualSupport(world,rawPosition),rawPosition)),valid:true};
+    v.volumeGroundSupport={raw:[...rawPosition],rev,cave:e.cave,...support};
+   }position=vadd(rawPosition,vscale(vnorm(rawPosition),v.volumeGroundSupport.lift));v.volumeRenderPosition=position;
    const distance=vlength(vsub(position,actor.position)),projection=project(position),q=projection&&e.cave&&state.camera.interior&&!state.camera.physicalDolly?{...projection,scale:Math.min(projection.scale,CAVE_CREATURES[e.kind]?.boss?Math.min(3.5,(state.avatarScale??2.3)*1.3):Math.min(3.3,(state.avatarScale??2.3)*1.4))}:projection;
    const far=e.cave?760:Math.min(2600,state.natureRange?.fadeEnd??2100),start=far-(e.cave?130:380),within=Boolean(q)&&distance<far+120&&q.x>=-160&&q.y>=-160&&q.x<=state.camera.width+160&&q.y<=state.camera.height+160&&Math.abs(volumeDepth(world,position)-actorDepth)<=125;
    // The top-down surface camera sees wildlife beyond the actor's ground-level
@@ -127,12 +132,13 @@ export function attachVolumeCombatVisual(scene,state){
     const type=e.attackType,warning=type==='resonance-inner'?'Хранитель · внутренняя волна — отойди':type==='resonance-outer'?'Хранитель · внешняя волна — к центру или за кольцо':e.kind==='crusher'&&type==='charge'?'Крушитель · рывок — уйди с линии':e.kind==='prism'&&type==='spore'?'Огранник · споры — уклонись':null;
     if(warning){state.combatWarning=warning;warningDistance=distance;}
    }
+   const radius=e.cave?(CAVE_CREATURES[e.kind]?.radius??10):surfaceProfile(e.kind).bodyRadius,bodyClear=!e.cave||v.volumeGroundSupport.valid&&(!state.camera.interior||within&&v.volumeVisible&&faunaSight.visible(v,position,radius,Boolean(state.surfaceDepthReady&&state.renderer.surfaceDepthGeometry?.cave)));
    const aperture=!e.cave||state.renderer.isSectionVisible(vadd(position,vscale(vnorm(position),12)),state.camera),horizon=e.cave?1:volumeHorizonFade(vdot(vnorm(position),vsub(state.camera.eye,position))),layer=e.cave?1-volumeSurfaceFade(state.camera.cutaway):volumeExteriorFade(state.camera.cutaway);
-   const target=within&&v.volumeVisible&&aperture&&!retired?volumeDistanceFade(distance,start,far)*horizon*layer:0,now=performance.now(),fadeDt=Math.min(100,Math.max(0,now-(v.fadeAt??now-16)));v.fadeAt=now;
+   const target=within&&v.volumeVisible&&aperture&&bodyClear&&!retired?volumeDistanceFade(distance,start,far)*horizon*layer:0,now=performance.now(),fadeDt=Math.min(100,Math.max(0,now-(v.fadeAt??now-16)));v.fadeAt=now;
    v.volumeVisibilityAlpha=volumeEaseVisibility(v.volumeVisibilityAlpha??0,target,fadeDt*.65);
    // A negative target means fade; it must not also hard-hide the sprite.
    // Only the actual viewport bounds may reject it immediately.
-   if(!q||v.volumeVisibilityAlpha<.015||q.x< -160||q.y< -160||q.x>state.camera.width+160||q.y>state.camera.height+160){v.setVisible(false);continue;}
+   if(!bodyClear||!q||v.volumeVisibilityAlpha<.015||q.x< -160||q.y< -160||q.x>state.camera.width+160||q.y>state.camera.height+160){v.setVisible(false);continue;}
    v.setVisible(true).setAlpha(v.volumeVisibilityAlpha);const fog=e.cave?0:volumeFogAt(state,position);v.volumeStarTint=e.cave?(state.caveExposure?.sample(v,position,12)??[1,1,1]):volumeStarTint(position,state.camera.starDirection,0,state.starExposure?.sample(v,position,12)??1,state.surfaceLightField);v.volumeStarAir=state.camera.starAir;if(v.uploadFaunaPose){v.setTint(starTintHex(v.volumeStarTint));applyVolumeImageFog(v,fog);}else applyVolumeGraphicsFog(v,fog);applyVolumeGraphicsFog(fx,fog);const direction=screenDirection(position,e.direction),aim=screenDirection(position,e.aim),charge=e.phase==='windup'?clamp((clock-e.windupStart)/Math.max(1,e.windupUntil-e.windupStart)):0,impact=clamp((e.flashUntil-clock)/180);
    if(e.cave){
     placeActor(v,{x:q.x,y:q.y},null,impact>0,{species:e.kind,time,direction,moving:e.moving,gait:e.moving?1:0,walkPhase:v.volumeWalkPhase,attack:charge,brace:charge,dash:e.phase==='charge'?1:0,forage:e.phase==='forage',impact,exposed:clock<e.exposedUntil?1:0,fury:e.health<e.maxHp/2});
@@ -145,8 +151,8 @@ export function attachVolumeCombatVisual(scene,state){
     // Cave fauna must composite the same live procedural pixel pose before
     // the terrain-depth pass, just like exterior fauna and the explorer.
     // Independent Graphics scanlines can fragment in the depth pipeline.
-    const radius=CAVE_CREATURES[e.kind]?.radius??10;
-    if(v.uploadFaunaPose)bindVolumeSurfaceDepthSprite(v,state,position,vnorm(position),q,radius);else bindVolumeSurfaceDepthGraphics(v,state,position,q,vnorm(position),radius);
+    if(!v.volumeSupportPoint||v.volumeSupportRevision!==rev||vlength(vsub(v.volumeSupportPoint,position))>3){v.volumeSupportPoint=[...position];v.volumeSupportRevision=rev;v.volumeSupportNormal=volumeSurfaceSupportNormal(world,position);}
+    if(v.uploadFaunaPose)bindVolumeSurfaceDepthSprite(v,state,position,v.volumeSupportNormal,q,radius);else bindVolumeSurfaceDepthGraphics(v,state,position,q,v.volumeSupportNormal,radius);
    }else {if(v.volumeDepthGraphicsInput)v.volumeDepthGraphicsInput=null;if(v.volumeSurfaceDepthInput)v.volumeSurfaceDepthInput=null;}
    if(v.visible&&!e.cave){surfaceVisible++;farVisible=Math.max(farVisible,distance);farFog=Math.max(farFog,fog);}if(v.visible&&v.volumeVisibilityAlpha>.015&&v.volumeVisibilityAlpha<.985)transitioning++;
    if(!retired&&v.volumeVisibilityAlpha>.4)drawTell(v,e,position,clock);
@@ -169,7 +175,7 @@ export function attachVolumeCombatVisual(scene,state){
    if(p.kind==='spore'||p.kind==='prism-spore'){const prism=p.kind==='prism-spore';fx.lineStyle(5,prism?0x9972c7:0x71a879,.25).lineBetween(a.x,a.y,b.x,b.y);fx.fillStyle(prism?0xc1a6f1:0x9fe0a2,.16).fillCircle(b.x,b.y,8);fx.fillStyle(prism?0xbca3e8:0x83c68a,.9).fillCircle(b.x,b.y,3.8);fx.fillStyle(prism?0xe8dfff:0xe4f6b9,1).fillRect(b.x-1,b.y-1,2.4,2.4);}
    else{fx.lineStyle(3,0xf2bc73,.3).lineBetween(a.x,a.y,b.x,b.y);fx.lineStyle(1.5,0xffe6ba,.95).lineBetween(a.x,a.y,b.x,b.y);}
   }
-  state.combatMetrics.overlay=overlaySight.metrics;
+  state.combatMetrics.overlay=overlaySight.metrics;state.combatMetrics.faunaSight=faunaSight.metrics;
  };
  state.combatOverlayMetrics=()=>overlaySight.metrics;
  state.aimEnemy=pointer=>{
