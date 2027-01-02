@@ -1,3 +1,4 @@
+import {createVolumeDepthBufferCache} from './volume-depth-buffer-cache.js';
 import {volumeLocalCameraApertureGLSL,volumeLocalCameraApertureUniforms,createVolumeCameraMaskTexture} from './volume-local-camera-aperture.js';
 import {volumeClipDepthGLSL,volumeBackdropDepthRange} from './volume-projection-depth.js';
 import {volumeLodSeamGLSL,volumePreparedMouthGLSL} from './volume-lod-seam.js';
@@ -80,7 +81,7 @@ export function createVolumeSurfaceDepthPass(scene,state){
  const program=makeDepthProgram(gl,fragment);let opaqueProgram=null,opaqueAttr=-1,opaqueLens=null;try{opaqueProgram=makeDepthProgram(gl,opaqueFragment);opaqueAttr=gl.getAttribLocation(opaqueProgram,'aPosition');opaqueLens=Object.fromEntries(lensNames.map(k=>[k,gl.getUniformLocation(opaqueProgram,'u'+k)]));}catch(e){if(opaqueProgram)gl.deleteProgram(opaqueProgram);opaqueProgram=null;console.warn('Opaque depth optimization fallback',e.message);}
  const attr=gl.getAttribLocation(program,'aPosition'),u=Object.fromEntries(['Eye','View','Right','Up','Size','Scale','Near','Far','Distance','Perspective','Mode','MouthCuts','CameraAperture','CameraApertureAxis','CameraMask','CameraMaskTexture','EditedChunks','Player','MeshFade','ChunkMin','ChunkEdgeLow','ChunkEdgeHigh','Cut','Depth','Cutaway','Roof','SectionCenter','CutSlope','CutRear','CavePass','WalkSection','SectionRoof','SectionBase','SectionSide','SectionStep','SectionRadial','SectionRight','SectionForward'].map(k=>[k,gl.getUniformLocation(program,k==='MouthCuts'?'uMouthCuts[0]':k==='EditedChunks'?'uEditedChunks[0]':'u'+k)]));
  let starShadow=null;try{starShadow=createVolumeStarShadowMap(gl,{preserveTarget:true});}catch(e){console.warn('Star shadow receiver fallback',e.message);}state.phaserStarShadow=starShadow;const localField=createSurfaceLightTexture(gl);state.phaserSurfaceLight=localField;
- const cache=new Map(),orePacket=createVolumeOreDepthPacket();let frame=0,oreBuffer=gl.createBuffer(),oreRevision=-1,roofSource=null;const roofTexture=gl.createTexture();gl.activeTexture(gl.TEXTURE2);gl.bindTexture(gl.TEXTURE_2D,roofTexture);gl.texImage2D(gl.TEXTURE_2D,0,gl.RGBA,1,1,0,gl.RGBA,gl.UNSIGNED_BYTE,new Uint8Array([127,0,0,255]));gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MIN_FILTER,gl.LINEAR);gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MAG_FILTER,gl.LINEAR);gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_WRAP_S,gl.CLAMP_TO_EDGE);gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_WRAP_T,gl.CLAMP_TO_EDGE);gl.activeTexture(gl.TEXTURE0);
+ const cache=createVolumeDepthBufferCache(gl),orePacket=createVolumeOreDepthPacket();let frame=0,oreBuffer=gl.createBuffer(),oreRevision=-1,roofSource=null;const roofTexture=gl.createTexture();gl.activeTexture(gl.TEXTURE2);gl.bindTexture(gl.TEXTURE_2D,roofTexture);gl.texImage2D(gl.TEXTURE_2D,0,gl.RGBA,1,1,0,gl.RGBA,gl.UNSIGNED_BYTE,new Uint8Array([127,0,0,255]));gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MIN_FILTER,gl.LINEAR);gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MAG_FILTER,gl.LINEAR);gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_WRAP_S,gl.CLAMP_TO_EDGE);gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_WRAP_T,gl.CLAMP_TO_EDGE);gl.activeTexture(gl.TEXTURE0);
  const cameraMaskTexture=createVolumeCameraMaskTexture(gl);
  const pre=scene.add.graphics().setDepth(-20000).setName('volume-terrain-depth-prepass');
  pre.renderWebGL=(r)=>{
@@ -91,7 +92,7 @@ export function createVolumeSurfaceDepthPass(scene,state){
   r.pipelines.clear();
   try{
    gl.depthRange(0,1);localField.update(state.surfaceLightField);const shadow=state.renderer.shadowGeometry;if(starShadow&&shadow){
-    const candidates=function*(){for(const m of shadow.meshes){if(!m.positions?.length||!starShadowChunkIntersects(shadow.frame,m.center))continue;let b=cache.get(m.positions);if(!b){b={buffer:gl.createBuffer(),frame};gl.bindBuffer(gl.ARRAY_BUFFER,b.buffer);gl.bufferData(gl.ARRAY_BUFFER,m.positions,gl.STATIC_DRAW);cache.set(m.positions,b);uploads++;}b.frame=frame;yield {center:m.center,count:m.positions.length/3,buffers:[b.buffer]};}};
+    const candidates=function*(){for(const m of shadow.meshes){if(!m.positions?.length||!starShadowChunkIntersects(shadow.frame,m.center))continue;const b=cache.use(m.positions,frame);if(b.uploaded)uploads++;yield {center:m.center,count:m.positions.length/3,buffers:[b.buffer]};}};
     const target=r.currentFramebuffer;
     // Phaser knows its current render target. Avoid reading GPU state back
     // just to restore it; reset its own scissor for narrow/mobile viewports.
@@ -104,7 +105,7 @@ export function createVolumeSurfaceDepthPass(scene,state){
    if(g.walk){const {aperture:a,pixels}=g.walk;if(roofSource!==a&&pixels){gl.texImage2D(gl.TEXTURE_2D,0,gl.RGBA,a.side,a.side,0,gl.RGBA,gl.UNSIGNED_BYTE,pixels);roofSource=a;uploads++;}gl.uniform1f(u.SectionBase,a.base);gl.uniform1f(u.SectionSide,a.side);gl.uniform1f(u.SectionStep,a.step);gl.uniform3fv(u.SectionRadial,a.radial);gl.uniform3fv(u.SectionRight,a.right);gl.uniform3fv(u.SectionForward,a.forward);}gl.activeTexture(gl.TEXTURE0);
    const cut=g.renderCutaway??c.cutaway??0,selectDepthProgram=opaque=>{if(opaque===opaqueBound)return;gl.disableVertexAttribArray(boundAttr);opaqueBound=opaque;boundAttr=opaque?opaqueAttr:attr;gl.useProgram(opaque?opaqueProgram:program);if(opaque)bindDepthLens(gl,opaqueLens,c);};
    for(const m of g.meshes){
-    if(!m.positions?.length)continue;let b=cache.get(m.positions);if(!b){b={buffer:gl.createBuffer(),frame};gl.bindBuffer(gl.ARRAY_BUFFER,b.buffer);gl.bufferData(gl.ARRAY_BUFFER,m.positions,gl.STATIC_DRAW);cache.set(m.positions,b);uploads++;}b.frame=frame;
+    if(!m.positions?.length)continue;const b=cache.use(m.positions,frame);if(b.uploaded)uploads++;
     const opaque=Boolean(opaqueProgram)&&volumeOpaqueDepthEligible(m.mode,cut,g.walk,cameraAperture,g.cameraMask);selectDepthProgram(opaque);
     gl.bindBuffer(gl.ARRAY_BUFFER,b.buffer);gl.enableVertexAttribArray(boundAttr);gl.vertexAttribPointer(boundAttr,3,gl.FLOAT,false,0,0);if(opaque)opaqueDrawCalls++;else{gl.uniform1f(u.Mode,m.mode);gl.uniform1f(u.MeshFade,m.fade);if(m.seam){gl.uniform3fv(u.ChunkMin,m.seam.min);gl.uniform3fv(u.ChunkEdgeLow,m.seam.low);gl.uniform3fv(u.ChunkEdgeHigh,m.seam.high);}}
     if(m.mode>.5&&m.mode<1.5){gl.enable(gl.CULL_FACE);gl.cullFace(gl.BACK);gl.depthRange(...volumeBackdropDepthRange(c));try{gl.drawArrays(gl.TRIANGLES,0,m.positions.length/3);}finally{gl.depthRange(0,1);}}else{gl.disable(gl.CULL_FACE);gl.drawArrays(gl.TRIANGLES,0,m.positions.length/3);}triangles+=m.positions.length/9;drawCalls++;
@@ -114,12 +115,12 @@ export function createVolumeSurfaceDepthPass(scene,state){
     selectDepthProgram(false);gl.bindBuffer(gl.ARRAY_BUFFER,oreBuffer);if(oreRevision!==ore.revision){gl.bufferData(gl.ARRAY_BUFFER,ore.positions,gl.DYNAMIC_DRAW);oreRevision=ore.revision;uploads++;}
     gl.vertexAttribPointer(attr,3,gl.FLOAT,false,0,0);gl.enableVertexAttribArray(attr);gl.uniform1f(u.Mode,3);gl.disable(gl.CULL_FACE);gl.drawArrays(gl.TRIANGLES,0,ore.positions.length/3);triangles+=oreTriangles;drawCalls++;
    }
-   for(const [data,b] of cache)if(frame-b.frame>180){gl.deleteBuffer(b.buffer);cache.delete(data);}
+   cache.prune(frame,state.renderer.isDepthMeshLive);
    state.surfaceDepthReady=drawCalls>0;if(state.surfaceDepthPipeline){state.surfaceDepthPipeline.surfaceDepthEnabled=state.surfaceDepthReady;state.surfaceDepthPipeline.volumeDepthCamera=c;}
   }finally{gl.depthRange(0,1);gl.disableVertexAttribArray(boundAttr);gl.disable(gl.CULL_FACE);gl.colorMask(true,true,true,true);gl.depthMask(false);gl.disable(gl.DEPTH_TEST);gl.enable(gl.BLEND);r.pipelines.rebind();gl.depthMask(true);}
-  state.surfaceDepthMetrics={active:state.surfaceDepthReady,cave:Boolean(g.cave),triangles,uploads,drawCalls,opaqueDrawCalls,oreTriangles,buffers:cache.size,starShadow:starShadow?.metrics??null,localField:localField.metrics,ms:performance.now()-start};
+  state.surfaceDepthMetrics={active:state.surfaceDepthReady,cave:Boolean(g.cave),triangles,uploads,drawCalls,opaqueDrawCalls,oreTriangles,buffers:cache.size,bufferBytes:cache.bytes,bufferBudgetEvictions:cache.budgetEvictions,starShadow:starShadow?.metrics??null,localField:localField.metrics,ms:performance.now()-start};
  };
- scene.events.once('shutdown',()=>{starShadow?.destroy();localField.destroy();cameraMaskTexture.destroy();state.phaserStarShadow=null;state.phaserSurfaceLight=null;pre.destroy();for(const b of cache.values())gl.deleteBuffer(b.buffer);cache.clear();gl.deleteBuffer(oreBuffer);gl.deleteTexture(roofTexture);gl.deleteProgram(program);if(opaqueProgram)gl.deleteProgram(opaqueProgram);});
+ scene.events.once('shutdown',()=>{starShadow?.destroy();localField.destroy();cameraMaskTexture.destroy();state.phaserStarShadow=null;state.phaserSurfaceLight=null;pre.destroy();cache.destroy();gl.deleteBuffer(oreBuffer);gl.deleteTexture(roofTexture);gl.deleteProgram(program);if(opaqueProgram)gl.deleteProgram(opaqueProgram);});
  return pre;
 }
 // Measured support normal once per actual ground revision, not every frame.

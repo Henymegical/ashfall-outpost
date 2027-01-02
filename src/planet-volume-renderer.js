@@ -1,3 +1,4 @@
+import {createVolumeDepthMeshRegistry} from './volume-depth-buffer-cache.js';
 import {VOLUME_PARTICLE_STRIDE} from './volume-particle-pool.js';
 import {volumeLocalCameraApertureGLSL,volumeLocalCameraApertureUniforms,createVolumeCameraMaskTexture,createVolumeCameraMask,volumeCameraMaskContains} from './volume-local-camera-aperture.js';
 import {volumeClipDepthGLSL,volumeBackdropDepthRange} from './volume-projection-depth.js';
@@ -452,6 +453,10 @@ export function readyMouthCut(center,ready,radius=VOLUME_MOUTH_CUT){
  }
  return cut;
 }
+export function volumeTerrainMeshVisible(camera,center){
+ const rel=vsub(center,camera.eye),z=vdot(rel,camera.view),r=VOLUME_CHUNK*.88,w=camera.distance*(1-(camera.perspective??1))+Math.max(camera.near,z+r)*(camera.perspective??1);
+ return !(z+r<camera.near||z-r>camera.far||Math.abs(vdot(rel,camera.right))>camera.width*w/(2*camera.scale)+r||Math.abs(vdot(rel,camera.up))>camera.height*w/(2*camera.scale)+r);
+}
 export function createVolumeTerrainRenderer(canvas,world){
  const gl=canvas.getContext('webgl',{alpha:false,antialias:false,powerPreference:'high-performance'});if(!gl)throw Error('Для объёмного мира нужен WebGL');
  const starShadow=createVolumeStarShadowMap(gl);let caveShadow;try{caveShadow=createVolumeCaveHeadShadow(gl);}catch(e){console.warn('Cave headlight shadow fallback',e.message);caveShadow=createCaveHeadShadowFallback(gl);}
@@ -469,8 +474,8 @@ export function createVolumeTerrainRenderer(canvas,world){
  const surfaceLightTexture=gl.createTexture();gl.activeTexture(gl.TEXTURE3);gl.bindTexture(gl.TEXTURE_2D,surfaceLightTexture);gl.texImage2D(gl.TEXTURE_2D,0,gl.RGBA,1,1,0,gl.RGBA,gl.UNSIGNED_BYTE,new Uint8Array([0,0,0,255]));gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MIN_FILTER,gl.LINEAR);gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MAG_FILTER,gl.LINEAR);gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_WRAP_S,gl.CLAMP_TO_EDGE);gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_WRAP_T,gl.CLAMP_TO_EDGE);gl.activeTexture(gl.TEXTURE0);let surfaceLightRevision=-1,surfaceLightSize=1,surfaceLightCount=0,surfaceLightUpload=0;
  const attrs=['Position','Normal','Color'].map(k=>gl.getAttribLocation(program,'a'+k));
  const buffer=(data)=>{const b=gl.createBuffer();gl.bindBuffer(gl.ARRAY_BUFFER,b);gl.bufferData(gl.ARRAY_BUFFER,data,gl.STATIC_DRAW);return b;};
- const upload=m=>({count:m.positions.length/3,bytes:m.positions.byteLength+m.normals.byteLength+m.colors.byteLength,buffers:[buffer(m.positions),buffer(m.normals),buffer(m.colors)],revision:m.revision??0,connectivity:m.connectivity??null,aperture:m.aperture??null,positions:m.positions});
- const release=m=>{for(const b of m?.buffers??[])gl.deleteBuffer(b);};
+ const depthRegistry=createVolumeDepthMeshRegistry(),upload=m=>depthRegistry.add({count:m.positions.length/3,bytes:m.positions.byteLength+m.normals.byteLength+m.colors.byteLength,buffers:[buffer(m.positions),buffer(m.normals),buffer(m.colors)],revision:m.revision??0,connectivity:m.connectivity??null,aperture:m.aperture??null,positions:m.positions});
+ const release=m=>{depthRegistry.remove(m);for(const b of m?.buffers??[])gl.deleteBuffer(b);};
  const draw=m=>{if(!m||!m.count)return;for(let i=0;i<3;i++){gl.bindBuffer(gl.ARRAY_BUFFER,m.buffers[i]);gl.enableVertexAttribArray(attrs[i]);gl.vertexAttribPointer(attrs[i],3,i===2?gl.UNSIGNED_BYTE:gl.FLOAT,i===2,0,0);}gl.drawArrays(gl.TRIANGLES,0,m.count);};
  gl.enable(gl.DEPTH_TEST);gl.depthFunc(gl.LEQUAL);gl.clearColor(.115,.125,.16,1);
  const far=upload(farPlanetMesh(world)),mesh=new Map(),previewMeshes=new Map(),desired=new Set(),editedMask=createEditedVolumeMaskCache(),farReadiness=createVolumeReadinessCut(readyVolumeBackdropCut,400,false),mouthReadiness=new WeakMap();let uploadFramePeak=0,uploadFrameBytesPeak=0,uploadDeferred=0,viewPosition=null,sectionVisualPending=false,shadowRevision=0,shadowGeometry=null,shadowMeshesRevision=-1,shadowMeshes=[],activeCut=null,surfaceDepthGeometry=null;let worker=null,pending=null,previewWorker=null,previewPending=null,previewWorkerEpoch=-1,previewWorkerToken=0,scanWorker=null,scanPending=null,scanQueued=null,scanReady=null,scanWorkerEpoch=-1,scanToken=0,scanCount=0,scanDiscarded=0,scanPeak=0,previewPrepared=new Map(),warmIds=[],warmPosition=null,previewSyncCount=0,previewSyncPeak=0,previewWarmHits=0,previewMissIds=[],token=0,epoch=0,closed=false,lastCenter='',serialized=serializePlanetVolume(world),requested=0,received=0,section=null,sectionPosition=null,sectionHeight=null,sectionEpoch=-1,sectionSlope=null,sectionRear=null,sectionPreferWalk=false,ready=new Map(),lastWorkerEpoch=-1,lastPosition=null,syncMeshes=0,uploadPeak=0,sectionWorker=null,sectionPending=null,sectionReady=null,sectionToken=0,sectionWorkerEpoch=-1,mouthPatches=[],cameraPatch=[],patchCamera=null,lastGrazingAt=-Infinity,editPatch=[],editPatchCamera=null,editPatchEpoch=-1;
@@ -632,8 +637,7 @@ export function createVolumeTerrainRenderer(canvas,world){
     gl.depthRange(...volumeBackdropDepthRange(camera));try{draw(far);}finally{gl.depthRange(0,1);}depthMeshes.push({positions:far.positions,mode:1,fade:1});gl.disable(gl.CULL_FACE);}
    if(orbitOnly){surfaceDepthGeometry=null;return;}
    gl.uniform1f(u.Mode,0);const now=performance.now(),showPreview=Boolean(cameraPatch.length&&!camera.interior&&camera.pitch<.48&&camera.cutaway<.06),neighborReady=id=>{const n=mesh.get(id)??(showPreview?previewMeshes.get(id):null);return n?Math.min(1,(now-n.installedAt)/400):0;};for(const [id,m] of [...mesh,...(showPreview?previewMeshes:[])]){
-    const rel=vsub(m.center,camera.eye),z=vdot(rel,camera.view),r=VOLUME_CHUNK*.88,w=camera.distance*(1-(camera.perspective??1))+Math.max(camera.near,z+r)*(camera.perspective??1);
-    if(z+r<camera.near||z-r>camera.far||Math.abs(vdot(rel,camera.right))>camera.width*w/(2*camera.scale)+r||Math.abs(vdot(rel,camera.up))>camera.height*w/(2*camera.scale)+r)continue;
+    if(!volumeTerrainMeshVisible(camera,m.center))continue;
     const fade=Math.min(1,(now-m.installedAt)/400),seam=volumeLodSeam(id,neighborReady);gl.uniform1f(u.MeshFade,fade);gl.uniform3fv(u.ChunkMin,seam.min);gl.uniform3fv(u.ChunkEdgeLow,seam.low);gl.uniform3fv(u.ChunkEdgeHigh,seam.high);draw(m);depthMeshes.push({positions:m.positions,mode:0,fade,seam});
    }gl.uniform1f(u.MeshFade,1);
    if(activeSection){gl.uniform1f(u.Mode,2);draw(section);depthMeshes.push({positions:section.positions,mode:2,fade:1});}
@@ -648,7 +652,7 @@ export function createVolumeTerrainRenderer(canvas,world){
    if(orbit<.62)particleRenderer.render(camera,position,sectionPreparing?null:shownParticles,canvas.height/camera.height,surfaceField,surfaceLightTexture,lights,headActive?lightSource:null,caveShadow);
 
   },
-  get activeCut(){return activeCut;},get shadowGeometry(){return shadowGeometry;},get surfaceDepthGeometry(){return surfaceDepthGeometry;},
+  get activeCut(){return activeCut;},get shadowGeometry(){return shadowGeometry;},get surfaceDepthGeometry(){return surfaceDepthGeometry;},isDepthMeshLive:data=>depthRegistry.has(data),
   get geometryRevision(){return shadowRevision;},get aperture(){return activeCut?.aperture??null;},get notebookAperture(){return section?.aperture??null;},get sectionReady(){return Boolean(activeCut?.ready);},
   isSectionVisible(point,camera,requireOpening=false){
    if(camera.interior)return mesh.has(volumeChunkKey(point));
