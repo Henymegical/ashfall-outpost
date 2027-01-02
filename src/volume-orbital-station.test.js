@@ -26,3 +26,7 @@ test('medical service and installation are physical engineering-terminal actions
  for(const phase of ['arriving','cleared'])assert.equal(orbitalStationActionAllowed(phase,'engineering','medical'),false);
  for(const terminal of ['cargo','nav','dock',null])assert.equal(orbitalStationActionAllowed('docked',terminal,'medical'),false);
 });
+
+test('scientific archive transmission is available only at the physical navigation terminal while docked',()=>{
+ assert.equal(orbitalStationActionAllowed('docked','nav','archive'),true);for(const terminal of ['cargo','engineering','dock',null])assert.equal(orbitalStationActionAllowed('docked',terminal,'archive'),false);for(const phase of ['arriving','cleared'])assert.equal(orbitalStationActionAllowed(phase,'nav','archive'),false);
+});

@@ -70,7 +70,17 @@ const cargoKeys=resourceKeys.filter(k=>k!=='medgel');
 const validManifest=(bag,limit)=>bag!==null&&typeof bag==='object'&&!Array.isArray(bag)&&Object.entries(bag).every(([k,n])=>cargoKeys.includes(k)&&Number.isSafeInteger(n)&&n>0)&&Object.values(bag).reduce((a,b)=>a+b,0)<=limit;
 const total=bag=>Object.values(bag).reduce((a,b)=>a+b,0);
 const validModules=m=>m===undefined||m!==null&&typeof m==='object'&&!Array.isArray(m)&&Object.entries(m).every(([k,v])=>Object.hasOwn(ORBITAL_MODULES,k)&&typeof v==='boolean')&&(!m.carrier||m.warehouse===true);
-const validStation=s=>s&&validModules(s.modules)&&validManifest(s.storage,orbitalStorageCapacity(s))&&Number.isSafeInteger(s.visits)&&s.visits>=0;
+const validArchive=a=>a===undefined||a!==null&&typeof a==='object'&&!Array.isArray(a)&&Object.keys(a).every(k=>['survey','lower'].includes(k))&&typeof a.survey==='boolean'&&typeof a.lower==='boolean'&&(!a.lower||a.survey);
+const validStation=s=>s&&validModules(s.modules)&&validArchive(s.archive)&&validManifest(s.storage,orbitalStorageCapacity(s))&&Number.isSafeInteger(s.visits)&&s.visits>=0;
+// Survey data can be brought from the actual completed local Rift mission,
+// including by explorers who already flew home before this station feature.
+// A report is an independent persistent archive, not a duplicated reward.
+export function campaignRiftArchiveStatus(c){
+ const archive=c?.station?.archive??{survey:false,lower:false},r=c?.worlds?.rift?.riftHydrology,carried=c?.transit?.from==='rift'||c?.ledger?.some(e=>e.from==='rift'&&e.to==='origin');
+ const availableSurvey=Boolean(carried&&['pumpUsed','archiveCleared','archive','gallery','complete'].every(k=>r?.progress?.[k]===true));
+ const availableLower=Boolean(availableSurvey&&['started','cleared','sample','complete'].every(k=>r?.extension?.[k]===true));
+ return {survey:archive.survey,lower:archive.lower,availableSurvey,availableLower,pending:availableSurvey&&!archive.survey||availableLower&&!archive.lower};
+}
 const validTransit=c=>{const t=c.transit;return t&&t.from===c.active&&t.to===otherWorld(t.from)&&Number.isSafeInteger(t.id)&&t.id>0&&t.id<=c.serial&&['arriving','docked','cleared'].includes(t.phase)&&validManifest(t.cargo,campaignCargoCapacity(c))&&(t.traveler===undefined||validTraveler(t.traveler))&&validStation(c.station)&&validCampaignSave(c.worlds[t.to],t.to==='origin'?c.root:campaignRiftSeed(c.root));};
 const stationFor=c=>c.station??{storage:{},visits:0};
 const add=(bag,k,n)=>{const amount=(bag[k]??0)+n;if(!Number.isSafeInteger(amount)||amount<0)return false;if(amount)bag[k]=amount;else delete bag[k];return true;};
@@ -104,6 +114,9 @@ export function orbitalCampaignAction(campaign,{serial,action,resource,quantity,
   if(Object.entries(ORBITAL_MEDICAL_COST).some(([k,n])=>(s.storage[k]??0)<n))return error('insufficient-cargo');
   for(const [k,n] of Object.entries(ORBITAL_MEDICAL_COST))if(!add(s.storage,k,-n))return error('invalid-cargo');
   t.traveler.health=Math.min(100,t.traveler.health+ORBITAL_HEAL);
+ }else if(action==='archive'){
+  if(t.phase!=='docked')return error('wrong-phase');const report=campaignRiftArchiveStatus(c);if(!report.availableSurvey)return error('no-survey');if(!report.pending)return error('already-archived');
+  s.archive={survey:report.survey||report.availableSurvey,lower:report.lower||report.availableLower};
  }else if(action==='clear'){
   if(t.phase!=='docked')return error('wrong-phase');t.phase='cleared';
  }else if(action==='reopen'){
