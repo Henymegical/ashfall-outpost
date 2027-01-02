@@ -12,9 +12,27 @@ export function volumeOverheadRock(world,position){
  for(let h=22;h<=limit;h+=12){cover=Math.max(cover,smooth((sampleVolumeDensity(world,vadd(position,vscale(up,h)))-1)/5));if(cover>=.999)return 1;}
  return cover;
 }
+// A tiny side lip is not a cavern ceiling. Require the central column
+// plus a majority of neighbouring head-width columns before changing the
+// optical mode. A real roof still yields full cover.
+export function volumeBroadOverheadRock(world,position){
+ const central=volumeOverheadRock(world,position);if(central<.12)return 0;
+ const n=vnorm(position),axis=Math.abs(n[2])<.9?[0,0,1]:[1,0,0],right=vnorm(vsub(axis,vscale(n,vdot(axis,n)))),forward=[n[1]*right[2]-n[2]*right[1],n[2]*right[0]-n[0]*right[2],n[0]*right[1]-n[1]*right[0]];
+ const near=[right,forward,vscale(right,-1),vscale(forward,-1)].map(d=>volumeOverheadRock(world,vadd(position,vscale(d,12)))).sort((a,b)=>a-b);
+ return Math.min(central,near[1]);
+}
+// Mode hysteresis avoids entering/exiting the physical cave camera every
+// time a short step switches one terrain ray near an excavation edge.
+export function advanceVolumeCaveLens(rig,cut,dt,depth){
+ const threshold=rig.covered?.08:.22,desired=cut>threshold;
+ if(desired===Boolean(rig.covered)){rig.pending=0;return rig.covered?Math.max(.34,Math.min(1,(cut-.08)/.22)):0;}
+ rig.pending=(rig.pending??0)+Math.max(0,Math.min(100,dt));
+ if(rig.pending>=(desired?(depth<100?400:180):300)){rig.covered=desired;rig.pending=0;}
+ return rig.covered?Math.max(.34,Math.min(1,(cut-.08)/.22)):0;
+}
 export function volumeEntranceCutaway(world,position,depth=volumeDepth(world,position)){
  const cut=Math.max(0,Math.min(1,(depth-12)/65));if(cut===0)return 0;
- const own=volumeOverheadRock(world,position);if(own>=.999)return cut;
+ const own=volumeBroadOverheadRock(world,position);if(own>=.999)return cut;
  const m=[...world.entrances,...(world.riftFacility?.entrances??[])].find(e=>e.entry&&vlength(vsub(e.surface,position))<225);
  if(!m)return cut*own;
  const {forward}=m.entry,up=vnorm(position),ahead=d=>vadd(position,vadd(vscale(forward,d),vscale(up,-d*.40)));

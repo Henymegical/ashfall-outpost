@@ -56,3 +56,7 @@ test('explorer overhead depth follows actual body height rather than hiding the 
  assert.ok(human(0,-29)<old(0,-29)-15);assert.ok(Math.abs(human(0,-29)-(q.z+29*vdot(c.view,frame.up)-4.5))<1e-8);
  assert.ok(human(0,0)<=q.z&&q.z-human(0,0)<20);assert.ok(human(0,-40)>=q.z-35);
 });
+
+test('rooted vegetation crown uses real vertical depth without extending below feet',async()=>{
+ const {createVolumeRootedDepthProjector,createVolumeSurfaceDepthProjector}=await import('./volume-surface-depth.js');const p=[0,0,3072],frame=planetTangentBasis(p),c=makePlanetCamera(p,frame,{pitch:Math.PI*17/36,yaw:0,distance:580,perspective:.16}),base=createVolumeSurfaceDepthProjector(c,p,frame.up),rooted=createVolumeRootedDepthProjector(c,p,frame.up,38);assert.ok(rooted(0,-35)<base(0,-35)-20);assert.ok(Math.abs(rooted(0,0)-base(0,0))<3);assert.ok(rooted(0,-80)>=rooted(0,-38)-.01);
+});

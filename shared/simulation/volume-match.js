@@ -30,7 +30,7 @@ import {propId} from './world.js';
 import {registerPropIndex} from './prop-index.js';
 import {unit} from './factory.js';
 import {BUILD_RANGE} from './actions.js';
-import {volumeLevelPlan,applyVolumeLevel,VOLUME_LEVEL_COOLDOWN,applyVolumeTerraform,VOLUME_BRUSH_RADII,VOLUME_BRUSH_INTERVAL,VOLUME_BRUSH_REACH,applyVolumeCaveFill,VOLUME_CAVE_FILL_RADII,VOLUME_CAVE_FILL_REACH,VOLUME_CAVE_FILL_INTERVAL} from './volume-leveling.js';
+import {volumeLevelPlan,applyVolumeLevel,VOLUME_LEVEL_COOLDOWN,applyVolumeTerraform,volumeBrushAim,VOLUME_BRUSH_RADII,VOLUME_BRUSH_INTERVAL,VOLUME_BRUSH_REACH,applyVolumeCaveFill,VOLUME_CAVE_FILL_RADII,VOLUME_CAVE_FILL_REACH,VOLUME_CAVE_FILL_INTERVAL} from './volume-leveling.js';
 
 // World-space authority extends the established Exostratum match (same bags,
 // construction, research, factory). No actor or rock edit is client-owned.
@@ -118,8 +118,9 @@ export function parseVolumeCommand(raw){
  if(!Array.isArray(raw.direction)||raw.direction.length!==3||!raw.direction.every(Number.isFinite)||vlength(raw.direction)<.8||vlength(raw.direction)>1.2)return null;
  if(raw.type==='volume-backfill'&&!VOLUME_CAVE_FILL_RADII.includes(raw.radius))return null;
  if(raw.type==='volume-level'&&(!Number.isSafeInteger(raw.x)||!Number.isSafeInteger(raw.y)||raw.x%32||raw.y%32||raw.x<0||raw.y<0||raw.x>32768||raw.y>32768))return null;
+ if(raw.type==='volume-level'&&raw.point!==undefined&&(raw.stroke===undefined||!Array.isArray(raw.point)||raw.point.length!==3||!raw.point.every(Number.isFinite)))return null;
  if(raw.type==='volume-level'&&raw.stroke!==undefined&&(!Number.isSafeInteger(raw.stroke)||raw.stroke<1||!VOLUME_BRUSH_RADII.includes(raw.radius)||typeof raw.sample!=='boolean'))return null;
- return {type:raw.type,id:raw.id,direction:vnorm(raw.direction),...(raw.targetId?{targetId:raw.targetId}:{}),...(raw.type==='volume-backfill'?{radius:raw.radius}:{}),...(raw.type==='volume-level'?{x:raw.x,y:raw.y,...(raw.stroke!==undefined?{stroke:raw.stroke,radius:raw.radius,sample:raw.sample}:{})}:{})};
+ return {type:raw.type,id:raw.id,direction:vnorm(raw.direction),...(raw.targetId?{targetId:raw.targetId}:{}),...(raw.type==='volume-backfill'?{radius:raw.radius}:{}),...(raw.type==='volume-level'?{x:raw.x,y:raw.y,...(raw.stroke!==undefined?{stroke:raw.stroke,radius:raw.radius,sample:raw.sample,...(raw.point?{point:[...raw.point]}:{})}:{})}:{})};
 }
 export function volumeCommand(match,player,command){
  if(!player?.connected||!player.volumeActor)return {error:'wrong-zone'};
@@ -151,11 +152,11 @@ export function volumeCommand(match,player,command){
    return {error:null,moved:result.changed};
   }
   if(command.type==='volume-level'){
-   if(player.zone!=='surface')return {error:'wrong-zone'};
    const actor=player.volumeActor;
    const isBrush=command.stroke!==undefined,sampling=isBrush&&command.sample;
+   if(!isBrush&&player.zone!=='surface')return {error:'wrong-zone'};
    if(!sampling&&match.time<(player.volumeLevelAt??0))return {error:'cooldown'};
-   const hit=aimVolume(match.volumeWorld,actor,command.direction,isBrush?VOLUME_BRUSH_REACH:VOLUME_DIG_REACH);
+   const hit=isBrush&&command.point?volumeBrushAim(match.volumeWorld,actor,command.point,command.direction):aimVolume(match.volumeWorld,actor,command.direction,isBrush?VOLUME_BRUSH_REACH:VOLUME_DIG_REACH);
    if(!hit)return {error:'no-target'};
    const plan=isBrush?{cell:canonicalVolumeCell(hit.point),center:hit.point}:volumeLevelPlan(match.volumeWorld,hit.point);if(!plan||plan.cell.x!==command.x||plan.cell.y!==command.y)return {error:'no-target'};
    const others=[...match.players.values()].filter(p=>p!==player&&p.connected&&p.volumeActor).map(p=>p.volumeActor.position);

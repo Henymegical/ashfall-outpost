@@ -14,7 +14,7 @@ uniform vec3 uChunkMin,uChunkEdgeLow,uChunkEdgeHigh;
 // Keep installed near triangles opaque rather than dithering the top skin
 // into the lower shell and exposing underground geometry.
 float volumeGrazingExterior(vec3 player,vec3 view,float depth,float cutaway){
- return step(depth,18.)*step(cutaway,.06)*(1.-smoothstep(.20,.45,-dot(normalize(player),view)));
+ return step(depth,150.)*step(cutaway,.06)*(1.-smoothstep(.20,.45,-dot(normalize(player),view)));
 }
 float volumeLodEdgeBlend(vec3 point){
  vec3 local=clamp(point-uChunkMin,vec3(0.),vec3(${VOLUME_CHUNK}.));

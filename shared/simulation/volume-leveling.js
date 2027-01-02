@@ -1,7 +1,7 @@
 import {canonicalVolumeCell,physicalVolumeGridGround,volumeDistanceToFootprint} from './volume-grid.js';
 import {planetTangentBasis} from './planet-camera.js';
 import {raycastVolume} from './planet-volume-mesh.js';
-import {VOLUME_DIG_REACH,planetSurfaceRadius,volumeDepth,vadd,vscale,vnorm,vlength,vsub,vdot,gradeVolumeSurface,terraformVolumeSurface,backfillVolumeCave} from './planet-volume.js';
+import {VOLUME_DIG_REACH,VOLUME_BRUSH_MAX_DEPTH,volumeSurfaceBrushActor,volumeSurfaceBrushTarget,volumeBrushSurfaceRadius,planetSurfaceRadius,volumeDepth,vadd,vscale,vnorm,vlength,vsub,vdot,gradeVolumeSurface,terraformVolumeSurface,backfillVolumeCave} from './planet-volume.js';
 export const VOLUME_LEVEL_RADIUS=48,VOLUME_LEVEL_COOLDOWN=950;
 const groundAt=(world,point)=>{const n=vnorm(point),r=planetSurfaceRadius(world,n),hit=raycastVolume(world,vscale(n,r+80),vscale(n,-1),140);return hit&&volumeDepth(world,hit.point)<30?hit.point:null;};
 export function volumeLevelPlan(world,hit){
@@ -39,10 +39,21 @@ export function volumeTerraformMask(world,plan,player,props=[],otherPlayers=[]){
  };
 }
 export function volumeTerraformGuard(world,plan,player,props=[],otherPlayers=[]){
- if(!plan||volumeDepth(world,player)>=30)return 'wrong-zone';const {center,radius,targetRadius}=plan,d=vlength(vsub(center,player));
+ if(!plan||!volumeSurfaceBrushActor(world,player))return 'wrong-zone';const {center,radius,targetRadius}=plan,d=vlength(vsub(center,player));
  if(d>VOLUME_BRUSH_REACH)return 'out-of-range';
  if(world.entrances.some(m=>vlength(vsub(m.surface,center))<radius+90||vlength(vsub(m.tunnel[1],center))<radius+70))return 'protected-mouth';
- if(Math.abs(targetRadius-vlength(center))>60)return 'height-range';return null;
+ if(!volumeSurfaceBrushTarget(world,center))return 'no-target';if(Math.abs(targetRadius-vlength(center))>VOLUME_BRUSH_MAX_DEPTH)return 'height-range';return null;
+}
+// A surface brush is aimed by the camera, not a ballistic tool ray. Verify
+// the claimed cursor target against the first radial solid surface. An open
+// pit floor may be visible from above but hidden by the near rim from the
+// avatar's eye. Do not accept a cave floor, arbitrary height, or distant cell.
+export function volumeBrushAim(world,actor,point,direction){
+ if(!Array.isArray(point)||point.length!==3||!point.every(Number.isFinite)||!volumeSurfaceBrushActor(world,actor.position))return null;
+ const head=vadd(actor.position,vscale(actor.frame.up,16)),delta=vsub(point,head);
+ if(vlength(vsub(point,actor.position))>VOLUME_BRUSH_REACH||vlength(delta)<1||vdot(vnorm(delta),direction)<.995)return null;
+ const surface=volumeBrushSurfaceRadius(world,point);if(surface===null||Math.abs(surface-vlength(point))>8)return null;
+ return {point:vscale(vnorm(point),surface)};
 }
 export function applyVolumeTerraform(world,plan,player,props=[],others=[],stone=0){
  const error=volumeTerraformGuard(world,plan,player,props,others);

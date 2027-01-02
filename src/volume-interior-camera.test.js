@@ -91,3 +91,10 @@ test('real legal wall-hugging capsule with a nearly obstructed torso finds free 
  const w=createPlanetVolume(117167442),position=[578.5686358361851,209.71534359738536,2886.8747481405444],actor=createVolumePlayer(w,{position});assert.ok(volumeCanOccupy(w,position));
  for(let yaw=0;yaw<Math.PI*2;yaw+=Math.PI/6){const c=makeVolumeInteriorCamera(w,actor,createInteriorCameraRig(),{yaw,pitch:1,distance:120,avoidTight:true});assert.ok(c.distance>30,'usable physical view even against this wall');const fixed=safeVolumeInteriorLens(w,stabilizeVolumeCameraScale(c,position,1.3248152599801144),position,1.3248152599801144);assert.ok(fixed.interiorNearClear&&sampleVolumeDensity(w,fixed.eye)<0);assert.ok(Math.abs(projectPlanetPoint(fixed,position).scale-1.3248152599801144)<1e-10);}
 });
+
+test('one-pixel pitch step in a wide zoomed-out shallow owner pit cannot quantize the exterior lens',()=>{
+ const w=createPlanetVolume(117167442),n=vnorm([-.05441568665687031,-.007403378811091902,.9984909228570086]),r=planetSurfaceRadius(w,n);assert.ok(excavateVolume(w,vscale(n,r-5),28).changed>0);const h=raycastVolume(w,vscale(n,r+60),vscale(n,-1),140),p=vadd(h.point,vscale(n,2)),f=planetTangentBasis(p),yaw=5.497787143782138;
+ const cam=pitch=>{const b=makePlanetCamera(p,f,{yaw,distance:580,pitch,perspective:.16,zoom:.5,width:1920,height:800});return safeVolumeExteriorCamera(w,b,p,b.scale/b.distance);};
+ const a=cam(.392),b=cam(.396);assert.ok(a.exteriorClear&&b.exteriorClear);assert.ok(Math.abs(a.perspective-b.perspective)<.012);assert.ok(vlength(vsub(a.eye,b.eye))<4);
+ const jumps=[];for(let x=-1000;x<=1000;x+=100)for(let y=-1000;y<=1000;y+=100){const k=vnorm(vadd(p,vadd(vscale(f.right,x),vscale(f.forward,y)))),land=vscale(k,planetSurfaceRadius(w,k)+20),u=projectPlanetPoint(a,land),v=projectPlanetPoint(b,land);if(u&&v&&[u,v].every(q=>q.x>0&&q.x<1920&&q.y>0&&q.y<800))jumps.push(Math.hypot(u.x-v.x,u.y-v.y));}assert.ok(jumps.length>100);assert.ok(Math.max(...jumps)<18,'formerly 271 px at the same one-pixel input');
+});

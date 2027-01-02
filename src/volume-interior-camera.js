@@ -26,33 +26,29 @@ const cross=(a,b)=>[a[1]*b[2]-a[2]*b[1],a[2]*b[0]-a[0]*b[2],a[0]*b[1]-a[1]*b[0]]
 // A mostly parallel top view is retained high above terrain; grazing views
 // become a true perspective camera so near rays do not start inside rock.
 export function safeVolumeExteriorCamera(world,base,position,pixelsPerUnit,density=sampleVolumeDensity){
- const radial=vnorm(base.eye),natural=planetSurfaceRadius(world,radial);let eye=vscale(radial,Math.max(vlength(base.eye),natural+8));
- // A hybrid lens laterally displaces near-plane rays. Actual terrain can
- // intersect the corners even if the nominal eye is already in the air.
+ const radial=vnorm(base.eye),natural=planetSurfaceRadius(world,radial),startRadius=Math.max(vlength(base.eye),natural+8);
+ // The lens depends on the requested continuous pitch, never on a discrete
+ // collision retry. A near corner touching terrain should not jump the
+ // perspective by .18, nor suddenly force an entirely different projection.
+ const requestedPitch=base.pitch??Math.asin(clamp(vdot(vnorm(base.target),vscale(base.view,-1)),-1,1)),low=1-smooth(clamp((requestedPitch-.12)/.47,0,1)),perspective=Math.max(base.perspective??1,.16+.84*low);
+ const candidate=lift=>{
+  const eye=vscale(radial,startRadius+lift),view=vnorm(vsub(base.target,eye)),right=vnorm(vsub(base.right,vscale(view,vdot(base.right,view)))),up=vnorm(cross(right,view)),distance=vlength(vsub(eye,base.target)),pitch=Math.asin(clamp(vdot(vnorm(base.target),vscale(view,-1)),-1,1));
+  return stabilizeVolumeCameraScale({...base,eye,view,right,up,distance,perspective,near:3,pitch},position,pixelsPerUnit);
+ };
  const clear=c=>{
-  if(density(world,c.eye)>-1)return false;
+  if(density(world,c.eye)>-4)return false;
   for(const x of [0,c.width/2,c.width])for(const y of [0,c.height/2,c.height]){
-   const ray=planetScreenRay(c,x,y),near=vadd(ray.origin,vscale(ray.direction,c.near/Math.max(.001,vdot(ray.direction,c.view))));if(density(world,near)>-1)return false;
+   const ray=planetScreenRay(c,x,y),near=vadd(ray.origin,vscale(ray.direction,c.near/Math.max(.001,vdot(ray.direction,c.view))));if(density(world,near)>-3)return false;
   }
   return true;
  };
- let result;
- // Increase the perspective fraction first; if even a true perspective
- // near plane is obstructed, lift the eye above the actual edited surface.
- for(let lift=0;lift<=40;lift++){
-  if(lift)eye=vadd(eye,vscale(radial,8));
-  if(density(world,eye)>-4)continue;
-  const view=vnorm(vsub(base.target,eye)),right=vnorm(vsub(base.right,vscale(view,vdot(base.right,view)))),up=vnorm(cross(right,view)),distance=vlength(vsub(eye,base.target));
-  const pitch=Math.asin(clamp(vdot(vnorm(base.target),vscale(view,-1)),-1,1)),low=1-smooth(clamp((pitch-.12)/.47,0,1));let perspective=lift?1:Math.max(base.perspective??1,.16+.84*low);
-  while(true){
-   result=stabilizeVolumeCameraScale({...base,eye,view,right,up,distance,perspective,near:3,pitch},position,pixelsPerUnit);
-   if(clear(result))return {...result,exteriorClear:true};
-   if(perspective>=.999)break;perspective=Math.min(1,perspective+.18);
-  }
- }
- // An unexpected density provider must not reintroduce a negative near
- // plane or a parallel projection from below ground.
- return {...(result??base),perspective:1,near:3,exteriorClear:false};
+ let result=candidate(0);if(clear(result))return {...result,exteriorClear:true};
+ // Move the eye vertically only as far as required with the same lens.
+ // Bracket and refine the safe lift; eight-unit search steps are not
+ // exposed to the player. Keep exact target and physical actor scale.
+ let lo=0,hi=8;
+ while(hi<=512){result=candidate(hi);if(clear(result)){for(let i=0;i<10;i++){const middle=(lo+hi)*.5,c=candidate(middle);if(clear(c)){hi=middle;result=c;}else lo=middle;}return {...result,exteriorClear:true};}lo=hi;hi*=2;}
+ return {...result,exteriorClear:false};
 }
 // A close wall can leave the eye in air while the very wide lens places
 // the near-plane corners inside solid rock. Check the real rays after the

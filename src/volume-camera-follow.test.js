@@ -29,3 +29,10 @@ test('seed 151 mouth anticipates the slope without treating distant surface or r
 test('owner seed 117167442: actual manually excavated open pits at shallow and deep positions remain exterior',()=>{
  const w=createPlanetVolume(117167442);for(const [n,levels,r] of [[vnorm([-.11,.07,1]),[6],42],[vnorm([-.15,-.06,1]),[0,26,48],38]]){const surface=planetSurfaceRadius(w,n);for(const d of levels)assert.ok(excavateVolume(w,vscale(n,surface-d),r).changed>0);const hit=raycastVolume(w,vscale(n,surface+60),vscale(n,-1),220),feet=vadd(hit.point,vscale(n,2));assert.ok(volumeDepth(w,feet)>22);assert.equal(volumeOverheadRock(w,feet),0);assert.equal(volumeEntranceCutaway(w,feet),0);assert.equal(volumeEntranceApproach(w,feet),0);}
 });
+
+test('brief lip crossings cannot toggle physical cave lens; genuine roof and exit do',async()=>{
+ const {advanceVolumeCaveLens}=await import('./volume-camera-follow.js');const rig={covered:false,pending:0};
+ for(let i=0;i<12;i++){for(let j=0;j<10;j++)assert.equal(advanceVolumeCaveLens(rig,.6,16,63),0);for(let j=0;j<6;j++)assert.equal(advanceVolumeCaveLens(rig,0,16,63),0);}
+ for(let j=0;j<30;j++)advanceVolumeCaveLens(rig,.7,16,63);assert.equal(rig.covered,true);
+ for(let j=0;j<8;j++)assert.ok(advanceVolumeCaveLens(rig,0,16,63)>0);for(let j=0;j<22;j++)advanceVolumeCaveLens(rig,0,16,63);assert.equal(rig.covered,false);
+});

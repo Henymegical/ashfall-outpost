@@ -42,14 +42,14 @@ import {attachVolumePauseMenu} from './volume-pause-menu.js';
 import {attachVolumeCaveNavigation} from './volume-cave-navigation.js';
 import {pickCaveRock} from './volume-cave-picking.js';
 import {VOLUME_SURFACE_BIOMES,VOLUME_CAVE_BIOMES,surfaceBiomeAt,caveBiomeAt} from '../shared/simulation/volume-biome.js';
-import {volumeTerraformGuard,volumeTerraformMask,VOLUME_BRUSH_RADII,VOLUME_BRUSH_INTERVAL,VOLUME_BRUSH_REACH,volumeCaveFillGuard,VOLUME_CAVE_FILL_RADII,VOLUME_CAVE_FILL_REACH,VOLUME_CAVE_FILL_INTERVAL} from '../shared/simulation/volume-leveling.js';
+import {volumeTerraformGuard,volumeTerraformMask,volumeBrushAim,VOLUME_BRUSH_RADII,VOLUME_BRUSH_INTERVAL,VOLUME_BRUSH_REACH,volumeCaveFillGuard,VOLUME_CAVE_FILL_RADII,VOLUME_CAVE_FILL_REACH,VOLUME_CAVE_FILL_INTERVAL} from '../shared/simulation/volume-leveling.js';
 import {volumeChartArtYaw,volumeGroundFootprint,projectVolumeFootprint,volumeChartScale,bodyQuarterTurn,volumeChartAxes,volumeChartPose,volumeArtGroup} from './volume-chart-art.js';
 import {volumeBuildingProjection,volumeBeltWarp,volumeBeltSlopeBand,volumeModelRayDistance,updateVolumeDirectBeltPose} from './volume-building-projection.js';
 import {attachVolumeShadows} from './volume-shadows.js';
 import {attachVolumeTouchControls,volumeTouchAxes} from './volume-touch-controls.js';
 import {VOLUME_PLAYER_SHOT_INTERVAL,VOLUME_PLAYER_AIM_HOLD} from '../shared/simulation/volume-combat.js';
 import {volumeNatureRange,volumeNatureOpacity,volumeHorizonFade,volumeDistanceFade,volumeSurfaceFade,volumeExteriorFade,volumeRetirementOpacity,volumeEditsAffectNature,volumeUnsupportedNature,filterVolumeNature,volumeNatureRequestCurrent} from './volume-nature-stream.js';
-import {createVolumeCameraFollow,updateVolumeCameraFollow,volumeEntranceCutaway,volumeEntranceApproach} from './volume-camera-follow.js';
+import {createVolumeCameraFollow,updateVolumeCameraFollow,volumeEntranceCutaway,advanceVolumeCaveLens} from './volume-camera-follow.js';
 import {createVolumeMissionView,beginVolumeMissionView,advanceVolumeMissionView,resetVolumeMissionView} from './volume-mission-view.js';
 import {attachVolumeLighting} from './volume-lighting.js';
 import {attachVolumeAtmosphere} from './volume-atmosphere.js';
@@ -64,7 +64,7 @@ import {propArtAngle} from './primitives.js';
 import {withYaw,Orbit} from './projection.js';
 import {attachVolumeCombatVisual} from './volume-combat-visual.js';
 import {attachVolumeSession,volumeSessionRequested} from './volume-session.js';
-import {manualVolumeDigPlan,createPlanetVolume,serializePlanetVolume,planetSurfaceRadius,volumeDepth,volumeTemperature,excavateVolume,naturalMouth,volumeGeology,vlength,vsub,vnorm,vscale,vadd,vdot,sampleVolumeDensity} from '../shared/simulation/planet-volume.js';
+import {volumeSurfaceBrushActor,manualVolumeDigPlan,createPlanetVolume,serializePlanetVolume,planetSurfaceRadius,volumeDepth,volumeTemperature,excavateVolume,naturalMouth,volumeGeology,vlength,vsub,vnorm,vscale,vadd,vdot,sampleVolumeDensity} from '../shared/simulation/planet-volume.js';
 import {createVolumePlayer,stepVolumePlayer,serializeVolumePlayer,orientVolumePlayer} from '../shared/simulation/planet-volume-player.js';
 import {makePlanetCamera,projectPlanetPoint,planetScreenRay,constrainPlanetCamera,projectPlanetFacing,planetTangentBasis,samePlanetRayCamera} from '../shared/simulation/planet-camera.js';
 import {radialToVolumeGrid,canonicalVolumeCell,gridFaceAt,volumeUnitCenter,volumeFootprintLevel,volumePlacementLevel,validVolumeFootprint,volumeDistanceToFootprint,createVolumeCollisionIndex,createVolumeFootprintIndex} from '../shared/simulation/volume-grid.js';
@@ -199,11 +199,12 @@ export function attachVolumePlanet(scene,saved){
   size();state.orbit.advance(dt);cameraSettings.yaw=state.orbit.yaw;state.yaw=state.orbit.yaw*Math.PI/180;state.targetYaw=state.orbit.target*Math.PI/180;
   const depth=volumeDepth(world,actor.position),now=performance.now();
   if(now-(state.cutProbeAt??-Infinity)>75){state.cutProbeAt=now;state.cutProbe=volumeEntranceCutaway(world,actor.position,depth);}
-  const cut=state.cutProbe??0;
+  const cut=state.cutProbe??0;state.caveLens??={covered:false,pending:0};
+  const coveredLens=advanceVolumeCaveLens(state.caveLens,cut,dt,depth);
   // Continuous camera framing; opening the visible roof never alters the
   // actual solid density or the player's collision and mining authority.
   state.cutaway+=(cut-state.cutaway)*(1-Math.exp(-dt/180));
-  state.interiorActive=state.interiorEnabled&&(state.interiorActive?depth>16&&cut>.08:depth>22&&cut>.18);state.devCamera.interior=state.interiorActive;advanceVolumeFreeCamera(state.devCamera,dt);const pitch=Math.PI/4+state.cutaway*Math.PI/12,dist=580,viewPose=devCameraPose(state.devCamera,state.yaw,pitch,state.cutaway);
+  state.interiorActive=state.interiorEnabled&&Boolean(state.caveLens.covered);state.devCamera.interior=state.interiorActive;advanceVolumeFreeCamera(state.devCamera,dt);const pitch=Math.PI/4+state.cutaway*Math.PI/12,dist=580,viewPose=devCameraPose(state.devCamera,state.yaw,pitch,state.cutaway);
   state.visualZoom+=(580/state.distance-state.visualZoom)*(1-Math.exp(-dt/105));
   const locked=graphicsSettings.enabled('cameraLock'),focus=updateVolumeCameraFollow(state.cameraFollow,state.renderPosition??actor.position,actor.frame.up,dt,scene.walking,locked);
   const watch=state.missionView,watchUnit=watch.unitId?scene.units.find(p=>p.id===watch.unitId):null,controls=state.missionViewControls;
@@ -212,7 +213,7 @@ export function attachVolumePlanet(scene,saved){
   if(!watch.unitId&&!watch.strength)state.missionViewControls=null;
   const nominalOuter=makePlanetCamera(observation.focus,actor.frame,{yaw:viewPose.yaw,distance:dist,pitch:viewPose.pitch,perspective:.16,near:devCameraNear(state.devCamera,viewPose.pitch,state.cutaway,dist),zoom:state.visualZoom*observation.zoom,width:state.logicalWidth,height:state.logicalHeight});
   const nominalScale=nominalOuter.scale/nominalOuter.distance,visualActor=state.renderPosition??actor.position;
-  const approach=state.interiorEnabled?Math.max(volumeEntranceApproach(world,state.renderPosition??actor.position,depth),Math.max(0,Math.min(1,(cut-.015)/.22))):0;
+  const approach=state.interiorEnabled?coveredLens:0;
   if(state.interiorBlend==null)state.interiorBlend=approach;
   else state.interiorBlend+=(approach-state.interiorBlend)*(1-Math.exp(-dt/145));
   if(Math.abs(state.interiorBlend-approach)<.005)state.interiorBlend=approach;
@@ -357,7 +358,7 @@ export function attachVolumePlanet(scene,saved){
   if(!directVisual){const tint=volumeStarTint(point,state.camera.starDirection,0,sunExposure,state.surfaceLightField);v.volumeStarTint=tint;if(v.type==='Graphics')applyVolumeGraphicsFog(v,p.volumeFog);else {const rgb=starTintHex(tint);if(v.volumeStarHex!==rgb){v.volumeStarHex=rgb;v.setTint(rgb);}applyVolumeImageFog(v,p.volumeFog);}if(v.gpuMesh?.lit&&!v.volumeDirectRigid){v.volumeStarTint=[1,1,1];v.setTint(0xffffff);}}
   if(p.kind==='tree'||p.kind==='rock'||p.kind==='crystal'){
    if(p.volumeDepthNormalRevision!==(p.volumeGroundRevision??0)||!p.volumeDepthNormal){p.volumeDepthNormalRevision=p.volumeGroundRevision??0;p.volumeDepthNormal=volumeSurfaceSupportNormal(world,point);}
-   bindVolumeSurfaceDepthSprite(v,state,point,p.volumeDepthNormal,proj);
+   bindVolumeSurfaceDepthSprite(v,state,point,p.volumeDepthNormal,proj,0,Math.max(8,Math.min(96,p.artHeight??p.w*.65)));
   }
   if(p.kind==='belt'&&v.gpuMesh)updatePositionedBeltCargo(p,v,factor);
   if(state.unitSet.has(p)&&(p.viewYaw!==oldYaw||time-(p.volumePaintAt??-Infinity)>33)&&!(p.kind==='belt'&&v.gpuMesh)){p.animTime=time;p.frame=Math.floor(time/90);p.volumePaintAt=time;const aim=state.turretVisuals?.get(p.id);if(aim&&!v.gpuMesh?.mechanism&&!v.volumeRigidPose){const screen=projectPlanetFacing(state.camera,point,aim.direction);p.volumeVisualAngle=Math.atan2(screen.y,screen.x);p.volumeVisualShotAt=aim.time;}withYaw(p.viewYaw??cameraSettings.yaw,()=>paintEquipment(p,p.volumeVisualAngle??p.aimAngle));}
@@ -418,7 +419,7 @@ export function attachVolumePlanet(scene,saved){
  scene.updateStatus=()=>{oldStatus();const depth=Math.round(volumeDepth(world,actor.position)),heat=Math.round(volumeTemperature(world,actor.position));document.getElementById('game-status').textContent=(depth>12?VOLUME_CAVE_BIOMES[caveBiomeAt(world,actor.position)].name+' · глубина '+depth:VOLUME_SURFACE_BIOMES[surfaceBiomeAt(world,actor.position)].name+' · высота '+Math.round(-depth))+' · '+heat+'°C · R '+world.radius;updateRaidNotice();};
  scene.select=(kind,force=false)=>{state.headPlacement=false;state.headPreview=null;if(kind&&!volumeBuildAvailable(kind,scene.snapshot?.research?.volume)&&!(kind==='freight'&&volumeHaulUnlocked(scene.snapshot?.research?.volume))){scene.message('Эта постройка пока недоступна');return;}state.levelMode=false;state.levelCave=false;state.levelHeld=false;state.levelReference=null;oldSelect(kind,force);scene.grid.setVisible(false);};
  state.toggleLevel=(on=!state.levelMode)=>{
-  if(scene.inBag)return;const cave=volumeDepth(world,actor.position)>=30;
+  if(scene.inBag)return;const cave=!volumeSurfaceBrushActor(world,actor.position);
   scene.select(false);state.levelMode=Boolean(on);state.levelCave=Boolean(on&&cave);state.levelRadius=state.levelCave?36:48;state.levelReference=null;state.levelHeld=false;
   scene.message(on?(state.levelCave?'Засыпка пола · ЛКМ добавляет слой камня':'Выравнивание · зажми ЛКМ на нужной высоте и веди кистью'):'Терраформ отключён');
  };
@@ -432,7 +433,7 @@ export function attachVolumePlanet(scene,saved){
   if(!plan)return 'no-target';const key=[state.levelCave,plan.cell.x,plan.cell.y,state.worldEditRevision??0,plan.radius,plan.targetRadius,...actor.position.map(v=>Math.round(v))].join(':');
   if(!fresh&&state.levelGuardCache?.key===key)return state.levelGuardCache.reason;
   let reason=state.levelCave?(plan.hit.reachable===false?'out-of-range':volumeCaveFillGuard(world,plan.hit,actor.position,plan.radius,scene.snapshot?.volumeHaul)):volumeTerraformGuard(world,plan,actor.position,scene.props);
-  if(!reason){const origin=vadd(actor.position,vscale(actor.frame.up,16)),hit=raycastVolume(world,origin,vnorm(vsub(plan.hitPoint,origin)),state.levelCave?VOLUME_CAVE_FILL_REACH:VOLUME_BRUSH_REACH),cell=hit&&canonicalVolumeCell(hit.point);if(!cell||cell.x!==plan.cell.x||cell.y!==plan.cell.y)reason='no-target';}
+  if(!reason){const origin=vadd(actor.position,vscale(actor.frame.up,16)),direction=vnorm(vsub(plan.hitPoint,origin)),hit=state.levelCave?raycastVolume(world,origin,direction,VOLUME_CAVE_FILL_REACH):volumeBrushAim(world,actor,plan.hitPoint,direction),cell=hit&&canonicalVolumeCell(hit.point);if(!cell||cell.x!==plan.cell.x||cell.y!==plan.cell.y)reason='no-target';}
   state.levelGuardCache={key,reason};return reason;
  };
  state.applyLevel=pointer=>{
@@ -440,13 +441,13 @@ export function attachVolumePlanet(scene,saved){
   const origin=vadd(actor.position,vscale(actor.frame.up,16)),direction=vnorm(vsub(plan.hitPoint,origin));
   if(state.levelCave){if(currentLevelGuard(plan,true)){scene.message('Выбери доступный пол пещеры');return;}state.levelHeld=true;state.levelPulseAt=scene.time.now+VOLUME_CAVE_FILL_INTERVAL+60;state.dispatch('volume-backfill',{direction,radius:plan.radius});return;}
   state.levelStroke=(state.levelStroke??0)+1;state.levelReference={targetRadius:vlength(plan.hitPoint),anchor:[...plan.hitPoint]};state.levelPlanKey=null;state.levelHeld=true;state.levelPulseAt=scene.time.now+VOLUME_BRUSH_INTERVAL+60;
-  state.dispatch('volume-level',{direction,x:plan.cell.x,y:plan.cell.y,stroke:state.levelStroke,radius:state.levelRadius??48,sample:true},()=> 'Высота зафиксирована — веди кисть');
+  state.dispatch('volume-level',{direction,point:plan.hitPoint,x:plan.cell.x,y:plan.cell.y,stroke:state.levelStroke,radius:state.levelRadius??48,sample:true},()=> 'Высота зафиксирована — веди кисть');
  };
  const finishLevel=()=>{state.levelHeld=false;state.levelReference=null;state.levelPlanKey=null;};scene.input.on('pointerup',finishLevel);scene.input.on('gameout',finishLevel);window.addEventListener('blur',finishLevel);scene.events.once('shutdown',()=>window.removeEventListener('blur',finishLevel));
  function pulseLevel(time){
   if(!state.levelHeld||!state.levelMode||scene.inBag||time<(state.levelPulseAt??0))return;state.levelPulseAt=time+(state.levelCave?VOLUME_CAVE_FILL_INTERVAL:VOLUME_BRUSH_INTERVAL)+60;
   const plan=currentLevelPlan(scene.input.activePointer),reason=currentLevelGuard(plan,true);if(reason)return;
-  const direction=vnorm(vsub(plan.hitPoint,vadd(actor.position,vscale(actor.frame.up,16))));if(state.levelCave){state.dispatch('volume-backfill',{direction,radius:plan.radius});return;}state.dispatch('volume-level',{direction,x:plan.cell.x,y:plan.cell.y,stroke:state.levelStroke,radius:plan.radius,sample:false},()=> 'Выравнивание');
+  const direction=vnorm(vsub(plan.hitPoint,vadd(actor.position,vscale(actor.frame.up,16))));if(state.levelCave){state.dispatch('volume-backfill',{direction,radius:plan.radius});return;}state.dispatch('volume-level',{direction,point:plan.hitPoint,x:plan.cell.x,y:plan.cell.y,stroke:state.levelStroke,radius:plan.radius,sample:false},()=> 'Выравнивание');
  }
 
  function miningTarget(){
@@ -566,7 +567,7 @@ export function attachVolumePlanet(scene,saved){
   scene.effects?.setVisible(false);
   if(scene.building||state.levelMode||state.orbitalSurvey?.amount>0){state.aim=null;state.hoverUnit=null;}
   else if(time-(state.lastAimAt??-Infinity)>60||state.lastAimPointerX!==scene.input.activePointer.x||state.lastAimPointerY!==scene.input.activePointer.y){state.lastAimAt=time;state.lastAimPointerX=scene.input.activePointer.x;state.lastAimPointerY=scene.input.activePointer.y;state.aim=miningTarget();state.hoverUnit=scene.pointerInGame&&state.cutaway<.25?scene.targetUnit(false):null;}
-  if(state.levelMode&&state.levelCave!==(volumeDepth(world,actor.position)>=30))state.toggleLevel(false);if(state.levelMode)pulseLevel(time);scene.drawCellPreview();
+  if(state.levelMode&&time-(state.levelZoneAt??-Infinity)>150){state.levelZoneAt=time;if(state.levelCave===volumeSurfaceBrushActor(world,actor.position))state.toggleLevel(false);}if(state.levelMode)pulseLevel(time);scene.drawCellPreview();
   if(time-state.lastUI>200){state.lastUI=time;scene.updateStatus();const modeLabel=document.getElementById('terminal-mode');if(modeLabel){modeLabel.textContent=state.headPlacement?'ГОЛОВКА':state.levelMode?(state.levelCave?'ЗАСЫПКА':'ТЕРРАФОРМ'):scene.building?'СТРОИТЕЛЬСТВО':state.frameDepth>25?'ЭКСПЕДИЦИЯ':scene.equipped?'КАРАБИН':'ПОЛЕВОЙ РЕЖИМ';modeLabel.dataset.mode=state.headPlacement?'build':state.levelMode?'terraform':scene.building?'build':state.frameDepth>25?'cave':'surface';}if(state.headPlacement)document.getElementById('hint').textContent=state.headPending?'Проверка крепления…':headPreviewMessage(state.headPreview)+' · ПКМ/Esc — отмена';else if(state.mining)document.getElementById('hint').textContent='Выработка породы · '+Math.round(state.mining.elapsed/gearMiningTime(scene.gear,1100)*100)+'%';else if(state.levelMode&&state.levelCave)document.getElementById('hint').textContent='ЛКМ — засыпка пола камнем · Кисть '+(state.levelRadius??36)+' · камень '+(gameState.stone??0)+' · колесо — размер · Y/Esc';else if(state.levelMode)document.getElementById('hint').textContent=(state.levelHeld?'Опорная высота '+Math.round(state.levelReference?.targetRadius-world.radius)+' · ':'Зажми ЛКМ на нужной высоте и веди · ')+'Кисть '+(state.levelRadius??48)+' · грунт (камень) '+(gameState.stone??0)+' · голубой — засыпка, янтарный — срез · колесо — размер · Y/Esc';else if(scene.building){const cell=scene.getCell(scene.input.activePointer),error=scene.placementError(cell);let hint='ЛКМ — поставить · R — повернуть';if(!error&&cell&&scene.ghost?.kind==='furnace'){const r=volumeFurnaceClearance(scene.units,{...scene.ghost,...cell,volumeGrid:true});hint='Теплоотвод '+Math.round(r.relative*100)+'% · '+(r.relative<.7?'Оставь проход вдоль корпуса · ':'')+hint;}else if(!error&&cell&&scene.ghost?.kind==='cooler'){const r=volumeCoolerPreview(scene.units,{...scene.ghost,...cell,volumeGrid:true});hint=(r.available?'Свободная плавильня · просвет '+Math.round(r.open*100)+'%':r.adjacent?'Плавильня уже подключена':'Нет плавильни у края')+' · '+hint;}document.getElementById('hint').textContent=error||hint;}else document.getElementById('hint').textContent=state.combatWarning??(state.aim?(state.aim.reachable===false?'Порода вне досягаемости: ':'F — копать ')+(MATERIALS[state.aim.material]?.short??'порода'):'WASD — ходьба · Space — прыжок · Q/E, СКМ — камера · F — копать · M — карта · R — поворот');}
  };
  state.serialize=()=>({volumeWorld:serializePlanetVolume(world),volumePlayer:serializeVolumePlayer(actor)});

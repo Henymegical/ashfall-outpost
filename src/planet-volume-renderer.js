@@ -435,7 +435,7 @@ export function createVolumeTerrainRenderer(canvas,world){
  }
  function safeFarCut(position){const now=performance.now();return readyVolumeBackdropCut(position,id=>mesh.has(id)&&now-mesh.get(id).installedAt>400);}
  function update(position,camera=null){
-  viewPosition=[...position];const center=volumeChunkKey(position),moved=!lastPosition||vlength(vsub(lastPosition,position))>64,grazing=camera&&!camera.interior&&camera.pitch<.48&&camera.cutaway<.06&&volumeDepth(world,position)<18;
+  viewPosition=[...position];const center=volumeChunkKey(position),moved=!lastPosition||vlength(vsub(lastPosition,position))>64,grazing=camera&&!camera.interior&&camera.pitch<.48&&camera.cutaway<.06&&volumeDepth(world,position)<150;
   const patchChanged=grazing?(!patchCamera||vlength(vsub(patchCamera.eye,camera.eye))>60||vdot(patchCamera.view,camera.view)<.984||Math.abs(patchCamera.scale-camera.scale)>80||Math.abs(patchCamera.width-camera.width)>20):Boolean(patchCamera);
   if(patchChanged){cameraPatch=grazing?volumeCameraGroundChunkIds(world,camera):[];patchCamera=grazing?{eye:[...camera.eye],view:[...camera.view],scale:camera.scale,width:camera.width}:null;}
   if(center!==lastCenter||moved||patchChanged){lastCenter=center;lastPosition=[...position];desired.clear();const budget=grazing?56:DESIRED_MESHES;
@@ -454,7 +454,7 @@ export function createVolumeTerrainRenderer(canvas,world){
   }
   // At most one asynchronous mesh upload per frame. The actual occupied
   // chunk is synchronously available only as a last-resort safety fallback.
-  const next=ready.entries().next().value;if(next){const [id,m]=next;ready.delete(id);if(desired.has(id))install(id,m,id===center);}
+  const next=ready.entries().next().value;if(next){const [id,m]=next;ready.delete(id);if(desired.has(id))install(id,m,id===center||mesh.has(id));}
   if(!mesh.has(center)){syncMeshes++;install(center,meshVolumeChunk(world,center),true);}
   if(mesh.size>MAX_MESHES){const old=[...mesh.entries()].filter(([id])=>!desired.has(id));while(mesh.size>MAX_MESHES&&old.length){const [id,m]=old.shift();release(m);mesh.delete(id);shadowRevision++;}}
   start();
@@ -464,8 +464,15 @@ export function createVolumeTerrainRenderer(canvas,world){
   update,
   excavated(ids){
    epoch++;serialized=serializePlanetVolume(world);
-   for(const id of ids){ready.delete(id);if(mesh.has(id)){release(mesh.get(id));mesh.delete(id);shadowRevision++;}}
-   if(lastCenter&&desired.has(lastCenter))install(lastCenter,meshVolumeChunk(world,lastCenter),true);start();
+   // Preserve the installed complete shell until a replacement is ready.
+   // Deleting an edited adjacent chunk made a whole rectangular void during
+   // each brush pulse. Rebuild the nearest changed mesh synchronously when
+   // necessary; the worker prioritizes all remaining changed meshes.
+   for(const id of ids)ready.delete(id);
+   const nearest=[...ids].filter(id=>desired.has(id)).sort((a,b)=>{const d=id=>vlength(vsub(id.split(':').map(n=>(Number(n)+.5)*VOLUME_CHUNK),viewPosition??lastPosition??[0,0,world.radius]));return d(a)-d(b);});
+   if(nearest.length){const id=nearest[0];install(id,meshVolumeChunk(world,id),true);syncMeshes++;}
+   for(const id of nearest.slice(1).reverse()){desired.delete(id);const rest=[...desired];desired.clear();desired.add(id);for(const k of rest)desired.add(k);}
+   start();
   },
   render(camera,position,lights=[],decor=[],surfaceField=null,ores=[],particles=null,water=[],casters=null){
    if(closed)return;viewPosition=[...position];const orbit=camera.orbitBlend??0,orbitOnly=orbit>=.85,depth=volumeDepth(world,position),lamp=camera.headlamp??resolveVolumeHeadlamp(world,position,camera,depth),lightSource=lamp.source,headActive=lamp.active,headShadowActive=lamp.shadowActive;

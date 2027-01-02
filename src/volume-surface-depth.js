@@ -142,6 +142,12 @@ export function createVolumeHumanDepthProjector(camera,point,normal,radius=9,hei
  const base=createVolumeFaunaDepthProjector(camera,point,normal,radius),radial=vnorm(point),z=vdot(vsub(point,camera.eye),camera.view),vertical=vdot(camera.view,radial);
  return (x,y)=>{const h=Math.max(0,Math.min(height,-y)),physical=z+h*vertical-Math.min(4.5,radius*.5);return Math.max(camera.near+.01,Math.min(base(x,y),physical));};
 }
+// A rooted plant or stone's upright art has actual height. Keep the
+// original screen-facing drawing; only assign physical depth per row.
+export function createVolumeRootedDepthProjector(camera,point,normal,height){
+ const base=createVolumeSurfaceDepthProjector(camera,point,normal),z=vdot(vsub(point,camera.eye),camera.view),vertical=vdot(camera.view,vnorm(point));
+ return (x,y)=>Math.max(camera.near+.01,Math.min(base(x,y),z+Math.max(0,Math.min(height,-y))*vertical-1.6));
+}
 export function volumeSurfaceSpriteDepth(camera,point,normal,x,y){return createVolumeSurfaceDepthProjector(camera,point,normal)(x,y);}
 export function encodeVolumeSpriteDepth(camera,z,fog){
  // 8 bits of haze and a normalized depth fraction, independently decoded
@@ -151,8 +157,8 @@ export function encodeVolumeSpriteDepth(camera,z,fog){
 
 // Preserve original screen-facing pixel art and its real texture alpha;
 // assign a depth to each vertex only while the matching terrain pass exists.
-export function bindVolumeSurfaceDepthSprite(view,state,point,normal,projection,bodyRadius=0){
- if(!view?.scene||!projection)return;view.volumeSurfaceDepthInput={point,normal,projection,bodyRadius};
+export function bindVolumeSurfaceDepthSprite(view,state,point,normal,projection,bodyRadius=0,rootedHeight=0){
+ if(!view?.scene||!projection)return;view.volumeSurfaceDepthInput={point,normal,projection,bodyRadius,rootedHeight};
  if(view.volumeSurfaceDepthBound)return;view.volumeSurfaceDepthBound=true;
  const original=view.renderWebGL;
  view.renderWebGL=(renderer,src,camera,parentMatrix)=>{
@@ -160,7 +166,7 @@ export function bindVolumeSurfaceDepthSprite(view,state,point,normal,projection,
   if(!state.surfaceDepthReady||!input||!c||src.alpha<=0||src.pipeline?.name!=='ExostratumVolumeDistanceFog')return original.call(src,renderer,src,camera,parentMatrix);
   const texture=src.frame,originX=src.displayOriginX,originY=src.displayOriginY,width=texture.cutWidth,height=texture.cutHeight,alpha=Math.max(0,Math.min(1,src.alpha*(camera.alpha??1)));
   const tint=(((alpha*255|0)<<24)|(src.volumeStarTint?starTintHex(src.volumeStarTint):0xffffff))>>>0,m=camera.matrix,r=src.rotation??0,cos=Math.cos(r),sin=Math.sin(r),scale=Math.max(.001,input.projection.scale),ox=src.x-camera.scrollX*(src.scrollFactorX??1),oy=src.y-camera.scrollY*(src.scrollFactorY??1);
-  const depth=src.volumeHumanPose?createVolumeHumanDepthProjector(c,input.point,input.normal,input.bodyRadius):input.bodyRadius>0?createVolumeFaunaDepthProjector(c,input.point,input.normal,input.bodyRadius):createVolumeSurfaceDepthProjector(c,input.point,input.normal);
+  const depth=src.volumeHumanPose?createVolumeHumanDepthProjector(c,input.point,input.normal,input.bodyRadius):input.bodyRadius>0?createVolumeFaunaDepthProjector(c,input.point,input.normal,input.bodyRadius):input.rootedHeight>0?createVolumeRootedDepthProjector(c,input.point,input.normal,input.rootedHeight):createVolumeSurfaceDepthProjector(c,input.point,input.normal);
   const at=(u,v)=>{const dx=(u*width-originX)*src.scaleX,dy=(v*height-originY)*src.scaleY,x=dx*cos-dy*sin,y=dx*sin+dy*cos,z=depth(x/scale,y/scale);return {x:m.getX(ox+x,oy+y),y:m.getY(ox+x,oy+y),u:texture.u0+(texture.u1-texture.u0)*u,v:texture.v0+(texture.v1-texture.v0)*v,flag:encodeVolumeSpriteDepth(c,z,src.volumeFog??0)};};
   // Live animal poses have a small irregular opaque extent and a nonlinear
   // support depth. Tessellate that extent (not the transparent canvas) in

@@ -62,3 +62,22 @@ test('one wide zero-stock grade makes a previously invalid 2x2 construction pad 
  assert.equal(r.error,null);assert.ok(r.filled>0&&r.spent<=r.reward.stone);
  assert.equal(volumePlacementLevel(w,build),true);
 });
+
+test('deep man-made open pit is filled from real floor to sampled rim, without filling a sealed chamber',async()=>{
+ const {volumeBrushSurfaceRadius,volumeSurfaceBrushActor,volumeSurfaceBrushTarget,planetSurfaceRadius,volumeDepth}=await import('./planet-volume.js');
+ const w=createPlanetVolume(117167442),n=vnorm([-.15,-.06,1]),r=planetSurfaceRadius(w,n);
+ for(const d of [0,26,48])assert.ok(excavateVolume(w,vscale(n,r-d),38).changed>0);
+ const start=volumeBrushSurfaceRadius(w,n);assert.ok(r-start>70);assert.ok(volumeSurfaceBrushActor(w,vscale(n,start+2)));assert.ok(volumeSurfaceBrushTarget(w,vscale(n,start)));
+ let height=start,stock=250;for(let i=0;i<6;i++){const res=terraformVolumeSurface(w,vscale(n,height),r,48,stock,{regolith:true});assert.equal(res.error,null);stock+= (res.reward.stone??0)-res.spent;assert.ok(stock>=0);height=volumeBrushSurfaceRadius(w,n);}
+ assert.ok(r-height<2);for(let d=5;d<65;d+=4)assert.ok(sampleVolumeDensity(w,vscale(n,r-d))>0,'fill is continuous from actual floor, not a hollow cap');assert.ok(stock<250);
+ const cave=w.mouth.tunnel[3],cn=vnorm(cave),hit=raycastVolume(w,cave,vscale(cn,-1),180);assert.ok(hit);assert.equal(volumeSurfaceBrushActor(w,vadd(hit.point,vscale(cn,2))),false);assert.equal(volumeSurfaceBrushTarget(w,hit.point),false);
+});
+
+test('camera brush reaches an exposed pit floor even when near rim blocks the explorer ray, rejects hidden or forged targets',async()=>{
+ const {volumeBrushSurfaceRadius,planetSurfaceRadius}=await import('./planet-volume.js'),{volumeBrushAim}=await import('./volume-leveling.js');
+ const m=createMatch(0,117167442,{volume:true}),a=addPlayer(m,'p'),w=m.volumeWorld,n=vnorm([-.15,-.06,1]),r=planetSurfaceRadius(w,n),rim=vscale(n,r),frame=planetTangentBasis(n);for(const d of [0,26,48])assert.ok(excavateVolume(w,vscale(n,r-d),38).changed>0);
+ const floor=vscale(n,volumeBrushSurfaceRadius(w,n));let position;for(const axis of [frame.right,frame.forward,vscale(frame.right,-1),vscale(frame.forward,-1)]){const k=vnorm(vadd(rim,vscale(axis,75))),p=vscale(k,volumeBrushSurfaceRadius(w,k)+2),actor=createVolumePlayer(w,{position:p}),head=vadd(p,vscale(actor.frame.up,16)),direction=vnorm(vsub(floor,head)),hit=raycastVolume(w,head,direction,150);if(hit&&vlength(vsub(hit.point,floor))>15&&volumeBrushAim(w,actor,floor,direction)){position=p;break;}}
+ assert.ok(position);a.volumeActor=createVolumePlayer(w,{position});a.bag.stone=350;a.zone='surface';const head=vadd(position,vscale(a.volumeActor.frame.up,16)),cmd=(point,sample,id)=>{const cell=canonicalVolumeCell(point);return parseVolumeCommand({type:'volume-level',id,direction:vnorm(vsub(point,head)),point,x:cell.x,y:cell.y,stroke:1,sample,radius:48});};
+ const reference=vscale(vnorm(position),volumeBrushSurfaceRadius(w,position));assert.equal(applyCommand(m,a,cmd(reference,true,1)).error,null);m.time+=1000;const before=volumeBrushSurfaceRadius(w,n);assert.equal(applyCommand(m,a,cmd(floor,false,2)).error,null);assert.ok(volumeBrushSurfaceRadius(w,n)>before+4);assert.ok(a.bag.stone<350);
+ m.time+=1000;assert.equal(applyCommand(m,a,cmd(vscale(n,before-40),false,3)).error,'no-target');
+});

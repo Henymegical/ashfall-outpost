@@ -425,20 +425,36 @@ export function gradeVolumeSurface(world,center,targetRadius,radius=48){
 // A held, gravity-aligned brush cuts and fills a shallow surface band toward
 // one fixed reference radius. All candidate edits are prepared before
 // mutation; storage expenditure and physical changes are atomic.
+// The first solid radial surface, including a player-cut open pit. Search
+// from actual atmosphere, not from an arbitrary shallow nominal-depth band.
+// A roof always wins over a hidden chamber; this never selects a cave floor
+// through intact ground. The bound also limits work per brush pulse.
+export const VOLUME_BRUSH_MAX_DEPTH=150;
+export function volumeBrushSurfaceRadius(world,point){
+ const n=vnorm(point),r=planetSurfaceRadius(world,n);let high=r+75,low=high-4,previous=sampleVolumeDensity(world,vscale(n,high));
+ if(previous>=0)return null;
+ for(;low>=r-VOLUME_BRUSH_MAX_DEPTH;high=low,low-=4){const d=sampleVolumeDensity(world,vscale(n,low));if(d>=0&&previous<0){let a=low,b=high;for(let i=0;i<9;i++){const m=(a+b)*.5;if(sampleVolumeDensity(world,vscale(n,m))>=0)a=m;else b=m;}return (a+b)*.5;}previous=d;}
+ return null;
+}
+export function volumeSurfaceBrushActor(world,position){
+ const depth=volumeDepth(world,position);if(depth<30)return true;if(depth>VOLUME_BRUSH_MAX_DEPTH)return false;
+ const surface=volumeBrushSurfaceRadius(world,position);return surface!==null&&surface-vlength(position)<8;
+}
+export function volumeSurfaceBrushTarget(world,point){
+ const d=volumeDepth(world,point);if(d>VOLUME_BRUSH_MAX_DEPTH)return false;
+ const surface=volumeBrushSurfaceRadius(world,point);return surface!==null&&Math.abs(surface-vlength(point))<24;
+}
 export function terraformVolumeSurface(world,center,targetRadius,radius=36,stone=0,{canEdit=()=>true,regolith=false}={}){
  const empty=error=>({error,reward:{},dirty:[],changed:0,spent:0,fillBlocked:false});
- if(!Array.isArray(center)||center.length!==3||!center.every(Number.isFinite)||!Number.isFinite(targetRadius)||!Number.isFinite(stone)||radius<24||radius>72||volumeDepth(world,center)>28||targetRadius<world.radius-140||targetRadius>world.radius+160)return empty('invalid');
+ if(!Array.isArray(center)||center.length!==3||!center.every(Number.isFinite)||!Number.isFinite(targetRadius)||!Number.isFinite(stone)||radius<24||radius>72||volumeDepth(world,center)>VOLUME_BRUSH_MAX_DEPTH||targetRadius<world.radius-140||targetRadius>world.radius+160)return empty('invalid');
  if(riftStructureProtected(world.riftFacility,center))return empty('structural-rock');
- const up=vnorm(center),base=vlength(center);if(Math.abs(targetRadius-base)>60)return empty('height-range');
+ const up=vnorm(center),base=vlength(center);if(Math.abs(targetRadius-base)>VOLUME_BRUSH_MAX_DEPTH)return empty('height-range');
  const extent=radius+48,lo=center.map(v=>Math.floor((v-extent)/VOLUME_VOXEL)),hi=center.map(v=>Math.ceil((v+extent)/VOLUME_VOXEL)),changes=new Map(),cells=[];
  const patch=p=>{const off=vsub(p,center),along=vdot(off,up);return {r:vlength(p),d:vlength(vsub(off,vscale(up,along)))};};
  // Only alter the natural shallow surface skin and at most 18 units of
  // vertical progress per pulse. Do not fill separate enclosed cavities.
  const localGround=new Map();function ground(p){const n=vnorm(p),k=n.map(v=>Math.round(v*world.radius/8)).join(':');if(localGround.has(k))return localGround.get(k);
-  const r=planetSurfaceRadius(world,n);let high=r+75,low=high-4,previous=sampleVolumeDensity(world,vscale(n,high));
-  if(previous>=0){localGround.set(k,null);return null;}
-  for(;low>=r-42;high=low,low-=4){const d=sampleVolumeDensity(world,vscale(n,low));if(d>=0&&previous<0){let a=low,b=high;for(let i=0;i<9;i++){const m=(a+b)*.5;if(sampleVolumeDensity(world,vscale(n,m))>=0)a=m;else b=m;}const value=(a+b)*.5;localGround.set(k,value);return value;}previous=d;}
-  localGround.set(k,null);return null;
+  const value=volumeBrushSurfaceRadius(world,n);localGround.set(k,value);return value;
  }
  for(let z=lo[2];z<=hi[2];z++)for(let y=lo[1];y<=hi[1];y++)for(let x=lo[0];x<=hi[0];x++){
   const p=[x*VOLUME_VOXEL,y*VOLUME_VOXEL,z*VOLUME_VOXEL],{r,d}=patch(p);if(d>=radius||r<base-70||r>base+70||!canEdit(p)||riftStructureProtected(world.riftFacility,p))continue;const surface=ground(p);if(surface===null||r<surface-22||r>surface+34)continue;

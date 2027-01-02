@@ -43,7 +43,9 @@ try{
 
 
 
- const seed=117167442,match=createMatch(0,seed,{volume:true}),player=addPlayer(match,'local'),world=match.volumeWorld,raw=serializeVolumeMatch(match);
+ const seed=117167442,match=createMatch(0,seed,{volume:true}),player=addPlayer(match,'local'),world=match.volumeWorld;
+ if(process.env.VOLUME_SHELL_PIT==='1'){const n=vnorm([-.11,.07,1]),r=planetSurfaceRadius(world,n);assert.ok(excavateVolume(world,vscale(n,r),28).changed>0);const h=raycastVolume(world,vscale(n,r+60),vscale(n,-1),140),position=vadd(h.point,vscale(n,2));assert.ok(volumeCanOccupy(world,position)&&volumeDepth(world,position)>18&&volumeOverheadRock(world,position)===0);player.volumeActor=createVolumePlayer(world,{position});match.solarClock=1.5/24*1440000;}
+ const raw=serializeVolumeMatch(match);
  await call('Page.enable');await call('Runtime.enable');await call('Emulation.setDeviceMetricsOverride',{width:1280,height:800,deviceScaleFactor:1,mobile:false});await call('Page.addScriptToEvaluateOnNewDocument',{source:`if(!sessionStorage.getItem('horizonFixture')){localStorage.setItem('ashfall.volume.v2.${seed}',${JSON.stringify(JSON.stringify(raw))});sessionStorage.setItem('horizonFixture','1');}`});await call('Page.navigate',{url:base+'/?seed='+seed+'&fog=off'});
  const read=()=>get('({position:[...v.actor.position],camera:v.camera,depth:v.frameDepth,gl:v.renderer.metrics.gl,chunks:v.renderer.metrics.chunks,foreground:v.renderer.metrics.foregroundChunks??0,foregroundReady:v.renderer.metrics.foregroundReady??0,cut:v.renderer.metrics.backdropCut,mouths:v.renderer.metrics.mouthCuts})');
  await until(async()=>{const r=await read();return r&&r.chunks>=32&&r;},'real local meshes loaded',600);await pointer({x:650,y:500},'mousePressed',{button:'middle',buttons:4,clickCount:1});await pointer({x:650,y:150},'mouseMoved',{button:'middle',buttons:4});await pointer({x:650,y:150},'mouseReleased',{button:'middle',buttons:0,clickCount:1});await until(async()=>{const r=await read();return r?.camera.pitch<.3&&r;},'actual grazing camera',400);
