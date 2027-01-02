@@ -1,3 +1,4 @@
+import {volumeClipDepthGLSL} from './volume-projection-depth.js';
 import {caveHeadShadowGLSL,bindCaveHeadLighting,CAVE_HEAD_LIGHT_UNIFORMS} from './volume-cave-head-shadow.js';
 import {starShadowGLSL,bindStarShadowUniforms} from './volume-star-shadow-map.js';
 import {volumeStarGLSL} from './volume-star-visual.js';
@@ -8,9 +9,10 @@ attribute vec3 aPosition;attribute vec3 aColor;attribute float aOpacity;
 uniform vec3 uEye,uView,uRight,uUp;
 uniform vec2 uSize;uniform float uScale,uNear,uFar,uDistance,uPerspective;
 varying vec3 vWorld,vColor;varying float vOpacity;
+${volumeClipDepthGLSL}
 void main(){
  vec3 r=aPosition-uEye;float z=dot(r,uView),w=mix(uDistance,z,uPerspective);
- gl_Position=vec4(dot(r,uRight)*2.*uScale/uSize.x,dot(r,uUp)*2.*uScale/uSize.y,(2.*(z-uNear)/(uFar-uNear)-1.)*w,w);
+ gl_Position=vec4(dot(r,uRight)*2.*uScale/uSize.x,dot(r,uUp)*2.*uScale/uSize.y,volumeClipZ(z,w,uNear,uFar,uDistance,uPerspective,0.),w);
  vWorld=aPosition;vColor=aColor;vOpacity=aOpacity;
 }`;
 const fragment=`

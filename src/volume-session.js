@@ -1,5 +1,5 @@
+import {createVolumeHumanPoseView,prepareVolumeHumanPose,finishVolumeHumanPose,hideVolumeHumanPose} from './volume-player-visual.js';
 import {volumeEcologyDetails} from './volume-ecology-status.js';
-import {bindVolumeSurfaceDepthGraphics} from './volume-depth-graphics.js';
 import {volumeStarTint} from './volume-star-visual.js';
 import {campaignSaveStorage,loadLocalCampaignSave,commitCampaignTravel,resetCampaignWorld} from './volume-campaign-storage.js';
 import {campaignRiftSeed,CAMPAIGN_CARGO_LIMIT} from '../shared/simulation/volume-campaign.js';
@@ -9,7 +9,7 @@ import {RIFT_PROFILE} from '../shared/simulation/volume-rift-facility.js';
 import {volumeDistanceToFootprint} from '../shared/simulation/volume-grid.js';
 import {resourceKeys,resources} from '../shared/simulation/inventory.js';
 import {volumeTestRequested,volumeSaveKey,volumeTestURL,seedVolumeTestCopy} from './volume-test-access.js';
-import {volumeFogAt,applyVolumeGraphicsFog} from './volume-distance-fog.js';
+import {volumeFogAt} from './volume-distance-fog.js';
 import {createVolumeSaveLifecycle} from './volume-save-lifecycle.js';
 import {createVolumeUnitMatcher,removeVolumeUnitProps} from './volume-unit-matcher.js';
 import {volumeIndustryHoldPlan} from '../shared/simulation/volume-industry-hold.js';
@@ -22,7 +22,7 @@ import {volumeEntranceCutaway} from './volume-camera-follow.js';
 import {VOLUME_PLAYER_AIM_HOLD} from '../shared/simulation/volume-combat.js';
 import {volumeRenderDepth} from './volume-occlusion.js';
 import {createVolumeMotion,volumeMotionRebase,volumeMotionTick,renderVolumeMotion} from './volume-motion.js';
-import {createVolumePlayer,stepVolumePlayer,VOLUME_PLAYER_RADIUS} from '../shared/simulation/planet-volume-player.js';
+import {createVolumePlayer,stepVolumePlayer} from '../shared/simulation/planet-volume-player.js';
 import {planetTangentBasis,projectPlanetFacing} from '../shared/simulation/planet-camera.js';
 import {applyVolumeEdits,volumeDepth,vlength,vsub,vscale,vadd,vnorm} from '../shared/simulation/planet-volume.js';
 import {STEP_MS} from '../shared/simulation/match.js';
@@ -133,14 +133,14 @@ export function attachVolumeSession(scene,state){
   const ids=new Set(Object.keys(s.volumeActors));
   for(const [id,view] of peerViews)if(!ids.has(id)){view.destroy();peerViews.delete(id);}
   for(const [id,p] of Object.entries(s.volumeActors))if(id!==session.playerId){
-   let view=peerViews.get(id);if(!view){view=scene.add.graphics();peerViews.set(id,view);}view.volumePeer=p;if(!view.volumeRender)view.volumeRender=[...p.position];
+   let view=peerViews.get(id);if(!view){view=createVolumeHumanPoseView(scene);peerViews.set(id,view);}view.volumePeer=p;if(!view.volumeRender)view.volumeRender=[...p.position];
   }
  }
  state.sessionStep=(dt,x,y)=>{
   if(!connected||!initialized||scene.phase==='lost'||scene.phase==='won'||solo&&state.menuOpen)return 0;
   accumulator+=dt;let traveled=0;
   while(accumulator>=STEP_MS){accumulator-=STEP_MS;
-   const cmd={type:'volume-move',seq:++sequence,x,y,yaw:devCameraMovementYaw(state.devCamera,state.yaw),jump:!!state.jumpPending};state.jumpPending=false;session.send(cmd);pending.push(cmd);
+   const cmd={type:'volume-move',seq:++sequence,x,y,yaw:state.camera?.interior&&state.interiorBlend>.5?state.camera.yaw:devCameraMovementYaw(state.devCamera,state.yaw),jump:!!state.jumpPending};state.jumpPending=false;session.send(cmd);pending.push(cmd);
    if(pending.length>24)pending.shift();volumeMotionTick(motion,actor.position);traveled+=stepVolumePlayer(world,actor,{...(state.riftWaterInput?.(cmd,actor.position)??cmd),preserveFacing:scene.time.now-(state.shotAt??-Infinity)<VOLUME_PLAYER_AIM_HOLD},STEP_MS);
   }
   const visual=renderVolumeMotion(motion,actor.position,accumulator/STEP_MS,dt,Boolean(x||y));state.renderPosition=visual.position;state.renderGait=visual.gait;state.renderWalkPhase=visual.phase;state.visualSpeed=visual.speed;state.renderMoving=visual.moving;state.motionMetrics??=[];if(x||y){state.motionMetrics.push({dt,travel:visual.travel,gait:visual.gait});if(state.motionMetrics.length>180)state.motionMetrics.shift();}
@@ -149,8 +149,8 @@ export function attachVolumeSession(scene,state){
  state.drawPeers=time=>{
   for(const view of peerViews.values()){
    const p=view.volumePeer;view.volumeRender=vadd(view.volumeRender,vscale(vsub(p.position,view.volumeRender),1-Math.exp(-Math.max(1,Math.min(60,time-(view.volumeTime??time-16)))/65)));view.volumeTime=time;const q=projectPlanetPoint(state.camera,view.volumeRender),visible=q&&vlength(vsub(p.position,actor.position))<850&&(volumeDepth(world,view.volumeRender)<40||state.renderer.isSectionVisible(vadd(view.volumeRender,vscale(vnorm(view.volumeRender),12)),state.camera));
-   view.setVisible(Boolean(visible));if(!visible)continue;
-   view.volumeStarTint=volumeDepth(world,view.volumeRender)>40&&state.camera.cutaway>.25?(state.caveExposure?.sample(view,view.volumeRender,16)??[1,1,1]):volumeStarTint(view.volumeRender,state.camera.starDirection,state.camera.cutaway,state.starExposure?.sample(view,view.volumeRender,16)??1,state.surfaceLightField);view.volumeStarAir=state.camera.starAir;applyVolumeGraphicsFog(view,volumeDepth(world,view.volumeRender)>40?0:volumeFogAt(state,view.volumeRender));const facing=p.facingWorld?projectPlanetFacing(state.camera,view.volumeRender,p.facingWorld):{x:p.facing[0],y:p.facing[1]};placeActor(view,{x:q.x,y:q.y},facing,false,{equipment:p.mining?'drill':'carbine',moving:p.moving,moveFacing:facing,mining:p.mining/1100,time});view.setScale(q.scale).setDepth(volumeRenderDepth(state.camera,q,.02));bindVolumeSurfaceDepthGraphics(view,state,view.volumeRender,q,vnorm(view.volumeRender),VOLUME_PLAYER_RADIUS);
+   if(!visible){hideVolumeHumanPose(view);continue;}
+   view.volumeStarTint=volumeDepth(world,view.volumeRender)>40&&state.camera.cutaway>.25?(state.caveExposure?.sample(view,view.volumeRender,16)??[1,1,1]):volumeStarTint(view.volumeRender,state.camera.starDirection,state.camera.cutaway,state.starExposure?.sample(view,view.volumeRender,16)??1,state.surfaceLightField);view.volumeStarAir=state.camera.starAir;prepareVolumeHumanPose(view,volumeDepth(world,view.volumeRender)>40?0:volumeFogAt(state,view.volumeRender));const facing=p.facingWorld?projectPlanetFacing(state.camera,view.volumeRender,p.facingWorld):{x:p.facing[0],y:p.facing[1]};placeActor(view,{x:q.x,y:q.y},facing,false,{equipment:p.mining?'drill':'carbine',moving:p.moving,moveFacing:facing,mining:p.mining/1100,time});finishVolumeHumanPose(view,state,view.volumeRender,q,volumeRenderDepth(state.camera,q,.02));
   }
  };
  scene.startWave=()=>state.dispatch('start-wave');scene.repair=()=>state.dispatch('repair',{},()=> 'Ремонт выполнен');scene.useFieldMedgel=()=>state.dispatch('medgel-use');

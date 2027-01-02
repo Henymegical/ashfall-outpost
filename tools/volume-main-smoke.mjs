@@ -135,9 +135,9 @@ try{
   assert.ok(vlength(vsub(before.world,rotated.world))<.001,'body preserves world facing');assert.ok(before.facing.x*rotated.facing.x+before.facing.y*rotated.facing.y<.5,'orbit really shows different body angle');assert.ok(rotated.relay>before.relay+1,'real GPU model updates throughout rotation');
   await shot('01a-orbit-facing');await tap('E');await until(()=>get('v.orbit.yaw===v.orbit.target'),'restored base orbit');
   const pose=await get('v.actor.facingWorld');await pointer({x:930,y:400},'mousePressed',{button:'left',clickCount:1});await pointer({x:930,y:400},'mouseReleased',{button:'left',clickCount:1});await until(()=>get('s.player.lastFacing?.x>.6'),'hero faces shot to the right');assert.ok(vlength(vsub(pose,await get('v.actor.facingWorld')))>0.3);
-  const oldZoom=await get("({scale:v.camera.scale,distance:v.camera.distance,eye:v.camera.eye,relay:s.units.find(p=>p.kind==='relay').view.scaleX,actor:s.player.scaleX})");
+  const oldZoom=await get("({scale:v.camera.scale,distance:v.camera.distance,eye:v.camera.eye,relay:s.units.find(p=>p.kind==='relay').view.scaleX,actor:(s.player.volumePhysicalScale??s.player.scaleX)})");
   await pointer({x:640,y:400},'mouseWheel',{deltaX:0,deltaY:-240});await until(()=>get('v.visualZoom>1.03&&Math.abs(v.visualZoom-580/v.distance)<.015'),'optical zoom settles');
-  const newZoom=await get("({scale:v.camera.scale,distance:v.camera.distance,eye:v.camera.eye,relay:s.units.find(p=>p.kind==='relay').view.scaleX,actor:s.player.scaleX})");
+  const newZoom=await get("({scale:v.camera.scale,distance:v.camera.distance,eye:v.camera.eye,relay:s.units.find(p=>p.kind==='relay').view.scaleX,actor:(s.player.volumePhysicalScale??s.player.scaleX)})");
   assert.equal(oldZoom.distance,newZoom.distance);assert.ok(Math.abs(newZoom.relay/oldZoom.relay-newZoom.scale/oldZoom.scale)<.025);assert.ok(Math.abs(newZoom.actor/oldZoom.actor-newZoom.scale/oldZoom.scale)<.025);
   await shot('01b-optical-zoom');await pointer({x:640,y:400},'mouseWheel',{deltaX:0,deltaY:240});await until(()=>get('Math.abs(v.visualZoom-1)<.015'),'zoom reset');
   await evaluate("document.querySelector('#fog-toggle').click()");await until(()=>get('v.mistMetrics.visible===0'),'real fog toggle');await evaluate("document.querySelector('#fog-toggle').click()");await until(()=>get('v.mistMetrics.visible>0'),'fog restored');

@@ -1,3 +1,4 @@
+import {volumeClipDepthGLSL} from './volume-projection-depth.js';
 import {caveHeadShadowGLSL,bindCaveHeadLighting,CAVE_HEAD_LIGHT_UNIFORMS} from './volume-cave-head-shadow.js';
 import {volumeStarGLSL} from './volume-star-visual.js';
 import {VOLUME_STAR_INITIAL} from '../shared/simulation/volume-star-light.js';
@@ -8,9 +9,10 @@ attribute vec3 aPosition,aColor;attribute vec4 aMaterial;attribute float aSeed,a
 uniform vec3 uEye,uView,uRight,uUp;
 uniform vec2 uSize;uniform float uScale,uNear,uFar,uDistance,uPerspective,uPixelRatio,uPointMax,uInterior;
 varying vec3 vWorld,vColor;varying vec4 vMaterial;varying float vSeed,vLayer;
+${volumeClipDepthGLSL}
 void main(){
  vec3 r=aPosition-uEye;float z=dot(r,uView),w=mix(uDistance,z,uPerspective);
- gl_Position=vec4(dot(r,uRight)*2.*uScale/uSize.x,dot(r,uUp)*2.*uScale/uSize.y,(2.*(z-uNear)/(uFar-uNear)-1.)*w,w);
+ gl_Position=vec4(dot(r,uRight)*2.*uScale/uSize.x,dot(r,uUp)*2.*uScale/uSize.y,volumeClipZ(z,w,uNear,uFar,uDistance,uPerspective,0.),w);
  // The seed needs a resolvable core in the reduced-resolution world buffer.
  float minimum=aMaterial.z>6.5?2.1:1.;
  // The interior lens can pass close to real floating spores. Their screen

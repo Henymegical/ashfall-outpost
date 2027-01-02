@@ -1,5 +1,5 @@
 import test from 'node:test';import assert from 'node:assert/strict';
-import {createInteriorCameraRig,interiorAirDistance,makeVolumeInteriorCamera,blendVolumeInteriorCamera,stabilizeVolumeCameraScale,safeVolumeExteriorCamera,interiorCameraPreference,pickInteriorRock} from './volume-interior-camera.js';
+import {createInteriorCameraRig,interiorAirDistance,makeVolumeInteriorCamera,blendVolumeInteriorCamera,stabilizeVolumeCameraScale,safeVolumeExteriorCamera,safeVolumeInteriorLens,interiorCameraPreference,pickInteriorRock} from './volume-interior-camera.js';
 import {planetTangentBasis,projectPlanetPoint,makePlanetCamera,planetScreenRay} from '../shared/simulation/planet-camera.js';
 import {createPlanetVolume,naturalMouth,vnorm,vadd,vscale,sampleVolumeDensity,vsub,vlength,vdot,manualVolumeDigPlan,excavateVolume,planetSurfaceRadius} from '../shared/simulation/planet-volume.js';
 import {createVolumePlayer,volumeCanOccupy} from '../shared/simulation/planet-volume-player.js';
@@ -71,4 +71,23 @@ test('camera lens keeps the real actor plane scale at a fixed zoom, no avatar-on
 test('grazing camera at owner seed excavations keeps eye and near-plane rays in air with positive clipping and equal physical scale',()=>{
  const w=createPlanetVolume(117167442),n=vnorm([-.15,-.06,1]),r=planetSurfaceRadius(w,n);for(const d of [0,26,48])assert.ok(excavateVolume(w,vscale(n,r-d),38).changed>0);const hit=raycastVolume(w,vscale(n,r+60),vscale(n,-1),250),position=vadd(hit.point,vscale(n,2)),frame=planetTangentBasis(position);
  for(const yaw of [-Math.PI,-Math.PI/2,0,Math.PI/2,Math.PI]){const original=makePlanetCamera(position,frame,{yaw,distance:580,pitch:Math.PI/36,perspective:.16,near:-1600});const wanted=original.scale/original.distance,cam=safeVolumeExteriorCamera(w,original,position,wanted);assert.equal(cam.near,3);assert.ok(cam.exteriorClear);assert.ok(sampleVolumeDensity(w,cam.eye)<0);assert.ok(Math.abs(projectPlanetPoint(cam,position).scale-wanted)<1e-10);for(const x of [0,cam.width/2,cam.width])for(const y of [0,cam.height/2,cam.height]){const ray=planetScreenRay(cam,x,y),p=vadd(ray.origin,vscale(ray.direction,cam.near/Math.max(.001,vdot(ray.direction,cam.view))));assert.ok(sampleVolumeDensity(w,p)<0);}}
+});
+
+test('in a real tight owner cave the wide stabilized lens cannot put near-plane corners inside the wall',()=>{
+ const w=createPlanetVolume(117167442),position=[457.04320539103935,200.4693071091086,2934.421319746363],actor=createVolumePlayer(w,{position}),inner=makeVolumeInteriorCamera(w,actor,createInteriorCameraRig(),{yaw:-Math.PI/6,pitch:Math.PI*2/9,distance:120}),fixed=stabilizeVolumeCameraScale(inner,position,1.3248152599801144),c=safeVolumeInteriorLens(w,fixed,position,1.3248152599801144);
+ assert.ok(inner.distance<10&&c.interiorNearClear&&c.near>0);assert.ok(Math.abs(projectPlanetPoint(c,position).scale-1.3248152599801144)<1e-10);
+ for(const x of [0,c.width/2,c.width])for(const y of [0,c.height/2,c.height]){const r=planetScreenRay(c,x,y),p=vadd(r.origin,vscale(r.direction,c.near/Math.max(.001,vdot(r.direction,c.view))));assert.ok(sampleVolumeDensity(w,p)<0);}
+});
+
+test('real near-wall player camera chooses the nearest useful open shoulder without resizing the world',()=>{
+ const w=createPlanetVolume(117167442),position=[457.04320539103935,200.4693071091086,2934.421319746363],actor=createVolumePlayer(w,{position}),rig=createInteriorCameraRig(),opts={yaw:-Math.PI/6,pitch:Math.PI*2/9,distance:120},bad=makeVolumeInteriorCamera(w,actor,createInteriorCameraRig(),opts),good=makeVolumeInteriorCamera(w,actor,rig,{...opts,avoidTight:true});
+ assert.ok(bad.distance<10&&good.distance>45&&Math.abs(good.shoulderOffset)<=Math.PI/2);
+ assert.ok(sampleVolumeDensity(w,good.eye)<0);
+ const fixed=stabilizeVolumeCameraScale(good,position,1.3248152599801144);assert.ok(Math.abs(projectPlanetPoint(fixed,position).scale-1.3248152599801144)<1e-10);
+ const again=makeVolumeInteriorCamera(w,actor,rig,{...opts,avoidTight:true});assert.equal(again.shoulderOffset,good.shoulderOffset);
+});
+
+test('real legal wall-hugging capsule with a nearly obstructed torso finds free camera air at a nearby body height and lower eye pitch',()=>{
+ const w=createPlanetVolume(117167442),position=[578.5686358361851,209.71534359738536,2886.8747481405444],actor=createVolumePlayer(w,{position});assert.ok(volumeCanOccupy(w,position));
+ for(let yaw=0;yaw<Math.PI*2;yaw+=Math.PI/6){const c=makeVolumeInteriorCamera(w,actor,createInteriorCameraRig(),{yaw,pitch:1,distance:120,avoidTight:true});assert.ok(c.distance>30,'usable physical view even against this wall');const fixed=safeVolumeInteriorLens(w,stabilizeVolumeCameraScale(c,position,1.3248152599801144),position,1.3248152599801144);assert.ok(fixed.interiorNearClear&&sampleVolumeDensity(w,fixed.eye)<0);assert.ok(Math.abs(projectPlanetPoint(fixed,position).scale-1.3248152599801144)<1e-10);}
 });

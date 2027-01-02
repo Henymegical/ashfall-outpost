@@ -1,3 +1,4 @@
+import {volumeClipDepthGLSL} from './volume-projection-depth.js';
 import {caveHeadShadowGLSL,bindCaveHeadLighting,CAVE_HEAD_LIGHT_UNIFORMS} from './volume-cave-head-shadow.js';
 import {vnorm,vscale,vadd,vsub,vdot} from '../shared/simulation/planet-volume.js';
 import {projectPlanetPoint} from '../shared/simulation/planet-camera.js';
@@ -49,9 +50,10 @@ attribute vec3 aPosition;attribute vec2 aUV;attribute float aOpacity;attribute f
 uniform vec3 uEye,uView,uRight,uUp;
 uniform vec2 uSize;uniform float uScale,uNear,uFar,uDistance,uPerspective;
 varying vec2 vUV;varying float vOpacity;varying vec3 vWorld;
+${volumeClipDepthGLSL}
 void main(){
  vec3 r=aPosition-uEye;float z=dot(r,uView),w=mix(uDistance,z,uPerspective);
- float depth=(2.*(max(uNear+.01,z-aSupportBias)-uNear)/(uFar-uNear)-1.)*w;
+ float depth=volumeClipZ(z,w,uNear,uFar,uDistance,uPerspective,-aSupportBias);
  gl_Position=vec4(dot(r,uRight)*2.*uScale/uSize.x,dot(r,uUp)*2.*uScale/uSize.y,depth,w);vUV=aUV;vOpacity=aOpacity;vWorld=aPosition;
 }`;
 const fragment=`

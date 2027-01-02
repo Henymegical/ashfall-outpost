@@ -1,3 +1,4 @@
+import {volumeClipDepthGLSL} from './volume-projection-depth.js';
 import {localSurfaceLightGLSL,localLampFacingGLSL,bindLocalSurfaceLight} from './volume-surface-light-field.js';
 import {starShadowGLSL,bindStarShadowUniforms} from './volume-star-shadow-map.js';
 import {volumeBodyNormals,starBodyNormalGLSL} from './volume-star-normals.js';
@@ -21,8 +22,9 @@ varying vec4 vColor;varying float vFog,vDay,vLampFacing;varying vec3 vWorld,vNor
 ${volumeStarGLSL()}
 ${starBodyNormalGLSL}
 ${localLampFacingGLSL()}
+${volumeClipDepthGLSL}
 void main(){vec3 p=aOrigin+aX*aPosition.x+aY*aPosition.y+aZ*aPosition.z;vec3 r=p-uEye;float z=dot(r,uView),w=mix(uDistance,z,uPerspective);
- gl_Position=vec4(dot(r,uRight)*2.*uScale/uSize.x,dot(r,uUp)*2.*uScale/uSize.y,(2.*(z-uBias-uNear)/(uFar-uNear)-1.)*w,w);
+ gl_Position=vec4(dot(r,uRight)*2.*uScale/uSize.x,dot(r,uUp)*2.*uScale/uSize.y,volumeClipZ(z,w,uNear,uFar,uDistance,uPerspective,-uBias),w);
  vWorld=p;vMaterialColor=aColor.rgb;vNormal=length(aNormal)>.5?worldBodyNormal(aNormal,aX,aY,aZ):normalize(aOrigin);vDay=starDay(normalize(aOrigin),uStar);vLampFacing=localLampFacing(p,vNormal);
  float shade=length(aNormal)>.5?starBodyShade(aOrigin,vNormal,uStar):1.;
  vColor=vec4(aColor.rgb*starObjectTint(normalize(aOrigin),uStar,0.)*shade*mix(1.,.77+.23*aFadeFog.z,vDay*(1.-uShadowActive)),aColor.a*aFadeFog.x);vFog=aFadeFog.y;}`;

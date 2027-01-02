@@ -1,3 +1,4 @@
+import {volumeDepthLens} from './volume-projection-depth.js';
 import Phaser from 'phaser';
 const NAME='ExostratumVolumeDistanceFog';
 // Phaser's ordinary batched sprite vertex already carries a float tint
@@ -6,17 +7,18 @@ const NAME='ExostratumVolumeDistanceFog';
 // coverage remain untouched. This is additive in-scattering, not dark tint.
 const vertex=`
 precision highp float;
-uniform mat4 uProjectionMatrix;
+uniform mat4 uProjectionMatrix;uniform vec2 uDepthLens;
 attribute vec2 inPosition,inTexCoord;
 attribute float inTexId,inTintEffect;
 attribute vec4 inTint;
 varying vec2 outTexCoord;
 varying float outTexId,outTintEffect;
 varying vec4 outTint;
+float mappedDepth(float t){return t*uDepthLens.y/max(.000001,mix(uDepthLens.x,uDepthLens.y,t));}
 void main(){
  gl_Position=uProjectionMatrix*vec4(inPosition,1.,1.);
- if(inTintEffect>=320.){gl_Position.z=(fract(inTintEffect)*2.-1.)*gl_Position.w;outTintEffect=2.;}
- else if(inTintEffect>=16.){gl_Position.z=(fract(inTintEffect)*2.-1.)*gl_Position.w;outTintEffect=3.+(floor(inTintEffect)-16.)/255.;}
+ if(inTintEffect>=320.){gl_Position.z=(mappedDepth(fract(inTintEffect))*2.-1.)*gl_Position.w;outTintEffect=2.;}
+ else if(inTintEffect>=16.){gl_Position.z=(mappedDepth(fract(inTintEffect))*2.-1.)*gl_Position.w;outTintEffect=3.+(floor(inTintEffect)-16.)/255.;}
  else {gl_Position.z=-gl_Position.w;outTintEffect=inTintEffect;}
  outTexCoord=inTexCoord;outTexId=inTexId;outTint=inTint;
 }`;
@@ -49,7 +51,7 @@ class VolumeFogPipeline extends Phaser.Renderer.WebGL.Pipelines.MultiPipeline{
   for(let i=this.vertexCount-count;i<this.vertexCount;i++){const j=i*stride;data[j+5]=input(data[j],data[j+1]);}}
  batchQuad(...args){const result=super.batchQuad(...args);if(this.depthGraphicsInput&&args[17]===2)this.encodeGraphicsVertices(6);return result;}
  batchTri(...args){const result=super.batchTri(...args);if(this.depthGraphicsInput&&args[14]===2)this.encodeGraphicsVertices(3);return result;}
- onBeforeFlush(){const air=this.game.scene?.getScenes(true).find(s=>s.volumePlanet)?.volumePlanet?.camera?.starAir??[.223,.271,.314];this.set3f('uAir',...air);if(this.surfaceDepthEnabled){const gl=this.gl;gl.enable(gl.DEPTH_TEST);gl.depthFunc(gl.LEQUAL);gl.depthMask(false);}}
+ onBeforeFlush(){const c=this.volumeDepthCamera??this.game.scene?.getScenes(true).find(s=>s.volumePlanet)?.volumePlanet?.camera,air=c?.starAir??[.223,.271,.314];this.set3f('uAir',...air);this.set2f('uDepthLens',...(c?volumeDepthLens(c):[1,1]));if(this.surfaceDepthEnabled){const gl=this.gl;gl.enable(gl.DEPTH_TEST);gl.depthFunc(gl.LEQUAL);gl.depthMask(false);}}
  onAfterFlush(){const gl=this.gl;gl.disable(gl.DEPTH_TEST);gl.depthMask(true);}
 }
 export function ensureVolumeFogPipeline(view){

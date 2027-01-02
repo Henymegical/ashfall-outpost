@@ -1,3 +1,4 @@
+import {volumeClipDepthGLSL} from './volume-projection-depth.js';
 import {caveSectionPreparing,caveSectionMaskMissing,caveSectionLocalFallback} from './volume-section-readiness.js';
 import {lineClearVolume} from '../shared/simulation/volume-combat.js';
 import {resolveVolumeHeadlamp} from './volume-cave-exposure.js';
@@ -26,6 +27,7 @@ attribute vec3 aPosition;attribute vec3 aNormal;attribute vec3 aColor;
 uniform vec3 uEye;uniform vec3 uView;uniform vec3 uRight;uniform vec3 uUp;
 uniform vec2 uSize;uniform float uScale;uniform float uFarClip;uniform float uNearClip;uniform float uPerspective;uniform float uCameraDistance;uniform float uMode;uniform vec4 uMouthCuts[2];
 varying vec3 vWorld;varying vec3 vNormal;varying vec3 vColor;varying float vDistance;
+${volumeClipDepthGLSL}
 void main(){
  vec3 rel=aPosition-uEye;float z=dot(rel,uView),near=uNearClip;
  float w=mix(uCameraDistance,z,uPerspective);
@@ -38,7 +40,7 @@ void main(){
   layerBias=15.;
   for(int j=0;j<2;j++){vec4 cut=uMouthCuts[j];if(cut.w>35.)layerBias=max(layerBias,15.+24.*(1.-smoothstep(cut.w*.45,cut.w+35.,distance(aPosition,cut.xyz))));}
  }
- float depth=(2.0*(z+layerBias-near)/(uFarClip-near)-1.0)*w;
+ float depth=volumeClipZ(z,w,near,uFarClip,uCameraDistance,uPerspective,layerBias);
  gl_Position=vec4(dot(rel,uRight)*2.0*uScale/uSize.x,dot(rel,uUp)*2.0*uScale/uSize.y,depth,w);
  vWorld=aPosition;vNormal=aNormal;vColor=aColor;vDistance=z;
 }`;
