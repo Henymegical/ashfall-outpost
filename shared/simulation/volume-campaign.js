@@ -1,6 +1,12 @@
 import {resourceKeys} from './inventory.js';
 import {RIFT_PROFILE} from './volume-rift-facility.js';
 export const VOLUME_CAMPAIGN_VERSION=1,CAMPAIGN_CARGO_LIMIT=8,ORBITAL_STORAGE_LIMIT=64;
+export const ORBITAL_MODULES=Object.freeze({
+ warehouse:Object.freeze({name:'Расширение склада',cost:Object.freeze({iron:4,metal:2}),requires:null}),
+ carrier:Object.freeze({name:'Грузовой модуль',cost:Object.freeze({mechanism:2,cell:1}),requires:'warehouse'})
+});
+export const campaignCargoCapacity=c=>c?.station?.modules?.carrier===true?12:CAMPAIGN_CARGO_LIMIT;
+export const orbitalStorageCapacity=s=>s?.modules?.warehouse===true?96:ORBITAL_STORAGE_LIMIT;
 export const campaignRiftSeed=root=>(Number(root)^0x91c4bf27)>>>0;
 export const validCampaignSave=(s,seed)=>s?.version===2&&s.seed===seed&&s.volumeWorld?.seed===seed&&s.players?.local?.bag&&Array.isArray(s.units);
 const ordinaryDeparture=s=>Boolean(s?.research?.volume?.firstDeparture===1&&!s.research.volume.testAccess&&s.units.some(u=>u.kind==='missionyard'&&u.process==='departed'));
@@ -33,7 +39,7 @@ export function transferCampaign(campaign,{serial,from,save,destination,cargo={}
   if(!resourceKeys.includes(key)||key==='medgel'||!Number.isSafeInteger(n)||n<0)return {error:'invalid-cargo'};
   if(!n)continue;sum+=n;const have=source[key]??0,existing=receiver[key]??0;if(!Number.isSafeInteger(have)||have<n||!Number.isSafeInteger(existing)||existing<0||!Number.isSafeInteger(existing+n))return {error:'insufficient-cargo'};manifest[key]=n;
  }
- if(sum>CAMPAIGN_CARGO_LIMIT)return {error:'cargo-limit'};
+ if(sum>campaignCargoCapacity(campaign))return {error:'cargo-limit'};
  for(const [key,n] of Object.entries(manifest)){source[key]-=n;receiver[key]=(receiver[key]??0)+n;}
  next.worlds[to]=target;next.active=to;next.serial++;next.ledger=[...next.ledger,{id:next.serial,from,to,cargo:manifest}].slice(-64);
  return {error:null,campaign:next};
@@ -46,8 +52,9 @@ const otherWorld=from=>from==='origin'?'rift':'origin';
 const cargoKeys=resourceKeys.filter(k=>k!=='medgel');
 const validManifest=(bag,limit)=>bag!==null&&typeof bag==='object'&&!Array.isArray(bag)&&Object.entries(bag).every(([k,n])=>cargoKeys.includes(k)&&Number.isSafeInteger(n)&&n>0)&&Object.values(bag).reduce((a,b)=>a+b,0)<=limit;
 const total=bag=>Object.values(bag).reduce((a,b)=>a+b,0);
-const validStation=s=>s&&validManifest(s.storage,ORBITAL_STORAGE_LIMIT)&&Number.isSafeInteger(s.visits)&&s.visits>=0;
-const validTransit=c=>{const t=c.transit;return t&&t.from===c.active&&t.to===otherWorld(t.from)&&Number.isSafeInteger(t.id)&&t.id>0&&t.id<=c.serial&&['arriving','docked','cleared'].includes(t.phase)&&validManifest(t.cargo,CAMPAIGN_CARGO_LIMIT)&&validStation(c.station)&&validCampaignSave(c.worlds[t.to],t.to==='origin'?c.root:campaignRiftSeed(c.root));};
+const validModules=m=>m===undefined||m!==null&&typeof m==='object'&&!Array.isArray(m)&&Object.entries(m).every(([k,v])=>Object.hasOwn(ORBITAL_MODULES,k)&&typeof v==='boolean')&&(!m.carrier||m.warehouse===true);
+const validStation=s=>s&&validModules(s.modules)&&validManifest(s.storage,orbitalStorageCapacity(s))&&Number.isSafeInteger(s.visits)&&s.visits>=0;
+const validTransit=c=>{const t=c.transit;return t&&t.from===c.active&&t.to===otherWorld(t.from)&&Number.isSafeInteger(t.id)&&t.id>0&&t.id<=c.serial&&['arriving','docked','cleared'].includes(t.phase)&&validManifest(t.cargo,campaignCargoCapacity(c))&&validStation(c.station)&&validCampaignSave(c.worlds[t.to],t.to==='origin'?c.root:campaignRiftSeed(c.root));};
 const stationFor=c=>c.station??{storage:{},visits:0};
 const add=(bag,k,n)=>{const amount=(bag[k]??0)+n;if(!Number.isSafeInteger(amount)||amount<0)return false;if(amount)bag[k]=amount;else delete bag[k];return true;};
 const error=reason=>({error:reason});
@@ -58,16 +65,23 @@ export function beginCampaignTransit(campaign,{serial,from,save,destination,carg
  const to=otherWorld(from),next=checked.campaign,manifest=copy(next.ledger.at(-1).cargo);
  next.active=from;next.ledger=copy(campaign.ledger);next.worlds[to]=copy(campaign.worlds[to]??destination);next.station=copy(stationFor(campaign));next.transit={id:next.serial,from,to,phase:'arriving',cargo:manifest};return {error:null,campaign:next};
 }
-export function orbitalCampaignAction(campaign,{serial,action,resource,quantity}){
+export function orbitalCampaignAction(campaign,{serial,action,resource,quantity,module}){
  if(!campaign||campaign.serial!==serial||!campaign.transit)return error('stale-transit');if(!validTransit(campaign))return error('invalid-transit');
  const c=copy(campaign),t=c.transit,s=c.station;
  if(action==='dock'){
   if(t.phase!=='arriving')return error('wrong-phase');t.phase='docked';s.visits++;
  }else if(action==='deposit'||action==='withdraw'){
   if(t.phase!=='docked')return error('wrong-phase');if(!cargoKeys.includes(resource)||!Number.isSafeInteger(quantity)||quantity<1)return error('invalid-cargo');
-  const from=action==='deposit'?t.cargo:s.storage,to=action==='deposit'?s.storage:t.cargo,limit=action==='deposit'?ORBITAL_STORAGE_LIMIT:CAMPAIGN_CARGO_LIMIT;
+  const from=action==='deposit'?t.cargo:s.storage,to=action==='deposit'?s.storage:t.cargo,limit=action==='deposit'?orbitalStorageCapacity(s):campaignCargoCapacity(c);
   if((from[resource]??0)<quantity)return error('insufficient-cargo');if(total(to)+quantity>limit)return error('cargo-limit');
   if(!add(from,resource,-quantity)||!add(to,resource,quantity))return error('invalid-cargo');
+ }else if(action==='upgrade'){
+  if(t.phase!=='docked')return error('wrong-phase');
+  if(!Object.hasOwn(ORBITAL_MODULES,module))return error('invalid-module');
+  const spec=ORBITAL_MODULES[module];if(s.modules?.[module])return error('already-installed');if(spec.requires&&!s.modules?.[spec.requires])return error('missing-module');
+  if(Object.entries(spec.cost).some(([k,n])=>(s.storage[k]??0)<n))return error('insufficient-cargo');
+  for(const [k,n] of Object.entries(spec.cost))if(!add(s.storage,k,-n))return error('invalid-cargo');
+  s.modules={...s.modules,[module]:true};
  }else if(action==='clear'){
   if(t.phase!=='docked')return error('wrong-phase');t.phase='cleared';
  }else if(action==='reopen'){

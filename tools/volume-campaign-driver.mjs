@@ -265,6 +265,19 @@ if(stage==='fresh-first-mine'){
  await operation('cell',{sulfur:1,resonite:1,contact:1,metal:1},'cell',1);
  assert.ok(out.structuralFrame>=10&&out.mechanism>=4&&out.insulation>=6&&out.seal>=4&&out.wire>=4&&out.contact>=4&&out.circuit>=2&&out.cell>=2&&out.scienceKit>=1);
  console.log('FINAL_COMPONENTS_PASS',JSON.stringify({frame:out.structuralFrame,mechanism:out.mechanism,insulation:out.insulation,seal:out.seal,wire:out.wire,contact:out.contact,circuit:out.circuit,cell:out.cell,science:out.scienceKit,core:match.coreHealth,health:player.health}));
+ }else if(stage==='station-components'){
+ assert.equal(match.research.volume.firstDeparture,1);assert.ok(!match.research.volume.testAccess);
+ assert.ok(worksiteWalk(3120,2920),'reach north storage');const north=unitAt('crate',3040,2944),f=unitAt('furnace',3104,2976);assert.ok(north&&f);
+ for(const [k,n] of [['iron',5],['metal',1],['copper',2]])assert.equal(transfer(north,k,'withdraw',n).moved,n);
+ assert.ok(worksiteWalk(3192,2920),'reach raw store');assert.equal(transfer(unitAt('crate',3200,2976),'iron','withdraw',1).moved,1);
+ assert.ok(worksiteWalk(3040,3360),'reach southern stock');assert.equal(transfer(unitAt('furnace',2944,3232),'iron','withdraw',2).moved,2);
+ assert.ok(worksiteWalk(3120,2920),'return to refining line');assert.equal(command('filter',{unitId:unitId(f),resource:'tin'}).error,null);if(!f.enabled)assert.equal(command('power',{unitId:unitId(f)}).error,null);
+ assert.equal(transfer(f,'cassiterite','deposit',2).moved,2);assert.equal(transfer(f,'resonite','deposit',1).moved,1);waitFor(()=>north.tin>=1,1600,'ordinary tin');assert.equal(transfer(north,'tin','withdraw',1).moved,1);if(f.enabled)assert.equal(command('power',{unitId:unitId(f)}).error,null);
+ assert.ok(worksiteWalk(3264,3072),'reach workshop');const a=unitAt('assembler',3136,3040),out=unitAt('crate',3136,3136);assert.ok(a&&out);if(!a.enabled)assert.equal(command('power',{unitId:unitId(a)}).error,null);
+ const operation=(process,ingredients,key,qty)=>{const before=out[key]??0;assert.equal(command('assembly-process',{unitId:unitId(a),process}).error,null);for(const [k,n] of Object.entries(ingredients))assert.equal(transfer(a,k,'deposit',n).moved,n);waitFor(()=>out[key]>=before+qty,2200,'station component '+process);assert.equal(transfer(out,key,'withdraw',qty).moved,qty);console.log('STATION_COMPONENT',JSON.stringify({process,qty,core:match.coreHealth}));};
+ operation('wire',{copper:1},'wire',2);operation('mechanism',{iron:4,metal:2,wire:2},'mechanism',2);operation('contact',{copper:1,tin:1},'contact',1);operation('cell',{sulfur:1,resonite:1,contact:1,metal:1},'cell',1);
+ for(const [k,n] of Object.entries({iron:4,metal:2,mechanism:2,cell:1}))assert.ok(player.bag[k]>=n,'paid stock '+k);
+ assert.ok(worksiteWalk(3584,2784),'return to actual departure yard');
  }else if(stage==='final-tin-processing'){
  assert.ok(player.bag.cassiterite>=6&&player.bag.resonite>=3);
  assert.ok(worksiteWalk(3120,2920),'approach processing site');const f=unitAt('furnace',3104,2976),out=unitAt('crate',3040,2944);assert.ok(f&&out);if(!f.enabled)assert.equal(command('power',{unitId:unitId(f)}).error,null);assert.ok(f.powered);const before=out.tin;

@@ -40,3 +40,20 @@ test('orbital cancellation returns only remaining cargo and station limits are e
  assert.equal(act('return'),null);assert.equal(x.active,'origin');assert.equal(x.worlds.origin.players.local.bag.iron,10);assert.equal(x.station.storage.iron,2);assert.equal(x.worlds.rift.players.local.bag.iron,0);
  const malformed=structuredClone(x);malformed.station.storage.iron=ORBITAL_STORAGE_LIMIT+1;assert.equal(readVolumeCampaign(malformed,7),null);
 });
+
+import {campaignCargoCapacity,orbitalStorageCapacity} from './volume-campaign.js';
+test('station engineering is optional, paid from station stock, persistent and capacity bounded',()=>{
+ const {source,dest}=fixture();source.players.local.bag={...source.players.local.bag,iron:20,metal:2,mechanism:2,cell:1,stone:20};
+ let c=createVolumeCampaign(7,source);
+ const start=cargo=>{const r=beginCampaignTransit(c,{serial:c.serial,from:c.active,save:c.worlds[c.active],destination:dest,cargo});if(!r.error)c=r.campaign;return r.error;};
+ const act=(action,fields={})=>{const r=orbitalCampaignAction(c,{serial:c.serial,action,...fields});if(!r.error)c=readVolumeCampaign(JSON.parse(JSON.stringify(r.campaign)),7);assert.ok(c);return r.error;};
+ assert.equal(campaignCargoCapacity(c),8);assert.equal(start({stone:9}),'cargo-limit');
+ assert.equal(start({iron:4,metal:2}),null);assert.equal(act('upgrade',{module:'warehouse'}),'wrong-phase');assert.equal(act('dock'),null);
+ assert.equal(act('upgrade',{module:'carrier'}),'missing-module');assert.equal(act('upgrade',{module:'warehouse'}),'insufficient-cargo');assert.equal(act('upgrade',{module:'__proto__'}),'invalid-module');
+ assert.equal(act('deposit',{resource:'iron',quantity:4}),null);assert.equal(act('deposit',{resource:'metal',quantity:2}),null);
+ assert.equal(act('upgrade',{module:'warehouse'}),null);assert.deepEqual(c.station.storage,{});assert.equal(orbitalStorageCapacity(c.station),96);assert.equal(act('upgrade',{module:'warehouse'}),'already-installed');
+ assert.equal(act('return'),null);assert.equal(c.worlds.origin.players.local.bag.iron,16);assert.equal(c.worlds.origin.players.local.bag.metal,0);
+ assert.equal(start({mechanism:2,cell:1}),null);assert.equal(act('dock'),null);assert.equal(act('deposit',{resource:'mechanism',quantity:2}),null);assert.equal(act('deposit',{resource:'cell',quantity:1}),null);assert.equal(act('upgrade',{module:'carrier'}),null);assert.equal(campaignCargoCapacity(c),12);assert.equal(act('return'),null);
+ assert.equal(start({stone:13}),'cargo-limit');assert.equal(start({stone:12}),null);assert.equal(act('dock'),null);assert.equal(act('clear'),null);assert.equal(act('arrive'),null);assert.equal(c.worlds.origin.players.local.bag.stone,8);assert.equal(c.worlds.rift.players.local.bag.stone,(dest.players.local.bag.stone??0)+12);
+ const bad=structuredClone(c);bad.station.modules.warehouse=false;assert.equal(readVolumeCampaign(bad,7),null);bad.station.modules.warehouse=true;bad.station.storage.ore=97;assert.equal(readVolumeCampaign(bad,7),null);
+});

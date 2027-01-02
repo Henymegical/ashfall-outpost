@@ -16,5 +16,7 @@ test('landing is a bounded visual descent after arrival, with no simulation or c
 
 import {orbitalWalkRoute,stepOrbitalRoute,ORBITAL_TERMINALS} from './volume-orbital-station.js';
 test('click-to-walk reaches cargo and navigation along the same collision floor',()=>{
- const p=createOrbitalWalker();for(const id of ['cargo','nav','dock']){const t=ORBITAL_TERMINALS.find(x=>x.id===id),route=orbitalWalkRoute(p,t);assert.ok(route.length>0);for(let i=0;i<1000&&route.length;i++)stepOrbitalRoute(p,route,16);assert.equal(route.length,0);assert.equal(orbitalTerminalNear(p),id);}
+ const p=createOrbitalWalker();for(const id of ['cargo','engineering','nav','dock']){const t=ORBITAL_TERMINALS.find(x=>x.id===id),route=orbitalWalkRoute(p,t);assert.ok(route.length>0);for(let i=0;i<1000&&route.length;i++)stepOrbitalRoute(p,route,16);assert.equal(route.length,0);assert.equal(orbitalTerminalNear(p),id);}
 });
+
+test('engineering controls require the physical terminal and docked phase',()=>{assert.equal(orbitalStationActionAllowed('docked','engineering','upgrade-carrier'),true);assert.equal(orbitalStationActionAllowed('cleared','engineering','upgrade-carrier'),false);assert.equal(orbitalStationActionAllowed('docked','cargo','upgrade-warehouse'),false);});
