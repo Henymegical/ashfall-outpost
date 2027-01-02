@@ -11,6 +11,8 @@ import {PIXEL_SIZE} from './pixel-brush.js';
 import {CELL} from '../shared/simulation/world.js';
 import {projectVolumeModelVertex,sameVolumeBuildingProjection,warpVolumeBeltPoint,unwarpVolumeBeltPoint,resolveVolumeDirectProjection} from './volume-building-projection.js';
 
+import {projectedVolumeModelTriangles,projectedVolumeModelBounds,volumeModelBoundsMayOverlap} from './volume-model-projection-cache.js';
+
 // Experimental hybrid: render the rigid mesh directly on the game's GPU into
 // a single small texture per type. Phaser composites that texture at the normal
 // scene depth; no raster atlas, readback, additional canvas or per-prop rebuild.
@@ -171,16 +173,16 @@ function projected(m){
 // The same local physical projection used by the direct mesh pass.
 function projectedDirect(direct){
  if(direct.projected)return direct.projected;
- const out=[],physical=resolveVolumeDirectProjection(direct);if(!direct.model?.vertices||!physical)return out;
- for(const v of [direct.model.vertices,direct.mechanismVertices??[]])for(let i=0;i<v.length;i+=21){const p=[];for(let j=i;j<i+21;j+=7)p.push(projectVolumeModelVertex(physical,[v[j],v[j+1],v[j+2]+(direct.zOffset??.30)]));
-  const xs=p.map(q=>q[0]),ys=p.map(q=>q[1]);out.push({p,l:Math.min(...xs),r:Math.max(...xs),t:Math.min(...ys),b:Math.max(...ys)});}
- return direct.projected=out;
+ const physical=resolveVolumeDirectProjection(direct);if(!direct.model?.vertices||!physical)return [];
+ return direct.projected=[...projectedVolumeModelTriangles(direct.model.vertices,physical,direct.zOffset??.30,true),...projectedVolumeModelTriangles(direct.mechanismVertices,physical,direct.zOffset??.30,false)];
 }
 export function meshActorCoverage(view,actor){
  const m=view.gpuMesh;if(!m)return 0;
  const ox=actor.x-view.x,oy=actor.y-view.y,spans=actor.occlusionSpans??[[-8,-31,8,0]];
  const left=ox+Math.min(...spans.map(s=>s[0])),right=ox+Math.max(...spans.map(s=>s[2])),top=oy+Math.min(...spans.map(s=>s[1])),bottom=oy+Math.max(...spans.map(s=>s[3]));
- const triangles=(view.volumeRigidPose?projectedDirect(view.volumeRigidPose):projected(m)).filter(t=>t.r>=left&&t.l<=right&&t.b>=top&&t.t<=bottom);
+ const direct=view.volumeRigidPose;
+ if(direct&&!direct.projected){const bounds=projectedVolumeModelBounds(direct.model?.vertices,direct.mechanismVertices,resolveVolumeDirectProjection(direct),direct.zOffset??.30);if(!volumeModelBoundsMayOverlap(bounds,left,right,top,bottom))return 0;}
+ const triangles=(direct?projectedDirect(direct):projected(m)).filter(t=>t.r>=left&&t.l<=right&&t.b>=top&&t.t<=bottom);
  if(!triangles.length)return 0;
  const cross=(a,b,x,y)=>(b[0]-a[0])*(y-a[1])-(b[1]-a[1])*(x-a[0]);
  return sampledActorCoverage(spans,(dx,dy)=>{

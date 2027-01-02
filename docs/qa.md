@@ -1,5 +1,7 @@
 # Проверки Exostratum
 
+- 0.1.111: `volume-model-projection-cache.test.js`, `volume-rigid-projection-cache-audit.mjs <два реальных сохранения>`: точные координаты 4320 проверок/51188 пересекающихся треугольников, 2767 консервативных отсечений, 1182→64 мс. `volume-fauna-pose.test.js`, `node --experimental-loader ./tools/volume-art-audit-loader.mjs ./tools/volume-fauna-pose-packet-audit.mjs`: 2295 точных кадров 17 видов, 3060→2370 потенциальных texture.refresh при статичном угле, ноль несовпадений, без GPU-замера.
+
 - 0.1.110: `volume-orbital-station.test.js`, `volume-campaign.test.js`, `volume-campaign-storage.test.js`: отсутствующий до установки настил, физический маршрут в каждое крыло, коллизии мебели, общий склад, медицинское действие только у нового терминала, сохранность старых маршрутов. Обычные `volume-station-upgrade-ordinary.mjs` и `volume-station-medical-ordinary.mjs` на завершённых seed7: реально оплаченные склад/грузовой модуль96/12, 12 единиц доставлены, 1611 шаг по медицинскому маршруту, 94→100 HP, обе базы150.
 
 - 0.1.109: `volume-human-projection.test.js`, `volume-physical-dolly-camera.test.js` — поверхность без изменений, физическая плоскость корпуса, реальный изгиб выемки, глаз и near-plane непрерывно в воздухе, вращение без самопроизвольной смены yaw. `tools/volume-cave-camera-motion-audit.mjs 512` / `2027`: 8640 кадров, резкие сближения 36→0, скачки масштаба спрайта 127→0, максимальный множитель 8,06→1,18, без попаданий глаза в породу.
