@@ -1,6 +1,9 @@
 import {VOLUME_HAUL_RAW,VOLUME_HAUL_CAPACITY} from '../shared/simulation/volume-haul-line.js';
-import {unit,outputCell} from '../shared/simulation/factory.js';
+import {unit,outputCell,feederConnection,volumeOutputRouteDetails} from '../shared/simulation/factory.js';
 import {volumeBuildSuggestionCells} from '../src/volume-placement-suggestion.js';
+import {volumePowerPlan,volumePowerInRange} from '../shared/simulation/volume-power.js';
+import {volumeHaulFactoryGuidance} from '../src/volume-haul-guidance.js';
+import {volumeTerraformGuard} from '../shared/simulation/volume-leveling.js';
 import {createUndergroundHead,undergroundHeadTarget} from '../shared/simulation/volume-underground-head.js';
 // Continue a genuine solo save using the same fixed-tick authoritative
 // commands as the worker/server. No invented stock, materials, evidence,
@@ -11,8 +14,8 @@ import {dirname} from 'node:path';
 import {createMatch,addPlayer,applyCommand,stepMatch} from '../shared/simulation/match.js';
 import {parseCommand} from '../shared/protocol/index.js';
 import {parseVolumeCommand,serializeVolumeMatch} from '../shared/simulation/volume-match.js';
-import {vlength,vsub,vscale,vadd,vdot,vnorm,volumeDepth,starterGeologyBodies,volumeIceDistrict,planetSurfaceRadius,manualVolumeDigPlan,VOLUME_DIG_REACH,volumeGeology,sampleVolumeDensity,sampleVolumeDensityAfterCut} from '../shared/simulation/planet-volume.js';
-import {physicalVolumeGridGround,radialToVolumeGrid,volumePlacementLevel,volumeFootprintsOverlap,volumeUnitCenter,volumeDistanceToFootprint,createVolumeFootprintIndex} from '../shared/simulation/volume-grid.js';
+import {vlength,vsub,vscale,vadd,vdot,vnorm,volumeDepth,starterGeologyBodies,volumeIceDistrict,planetSurfaceRadius,manualVolumeDigPlan,VOLUME_DIG_REACH,volumeGeology,sampleVolumeDensity,sampleVolumeDensityAfterCut,volumeBrushSurfaceRadius} from '../shared/simulation/planet-volume.js';
+import {physicalVolumeGridGround,radialToVolumeGrid,volumePlacementLevel,volumeFootprintsOverlap,volumeUnitCenter,volumeDistanceToFootprint,createVolumeFootprintIndex,volumeFootprintCells,volumeGridNeighbor,validVolumeFootprint,gridFaceAt,canonicalVolumeCell} from '../shared/simulation/volume-grid.js';
 import {VOLUME_MISSION_STAGES} from '../shared/simulation/volume-mission-yard.js';
 import {volumeProgrammeStages} from '../shared/simulation/volume-programme.js';
 import {volumeCopperSurvey} from '../shared/simulation/volume-copper-survey.js';
@@ -100,12 +103,64 @@ if(stage==='fresh-first-mine'||stage==='fresh-first-mine-survey'){
  assert.ok(choices.length,'real supported hematite sidewall');const before=structuredClone(player.bag),baseline=store.hematite,stock=player.stock.drill;assert.equal(command('volume-haul',{action:'install-head',direction:choices[0].direction}).error,null);assert.equal(player.stock.drill,stock-1);assert.equal(h.head.material,'hematite');
  for(const d of [frame.right,vscale(frame.right,-1),frame.forward,vscale(frame.forward,-1)]){const q=vadd(h.head.base,vscale(d,32));if(volumeCanOccupy(world,q)&&walk(q,8))break;}
  waitFor(()=>match.research.volume.autoHauled>=8&&match.research.volume.autoHematiteDelivered>=2&&store.hematite>=baseline+2,3000,'real automatic cargo reaching upper store');assert.deepEqual(player.bag,before);assert.ok(volumeDepth(world,actor.position)>180);console.log('FRESH_HEAD_DELIVERED',JSON.stringify(report()));
-}else if(stage==='return-surface'){
+}else if(['return-surface','return-surface-flex'].includes(stage)){
  assert.ok(match.research.volume.autoHauled>=8&&match.research.volume.autoHematiteDelivered>=2);
  const mouth=world.mouth,[iron,graphite]=starterGeologyBodies(world),deep=volumeDepth(world,actor.position)>190;let current=[...actor.position];
  const ascent=deep?[iron.air,...mouth.tunnel.slice(1,6).reverse(),mouth.approach]:[graphite.air,...mouth.tunnel.slice(1,5).reverse(),mouth.approach];for(const goal of ascent){segment(current,goal,14);current=goal;console.log('CAMPAIGN_RETURN_WAYPOINT',JSON.stringify({depth:volumeDepth(world,actor.position),position:actor.position,core:match.coreHealth,health:player.health}));}
  assert.ok(volumeDepth(world,actor.position)<25,'actual physical ascent');
- for(const [x,y] of [[3232,2936],[3256,2944],[3280,2944],[3296,2960],[3296,2984],[3296,3008],[3296,3032],[3296,3056]])assert.ok(walk(grid(x,y),12),'surface waypoint '+x+','+y);
+ if(stage==='return-surface-flex'){
+  const store=actualHaulStore();assert.ok(store);let reached=false;
+  for(const [x,y] of [[store.x+store.w/2,store.y-32],[store.x+store.w/2,store.y+store.h+32],[store.x-32,store.y+store.h/2],[store.x+store.w+32,store.y+store.h/2]]){
+   if(worksiteWalk(x,y)&&volumeDistanceToFootprint(actor.position,store,world.radius)<=42){reached=true;break;}
+  }
+  assert.ok(reached,'physically reach actual haul store after ascent');console.log('FLEX_RETURN_SURFACE',JSON.stringify({store:[store.x,store.y],core:match.coreHealth,health:player.health,ticks}));
+ }else for(const [x,y] of [[3232,2936],[3256,2944],[3280,2944],[3296,2960],[3296,2984],[3296,3008],[3296,3032],[3296,3056]])assert.ok(walk(grid(x,y),12),'surface waypoint '+x+','+y);
+ }else if(stage==='fresh-auto-layout'){
+ assert.ok(volumeDepth(world,actor.position)<25&&match.research.volume.autoHauled>=8);const rawStore=actualHaulStore(),h=match.volumeHaul,station=unitAt('freight',h.x,h.y);assert.ok(rawStore&&station);
+ const face=gridFaceAt(rawStore.x,rawStore.y).face,terrain=new Map(),valid=(p,planned=[],allowGrade=false)=>{const key=[p.kind,p.x,p.y,p.w,p.h,allowGrade].join(':');if(!terrain.has(key)){const q=volumeUnitCenter(world,p,{accurate:true}),grade=allowGrade&&q&&world.entrances.every(m=>vlength(vsub(m.surface,q))>170&&vlength(vsub(m.tunnel[1],q))>150);terrain.set(key,gridFaceAt(p.x,p.y)?.face===face&&validVolumeFootprint(p)&&(volumePlacementLevel(world,p)||grade)&&match.units.some(u=>u.kind==='machine'&&u.hp>0&&u.enabled&&volumePowerInRange(u,p)));}return terrain.get(key)&&!match.props.some(q=>q.kind!=='deposit'&&q.kind!=='cave'&&q.hp!==0&&volumeFootprintsOverlap(q,p))&&!planned.some(q=>volumeFootprintsOverlap(q,p));};
+ const contains=(p,q)=>volumeFootprintCells(p).some(c=>c.x===q.x&&c.y===q.y);
+ let chosen=null;
+ outer:for(const allowGrade of [false,true])for(const cell of volumeFootprintCells(rawStore))for(let dir=0;dir<4;dir++){
+  const adjacent=volumeGridNeighbor(cell,dir);if(!adjacent||contains(rawStore,adjacent))continue;
+  const feeder=unit('feeder',adjacent.x,adjacent.y,adjacent.dir);if(!valid(feeder))continue;const hole=outputCell(feeder);
+  for(const dx of [0,32])for(const dy of [0,32])for(let fdir=0;fdir<4;fdir++){
+   const furnace=unit('furnace',hole.x-dx,hole.y-dy,fdir);if(!valid(furnace,[feeder],allowGrade)||!contains(furnace,hole))continue;const out=outputCell(furnace);
+   for(let bdir=0;bdir<4;bdir++){if(bdir===(fdir+2)%4)continue;const belt=unit('belt',out.x,out.y,bdir);if(!valid(belt,[feeder,furnace]))continue;const end=outputCell(belt);
+    for(let cdir=0;cdir<2;cdir++)for(const offset of [0,32]){const store=unit('crate',end.x-(cdir===0?offset:0),end.y-(cdir===1?offset:0),cdir);const planned=[feeder,furnace,belt,store];if(!valid(store,planned.slice(0,3))||!contains(store,end))continue;const units=[...match.units,...planned],power=volumePowerPlan(units);if(!planned.every(p=>power.assignments.get(p)?.powered))continue;const connection=feederConnection(feeder,units);if(connection.source!==rawStore||connection.destination!==furnace)continue;chosen=planned;break outer;}
+   }
+  }
+ }
+ assert.ok(chosen,'real legal powered compact manufacturing layout');
+ console.log('FLEX_AUTO_LAYOUT',JSON.stringify({seed:match.volumeWorld.seed,rawStore:[rawStore.x,rawStore.y],planned:chosen.map(p=>[p.kind,p.x,p.y,p.dir])}));
+ const pad=chosen[1];
+ if(!volumePlacementLevel(world,pad)){
+  const center=()=>volumeUnitCenter(world,pad,{accurate:true}),before=player.bag.stone,prior=world.edits.size;let standing=false;
+  for(const [x,y] of [[pad.x+32,pad.y+144],[pad.x+152,pad.y+32],[pad.x-88,pad.y+32],[pad.x+32,pad.y-88]]){
+   if(worksiteWalk(x,y)&&vlength(vsub(center(),actor.position))>=78&&vlength(vsub(center(),actor.position))<=135&&!volumeTerraformGuard(world,{center:center(),radius:72,targetRadius:vlength(center())},actor.position,match.props)){standing=true;break;}
+  }
+  assert.ok(standing,'physical brush position outside pad and entrance');
+  const locations=[[pad.x+32,pad.y+32],[pad.x+16,pad.y+16],[pad.x+48,pad.y+16],[pad.x+16,pad.y+48],[pad.x+48,pad.y+48]];
+  const points=()=>locations.map(([x,y])=>{const p=grid(x,y);return vscale(vnorm(p),volumeBrushSurfaceRadius(world,p));});
+  const sample=points().sort((a,b)=>vlength(a)-vlength(b))[0];const stroke=player.volumeLastAction+1,brush=(p,sample)=>{const cell=canonicalVolumeCell(p),direction=vnorm(vsub(p,vadd(actor.position,vscale(actor.frame.up,16))));return command('volume-level',{x:cell.x,y:cell.y,direction,point:p,stroke,radius:72,sample});};
+  let r=brush(sample,true);assert.ok(!r.error||r.error==='already-level',JSON.stringify({r,sample,actor:actor.position}));let pulses=r.moved?1:0;
+  for(let i=0;i<18&&!volumePlacementLevel(world,pad);i++){for(let j=0;j<9;j++)tick();const point=points()[i%5];r=brush(point,false);if(r.moved)pulses++;else if(r.error!=='already-level')console.log('AUTO_PAD_PULSE',JSON.stringify({i,r,stone:player.bag.stone}));}
+  assert.ok(volumePlacementLevel(world,pad),'ordinary brush levels the real furnace pad');console.log('FLEX_AUTO_PAD_GRADED',JSON.stringify({pad:[pad.x,pad.y],pulses,stoneBefore:before,stoneAfter:player.bag.stone,editNodes:world.edits.size-prior}));
+  terrain.clear();assert.ok(chosen.every((p,i)=>valid(p,chosen.slice(0,i))),'leveling leaves all planned geometry buildable');
+ }
+ const completed=[];for(const p of chosen){
+  let reached=false;for(const [x,y] of [[p.x+p.w/2,p.y-32],[p.x+p.w/2,p.y+p.h+32],[p.x-32,p.y+p.h/2],[p.x+p.w+32,p.y+p.h/2]]){
+   const q=grid(x,y);if(chosen.some(u=>volumeDistanceToFootprint(q,u,world.radius)<14))continue;
+   if(worksiteWalk(x,y)&&vlength(vsub(volumeUnitCenter(world,p,{accurate:true}),actor.position))<=155){reached=true;break;}
+  }
+  assert.ok(reached,'physically approach planned '+p.kind);const built=build(p.kind,p.x,p.y,p.dir);assert.ok(built.powered);completed.push(built);
+ }
+ const [feeder,furnace,belt,store]=completed;let nearFeeder=volumeDistanceToFootprint(actor.position,feeder,world.radius)<=112;
+ for(const [x,y] of [[feeder.x+16,feeder.y-32],[feeder.x+16,feeder.y+64],[feeder.x-32,feeder.y+16],[feeder.x+64,feeder.y+16]])if(!nearFeeder&&worksiteWalk(x,y)&&volumeDistanceToFootprint(actor.position,feeder,world.radius)<=112){nearFeeder=true;break;}
+ assert.ok(nearFeeder);assert.equal(command('filter',{unitId:unitId(feeder),resource:'auto'}).error,null);assert.equal(feeder.filter,'auto');
+ assert.match(volumeHaulFactoryGuidance(station,match.units,match.research.volume),/Цепочка подключена/);assert.equal(volumeOutputRouteDetails(furnace,match.units).belts,1);
+ // A manual graphite deposit cannot be certified as automatic. The chain
+ // is prepared now, before the next physical head relocation to graphite.
+ console.log('FLEX_AUTO_LAYOUT_PASS',JSON.stringify({feeder:[feeder.x,feeder.y],furnace:[furnace.x,furnace.y],belt:[belt.x,belt.y],output:[store.x,store.y],hematite:rawStore.hematite,autoHematite:match.research.volume.autoHematiteDelivered,core:match.coreHealth,health:player.health,ticks}));
  }else if(stage==='priority-probe'){
  assert.ok(match.volumeHaul?.head&&match.volumeHaul.head.material==='hematite');
  const prior=match.research.volume.autoHematiteDelivered;let observed=false;

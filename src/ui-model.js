@@ -61,6 +61,8 @@ export function cargoRouteDiagnostic(source,units){
   case 'receiver':title='Приёмник не принимает груз';detail=receiver+' · лент: '+r.belts+(faults.length?' · '+faults.join(' · '):' · Нет подходящих выходных материалов.')+' · Измени получателя или забери груз.';break;
   default:title='Груз заблокирован';detail=receiver+' · '+faults.join(' · ');
  }
+ const directCertification=['furnace','assembler'].includes(source.kind)&&r.receiver==='crate'&&r.belts===0;
+ if(directCertification){detail+=' · Прямой склад принимает груз, но для зачёта производственной доставки нужна хотя бы одна лента.';if(tone==='positive')tone='warning';}
  return {...r,title,detail:detail+' · '+counts,tone};
 }
 // Explain the *same* local allocation used by authority. Never offer a

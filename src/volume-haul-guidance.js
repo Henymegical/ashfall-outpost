@@ -1,4 +1,6 @@
 import {VOLUME_HAUL_RAW,VOLUME_HAUL_CAPACITY} from '../shared/simulation/volume-haul-line.js';
+import {volumeFeederUnlocked} from '../shared/simulation/volume-programme.js';
+import {feederConnection,volumeCargoRouteTerminal,volumeOutputRouteDetails} from '../shared/simulation/factory.js';
 const amount=n=>Number.isSafeInteger(n)&&n>0?n:0;
 export function volumeHaulCargoOffer(bag,cargo,resource,requested=VOLUME_HAUL_CAPACITY){
  const count=VOLUME_HAUL_RAW.reduce((n,k)=>n+amount(cargo?.[k]),0),free=Math.max(0,VOLUME_HAUL_CAPACITY-count),available=VOLUME_HAUL_RAW.includes(resource)?amount(bag?.[resource]):0,loaded=VOLUME_HAUL_RAW.includes(resource)?amount(cargo?.[resource]):0;
@@ -36,4 +38,23 @@ export function volumeHaulGuidance(h,programme,{cargo=0,headCount=0,atLower=fals
  }
  if(!hint&&iron<30&&hematite>=60&&graphite>=30)hint='Направь оба вида сырья через дозатор в плавильню, а готовое железо — на склад.';
  return [progress,hint].filter(Boolean).join(' ');
+}
+
+// The freight line and the manufacturing chain are different: delivery to
+// the raw warehouse qualifies extraction, and a real belt from the furnace
+// to the final warehouse qualifies processed iron. Inspect the actual local
+// connections instead of assuming a fixed build site or waiting for both ores.
+export function volumeHaulFactoryGuidance(station,units,p){
+ if(!station||!volumeFeederUnlocked(p)||(p.autoIronDelivered??0)>=30)return '';
+ const source=volumeCargoRouteTerminal(station,units);
+ if(source?.kind!=='crate')return 'Для цепочки железа сначала подключи верхнюю выгрузку к складу сырья.';
+ const feeders=units.filter(u=>u.kind==='feeder'&&u.hp>0).map(u=>({u,...feederConnection(u,units)})).filter(a=>a.source===source);
+ if(!feeders.length)return 'Поставь дозатор прямо у склада сырья, входом к складу и выходом к плавильне.';
+ const direct=feeders.filter(a=>a.destination?.kind==='furnace');
+ if(!direct.length)return 'Подключи соседнюю плавильню прямо к выходу дозатора (без ленты между ними для режима «Авто»).';
+ const ready=direct.filter(a=>a.u.filter==='auto'||(['hematite','resonite'].includes(a.u.filter)&&direct.some(b=>b.destination===a.destination&&b.u.filter===(a.u.filter==='hematite'?'resonite':'hematite'))));
+ if(!ready.length)return 'T на дозаторе → «Авто»: он запросит и гематит, и графит из этого склада.';
+ for(const a of ready){if(!a.u.powered||!a.destination.powered)continue;const route=volumeOutputRouteDetails(a.destination,units);if(route?.receiver==='crate'&&route.belts>0&&['connected','empty','partial','full'].includes(route.status))return 'Цепочка подключена: склад сырья → дозатор → плавильня → лента → склад железа. Автоматическое сырьё не перекладывай через рюкзак.';}
+ if(ready.every(a=>!a.u.powered||!a.destination.powered))return 'Подай питание на дозатор и плавильню.';
+ return 'Проведи выход плавильни через хотя бы одну ленту в отдельный склад: прямой склад принимает железо, но не закрывает испытание.';
 }

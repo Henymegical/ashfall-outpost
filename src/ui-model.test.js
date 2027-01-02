@@ -88,3 +88,9 @@ test('consumer power diagnostic distinguishes missing core, missing source, phys
 test('consumer power diagnostic explains shortfall of individual nearby sources without pooling them',async()=>{
  const {supply}=await import('../shared/simulation/factory.js');const U=(...args)=>({...unit(...args),volumeGrid:true}),core=U('relay',2880,3040),gen=U('machine',3008,2944),units=[core,gen];for(let x=3072;x<=3328;x+=64)for(let y=2880;y<=3168;y+=64)units.push(U('furnace',x,y));supply(units);const failed=units.find(p=>p.kind==='furnace'&&!p.powered),d=buildingStatus(failed,{units}).powerDiagnostic;assert.equal(d.status,'capacity');assert.match(d.detail,/Нужно 30 кВт/);assert.match(d.detail,/у одного источника/);
 });
+test('a direct furnace-to-crate route warns before certified output is lost',async()=>{
+ const {cargoRouteDiagnostic}=await import('./ui-model.js');const U=(...args)=>Object.assign(unit(...args),{powered:true});
+ const furnace=U('furnace',3104,2976,0),direct=U('crate',3168,2976,0),belt=U('belt',3168,2976,0),out=U('crate',3200,2976,0);furnace.iron=1;
+ assert.match(cargoRouteDiagnostic(furnace,[furnace,direct]).detail,/для зачёта.*лента/);
+ assert.doesNotMatch(cargoRouteDiagnostic(furnace,[furnace,belt,out]).detail,/для зачёта.*лента/);
+});

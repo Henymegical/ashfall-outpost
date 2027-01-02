@@ -120,6 +120,8 @@ function traceCargoRoute(source,units){
  }
  return result('gap',null);
 }
+// Read-only physical receiver, for contextual industry guidance.
+export function volumeCargoRouteTerminal(source,units){const r=traceCargoRoute(source,units);return r.status==='terminal'?r.terminal:null;}
 // Existing field haul inspector: keep its compatible condensed status contract.
 export function volumeCargoRouteStatus(source,units,resources){
  const {status,cell,belts,path,terminal}=traceCargoRoute(source,units);

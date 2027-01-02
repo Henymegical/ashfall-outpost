@@ -30,3 +30,15 @@ test('requested cargo quantity is clamped exactly to local bag, free capsule cap
  const bag={hematite:7,stone:6};assert.deepEqual(volumeHaulCargoOffer(bag,{},'hematite',8),{count:0,free:8,available:7,loaded:0,load:7,unload:0});assert.equal(volumeHaulCargoOffer(bag,{hematite:7},'stone',4).load,1);
  assert.equal(volumeHaulCargoOffer(bag,{hematite:7,stone:1},'hematite',2).load,0);assert.equal(volumeHaulCargoOffer(bag,{hematite:7,stone:1},'hematite',2).unload,2);assert.equal(volumeHaulCargoOffer(bag,{},'water',8).load,0);assert.equal(volumeHaulCargoOffer(bag,{},'hematite',0).load,0);
 });
+import {volumeHaulFactoryGuidance} from './volume-haul-guidance.js';
+import {unit} from '../shared/simulation/factory.js';
+test('freight certification guidance uses the actual adjacent raw store, direct auto feeder and a belt to finished stock',()=>{
+ const make=(...a)=>Object.assign(unit(...a),{powered:true}),station=make('freight',3200,3008,0),raw=make('crate',3264,3008,0),feeder=make('feeder',3264,3040,1),furnace=make('furnace',3264,3072,1),belt=make('belt',3264,3136,1),out=make('crate',3264,3168,0),p={autoHauled:15,autoHematiteDelivered:4,autoIronDelivered:0};
+ assert.match(volumeHaulFactoryGuidance(station,[station],p),/подключи верхнюю выгрузку/);
+ assert.match(volumeHaulFactoryGuidance(station,[station,raw],p),/Поставь дозатор прямо/);
+ assert.match(volumeHaulFactoryGuidance(station,[station,raw,feeder],p),/соседнюю плавильню/);
+ assert.match(volumeHaulFactoryGuidance(station,[station,raw,feeder,furnace],p),/«Авто»/);
+ feeder.filter='auto';assert.match(volumeHaulFactoryGuidance(station,[station,raw,feeder,furnace],p),/хотя бы одну ленту/);
+ assert.match(volumeHaulFactoryGuidance(station,[station,raw,feeder,furnace,belt,out],p),/Цепочка подключена/);
+ assert.equal(volumeHaulFactoryGuidance(station,[station,raw],{...p,autoIronDelivered:30}),'');
+});
