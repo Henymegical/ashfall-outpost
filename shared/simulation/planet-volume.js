@@ -448,8 +448,10 @@ export function gradeVolumeSurface(world,center,targetRadius,radius=48){
 // through intact ground. The bound also limits work per brush pulse.
 export const VOLUME_BRUSH_MAX_DEPTH=150;
 export function volumeBrushSurfaceRadius(world,point){
- const n=vnorm(point),r=planetSurfaceRadius(world,n);let high=r+75,low=high-4,previous=sampleVolumeDensity(world,vscale(n,high));
- if(previous>=0)return null;
+ const n=vnorm(point),r=planetSurfaceRadius(world,n);let high=r+75,previous=sampleVolumeDensity(world,vscale(n,high));
+ // A paid mound may rise above the old fixed 75m search origin. Find air
+ // above the actual reachable elevation without scanning the whole planet.
+ const ceiling=Math.max(high,world.radius+192);while(previous>=0&&high<ceiling){high=Math.min(ceiling,high+24);previous=sampleVolumeDensity(world,vscale(n,high));}if(previous>=0)return null;let low=high-4;
  for(;low>=r-VOLUME_BRUSH_MAX_DEPTH;high=low,low-=4){const d=sampleVolumeDensity(world,vscale(n,low));if(d>=0&&previous<0){let a=low,b=high;for(let i=0;i<9;i++){const m=(a+b)*.5;if(sampleVolumeDensity(world,vscale(n,m))>=0)a=m;else b=m;}return (a+b)*.5;}previous=d;}
  return null;
 }
@@ -461,7 +463,7 @@ export function volumeSurfaceBrushTarget(world,point){
  const d=volumeDepth(world,point);if(d>VOLUME_BRUSH_MAX_DEPTH)return false;
  const surface=volumeBrushSurfaceRadius(world,point);return surface!==null&&Math.abs(surface-vlength(point))<24;
 }
-export function terraformVolumeSurface(world,center,targetRadius,radius=36,stone=0,{canEdit=()=>true,regolith=false}={}){
+export function terraformVolumeSurface(world,center,targetRadius,radius=36,stone=0,{canEdit=()=>true,regolith=false,restore=false}={}){
  const empty=error=>({error,reward:{},dirty:[],changed:0,spent:0,fillBlocked:false});
  if(!Array.isArray(center)||center.length!==3||!center.every(Number.isFinite)||!Number.isFinite(targetRadius)||!Number.isFinite(stone)||radius<24||radius>72||volumeDepth(world,center)>VOLUME_BRUSH_MAX_DEPTH||targetRadius<world.radius-140||targetRadius>world.radius+160)return empty('invalid');
  if(riftStructureProtected(world.riftFacility,center))return empty('structural-rock');
@@ -475,7 +477,7 @@ export function terraformVolumeSurface(world,center,targetRadius,radius=36,stone
  }
  for(let z=lo[2];z<=hi[2];z++)for(let y=lo[1];y<=hi[1];y++)for(let x=lo[0];x<=hi[0];x++){
   const p=[x*VOLUME_VOXEL,y*VOLUME_VOXEL,z*VOLUME_VOXEL],{r,d}=patch(p);if(d>=radius||r<base-70||r>base+70||!canEdit(p)||riftStructureProtected(world.riftFacility,p))continue;const surface=ground(p);if(surface===null||r<surface-22||r>surface+34)continue;
-  const t=1-smooth((d-radius*.68)/(radius*.32)),height=surface+clamp(targetRadius-surface,-18,18)*t,old=densityNode(world,x,y,z),desired=quantize(height-r),id=key(x,y,z);
+  const t=1-smooth((d-radius*.68)/(radius*.32)),target=restore?planetSurfaceRadius(world,p):targetRadius,height=surface+clamp(target-surface,restore?0:-18,18)*t,old=densityNode(world,x,y,z),desired=quantize(height-r),id=key(x,y,z);
   // Avoid changing deep positive density or disconnected air. Only nodes
   // near the current surface/target crossing need to move.
   const next=height>=surface?Math.max(old,desired):Math.min(old,desired);if(next===old||Math.abs(height-surface)<.5||world.edits.size+changes.size>=MAX_EDIT_NODES&&!world.edits.has(id))continue;

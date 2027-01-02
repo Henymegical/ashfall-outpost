@@ -81,3 +81,22 @@ test('camera brush reaches an exposed pit floor even when near rim blocks the ex
  const reference=vscale(vnorm(position),volumeBrushSurfaceRadius(w,position));assert.equal(applyCommand(m,a,cmd(reference,true,1)).error,null);m.time+=1000;const before=volumeBrushSurfaceRadius(w,n);assert.equal(applyCommand(m,a,cmd(floor,false,2)).error,null);assert.ok(volumeBrushSurfaceRadius(w,n)>before+4);assert.ok(a.bag.stone<350);
  m.time+=1000;assert.equal(applyCommand(m,a,cmd(vscale(n,before-40),false,3)).error,'no-target');
 });
+
+test('fill-only restoration closes a real 75m pit to its natural relief without cutting nearby hills or paying bogus loot',async()=>{
+ const {volumeBrushSurfaceRadius,planetSurfaceRadius}=await import('./planet-volume.js'),{volumeBrushPointerTarget}=await import('./volume-leveling.js');
+ const w=createPlanetVolume(117167442),n=vnorm([-.15,-.06,1]),r=planetSurfaceRadius(w,n);for(const d of [0,26,48])assert.ok(excavateVolume(w,vscale(n,r-d),38).changed>0);
+ let height=volumeBrushSurfaceRadius(w,n),stock=300;assert.ok(r-height>70);const first=volumeBrushPointerTarget(w,vscale(n,height+12));assert.ok(first&&Math.abs(vlength(first)-height)<.01);assert.equal(volumeBrushPointerTarget(w,vscale(n,height-40)),null);
+ let fills=0,pulses=0;for(let i=0;i<8;i++){const res=terraformVolumeSurface(w,vscale(n,height),r,48,stock,{regolith:true,restore:true});if(res.error){assert.equal(res.error,'already-level');break;}pulses++;stock-=res.spent;fills+=res.filled;assert.equal(res.cut,0);assert.deepEqual(res.reward,{});height=volumeBrushSurfaceRadius(w,n);}
+ assert.ok(r-height<2&&stock<300&&fills>0&&pulses<=7);for(let d=5;d<65;d+=4)assert.ok(sampleVolumeDensity(w,vscale(n,r-d))>0,'filled rock is continuous');
+});
+test('brush finds air above a paid mound taller than the previous fixed search origin, without cutting in restore mode',async()=>{
+ const {volumeBrushSurfaceRadius,planetSurfaceRadius}=await import('./planet-volume.js');const w=createPlanetVolume(7),n=vnorm([.35,-.3,1]),r=planetSurfaceRadius(w,n),target=Math.min(w.radius+150,r+112);let h=volumeBrushSurfaceRadius(w,n),stock=1000;
+ for(let i=0;i<7;i++){const res=terraformVolumeSurface(w,vscale(n,h),target,36,stock,{regolith:true});assert.equal(res.error,null);stock-=res.spent;h=volumeBrushSurfaceRadius(w,n);}assert.ok(h-r>85);const before=[...w.edits];
+ const restore=terraformVolumeSurface(w,vscale(n,h),r,24,stock,{regolith:true,restore:true});assert.ok(restore.error==='already-level'||restore.cut===0);for(const [id,value] of before)assert.ok((w.edits.get(id)??value)>=value,'restoration never cuts a paid mound');
+});
+test('restore brush stroke is authoritative, reports no soil and cannot be switched to cutting mid-hold',async()=>{
+ const {volumeBrushSurfaceRadius,planetSurfaceRadius}=await import('./planet-volume.js');const m=createMatch(0,117167442,{volume:true}),a=addPlayer(m,'p'),w=m.volumeWorld,n=vnorm([-.15,-.06,1]),r=planetSurfaceRadius(w,n),rim=vscale(n,r),frame=planetTangentBasis(n);for(const d of [0,26,48])assert.ok(excavateVolume(w,vscale(n,r-d),38).changed>0);
+ const floor=vscale(n,volumeBrushSurfaceRadius(w,n)),k=vnorm(vadd(rim,vscale(frame.right,75))),position=vscale(k,volumeBrushSurfaceRadius(w,k)+2);a.volumeActor=createVolumePlayer(w,{position});a.zone='surface';a.bag.stone=0;const head=vadd(position,vscale(a.volumeActor.frame.up,16)),cmd=(point,sample,id,restore)=>{const cell=canonicalVolumeCell(point);return parseVolumeCommand({type:'volume-level',id,direction:vnorm(vsub(point,head)),point,x:cell.x,y:cell.y,stroke:1,sample,radius:48,restore});};
+ assert.equal(cmd(floor,true,1,'restore'),null);const before=w.edits.size;assert.equal(applyCommand(m,a,cmd(floor,true,1,true)).error,'soil-needed');assert.equal(w.edits.size,before);assert.equal(a.volumeTerraform.restore,true);
+ a.bag.stone=300;m.time+=1000;assert.equal(applyCommand(m,a,cmd(floor,false,2,false)).error,'sample-height');const old=volumeBrushSurfaceRadius(w,n);assert.equal(applyCommand(m,a,cmd(floor,false,3,true)).error,null);assert.ok(volumeBrushSurfaceRadius(w,n)>old+5);assert.ok(a.bag.stone<300);
+});

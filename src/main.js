@@ -40,7 +40,7 @@ class Planet extends Phaser.Scene {
   this.effects=this.add.graphics().setDepth(20002);
   this.pointerInGame=false;this.input.mouse.disableContextMenu();
   this.input.on('pointermove',()=>{this.pointerInGame=true;});this.input.on('gameout',()=>{this.pointerInGame=false;});
-  this.keys=this.input.keyboard.addKeys('W,A,S,D,UP,LEFT,DOWN,RIGHT,G,R,L,Y,T,F,B,N,P,O,ESC,SPACE,I,X,Z,C,V,H,K,ONE,TWO,THREE,FOUR,FIVE,SIX,SEVEN,EIGHT,NINE,ZERO');
+  this.keys=this.input.keyboard.addKeys('W,A,S,D,UP,LEFT,DOWN,RIGHT,G,R,L,Y,T,F,B,N,P,O,ESC,SPACE,SHIFT,I,X,Z,C,V,H,K,ONE,TWO,THREE,FOUR,FIVE,SIX,SEVEN,EIGHT,NINE,ZERO');
   this.input.keyboard.addCapture(['UP','LEFT','DOWN','RIGHT']);
   this.refreshPower=()=>{};this.saveProgress=()=>{};
   setupUI(this,{bag:gameState,dispatch:(type,fields,label)=>this.volumePlanet?.dispatch?.(type,fields,label)});

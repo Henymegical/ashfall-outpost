@@ -48,6 +48,13 @@ export function volumeTerraformGuard(world,plan,player,props=[],otherPlayers=[])
 // the claimed cursor target against the first radial solid surface. An open
 // pit floor may be visible from above but hidden by the near rim from the
 // avatar's eye. Do not accept a cave floor, arbitrary height, or distant cell.
+// Camera contact on a sloping rim can be several metres from the radial
+// first surface. Snap only an already exposed nearby surface, not a hidden
+// cavern floor or arbitrary claimed point.
+export function volumeBrushPointerTarget(world,point){
+ if(!Array.isArray(point)||point.length!==3||!point.every(Number.isFinite)||volumeDepth(world,point)>VOLUME_BRUSH_MAX_DEPTH)return null;
+ const surface=volumeBrushSurfaceRadius(world,point);if(surface===null||Math.abs(surface-vlength(point))>=24)return null;return vscale(vnorm(point),surface);
+}
 export function volumeBrushAim(world,actor,point,direction){
  if(!Array.isArray(point)||point.length!==3||!point.every(Number.isFinite)||!volumeSurfaceBrushActor(world,actor.position))return null;
  const head=vadd(actor.position,vscale(actor.frame.up,16)),delta=vsub(point,head);
@@ -57,7 +64,7 @@ export function volumeBrushAim(world,actor,point,direction){
 }
 export function applyVolumeTerraform(world,plan,player,props=[],others=[],stone=0){
  const error=volumeTerraformGuard(world,plan,player,props,others);
- return error?{error,reward:{},dirty:[],changed:0,spent:0}:terraformVolumeSurface(world,plan.center,plan.targetRadius,plan.radius,stone,{canEdit:volumeTerraformMask(world,plan,player,props,others),regolith:true});
+ return error?{error,reward:{},dirty:[],changed:0,spent:0}:terraformVolumeSurface(world,plan.center,plan.targetRadius,plan.radius,stone,{canEdit:volumeTerraformMask(world,plan,player,props,others),regolith:true,restore:plan.restore===true});
 }
 
 // A small, fill-only brush in existing underground galleries. The target is

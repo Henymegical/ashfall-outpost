@@ -15,7 +15,7 @@ import {retireVolumeMovement} from './volume-input.js';
 import {restoredVolumeIdentity} from './volume-save-state.js';
 import {upgradeVolumeFieldGear} from './volume-field-gear.js';
 import {initializeVolumeCombat,serializeVolumeCombat,fireVolumePlayer,startVolumeRaid,lineClearVolume} from './volume-combat.js';
-import {createPlanetVolume,serializePlanetVolume,volumeDepth,volumeTemperature,sampleVolumeDensity,excavateVolume,manualVolumeDigPlan,vadd,vsub,vscale,vnorm,vlength,VOLUME_DIG_REACH,VOLUME_RADIUS} from './planet-volume.js';
+import {createPlanetVolume,serializePlanetVolume,volumeDepth,planetSurfaceRadius,volumeTemperature,sampleVolumeDensity,excavateVolume,manualVolumeDigPlan,vadd,vsub,vscale,vnorm,vlength,VOLUME_DIG_REACH,VOLUME_RADIUS} from './planet-volume.js';
 import {createVolumePlayer,stepVolumePlayer,serializeVolumePlayer} from './planet-volume-player.js';
 import {radialToVolumeGrid,canonicalVolumeCell,physicalVolumeGridGround,volumeUnitCenter,volumeFootprintLevel,volumePlacementLevel,validVolumeFootprint,volumeDistanceToFootprint,createVolumeCollisionIndex,createVolumeFootprintIndex,VOLUME_GRID_SPAWN} from './volume-grid.js';
 import {volumeSurfaceProps,startVolumeUnits,createVolumeStarterDeposits} from './volume-surface.js';
@@ -119,8 +119,9 @@ export function parseVolumeCommand(raw){
  if(raw.type==='volume-backfill'&&!VOLUME_CAVE_FILL_RADII.includes(raw.radius))return null;
  if(raw.type==='volume-level'&&(!Number.isSafeInteger(raw.x)||!Number.isSafeInteger(raw.y)||raw.x%32||raw.y%32||raw.x<0||raw.y<0||raw.x>32768||raw.y>32768))return null;
  if(raw.type==='volume-level'&&raw.point!==undefined&&(raw.stroke===undefined||!Array.isArray(raw.point)||raw.point.length!==3||!raw.point.every(Number.isFinite)))return null;
+ if(raw.type==='volume-level'&&raw.restore!==undefined&&(raw.stroke===undefined||typeof raw.restore!=='boolean'))return null;
  if(raw.type==='volume-level'&&raw.stroke!==undefined&&(!Number.isSafeInteger(raw.stroke)||raw.stroke<1||!VOLUME_BRUSH_RADII.includes(raw.radius)||typeof raw.sample!=='boolean'))return null;
- return {type:raw.type,id:raw.id,direction:vnorm(raw.direction),...(raw.targetId?{targetId:raw.targetId}:{}),...(raw.type==='volume-backfill'?{radius:raw.radius}:{}),...(raw.type==='volume-level'?{x:raw.x,y:raw.y,...(raw.stroke!==undefined?{stroke:raw.stroke,radius:raw.radius,sample:raw.sample,...(raw.point?{point:[...raw.point]}:{})}:{})}:{})};
+ return {type:raw.type,id:raw.id,direction:vnorm(raw.direction),...(raw.targetId?{targetId:raw.targetId}:{}),...(raw.type==='volume-backfill'?{radius:raw.radius}:{}),...(raw.type==='volume-level'?{x:raw.x,y:raw.y,...(raw.stroke!==undefined?{stroke:raw.stroke,radius:raw.radius,sample:raw.sample,...(raw.restore!==undefined?{restore:raw.restore}:{}),...(raw.point?{point:[...raw.point]}:{})}:{})}:{})};
 }
 export function volumeCommand(match,player,command){
  if(!player?.connected||!player.volumeActor)return {error:'wrong-zone'};
@@ -162,11 +163,11 @@ export function volumeCommand(match,player,command){
    const others=[...match.players.values()].filter(p=>p!==player&&p.connected&&p.volumeActor).map(p=>p.volumeActor.position);
    let result,interval=VOLUME_LEVEL_COOLDOWN;
    if(command.stroke!==undefined){
-    if(command.sample){player.volumeTerraform={stroke:command.stroke,anchor:[...hit.point],targetRadius:vlength(hit.point),radius:command.radius};player.volumeMine=null;if(match.time<(player.volumeLevelAt??0))return {error:null};}
-    const stroke=player.volumeTerraform;if(!stroke||stroke.stroke!==command.stroke||stroke.radius!==command.radius||vlength(vsub(stroke.anchor,hit.point))>480)return {error:'sample-height'};
-    const brush={...plan,center:hit.point,targetRadius:stroke.targetRadius,radius:stroke.radius};result=applyVolumeTerraform(match.volumeWorld,brush,actor.position,match.props,others,player.bag.stone??0);interval=VOLUME_BRUSH_INTERVAL;
+    if(command.sample){player.volumeTerraform={stroke:command.stroke,anchor:[...hit.point],targetRadius:vlength(hit.point),radius:command.radius,restore:command.restore===true};player.volumeMine=null;if(match.time<(player.volumeLevelAt??0))return {error:null};}
+    const stroke=player.volumeTerraform;if(!stroke||stroke.stroke!==command.stroke||stroke.radius!==command.radius||stroke.restore!==(command.restore===true)||vlength(vsub(stroke.anchor,hit.point))>480)return {error:'sample-height'};
+    const brush={...plan,center:hit.point,targetRadius:stroke.restore?planetSurfaceRadius(match.volumeWorld,hit.point):stroke.targetRadius,radius:stroke.radius,restore:stroke.restore};result=applyVolumeTerraform(match.volumeWorld,brush,actor.position,match.props,others,player.bag.stone??0);interval=VOLUME_BRUSH_INTERVAL;
    }else result=applyVolumeLevel(match.volumeWorld,plan,actor.position,match.props,others);
-   if(result.error){if(sampling&&['already-level','soil-needed','occupied'].includes(result.error))return {error:null};return {error:result.error};}
+   if(result.error){if(sampling&&!command.restore&&['already-level','occupied'].includes(result.error))return {error:null};return {error:result.error};}
    player.volumeMine=null;player.volumeLevelAt=match.time+interval;
    for(const [k,n] of Object.entries(result.reward))player.bag[k]=(player.bag[k]??0)+n;
    if(result.spent)player.bag.stone=Math.max(0,(player.bag.stone??0)-result.spent);
