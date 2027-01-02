@@ -16,3 +16,13 @@ test('delayed physical rays during mixed orbit are rejected, but final stable ho
  const settled=camera(2.2),actual=volumeCameraGroundChunkIds(world,settled);assert.ok(actual.length>0);assert.ok(volumeGroundScanRelevant(settled,settled));assert.deepEqual(volumeCameraGroundChunkIds(world,settled),actual);
  console.log('STALE_CAMERA_SCAN',JSON.stringify({seed:1313,discarded:obsolete,obsoleteChunkReferences:oldCells,settled:actual.length}));
 });
+test('conservative air skip preserves the exact streaming grid for distant, edited and grazing cameras',async()=>{
+ const {sampleVolumeDensity,applyVolumeEdits,excavateVolume,vnorm,vscale,planetSurfaceRadius}=await import('../shared/simulation/planet-volume.js');
+ const exact=(world,p)=>sampleVolumeDensity(world,p);let cells=0;
+ for(const seed of [512,117167442,1313]){
+  const world=createPlanetVolume(seed),n=vnorm([-.11,.07,1]),r=planetSurfaceRadius(world,n),anchor=vscale(n,r);
+  excavateVolume(world,vscale(n,r-12),42);applyVolumeEdits(world,[[vscale(n,r+190).map(x=>Math.round(x/16)).join(':'),512,99999]]);
+  for(let i=0;i<30;i++){const c=makePlanetCamera(anchor,planetTangentBasis(anchor),{yaw:i*.27,pitch:.055+(i%10)*.043,distance:[180,580,1050][i%3],perspective:[.16,.5,1][i%3],zoom:[.8,1.8,6][i%3],width:1920,height:1080});const ids=volumeCameraGroundChunkIds(world,c);assert.deepEqual(ids,volumeCameraGroundChunkIds(world,c,exact));cells+=ids.length;}
+ }
+ assert.ok(cells>100);
+});
