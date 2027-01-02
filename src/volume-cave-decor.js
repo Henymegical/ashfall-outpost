@@ -9,6 +9,7 @@ import {volumeHabitats,volumeDepth,volumeGeology,sampleVolumeDensity,vnorm,vleng
 import {raycastVolume} from '../shared/simulation/planet-volume-mesh.js';
 import {caveSectionCoordinates} from '../shared/simulation/volume-cave-walk-slice.js';
 import {volumeDistanceFade} from './volume-nature-stream.js';
+import {volumeDistanceMemo} from '../shared/simulation/volume-spatial-memo.js';
 
 const hash=(text,seed)=>{let h=seed>>>0;for(let i=0;i<text.length;i++)h=Math.imul(h^text.charCodeAt(i),16777619);return (h>>>0)/4294967295;};
 function floor(world,p){if(sampleVolumeDensity(world,p)>-5)return null;const up=vnorm(p),hit=raycastVolume(world,p,vscale(up,-1),160);return hit&&vdot(hit.normal,up)>.46?hit:null;}
@@ -122,24 +123,24 @@ export function attachVolumeCaveDecor(scene,state){
    for(const p of volumeCaveDecorCandidates(state.world,player,candidateCache,rev)){const old=pool.get(p.id),artKey=[p.id,p.type,p.biome,p.mineral].join(':');if(!old){next.set(p.id,{...p,artKey,raster:rasterCaveBillboard(p,paintVolumeCaveDecor),opacity:0});}else{const artChanged=old.artKey!==artKey;Object.assign(old,p,{artKey,retiring:false});if(artChanged)old.raster=rasterCaveBillboard(p,paintVolumeCaveDecor);pool.delete(p.id);next.set(p.id,old);}}
    for(const [id,p] of pool){p.retiring=true;next.set(id,p);}pool.clear();for(const [id,p] of next)pool.set(id,p);
   }
-  physicalVisibility.begin(state.camera,rev,now);const lights=[],billboards=[];let visibleCount=0,entranceVisible=0,maximumAlpha=0,rejectedBySection=0,rejectedByRock=0;const types={};
+  physicalVisibility.begin(state.camera,rev,now);const lights=[],billboards=[],fadeIn=1-Math.exp(-dt/180),fadeOut=1-Math.exp(-dt/190);let visibleCount=0,entranceVisible=0,maximumAlpha=0,rejectedBySection=0,rejectedByRock=0;const types={};
   for(const [id,p] of pool){
-   const q=projectPlanetPoint(state.camera,p.point),d=vlength(vsub(p.point,player)),shallow=state.camera.cutaway<.70;
+   const q=projectPlanetPoint(state.camera,p.point),d=volumeDistanceMemo(p.point,player),shallow=state.camera.cutaway<.70;
    const nearScreen=q&&q.x>=-65&&q.x<=state.camera.width+65&&q.y>=-65&&q.y<=state.camera.height+65;
    const suitable=nearScreen&&!p.retiring&&d<850&&Math.abs(p.supportDepth-depth)<(shallow?155:110);
    // Reject only unrelated stacked chambers, not pieces behind walls.
    // Terrain fragments in the same pass determine the actual silhouette.
    const aperture=state.renderer.aperture,xy=!state.camera.interior&&aperture?.roof&&state.camera.cutaway>WALK_MASK_START?caveSectionCoordinates(aperture,p.point):null;
    let connected=true;
-   if(xy){const ix=Math.round(xy[0]),iy=Math.round(xy[1]);connected=false;
-    for(let dy=-1;dy<=1&&!connected;dy++)for(let dx=-1;dx<=1;dx++){const x=ix+dx,y=iy+dy,i=y*aperture.side+x;if(x>=0&&y>=0&&x<aperture.side&&y<aperture.side&&aperture.mask[i]&&Math.abs(aperture.floor[i]-vlength(p.point))<32){connected=true;break;}}
+   if(xy){const ix=Math.round(xy[0]),iy=Math.round(xy[1]),radius=vlength(p.point);connected=false;
+    for(let dy=-1;dy<=1&&!connected;dy++)for(let dx=-1;dx<=1;dx++){const x=ix+dx,y=iy+dy,i=y*aperture.side+x;if(x>=0&&y>=0&&x<aperture.side&&y<aperture.side&&aperture.mask[i]&&Math.abs(aperture.floor[i]-radius)<32){connected=true;break;}}
    }
    const rootRayVisible=!nearScreen||state.camera.cutaway<=WALK_MASK_START||state.renderer.isSectionVisible(p.point,state.camera,true);
    p.sectionAperture=aperture;p.sectionCamera=state.camera;p.sectionRootVisible=rootRayVisible;
    const sectionFactor=caveDecorApertureFactor(state.camera.cutaway,connected,rootRayVisible);
    const target=suitable?volumeDistanceFade(d,shallow?500:330,shallow?800:520)*sectionFactor:0;
    if(suitable&&sectionFactor<.001)rejectedBySection++;
-   p.opacity+=(target-p.opacity)*(1-Math.exp(-dt/(target>p.opacity?180:190)));
+   p.opacity+=(target-p.opacity)*(target>p.opacity?fadeIn:fadeOut);
    if(p.retiring&&p.opacity<.012){pool.delete(id);continue;}
    if(!q||p.opacity<.012||sectionFactor<.001)continue;
    const sectionExposed=Boolean(xy&&connected&&rootRayVisible&&state.renderer.sectionReady&&state.camera.cutaway>=.56);

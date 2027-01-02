@@ -1,0 +1,8 @@
+import test from 'node:test';import assert from 'node:assert/strict';
+import {createPlanetVolume,vlength,vsub,vscale,vadd,vnorm,excavateVolume,planetSurfaceRadius,createVolumeLocalDensitySampler} from './planet-volume.js';
+import {raycastVolume,raycastVolumeContact} from './planet-volume-mesh.js';import {lineClearVolume} from './volume-combat.js';
+const oldLine=(w,a,b)=>{const d=vsub(b,a),length=vlength(d);if(length<5)return true;const hit=raycastVolume(w,a,vscale(d,1/length),Math.max(4,length-3));return !hit||hit.distance>=length-5;};
+test('contact-only environmental visibility stays exact through real cave and surface positions, edits and solid origins',()=>{
+ let passed=0,blocked=0;for(const seed of [512,117167442,1313]){const w=createPlanetVolume(seed),a=[w.mouth.approach,...w.mouth.tunnel,...w.mouth.branches.flatMap(b=>b.path)],n=vnorm([.13,.08,1]),g=vscale(n,planetSurfaceRadius(w,n));a.push(g,vscale(n,vlength(g)+20),vscale(n,vlength(g)-80));const sample=createVolumeLocalDensitySampler(w);for(let pass=0;pass<2;pass++){if(pass)assert.ok(excavateVolume(w,vscale(n,vlength(g)-10),40).changed);for(let i=0;i<a.length;i++)for(let j=0;j<a.length;j+=2){const p=vadd(a[i],vscale(vnorm(a[i]),(i%3)*9)),q=vadd(a[j],vscale(vnorm(a[j]),(j%3)*10)),expected=oldLine(w,p,q);assert.equal(lineClearVolume(w,p,q),expected);if(expected)passed++;else blocked++;const d=vsub(q,p),length=vlength(d);if(length>=5){const hit=raycastVolume(w,p,vscale(d,1/length),Math.max(4,length-3));assert.deepEqual(raycastVolumeContact(w,p,vscale(d,1/length),Math.max(4,length-3),sample),hit?{point:hit.point,distance:hit.distance}:null);}}}}
+ assert.ok(passed>100&&blocked>100);
+});

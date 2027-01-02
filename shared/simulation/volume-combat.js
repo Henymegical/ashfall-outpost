@@ -12,8 +12,8 @@ import {VOLUME_SURFACE_BIOMES,surfaceBiomeAt,surfaceBiomeFauna,caveBiomeFauna} f
 import {orientVolumePlayer} from './planet-volume-player.js';
 import {createVolumePlayer,stepVolumePlayer,volumeCanOccupy} from './planet-volume-player.js';
 import {planetTangentBasis} from './planet-camera.js';
-import {planetSurfaceRadius,volumeDepth,volumeGeology,volumeHabitats,sampleVolumeDensity,vnorm,vlength,vsub,vadd,vscale,vdot,volumeChunkKey} from './planet-volume.js';
-import {raycastVolume} from './planet-volume-mesh.js';
+import {planetSurfaceRadius,volumeDepth,volumeGeology,volumeHabitats,sampleVolumeDensity,createVolumeLocalDensitySampler,vnorm,vlength,vsub,vadd,vscale,vdot,volumeChunkKey} from './planet-volume.js';
+import {raycastVolume,raycastVolumeContact} from './planet-volume-mesh.js';
 import {volumeUnitCenter,volumeDistanceToFootprint,canonicalVolumeCell,VOLUME_GRID_SIZE} from './volume-grid.js';
 import {localPlanetCells,chartRadial,stablePlanetHash} from './planet-sphere.js';
 import {surfaceProfile,surfaceLoot,baseThreat,volumeIndustrialPressure} from './surface-ecology.js';
@@ -48,14 +48,14 @@ export function initializeVolumeCombat(match,raw={}){
 }
 export function lineClearVolume(world,a,b){
  const d=vsub(b,a),length=vlength(d);if(length<5)return true;
- const dir=vscale(d,1/length),hit=raycastVolume(world,a,dir,Math.max(4,length-3));
+ const dir=vscale(d,1/length),hit=raycastVolumeContact(world,a,dir,Math.max(4,length-3),createVolumeLocalDensitySampler(world));
  return !hit||hit.distance>=length-5;
 }
 function floorPoint(world,p,cave=false){
  const up=vnorm(p);
- if(!cave){const r=planetSurfaceRadius(world,up),hit=raycastVolume(world,vscale(up,r+75),vscale(up,-1),140);if(!hit||volumeDepth(world,hit.point)>30)return null;return raised(hit.point,1.3);}
+ if(!cave){const r=planetSurfaceRadius(world,up),hit=raycastVolumeContact(world,vscale(up,r+75),vscale(up,-1),140,createVolumeLocalDensitySampler(world));if(!hit||volumeDepth(world,hit.point)>30)return null;return raised(hit.point,1.3);}
  if(sampleVolumeDensity(world,p)>-5)return null;
- const hit=raycastVolume(world,p,vscale(up,-1),160);return hit?raised(hit.point,1.5):null;
+ const hit=raycastVolumeContact(world,p,vscale(up,-1),160,createVolumeLocalDensitySampler(world));return hit?raised(hit.point,1.5):null;
 }
 function createEnemy(match,id,kind,point,cave=false,raid=false,saved=null){
  const profile=cave?CAVE_CREATURES[kind]:surfaceProfile(kind),world=match.volumeWorld;
