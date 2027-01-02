@@ -80,14 +80,23 @@ export function volumeFootprintLevel(world,p,tolerance=7){
  const h=footprintRadii(world,p);return !!h&&Math.max(...h)-Math.min(...h)<=tolerance;
 }
 // Short belt supports can follow one moderately sloped planar cell, but
-// never bridge a sharp hole/ledge. Other structures keep level foundations.
-export function volumePlacementRadii(kind,h){
+// never bridge a sharp hole/ledge. A cargo crate can sit on a stable incline
+// too, using the same fitted physical plane; heavy production machines
+// still need the old level foundation. This applies only to actual 2x1 crates.
+function crateIncline(h,width,height){
+ if(!h||h.length!==5||!h.every(Number.isFinite)||!((width===64&&height===32)||(width===32&&height===64)))return false;
+ const [a,b,c,d,mid]=h,span=Math.max(...h)-Math.min(...h),dx=((b-a)+(c-d))/(2*width),dy=((d-a)+(c-b))/(2*height);
+ return span<=18&&Math.abs(mid-(a+b+c+d)/4)<=3&&Math.abs(a+c-b-d)<=7&&Math.hypot(dx,dy)<=.35;
+}
+export function volumePlacementRadii(kind,h,width=64,height=32){
  if(!h||h.length!==5||!h.every(Number.isFinite))return false;
- const span=Math.max(...h)-Math.min(...h);if(kind!=='belt')return span<=7;
+ const span=Math.max(...h)-Math.min(...h);if(kind==='crate')return span<=7||crateIncline(h,width,height);if(kind!=='belt')return span<=7;
  const [a,b,c,d,mid]=h;
  return span<=22&&Math.abs(mid-(a+b+c+d)/4)<=4.5&&Math.abs(a+c-b-d)<=8;
 }
-export function volumePlacementLevel(world,p){return volumePlacementRadii(p.kind,footprintRadii(world,p));}
+export function volumePlacementLevel(world,p){return volumePlacementRadii(p.kind,footprintRadii(world,p),p.w,p.h);}
+// Do not rotate existing level crates or tilt a box into an unsupported pit.
+export function volumeCrateFollowsTerrain(world,p){if(p.kind!=='crate')return false;const h=footprintRadii(world,p);return !!h&&Math.max(...h)-Math.min(...h)>7&&crateIncline(h,p.w,p.h);}
 export function volumeFootprintsOverlap(a,b){
  const aa=new Set(volumeFootprintCells(a).map(volumeCellId));
  return volumeFootprintCells(b).some(p=>aa.has(volumeCellId(p)));

@@ -68,7 +68,7 @@ import {attachVolumeSession,volumeSessionRequested} from './volume-session.js';
 import {volumeSurfaceBrushActor,volumeBrushSurfaceRadius,manualVolumeDigPlan,createPlanetVolume,serializePlanetVolume,planetSurfaceRadius,volumeDepth,volumeTemperature,excavateVolume,naturalMouth,volumeGeology,vlength,vsub,vnorm,vscale,vadd,vdot,sampleVolumeDensity} from '../shared/simulation/planet-volume.js';
 import {createVolumePlayer,stepVolumePlayer,serializeVolumePlayer,orientVolumePlayer} from '../shared/simulation/planet-volume-player.js';
 import {makePlanetCamera,projectPlanetPoint,planetScreenRay,constrainPlanetCamera,projectPlanetFacing,planetTangentBasis,samePlanetRayCamera} from '../shared/simulation/planet-camera.js';
-import {radialToVolumeGrid,canonicalVolumeCell,gridFaceAt,volumeUnitCenter,volumeFootprintLevel,volumePlacementLevel,validVolumeFootprint,volumeDistanceToFootprint,createVolumeCollisionIndex,createVolumeFootprintIndex} from '../shared/simulation/volume-grid.js';
+import {radialToVolumeGrid,canonicalVolumeCell,gridFaceAt,volumeUnitCenter,volumeFootprintLevel,volumePlacementLevel,volumeCrateFollowsTerrain,validVolumeFootprint,volumeDistanceToFootprint,createVolumeCollisionIndex,createVolumeFootprintIndex} from '../shared/simulation/volume-grid.js';
 import {volumeSurfaceProps,createVolumeStarterDeposits} from '../shared/simulation/volume-surface.js';
 import {volumeChunkKey} from '../shared/simulation/planet-volume.js';
 import {propId} from './world.js';
@@ -247,7 +247,7 @@ export function attachVolumePlanet(scene,saved){
  }
  const artAxesCache=new Map(),artGroupCache=new Map(),starCasters=createVolumeStarCasters();
  function artAxes(p,point){const key=[p.kind,p.x,p.y,p.w,p.h,p.volumeGroundRevision].join(':');
-  if(p.volumeArtAxesKey!==key){p.volumeArtAxesKey=key;let axes=artAxesCache.get(key);if(!axes){axes=volumeChartAxes(world,p,point,{terrain:p.kind==='belt',accurate:p.kind==='belt'});if(artAxesCache.size>=1800)artAxesCache.clear();artAxesCache.set(key,axes);}p.volumeArtAxes=axes;}return p.volumeArtAxes;}
+  if(p.volumeArtAxesKey!==key){p.volumeArtAxesKey=key;let axes=artAxesCache.get(key);if(!axes){const terrain=p.kind==='belt'||volumeCrateFollowsTerrain(world,p);axes=volumeChartAxes(world,p,point,{terrain,accurate:terrain});if(artAxesCache.size>=1800)artAxesCache.clear();artAxesCache.set(key,axes);}p.volumeArtAxes=axes;}return p.volumeArtAxes;}
  function artFrame(p,point=anchor(p)){
   const face=gridFaceAt(p.x,p.y)?.face??'pz';let base=state.chartYaws?.get(face);if(base===undefined){base=volumeChartArtYaw(state.camera,face);state.chartYaws?.set(face,base);}
   artAxes(p,point);
