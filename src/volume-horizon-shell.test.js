@@ -38,4 +38,4 @@ test('temporary and final terrain share exact physical contour on chunk faces',a
 
 // The two observed turn-time gaps sit in different yaw directions; both
 // are prepared ahead of camera movement by the bounded surface ring.
-test('background warm ring covers reported opposite horizon headings within its cache bound',()=>{const w=createPlanetVolume(512),p=[-333.326,212.116,3030.2],ids=volumePreviewWarmIds(w,p);assert.ok(ids.includes('-1:2:11')&&ids.includes('-2:-2:12'));assert.ok(ids.length<=96&&new Set(ids).size===ids.length);assert.ok(ids.some(id=>!localVolumeChunkIds(p,2).includes(id)));});
+test('background warm ring covers reported opposite horizon headings within its cache bound',()=>{const w=createPlanetVolume(512),p=[-333.326,212.116,3030.2],ids=volumePreviewWarmIds(w,p);assert.ok(ids.includes('-1:2:11')&&ids.includes('-2:-2:12'));assert.ok(ids.length<=160&&new Set(ids).size===ids.length);assert.ok(ids.some(id=>!localVolumeChunkIds(p,2).includes(id)));});
