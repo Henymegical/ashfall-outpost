@@ -463,6 +463,17 @@ export function volumeSurfaceBrushTarget(world,point){
  const d=volumeDepth(world,point);if(d>VOLUME_BRUSH_MAX_DEPTH)return false;
  const surface=volumeBrushSurfaceRadius(world,point);return surface!==null&&Math.abs(surface-vlength(point))<24;
 }
+// Every tetrahedron shares the cube diagonal. At the exact cell centre
+// the two intermediate barycentric weights are zero, so only opposite
+// lattice corners contribute. Cache their integer densities once before
+// testing the finite soil-budget candidates; untouched centres cannot change.
+function brushCellCenter(world,x,y,z,changes){
+ const lowKey=key(x,y,z),highKey=key(x+1,y+1,z+1);
+ if(!changes.has(lowKey)&&!changes.has(highKey))return null;
+ const low=densityNode(world,x,y,z),high=densityNode(world,x+1,y+1,z+1);
+ return {lowKey,highKey,low,high,old:(low+high)/32};
+}
+const brushCellAfter=(c,candidate)=>((candidate.get(c.lowKey)?.next??c.low)+(candidate.get(c.highKey)?.next??c.high))/32;
 export function terraformVolumeSurface(world,center,targetRadius,radius=36,stone=0,{canEdit=()=>true,regolith=false,restore=false}={}){
  const empty=error=>({error,reward:{},dirty:[],changed:0,spent:0,fillBlocked:false});
  if(!Array.isArray(center)||center.length!==3||!center.every(Number.isFinite)||!Number.isFinite(targetRadius)||!Number.isFinite(stone)||radius<24||radius>72||volumeDepth(world,center)>VOLUME_BRUSH_MAX_DEPTH||targetRadius<world.radius-140||targetRadius>world.radius+160)return empty('invalid');
@@ -484,11 +495,11 @@ export function terraformVolumeSurface(world,center,targetRadius,radius=36,stone
   changes.set(id,{old,next});
  }
  if(!changes.size)return empty('already-level');
- function sample(p,candidate){const q=p.map(v=>v/VOLUME_VOXEL),a=q.map(Math.floor),f=q.map((v,i)=>v-a[i]),order=[0,1,2].sort((i,j)=>f[j]-f[i]||i-j),v0=[...a],v1=[...a],v2=[...a],v3=a.map(v=>v+1);v1[order[0]]++;v2[order[0]]++;v2[order[1]]++;const [u,v,w]=order.map(i=>f[i]),node=a=>candidate.get(key(...a))?.next??densityNode(world,...a);return (node(v0)*(1-u)+node(v1)*(u-v)+node(v2)*(v-w)+node(v3)*w)/16;}
  for(let z=lo[2]-1;z<=hi[2];z++)for(let y=lo[1]-1;y<=hi[1];y++)for(let x=lo[0]-1;x<=hi[0];x++){
-  const p=[(x+.5)*VOLUME_VOXEL,(y+.5)*VOLUME_VOXEL,(z+.5)*VOLUME_VOXEL],{r,d}=patch(p);if(d>radius+16||r<base-85||r>base+85)continue;const old=sampleVolumeDensity(world,p);cells.push({p,id:key(x,y,z),old});
+  const p=[(x+.5)*VOLUME_VOXEL,(y+.5)*VOLUME_VOXEL,(z+.5)*VOLUME_VOXEL],{r,d}=patch(p);if(d>radius+16||r<base-85||r>base+85)continue;
+  const c=brushCellCenter(world,x,y,z,changes);if(c)cells.push({p,id:key(x,y,z),...c});
  }
- function transitions(candidate){let filled=[],cut=[];for(const c of cells){const next=sample(c.p,candidate);if(c.old<=0&&next>0)filled.push(c);else if(c.old>0&&next<=0)cut.push(c);}return {filled,cut};}
+ function transitions(candidate){let filled=[],cut=[];for(const c of cells){const next=brushCellAfter(c,candidate);if(c.old<=0&&next>0)filled.push(c);else if(c.old>0&&next<=0)cut.push(c);}return {filled,cut};}
  let selected=changes,{filled,cut}=transitions(selected),paidCutStone=cut.filter(c=>world.filled.has(c.id)||!world.mined.has(c.id)&&(regolith||volumeGeology(world,c.p)==='stone')).length;
  const adding=[...selected.values()].some(e=>e.next>e.old);let spent=adding?Math.max(1,filled.length):0,fillBlocked=false;
  const stock=Math.max(0,Math.floor(stone));
@@ -532,8 +543,8 @@ export function backfillVolumeCave(world,center,radius,stone=0,{canEdit=()=>true
  }
  if(!changes.size)return fail('already-level');
  const filled=[];for(let z=lo[2]-1;z<=hi[2];z++)for(let y=lo[1]-1;y<=hi[1];y++)for(let x=lo[0]-1;x<=hi[0];x++){
-  const p=[(x+.5)*VOLUME_VOXEL,(y+.5)*VOLUME_VOXEL,(z+.5)*VOLUME_VOXEL],{r,d}=patch(p);if(d>radius+16||r<base-65||r>base+48||sampleVolumeDensity(world,p)>0)continue;
-  const after=sampleVolumeDensityWith(p,v=>changes.get(key(...v))?.next??densityNode(world,...v));if(after>0)filled.push(key(x,y,z));
+  const p=[(x+.5)*VOLUME_VOXEL,(y+.5)*VOLUME_VOXEL,(z+.5)*VOLUME_VOXEL],{r,d}=patch(p);if(d>radius+16||r<base-65||r>base+48)continue;
+  const c=brushCellCenter(world,x,y,z,changes);if(c&&c.old<=0&&brushCellAfter(c,changes)>0)filled.push(key(x,y,z));
  }
  const spent=Math.max(1,filled.length);if(spent>Math.floor(stone))return fail('soil-needed');
  const dirty=new Set();for(const [id,e] of changes)writeVolumeEdit(world,id,e.next,dirty);for(const id of filled){world.mined.add(id);world.filled.add(id);}

@@ -100,3 +100,25 @@ test('restore brush stroke is authoritative, reports no soil and cannot be switc
  assert.equal(cmd(floor,true,1,'restore'),null);const before=w.edits.size;assert.equal(applyCommand(m,a,cmd(floor,true,1,true)).error,'soil-needed');assert.equal(w.edits.size,before);assert.equal(a.volumeTerraform.restore,true);
  a.bag.stone=300;m.time+=1000;assert.equal(applyCommand(m,a,cmd(floor,false,2,false)).error,'sample-height');const old=volumeBrushSurfaceRadius(w,n);assert.equal(applyCommand(m,a,cmd(floor,false,3,true)).error,null);assert.ok(volumeBrushSurfaceRadius(w,n)>old+5);assert.ok(a.bag.stone<300);
 });
+
+import {VOLUME_VOXEL,densityNode,volumeBrushSurfaceRadius,planetSurfaceRadius,backfillVolumeCave} from './planet-volume.js';
+test('every brush ledger transition matches the real tetrahedral centre density across partial payment, restore and cave fill',()=>{
+ function verify(w,apply,stock){
+  const before=createPlanetVolume(w.seed,serializePlanetVolume(w)),result=apply();
+  if(result.error){assert.deepEqual(serializePlanetVolume(w),serializePlanetVolume(before));return;}
+  const centers=new Set();for(const [id,value] of w.edits){if(before.edits.get(id)===value)continue;const a=id.split(':').map(Number);centers.add(a.join(':'));centers.add(a.map(v=>v-1).join(':'));}
+  let filled=0,cut=0;
+  for(const id of centers){const a=id.split(':').map(Number),point=a.map(v=>(v+.5)*VOLUME_VOXEL),last=sampleVolumeDensity(before,point),now=sampleVolumeDensity(w,point);
+   assert.equal(last,(densityNode(before,...a)+densityNode(before,...a.map(v=>v+1)))/32);assert.equal(now,(densityNode(w,...a)+densityNode(w,...a.map(v=>v+1)))/32);
+   if(last<=0&&now>0)filled++;else if(last>0&&now<=0)cut++;
+  }
+  assert.equal(result.filled,filled);assert.equal(result.cut,cut);assert.ok(result.spent>=filled&&result.spent<=stock+(result.reward.stone??0));
+ }
+ for(const seed of [7,512,117167442,1313]){
+  const w=createPlanetVolume(seed),n=vnorm([-.15,-.06,1]),r=planetSurfaceRadius(w,n);for(const d of [0,26,48])assert.ok(excavateVolume(w,vscale(n,r-d),38).changed);
+  for(const [radius,stock,restore,offset] of [[48,0,true,0],[72,4,true,0],[48,30,true,0],[36,300,true,0],[48,300,false,12],[72,10,false,-8]]){
+   const h=volumeBrushSurfaceRadius(w,n);assert.ok(h);verify(w,()=>terraformVolumeSurface(w,vscale(n,h),r+offset,radius,stock,{restore,regolith:true}),stock);
+  }
+  const q=w.mouth.tunnel[4],hit=raycastVolume(w,q,vscale(vnorm(q),-1),140);assert.ok(hit);for(const stock of [1,100])verify(w,()=>backfillVolumeCave(w,hit.point,48,stock),stock);
+ }
+});
